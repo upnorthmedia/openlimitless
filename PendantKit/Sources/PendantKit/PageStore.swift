@@ -186,14 +186,21 @@ public actor PageStore {
     /// lacks a proven copy whose bytes, read back from disk, still match their hash. It
     /// never reaches the page being written or the few before it.
     public func pagesSafeToFree(on info: PendantInfo, holding storage: PendantStatus.Storage) throws -> VerifiedPages? {
-        guard let held = storage.pages, held.lowerBound < held.upperBound - Self.pagesKeptOnPendant,
-              try flushToDisk() else { return nil }
+        guard let url, let held = storage.pages, held.lowerBound < held.upperBound - Self.pagesKeptOnPendant else { return nil }
+        try flushToDisk(url)
+        // A second connection holds nothing in memory, so it reads what the app would find
+        // on disk if it started again now.
+        var reader: OpaquePointer?
+        defer { sqlite3_close(reader) }
+        guard sqlite3_open_v2(url.path, &reader, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let reader else {
+            throw lastError(reader)
+        }
         let source = Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
         let statement = try prepare("""
             SELECT page_index, sha256, body FROM page
             WHERE device_id = ? AND storage_instance = ? AND page_index >= ? AND page_index < ? AND evidence >= ?
             ORDER BY page_index
-            """)
+            """, on: reader)
         defer { sqlite3_finalize(statement) }
         bind(source, to: statement)
         sqlite3_bind_int64(statement, 3, Int64(held.lowerBound))
@@ -253,7 +260,7 @@ public actor PageStore {
         return packets
     }
 
-    /// Makes every commit so far survive a power cut. False for an in-memory store.
+    /// Makes every commit so far survive a power cut.
     ///
     /// SQLite syncs each commit, but Apple's build stops at F_BARRIERFSYNC even with
     /// `fullfsync` on: writes reach the drive in order and may then sit in its cache.
@@ -261,8 +268,7 @@ public actor PageStore {
     /// write-ahead log until SQLite has synced them into the main file, so flushing the log
     /// and then the folder covers both. The main file is left alone because closing a
     /// second descriptor for it would drop SQLite's locks.
-    private func flushToDisk() throws -> Bool {
-        guard let url else { return false }
+    private func flushToDisk(_ url: URL) throws {
         let log = url.path + "-wal"
         for path in [log, url.deletingLastPathComponent().path] {
             let descriptor = open(path, O_RDONLY)
@@ -272,7 +278,6 @@ public actor PageStore {
             defer { close(descriptor) }
             guard fcntl(descriptor, F_FULLFSYNC) == 0 else { throw StorageError(message: String(cString: strerror(errno))) }
         }
-        return true
     }
 
     // MARK: - SQLite
@@ -281,10 +286,10 @@ public actor PageStore {
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else { throw lastError() }
     }
 
-    private func prepare(_ sql: String) throws -> OpaquePointer {
+    private func prepare(_ sql: String, on connection: OpaquePointer? = nil) throws -> OpaquePointer {
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw lastError()
+        guard sqlite3_prepare_v2(connection ?? database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw lastError(connection)
         }
         return statement
     }
@@ -293,7 +298,7 @@ public actor PageStore {
         switch sqlite3_step(statement) {
         case SQLITE_ROW: true
         case SQLITE_DONE: false
-        default: throw lastError()
+        default: throw lastError(sqlite3_db_handle(statement))
         }
     }
 
@@ -318,7 +323,7 @@ public actor PageStore {
         }
     }
 
-    private func lastError() -> StorageError {
-        StorageError(message: String(cString: sqlite3_errmsg(database)))
+    private func lastError(_ connection: OpaquePointer? = nil) -> StorageError {
+        StorageError(message: String(cString: sqlite3_errmsg(connection ?? database)))
     }
 }

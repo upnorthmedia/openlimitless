@@ -22,6 +22,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A000000000000000000000F1 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		A00000000000000000000007 /* Pendant.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pendant.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000007 /* PendantUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PendantUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -45,6 +46,7 @@
 		A00000000000000000000003 = {
 			isa = PBXGroup;
 			children = (
+				A000000000000000000000F1 /* Signing.xcconfig */,
 				A00000000000000000000006 /* Pendant */,
 				B00000000000000000000006 /* PendantUITests */,
 				A00000000000000000000004 /* Products */,
@@ -161,6 +163,7 @@
 /* Begin XCBuildConfiguration section */
 		A00000000000000000000014 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A000000000000000000000F1 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -176,6 +179,7 @@
 		};
 		A00000000000000000000016 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A000000000000000000000F1 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -192,7 +196,6 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = TH9BUWB23W;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Pendant uses Bluetooth to copy recordings from your pendant.";
@@ -210,7 +213,6 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = TH9BUWB23W;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Pendant uses Bluetooth to copy recordings from your pendant.";

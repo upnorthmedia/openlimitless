@@ -1,6 +1,8 @@
-# Pendant
+# OpenLimitless
 
 An iPhone app that keeps a Limitless Pendant working without Limitless. It moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It uses no server or account.
+
+This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 
 ## Safety
 
@@ -40,7 +42,7 @@ xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platfor
 ## Run on an iPhone
 
 1. In Xcode > Settings > Accounts, add your Apple Account.
-2. Open `Pendant.xcodeproj`. For the Pendant target, under Signing & Capabilities, choose your team. Change the bundle identifier if Xcode says it is taken.
+2. Create `Local.xcconfig` next to `Pendant.xcodeproj` with the line `DEVELOPMENT_TEAM = <your team ID>`, then open the project. Or choose your team under Signing & Capabilities. Change the bundle identifier if Xcode says it is taken.
 3. Connect the iPhone and turn on Settings > Privacy & Security > Developer Mode.
 4. Choose the iPhone as the destination and run.
 
@@ -56,3 +58,7 @@ This worked on a real pendant with firmware 1.1.20 and left its stored pages in 
 2. Type `ble unpair` and wait for `Unpaired BLE devices`. Type nothing else: the same console can erase the pendant.
 3. On the iPhone, forget Pendant in Settings > Bluetooth if it is listed, then turn Bluetooth off and on.
 4. Unplug the pendant and connect from the app.
+
+## License
+
+MIT. See `LICENSE`, and `THIRD_PARTY_NOTICES.md` for work this builds on.

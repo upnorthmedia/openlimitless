@@ -278,13 +278,19 @@ public actor PendantSession {
             await finishDownload()
         } else if current.unsaved.count >= Self.pagesPerSave {
             do { try await savePages() } catch { return await endDownload(.failed(error.localizedDescription)) }
-            if let download, !download.isCopied, download.savedSinceFreeing >= Self.pagesPerFreeing { beginFreeing() }
+            // The store was awaited, so the download may have been ended in the meantime.
+            guard let download, !download.isCopied else { return }
+            restartWatchdog()
+            if download.savedSinceFreeing >= Self.pagesPerFreeing { beginFreeing() }
         }
     }
 
+    /// Stops the watchdog, because a slow disk is not the pendant going quiet. Callers
+    /// start it again if they still expect to hear from the pendant.
     private func savePages() async throws {
         guard let current = download, !current.unsaved.isEmpty else { return }
         download?.unsaved = []
+        watchdog?.cancel()
         try await store.save(current.unsaved, from: current.source, finishedBefore: current.openPage)
         download?.savedSinceFreeing += current.unsaved.count
     }

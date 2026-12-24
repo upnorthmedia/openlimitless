@@ -39,10 +39,16 @@ public actor PendantSession {
         let source: PageStore.Source
         let saved: IndexSet
         let wanted: IndexSet
+        /// Everything the pendant will send. It resends saved pages before it gets to new ones.
+        let offered: Range<Int>
         /// The page the pendant was still writing when the download began.
         let openPage: Int
         var received = IndexSet()
         var unsaved: [StoredPage] = []
+
+        var progress: PendantSnapshot.Sync {
+            .running(done: received.intersection(IndexSet(integersIn: offered)).count, total: offered.count)
+        }
 
         var remaining: Int { wanted.count - received.intersection(wanted).count }
 
@@ -180,13 +186,17 @@ public actor PendantSession {
                 wanted.subtract(saved)
             }
             guard snapshot.link == .connected else { return }
-            guard !wanted.isEmpty else {
+            guard let pages = storage.pages, !wanted.isEmpty else {
                 watchdog?.cancel()
                 snapshot.sync = .finished(SyncSummary(newPages: 0, missingPages: 0))
                 return
             }
-            download = Download(source: source, saved: saved, wanted: wanted, openPage: storage.newestPage)
-            snapshot.sync = .running(done: 0, total: wanted.count)
+            let started = Download(
+                source: source, saved: saved, wanted: wanted,
+                offered: pages.lowerBound..<pages.upperBound, openPage: pages.upperBound
+            )
+            download = started
+            snapshot.sync = started.progress
             send(.setTransferMode(.download))
             restartWatchdog()
         } catch {
@@ -202,7 +212,7 @@ public actor PendantSession {
         // Keep pages finished since the download began too: the pendant may not offer them again.
         if !current.saved.contains(page.index) { current.unsaved.append(page) }
         download = current
-        snapshot.sync = .running(done: current.wanted.count - current.remaining, total: current.wanted.count)
+        snapshot.sync = current.progress
         if current.remaining == 0 {
             await finishDownload()
         } else if current.unsaved.count >= Self.pagesPerSave {

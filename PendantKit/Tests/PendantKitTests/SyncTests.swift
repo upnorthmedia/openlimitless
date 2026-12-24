@@ -23,6 +23,7 @@ private final class Harness {
     private let task: Task<Void, Never>
     private var snapshots: AsyncStream<PendantSnapshot>.Iterator
     private var lastOutcome: PendantSnapshot.Sync?
+    private(set) var lastProgress: PendantSnapshot.Sync?
 
     init(_ pages: [SimulatedPendant.Page], faults: SimulatedPendant.Faults = .init(), timeout: Duration = .milliseconds(300)) throws {
         pendant = SimulatedPendant(pages: pages, faults: faults)
@@ -40,7 +41,8 @@ private final class Harness {
         await action()
         while let snapshot = await snapshots.next(isolation: isolation) {
             switch snapshot.sync {
-            case .idle, .running: continue
+            case .idle: continue
+            case .running: lastProgress = snapshot.sync
             case .finished, .failed:
                 guard snapshot.sync != lastOutcome else { continue }
                 lastOutcome = snapshot.sync
@@ -133,6 +135,18 @@ private final class Harness {
         let harness = try Harness(twoConversations())
         _ = await harness.outcome { await harness.session.connect() }
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
+    @Test func progressMovesWhileThePendantResendsSavedPages() async throws {
+        let harness = try Harness(twoConversations())
+        _ = await harness.outcome { await harness.session.connect() }
+        harness.pendant.setPages(twoConversations() + [SimulatedPendant.telemetryPage(24, at: start.addingTimeInterval(7200))])
+        var faults = SimulatedPendant.Faults()
+        faults.stallBeforePage = 12
+        harness.pendant.setFaults(faults)
+        await harness.session.sync()
+        #expect(await harness.outcome {} == .finished(SyncSummary(newPages: 0, missingPages: 1)))
+        #expect(harness.lastProgress == .running(done: 12, total: 24))
     }
 
     @Test func wipedPendantIsCopiedFromScratch() async throws {

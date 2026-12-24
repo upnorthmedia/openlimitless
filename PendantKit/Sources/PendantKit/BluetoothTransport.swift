@@ -1,0 +1,303 @@
+import CoreBluetooth
+import Foundation
+
+/// Bluetooth link to a real pendant.
+///
+/// All mutable state is confined to `queue`, which is also where CoreBluetooth calls back.
+public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Sendable {
+    public let events: AsyncStream<TransportEvent>
+
+    private let serviceUUID = CBUUID(string: "632DE001-604C-446B-A80F-7963E950F3FB")
+    private let commandsUUID = CBUUID(string: "632DE002-604C-446B-A80F-7963E950F3FB")
+    private let repliesUUID = CBUUID(string: "632DE003-604C-446B-A80F-7963E950F3FB")
+    private static let knownPendantKey = "knownPendantIdentifier"
+    /// Pairing starts with the first write, which fails until the person accepts the prompt.
+    private static let maximumPairingAttempts = 30
+    private static let maximumPairingDisconnects = 3
+
+    private let queue = DispatchQueue(label: "pendant.bluetooth")
+    private let continuation: AsyncStream<TransportEvent>.Continuation
+    private let restoreIdentifier: String?
+    private let defaults: UserDefaults
+
+    private var central: CBCentralManager?
+    private var peripheral: CBPeripheral?
+    private var commandCharacteristic: CBCharacteristic?
+    private var replyCharacteristic: CBCharacteristic?
+    private var isStarted = false
+    private var outbox: [Data] = []
+    private var isWriting = false
+    private var isPaired = false
+    private var pairingAttempts = 0
+    private var pairingDisconnects = 0
+
+    /// - Parameter restoreIdentifier: Lets iOS hand a live connection back after it
+    ///   relaunches the app. Requires the Bluetooth background mode.
+    public init(restoreIdentifier: String? = nil, defaults: UserDefaults = .standard) {
+        self.restoreIdentifier = restoreIdentifier
+        self.defaults = defaults
+        (events, continuation) = AsyncStream.makeStream()
+    }
+
+    /// True once this app has connected to a pendant before.
+    public static func hasKnownPendant(defaults: UserDefaults = .standard) -> Bool {
+        defaults.string(forKey: knownPendantKey) != nil
+    }
+
+    public func start() {
+        queue.async { [self] in
+            isStarted = true
+            pairingAttempts = 0
+            pairingDisconnects = 0
+            guard let central else {
+                // Creating the manager is what shows the Bluetooth permission prompt.
+                let options = restoreIdentifier.map { [CBCentralManagerOptionRestoreIdentifierKey: $0] }
+                central = CBCentralManager(delegate: self, queue: queue, options: options)
+                return
+            }
+            centralManagerDidUpdateState(central)
+        }
+    }
+
+    public func stop() {
+        queue.async { [self] in
+            isStarted = false
+            if central?.state == .poweredOn { central?.stopScan() }
+            dropPeripheral()
+        }
+    }
+
+    public func send(_ data: Data) {
+        queue.async { [self] in
+            guard commandCharacteristic != nil else { return }
+            outbox.append(data)
+            writeNext()
+        }
+    }
+
+    // MARK: - On queue
+
+    private func findPendant() {
+        guard isStarted, let central, central.state == .poweredOn else { return }
+        if let peripheral, peripheral.state == .connected {
+            didConnect(peripheral)
+            return
+        }
+        // Another app on this phone may already hold the connection.
+        if let connected = central.retrieveConnectedPeripherals(withServices: [serviceUUID]).first {
+            connect(connected)
+            return
+        }
+        continuation.yield(.searching)
+        if let identifier = defaults.string(forKey: Self.knownPendantKey).flatMap(UUID.init),
+           let known = central.retrievePeripherals(withIdentifiers: [identifier]).first {
+            // Never times out, and completes in the background when the pendant is back in range.
+            peripheral = known
+            known.delegate = self
+            central.connect(known)
+        }
+        // Also look for it afresh: a pendant that was reset can come back under a new identifier.
+        central.scanForPeripherals(withServices: [serviceUUID])
+    }
+
+    private func connect(_ found: CBPeripheral) {
+        guard let central else { return }
+        if let peripheral, peripheral.identifier != found.identifier { dropPeripheral() }
+        peripheral = found
+        found.delegate = self
+        central.stopScan()
+        continuation.yield(.connecting)
+        central.connect(found)
+    }
+
+    private func didConnect(_ connected: CBPeripheral) {
+        central?.stopScan()
+        resetLink()
+        continuation.yield(.connecting)
+        connected.discoverServices([serviceUUID])
+    }
+
+    private func dropPeripheral() {
+        if let peripheral, central?.state == .poweredOn { central?.cancelPeripheralConnection(peripheral) }
+        peripheral = nil
+        resetLink()
+    }
+
+    private func resetLink() {
+        commandCharacteristic = nil
+        replyCharacteristic = nil
+        outbox = []
+        isWriting = false
+        isPaired = false
+        pairingAttempts = 0
+    }
+
+    private func fail(_ problem: LinkProblem) {
+        isStarted = false
+        if central?.state == .poweredOn { central?.stopScan() }
+        dropPeripheral()
+        continuation.yield(.problem(problem))
+    }
+
+    /// Reconnects unless the failure is one only the person can fix.
+    private func linkEnded(_ ended: CBPeripheral, error: Error?) {
+        guard ended === peripheral else { return }
+        let wasPairing = commandCharacteristic != nil && !isPaired
+        resetLink()
+        guard isStarted else { return }
+        if (error as? CBError)?.code == .peerRemovedPairingInformation {
+            fail(.pairingForgotten)
+            return
+        }
+        if wasPairing {
+            pairingDisconnects += 1
+            if pairingDisconnects >= Self.maximumPairingDisconnects {
+                fail(.pairingRefused)
+                return
+            }
+        }
+        continuation.yield(.disconnected)
+        findPendant()
+    }
+
+    private func subscribe() {
+        guard let peripheral, let replyCharacteristic else { return }
+        peripheral.setNotifyValue(true, for: replyCharacteristic)
+    }
+
+    private func writeNext() {
+        guard !isWriting, let next = outbox.first, let peripheral, let commandCharacteristic else { return }
+        isWriting = true
+        peripheral.writeValue(next, for: commandCharacteristic, type: .withResponse)
+    }
+}
+
+extension BluetoothTransport: CBCentralManagerDelegate {
+    public func centralManager(_ central: CBCentralManager, willRestoreState state: [String: Any]) {
+        let restored = state[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]
+        peripheral = restored?.first
+        peripheral?.delegate = self
+    }
+
+    public func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard isStarted else { return }
+        switch central.state {
+        case .poweredOn: findPendant()
+        case .poweredOff: lostBluetooth(.bluetoothOff)
+        case .unauthorized: lostBluetooth(.bluetoothNotAllowed)
+        case .unsupported: lostBluetooth(.bluetoothUnsupported)
+        default: break
+        }
+    }
+
+    /// Stays started, so turning Bluetooth back on reconnects without another tap.
+    private func lostBluetooth(_ problem: LinkProblem) {
+        peripheral = nil
+        resetLink()
+        continuation.yield(.problem(problem))
+    }
+
+    public func centralManager(
+        _ central: CBCentralManager, didDiscover found: CBPeripheral,
+        advertisementData: [String: Any], rssi: NSNumber
+    ) {
+        guard isStarted else { return }
+        connect(found)
+    }
+
+    public func centralManager(_ central: CBCentralManager, didConnect connected: CBPeripheral) {
+        guard isStarted, connected === peripheral else { return }
+        didConnect(connected)
+    }
+
+    public func centralManager(_ central: CBCentralManager, didFailToConnect failed: CBPeripheral, error: Error?) {
+        linkEnded(failed, error: error)
+    }
+
+    public func centralManager(
+        _ central: CBCentralManager, didDisconnectPeripheral ended: CBPeripheral, error: Error?
+    ) {
+        linkEnded(ended, error: error)
+    }
+}
+
+extension BluetoothTransport: CBPeripheralDelegate {
+    public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard peripheral === self.peripheral else { return }
+        guard let service = peripheral.services?.first(where: { $0.uuid == serviceUUID }) else {
+            central?.cancelPeripheralConnection(peripheral)
+            return
+        }
+        peripheral.discoverCharacteristics([commandsUUID, repliesUUID], for: service)
+    }
+
+    public func peripheral(
+        _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?
+    ) {
+        guard peripheral === self.peripheral else { return }
+        guard let commands = service.characteristics?.first(where: { $0.uuid == commandsUUID }),
+              let replies = service.characteristics?.first(where: { $0.uuid == repliesUUID }) else {
+            central?.cancelPeripheralConnection(peripheral)
+            return
+        }
+        commandCharacteristic = commands
+        replyCharacteristic = replies
+        subscribe()
+    }
+
+    public func peripheral(
+        _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?
+    ) {
+        guard peripheral === self.peripheral, characteristic.uuid == repliesUUID else { return }
+        guard characteristic.isNotifying else {
+            retryWhilePairing(peripheral, error: error) { [weak self] in self?.subscribe() }
+            return
+        }
+        defaults.set(peripheral.identifier.uuidString, forKey: Self.knownPendantKey)
+        continuation.yield(.ready)
+    }
+
+    public func peripheral(
+        _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?
+    ) {
+        guard peripheral === self.peripheral, characteristic.uuid == repliesUUID,
+              let value = characteristic.value else { return }
+        continuation.yield(.received(value))
+    }
+
+    public func peripheral(
+        _ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?
+    ) {
+        guard peripheral === self.peripheral, characteristic.uuid == commandsUUID else { return }
+        isWriting = false
+        if error != nil {
+            retryWhilePairing(peripheral, error: error) { [weak self] in self?.writeNext() }
+            return
+        }
+        isPaired = true
+        pairingDisconnects = 0
+        if !outbox.isEmpty { outbox.removeFirst() }
+        writeNext()
+    }
+
+    /// iOS reports these errors while its own pairing prompt is still on screen.
+    private func retryWhilePairing(
+        _ peripheral: CBPeripheral, error: Error?, _ retry: @escaping @Sendable () -> Void
+    ) {
+        let code = (error as? CBATTError)?.code
+        guard code == .insufficientEncryption || code == .insufficientAuthentication else {
+            central?.cancelPeripheralConnection(peripheral)
+            return
+        }
+        pairingAttempts += 1
+        guard pairingAttempts < Self.maximumPairingAttempts else {
+            fail(.pairingRefused)
+            return
+        }
+        let identifier = peripheral.identifier
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let current = self?.peripheral, current.identifier == identifier, current.state == .connected else { return }
+            retry()
+        }
+    }
+}

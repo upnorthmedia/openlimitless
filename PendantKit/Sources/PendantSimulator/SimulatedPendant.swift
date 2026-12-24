@@ -5,7 +5,8 @@ import PendantKit
 /// It speaks the same bytes, so everything above the Bluetooth layer runs unchanged.
 ///
 /// Like a real pendant, it is still writing its newest page: a download starts with a
-/// partial copy of that page, then sends the finished pages in order and goes quiet.
+/// partial copy of that page, then sends the finished pages in order, oldest first, and
+/// goes quiet. Freeing storage removes pages for good, and `deletions` records each one.
 public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     public struct Page: Sendable {
         public let index: Int
@@ -17,6 +18,29 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         }
     }
 
+    /// A page the pendant no longer holds because it was asked to free it.
+    public struct Deletion: Sendable {
+        public let storageInstance: UInt64
+        public let page: Page
+        /// True if the pendant had not finished writing the page.
+        public let wasBeingWritten: Bool
+    }
+
+    public enum FreeingFault: Sendable {
+        /// Accepts the request and frees nothing.
+        case ignored
+        /// Answers with an error and frees nothing.
+        case refused
+        /// Frees one page more than it was asked to.
+        case excessive
+        /// Frees the pages, then drops the connection once.
+        case disconnects
+    }
+
+    public enum Reply: Sendable, CaseIterable {
+        case info, status, freeing
+    }
+
     public struct Faults: Sendable {
         /// Loses one notification of each of these pages.
         public var damagedPages: Set<Int> = []
@@ -24,6 +48,9 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var disconnectBeforePage: Int?
         /// Goes quiet just before this page.
         public var stallBeforePage: Int?
+        public var freeing: FreeingFault?
+        /// Replies that leave out which request they answer.
+        public var unnamedReplies: Set<Reply> = []
 
         public init() {}
     }
@@ -36,15 +63,17 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     // Everything below is confined to `queue`.
     private var pages: [Page]
     private var faults: Faults
-    private var storageInstance: UInt64 = 7
+    private var instance: UInt64
     private var isConnected = false
     private var messageIndex: UInt64 = 0
     private var transfer = 0
     private var received: [Data] = []
+    private var deleted: [Deletion] = []
 
-    public init(pages: [Page], faults: Faults = Faults(), pageInterval: TimeInterval = 0) {
+    public init(pages: [Page], faults: Faults = Faults(), pageInterval: TimeInterval = 0, storageInstance: UInt64 = 7) {
         self.pages = pages
         self.faults = faults
+        instance = storageInstance
         self.pageInterval = pageInterval
         (events, continuation) = AsyncStream.makeStream()
     }
@@ -60,11 +89,24 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         queue.sync { self.pages = pages }
     }
 
+    /// Records more pages after the ones stored. The last one becomes the page being written.
+    public func append(_ pages: [Page]) {
+        queue.sync { self.pages += pages }
+    }
+
+    public var storageInstance: UInt64 { queue.sync { instance } }
+
+    /// What is stored now, oldest first.
+    public var storedPages: [Page] { queue.sync { pages } }
+
+    /// Every page freed so far, in order.
+    public var deletions: [Deletion] { queue.sync { deleted } }
+
     /// Replaces everything stored, as a factory reset does.
     public func wipe(leaving pages: [Page]) {
         queue.sync {
             self.pages = pages
-            storageInstance += 1
+            instance += 1
         }
     }
 
@@ -90,8 +132,10 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
             guard isConnected, let packet = try? PendantPacket(data),
                   let command = try? ProtobufMessage(packet.payload) else { return }
             received.append(packet.payload)
-            if command.bytes(14) != nil { reply { $0.message(1, self.writeInfo) } }
-            if command.bytes(21) != nil { reply { $0.message(5, self.writeStatus) } }
+            let request = (try? command.message(30))?.varint(1)
+            if command.bytes(14) != nil { reply(.info, to: request) { $0.message(1, self.writeInfo) } }
+            if command.bytes(21) != nil { reply(.status, to: request) { $0.message(5, self.writeStatus) } }
+            if let freeing = try? command.message(7) { free(through: freeing.int(1) ?? 0, request: request) }
             if let mode = try? command.message(8) {
                 transfer += 1
                 if mode.varint(1) == 1 {
@@ -99,7 +143,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
                         // An unfinished page holds only its start time so far.
                         send(Page(index: newest.index, body: Data(newest.body.prefix(7))), sequence: 0)
                     }
-                    sendPage(at: 0, transfer: transfer)
+                    sendPage(after: nil, sequence: 0, transfer: transfer)
                 }
             }
         }
@@ -111,7 +155,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         info.varint(1, 0x51)
         info.bytes(2, Data("SIMULATED".utf8))
         info.bytes(3, Data("1.1.20".utf8))
-        info.varint(5, storageInstance)
+        info.varint(5, instance)
     }
 
     private func writeStatus(_ status: inout ProtobufWriter) {
@@ -130,9 +174,33 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         }
     }
 
-    private func sendPage(at position: Int, transfer: Int) {
-        guard isConnected, transfer == self.transfer, position < pages.count - 1 else { return }
-        let page = pages[position]
+    /// Frees every page up to and including `index`, whatever state it is in. A real
+    /// pendant has no way to check that the phone saved them.
+    private func free(through index: Int, request: UInt64?) {
+        guard faults.freeing != .refused else {
+            return reply(.freeing, to: request, error: "refused") { _ in }
+        }
+        if faults.freeing != .ignored {
+            let last = faults.freeing == .excessive ? index + 1 : index
+            let newest = pages.last?.index
+            deleted += pages.filter { $0.index <= last }.map {
+                Deletion(storageInstance: instance, page: $0, wasBeingWritten: $0.index == newest)
+            }
+            pages.removeAll { $0.index <= last }
+        }
+        reply(.freeing, to: request) { _ in }
+        if faults.freeing == .disconnects {
+            faults.freeing = nil
+            isConnected = false
+            continuation.yield(.disconnected)
+        }
+    }
+
+    /// Sends the oldest finished page after `previous`. Going by page number keeps the
+    /// download in step when pages are freed while it runs.
+    private func sendPage(after previous: Int?, sequence: Int, transfer: Int) {
+        guard isConnected, transfer == self.transfer,
+              let page = pages.dropLast().first(where: { $0.index > previous ?? .min }) else { return }
         if faults.stallBeforePage == page.index { return }
         if faults.disconnectBeforePage == page.index {
             faults.disconnectBeforePage = nil
@@ -140,9 +208,9 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
             continuation.yield(.disconnected)
             return
         }
-        send(page, sequence: position)
+        send(page, sequence: sequence)
         queue.asyncAfter(deadline: .now() + pageInterval) { [self] in
-            sendPage(at: position + 1, transfer: transfer)
+            sendPage(after: page.index, sequence: sequence + 1, transfer: transfer)
         }
     }
 
@@ -159,9 +227,24 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         }
     }
 
-    private func reply(losingAFragment: Bool = false, _ build: (inout ProtobufWriter) -> Void) {
+    /// - Parameter request: The request this answers. A real pendant names it in every reply.
+    private func reply(
+        _ kind: Reply? = nil, to request: UInt64? = nil, error: String? = nil, losingAFragment: Bool = false,
+        _ build: (inout ProtobufWriter) -> Void
+    ) {
         var writer = ProtobufWriter()
         build(&writer)
+        if let request, let kind, !faults.unnamedReplies.contains(kind) {
+            writer.message(6) { response in
+                response.varint(1, request)
+                if let error {
+                    response.message(2) {
+                        $0.varint(1, 1)
+                        $0.bytes(2, Data(error.utf8))
+                    }
+                }
+            }
+        }
         let fragmentSize = 480
         let count = max(1, (writer.data.count + fragmentSize - 1) / fragmentSize)
         for sequence in 0..<count where !(losingAFragment && sequence == count / 2) {

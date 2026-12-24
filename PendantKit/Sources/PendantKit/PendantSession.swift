@@ -37,9 +37,20 @@ public actor PendantSession {
 
     private struct Download {
         let source: PageStore.Source
+        let saved: IndexSet
         let wanted: IndexSet
+        /// The page the pendant was still writing when the download began.
+        let openPage: Int
         var received = IndexSet()
         var unsaved: [StoredPage] = []
+
+        var remaining: Int { wanted.count - received.intersection(wanted).count }
+
+        /// A download starts with an unfinished copy of the newest page, out of order. Saving
+        /// it could hide the finished page later, so it only counts when the stream gets there.
+        func isEarlyCopy(_ index: Int) -> Bool {
+            index >= openPage && !received.intersects(integersIn: (index - 8)..<index)
+        }
     }
 
     private static let pagesPerSave = 50
@@ -47,6 +58,7 @@ public actor PendantSession {
     private let transport: any PendantTransport
     private let store: PageStore
     private let replyTimeout: Duration
+    private let quietTimeout: Duration
     private let snapshotContinuation: AsyncStream<PendantSnapshot>.Continuation
 
     private var snapshot = PendantSnapshot() {
@@ -54,7 +66,7 @@ public actor PendantSession {
     }
     private var assembler = PacketAssembler()
     private var messageIndex: UInt64 = 0
-    private var requestID: UInt64 = 0
+    private var requestID = PendantCommand.pairingRequestID
     private var download: Download?
     /// Set while waiting for the status reply that starts a sync.
     private var syncRequested = false
@@ -62,10 +74,17 @@ public actor PendantSession {
     private var isStarted = false
     private var watchdog: Task<Void, Never>?
 
-    public init(transport: any PendantTransport, store: PageStore, replyTimeout: Duration = .seconds(30)) {
+    /// - Parameters:
+    ///   - replyTimeout: How long to wait for the pendant to start answering.
+    ///   - quietTimeout: How long a silence ends a download. The pendant does not say when it is done.
+    public init(
+        transport: any PendantTransport, store: PageStore,
+        replyTimeout: Duration = .seconds(30), quietTimeout: Duration = .seconds(10)
+    ) {
         self.transport = transport
         self.store = store
         self.replyTimeout = replyTimeout
+        self.quietTimeout = quietTimeout
         (snapshots, snapshotContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -112,7 +131,7 @@ public actor PendantSession {
             snapshot.link = .searching
         case .ready:
             assembler.reset()
-            messageIndex = 0
+            messageIndex = PendantCommand.firstMessageIndexAfterReady
             snapshot.link = .connected
             // Without the time, the pendant cannot date recordings and may refuse to record.
             send(.setCurrentTime(milliseconds: UInt64(Date.now.timeIntervalSince1970 * 1000)))
@@ -154,18 +173,19 @@ public actor PendantSession {
         hasFreshStorage = false
         let source = PageStore.Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
         do {
-            var wanted = storage.pages.map { IndexSet(integersIn: $0) } ?? IndexSet()
             let saved = try await store.savedPageIndexes(from: source)
-            // Page numbers only grow. If they went backwards the storage was wiped and
-            // reused, so a familiar number is not a familiar page.
-            if let highest = saved.last, storage.newestPage >= highest { wanted.subtract(saved) }
+            var wanted = IndexSet()
+            if let pages = storage.pages {
+                wanted.insert(integersIn: pages.lowerBound..<pages.upperBound)
+                wanted.subtract(saved)
+            }
             guard snapshot.link == .connected else { return }
             guard !wanted.isEmpty else {
                 watchdog?.cancel()
                 snapshot.sync = .finished(SyncSummary(newPages: 0, missingPages: 0))
                 return
             }
-            download = Download(source: source, wanted: wanted)
+            download = Download(source: source, saved: saved, wanted: wanted, openPage: storage.newestPage)
             snapshot.sync = .running(done: 0, total: wanted.count)
             send(.setTransferMode(.download))
             restartWatchdog()
@@ -176,19 +196,16 @@ public actor PendantSession {
     }
 
     private func receive(_ page: StoredPage) async {
-        guard download != nil else { return }
+        guard var current = download else { return }
         restartWatchdog()
-        // The pendant always starts from its oldest page, so expect some already saved.
-        guard download!.wanted.contains(page.index), !download!.received.contains(page.index) else {
-            if let last = download!.wanted.last, page.index > last { await finishDownload() }
-            return
-        }
-        download!.received.insert(page.index)
-        download!.unsaved.append(page)
-        snapshot.sync = .running(done: download!.received.count, total: download!.wanted.count)
-        if download!.received.count == download!.wanted.count || page.index == download!.wanted.last {
+        guard !current.isEarlyCopy(page.index), current.received.insert(page.index).inserted else { return }
+        // Keep pages finished since the download began too: the pendant may not offer them again.
+        if !current.saved.contains(page.index) { current.unsaved.append(page) }
+        download = current
+        snapshot.sync = .running(done: current.wanted.count - current.remaining, total: current.wanted.count)
+        if current.remaining == 0 {
             await finishDownload()
-        } else if download!.unsaved.count >= Self.pagesPerSave {
+        } else if current.unsaved.count >= Self.pagesPerSave {
             do { try await savePages() } catch { await endDownload(.failed(error.localizedDescription)) }
         }
     }
@@ -202,8 +219,8 @@ public actor PendantSession {
     private func finishDownload() async {
         guard let download else { return }
         await endDownload(.finished(SyncSummary(
-            newPages: download.received.count,
-            missingPages: download.wanted.count - download.received.count
+            newPages: download.received.subtracting(download.saved).count,
+            missingPages: download.remaining
         )))
     }
 
@@ -231,10 +248,18 @@ public actor PendantSession {
 
     private func restartWatchdog() {
         watchdog?.cancel()
-        watchdog = Task { [replyTimeout] in
-            try? await Task.sleep(for: replyTimeout)
+        watchdog = Task { [timeout = download == nil ? replyTimeout : quietTimeout] in
+            try? await Task.sleep(for: timeout)
             guard !Task.isCancelled else { return }
-            await self.endDownload(.failed("The pendant stopped responding. Everything received so far is saved."))
+            await self.handleSilence()
+        }
+    }
+
+    private func handleSilence() async {
+        if let download, !download.received.isEmpty {
+            await finishDownload()
+        } else {
+            await endDownload(.failed("The pendant stopped responding. Try syncing again."))
         }
     }
 

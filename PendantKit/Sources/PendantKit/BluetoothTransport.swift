@@ -12,8 +12,11 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     private let repliesUUID = CBUUID(string: "632DE003-604C-446B-A80F-7963E950F3FB")
     private static let knownPendantKey = "knownPendantIdentifier"
     /// Pairing starts with the first write, which fails until the person accepts the prompt.
-    private static let maximumPairingAttempts = 30
-    private static let maximumPairingDisconnects = 3
+    /// Few enough that cancelling the prompt does not keep bringing it back.
+    private static let maximumPairingAttempts = 4
+    private static let pairingRetryDelay: TimeInterval = 3
+    /// A link shorter than this counts as a fault, and faults slow down reconnecting.
+    private static let healthyLinkDuration: TimeInterval = 10
 
     private let queue = DispatchQueue(label: "pendant.bluetooth")
     private let continuation: AsyncStream<TransportEvent>.Continuation
@@ -29,7 +32,8 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     private var isWriting = false
     private var isPaired = false
     private var pairingAttempts = 0
-    private var pairingDisconnects = 0
+    private var connectedAt: Date?
+    private var consecutiveFaults = 0
 
     /// - Parameter restoreIdentifier: Lets iOS hand a live connection back after it
     ///   relaunches the app. Requires the Bluetooth background mode.
@@ -48,7 +52,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
         queue.async { [self] in
             isStarted = true
             pairingAttempts = 0
-            pairingDisconnects = 0
+            consecutiveFaults = 0
             guard let central else {
                 // Creating the manager is what shows the Bluetooth permission prompt.
                 let options = restoreIdentifier.map { [CBCentralManagerOptionRestoreIdentifierKey: $0] }
@@ -69,7 +73,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
 
     public func send(_ data: Data) {
         queue.async { [self] in
-            guard commandCharacteristic != nil else { return }
+            guard isPaired else { return }
             outbox.append(data)
             writeNext()
         }
@@ -113,6 +117,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     private func didConnect(_ connected: CBPeripheral) {
         central?.stopScan()
         resetLink()
+        connectedAt = .now
         continuation.yield(.connecting)
         connected.discoverServices([serviceUUID])
     }
@@ -129,7 +134,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
         outbox = []
         isWriting = false
         isPaired = false
-        pairingAttempts = 0
+        connectedAt = nil
     }
 
     private func fail(_ problem: LinkProblem) {
@@ -142,22 +147,40 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     /// Reconnects unless the failure is one only the person can fix.
     private func linkEnded(_ ended: CBPeripheral, error: Error?) {
         guard ended === peripheral else { return }
-        let wasPairing = commandCharacteristic != nil && !isPaired
+        let wasHealthy = isPaired && (connectedAt.map { -$0.timeIntervalSinceNow } ?? 0) >= Self.healthyLinkDuration
         resetLink()
         guard isStarted else { return }
-        if (error as? CBError)?.code == .peerRemovedPairingInformation {
+        if Self.isPairingForgotten(error) {
             fail(.pairingForgotten)
             return
         }
-        if wasPairing {
-            pairingDisconnects += 1
-            if pairingDisconnects >= Self.maximumPairingDisconnects {
-                fail(.pairingRefused)
-                return
-            }
+        if pairingAttempts >= Self.maximumPairingAttempts {
+            fail(.pairingRefused)
+            return
         }
         continuation.yield(.disconnected)
-        findPendant()
+        if wasHealthy {
+            // Queue the reconnect now: iOS may suspend the app before a delay could end.
+            consecutiveFaults = 0
+            findPendant()
+        } else {
+            consecutiveFaults += 1
+            let delay = min(60, pow(2, Double(consecutiveFaults - 1)))
+            queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, connectedAt == nil else { return }
+                findPendant()
+            }
+        }
+    }
+
+    /// iOS can report this directly or wrapped inside another error.
+    private static func isPairingForgotten(_ error: Error?) -> Bool {
+        var next = error as NSError?
+        while let current = next {
+            if current.domain == CBErrorDomain, current.code == CBError.peerRemovedPairingInformation.rawValue { return true }
+            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 
     private func subscribe() {
@@ -186,6 +209,11 @@ extension BluetoothTransport: CBCentralManagerDelegate {
         case .poweredOff: lostBluetooth(.bluetoothOff)
         case .unauthorized: lostBluetooth(.bluetoothNotAllowed)
         case .unsupported: lostBluetooth(.bluetoothUnsupported)
+        case .resetting:
+            // The system Bluetooth service restarted; every peripheral object is now invalid.
+            peripheral = nil
+            resetLink()
+            continuation.yield(.disconnected)
         default: break
         }
     }
@@ -253,8 +281,10 @@ extension BluetoothTransport: CBPeripheralDelegate {
             retryWhilePairing(peripheral, error: error) { [weak self] in self?.subscribe() }
             return
         }
-        defaults.set(peripheral.identifier.uuidString, forKey: Self.knownPendantKey)
-        continuation.yield(.ready)
+        // The first write makes iOS pair. Commands wait until it succeeds.
+        guard !isPaired, outbox.isEmpty else { return }
+        outbox = [PendantCommand.pairingProbe]
+        writeNext()
     }
 
     public func peripheral(
@@ -274,9 +304,13 @@ extension BluetoothTransport: CBPeripheralDelegate {
             retryWhilePairing(peripheral, error: error) { [weak self] in self?.writeNext() }
             return
         }
-        isPaired = true
-        pairingDisconnects = 0
         if !outbox.isEmpty { outbox.removeFirst() }
+        if !isPaired {
+            isPaired = true
+            pairingAttempts = 0
+            defaults.set(peripheral.identifier.uuidString, forKey: Self.knownPendantKey)
+            continuation.yield(.ready)
+        }
         writeNext()
     }
 
@@ -284,6 +318,10 @@ extension BluetoothTransport: CBPeripheralDelegate {
     private func retryWhilePairing(
         _ peripheral: CBPeripheral, error: Error?, _ retry: @escaping @Sendable () -> Void
     ) {
+        if Self.isPairingForgotten(error) {
+            fail(.pairingForgotten)
+            return
+        }
         let code = (error as? CBATTError)?.code
         guard code == .insufficientEncryption || code == .insufficientAuthentication else {
             central?.cancelPeripheralConnection(peripheral)
@@ -295,7 +333,7 @@ extension BluetoothTransport: CBPeripheralDelegate {
             return
         }
         let identifier = peripheral.identifier
-        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+        queue.asyncAfter(deadline: .now() + Self.pairingRetryDelay) { [weak self] in
             guard let current = self?.peripheral, current.identifier == identifier, current.state == .connected else { return }
             retry()
         }

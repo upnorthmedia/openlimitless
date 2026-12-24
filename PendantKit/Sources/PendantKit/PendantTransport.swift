@@ -13,7 +13,7 @@ public enum LinkProblem: Equatable, Sendable {
 public enum TransportEvent: Equatable, Sendable {
     case searching
     case connecting
-    /// Connected and listening for replies. Commands can be sent.
+    /// Connected and paired. Commands can be sent.
     case ready
     case received(Data)
     case disconnected

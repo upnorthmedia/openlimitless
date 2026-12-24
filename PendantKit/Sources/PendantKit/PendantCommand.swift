@@ -17,6 +17,12 @@ public enum PendantCommand: Equatable, Sendable {
     case getDeviceInfo
     case getDeviceStatus
 
+    /// The Bluetooth layer sends this first. iOS pairs when it is written, so a reply
+    /// proves the pendant accepts this phone.
+    static let pairingRequestID: UInt64 = 1
+    static let firstMessageIndexAfterReady: UInt64 = 1
+    static let pairingProbe = PendantCommand.getDeviceStatus.encoded(messageIndex: 0, requestID: pairingRequestID)
+
     /// One complete Bluetooth write. The caller owns both counters.
     public func encoded(messageIndex: UInt64, requestID: UInt64) -> Data {
         var payload = ProtobufWriter()

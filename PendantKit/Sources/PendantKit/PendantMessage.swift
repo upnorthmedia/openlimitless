@@ -24,8 +24,10 @@ public struct PendantStatus: Equatable, Sendable {
         public let totalPages: Int
 
         /// Pages waiting on the pendant, or nil when it holds none.
+        /// The newest one is still being written.
         public var pages: ClosedRange<Int>? {
-            newestPage >= oldestPage ? oldestPage...newestPage : nil
+            guard freePages < totalPages, newestPage >= oldestPage else { return nil }
+            return oldestPage...newestPage
         }
 
         public var usedFraction: Double {
@@ -65,11 +67,11 @@ public enum PendantMessage: Equatable, Sendable {
                 storageInstance: info.varint(5) ?? 0
             ))
         } else if let page = try message.message(2) {
-            guard let index = page.int(5) else { self = .other; return }
+            // Zero is never sent, so a missing number is page 0.
             self = .page(StoredPage(
                 session: page.int(2) ?? 0,
                 run: page.int(3) ?? 0,
-                index: index,
+                index: page.int(5) ?? 0,
                 body: page.bytes(6) ?? Data()
             ))
         } else if let status = try message.message(5) {

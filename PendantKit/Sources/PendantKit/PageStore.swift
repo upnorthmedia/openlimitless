@@ -39,8 +39,8 @@ public actor PageStore {
             sqlite3_close(handle)
             throw StorageError(message: String(cString: sqlite3_errstr(result)))
         }
-        // The primary key includes a content hash: if a page number ever comes back with
-        // different contents, both copies are kept.
+        // The primary key includes a content hash because the pendant can send an unfinished
+        // copy of a page before the finished one. Both are kept; readers use the fullest.
         let schema = """
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = FULL;
@@ -113,9 +113,11 @@ public actor PageStore {
     /// All recordings, newest first.
     public func recordings() throws -> [Recording] {
         let statement = try prepare("""
-            SELECT device_id, storage_instance, page_index, started_at_ms, packet_count, encrypted_count
+            SELECT device_id, storage_instance, page_index, started_at_ms, packet_count, encrypted_count,
+                max(packet_count + encrypted_count)
             FROM page WHERE packet_count > 0 OR encrypted_count > 0
-            ORDER BY device_id, storage_instance, page_index, rowid
+            GROUP BY device_id, storage_instance, page_index
+            ORDER BY device_id, storage_instance, page_index
             """)
         defer { sqlite3_finalize(statement) }
         var builder = RecordingBuilder()
@@ -136,9 +138,9 @@ public actor PageStore {
 
     public func opusPackets(in recording: Recording) throws -> [Data] {
         let statement = try prepare("""
-            SELECT body FROM page
+            SELECT body, max(packet_count + encrypted_count) FROM page
             WHERE device_id = ? AND storage_instance = ? AND page_index BETWEEN ? AND ? AND packet_count > 0
-            ORDER BY page_index, rowid
+            GROUP BY page_index ORDER BY page_index
             """)
         defer { sqlite3_finalize(statement) }
         bind(recording.source, to: statement)

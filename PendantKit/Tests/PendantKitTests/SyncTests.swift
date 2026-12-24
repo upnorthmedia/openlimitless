@@ -7,11 +7,13 @@ import Testing
 private let start = Date(timeIntervalSince1970: 1_798_000_000)
 private let source = PageStore.Source(deviceID: 0x51, storageInstance: 7)
 
-/// 9 audio pages, 5 idle pages, then 9 more audio pages an hour later.
+/// 9 audio pages, 5 idle pages, 9 more audio pages an hour later, and page 23, which the
+/// pendant is still writing.
 private func twoConversations() -> [SimulatedPendant.Page] {
     SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 0, startingAt: start)
         + (9..<14).map { SimulatedPendant.telemetryPage($0, at: start.addingTimeInterval(Double($0) * 60)) }
         + SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 14, startingAt: start.addingTimeInterval(3600))
+        + [SimulatedPendant.telemetryPage(23, at: start.addingTimeInterval(4000))]
 }
 
 private final class Harness {
@@ -22,10 +24,10 @@ private final class Harness {
     private var snapshots: AsyncStream<PendantSnapshot>.Iterator
     private var lastOutcome: PendantSnapshot.Sync?
 
-    init(_ pages: [SimulatedPendant.Page], faults: SimulatedPendant.Faults = .init(), timeout: Duration = .seconds(5)) throws {
+    init(_ pages: [SimulatedPendant.Page], faults: SimulatedPendant.Faults = .init(), timeout: Duration = .milliseconds(300)) throws {
         pendant = SimulatedPendant(pages: pages, faults: faults)
         store = try PageStore(url: nil)
-        let session = PendantSession(transport: pendant, store: store, replyTimeout: timeout)
+        let session = PendantSession(transport: pendant, store: store, replyTimeout: timeout, quietTimeout: timeout)
         self.session = session
         snapshots = session.snapshots.makeAsyncIterator()
         task = Task { await session.run() }
@@ -56,6 +58,7 @@ private final class Harness {
         #expect(result == .finished(SyncSummary(newPages: 23, missingPages: 0)))
 
         let recordings = try await harness.store.recordings()
+        try #require(recordings.count == 2)
         #expect(recordings.map(\.pages) == [14...22, 0...8])
         #expect(recordings.map(\.startedAt) == [start.addingTimeInterval(3600), start])
         #expect(abs(recordings[0].duration - 11.74) < 0.001)
@@ -77,7 +80,7 @@ private final class Harness {
     @Test func secondSyncFetchesOnlyNewPages() async throws {
         let harness = try Harness(twoConversations())
         _ = await harness.outcome { await harness.session.connect() }
-        harness.pendant.setPages(twoConversations() + [SimulatedPendant.telemetryPage(23, at: start.addingTimeInterval(7200))])
+        harness.pendant.setPages(twoConversations() + [SimulatedPendant.telemetryPage(24, at: start.addingTimeInterval(7200))])
         await harness.session.sync()
         #expect(await harness.outcome {} == .finished(SyncSummary(newPages: 1, missingPages: 0)))
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...23))
@@ -108,24 +111,39 @@ private final class Harness {
         #expect(await harness.outcome { await harness.session.connect() } == .finished(SyncSummary(newPages: 13, missingPages: 0)))
     }
 
-    @Test func givesUpWhenThePendantGoesQuiet() async throws {
+    @Test func reportsWhatIsMissingWhenPagesStopArriving() async throws {
         var faults = SimulatedPendant.Faults()
         faults.stallBeforePage = 5
-        let harness = try Harness(twoConversations(), faults: faults, timeout: .milliseconds(200))
+        let harness = try Harness(twoConversations(), faults: faults)
+        #expect(await harness.outcome { await harness.session.connect() } == .finished(SyncSummary(newPages: 5, missingPages: 18)))
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...4))
+    }
+
+    @Test func failsWhenNoPagesArriveAtAll() async throws {
+        var faults = SimulatedPendant.Faults()
+        faults.stallBeforePage = 0
+        let harness = try Harness(twoConversations(), faults: faults)
         guard case .failed = await harness.outcome({ await harness.session.connect() }) else {
             Issue.record("expected a failed sync")
             return
         }
-        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...4))
     }
 
-    @Test func wipedStorageIsNotMistakenForSavedPages() async throws {
+    @Test func unfinishedPageIsFetchedOnceItIsFinished() async throws {
         let harness = try Harness(twoConversations())
         _ = await harness.outcome { await harness.session.connect() }
-        let fresh = SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 0, startingAt: start.addingTimeInterval(86_400))
-        harness.pendant.setPages(fresh)
-        await harness.session.sync()
-        #expect(await harness.outcome {} == .finished(SyncSummary(newPages: 9, missingPages: 0)))
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
+    @Test func wipedPendantIsCopiedFromScratch() async throws {
+        let harness = try Harness(twoConversations())
+        _ = await harness.outcome { await harness.session.connect() }
+        await harness.session.disconnect()
+        harness.pendant.wipe(leaving: SimulatedPendant.audioPages(
+            SimulatedPendant.speech, firstIndex: 0, startingAt: start.addingTimeInterval(86_400)
+        ))
+        #expect(await harness.outcome { await harness.session.connect() } == .finished(SyncSummary(newPages: 8, missingPages: 0)))
+        #expect(try await harness.store.recordings().count == 3)
     }
 
     @Test func emptyPendantFinishesImmediately() async throws {
@@ -137,6 +155,16 @@ private final class Harness {
 struct StorageTests {
     private func stored(_ page: SimulatedPendant.Page) -> StoredPage {
         StoredPage(session: 1, run: 1, index: page.index, body: page.body)
+    }
+
+    @Test func playsOnlyTheFullestCopyOfAPage() async throws {
+        let store = try PageStore(url: nil)
+        let full = SimulatedPendant.audioPages(Array(SimulatedPendant.speech.prefix(72)), firstIndex: 4, startingAt: start)
+        let partial = SimulatedPendant.audioPages(Array(SimulatedPendant.speech.prefix(20)), firstIndex: 4, startingAt: start)
+        try await store.save((partial + full).map(stored), from: source)
+        let recording = try #require(try await store.recordings().first)
+        #expect(abs(recording.duration - 1.44) < 0.001)
+        #expect(try await store.opusPackets(in: recording).count == 72)
     }
 
     @Test func survivesReopening() async throws {

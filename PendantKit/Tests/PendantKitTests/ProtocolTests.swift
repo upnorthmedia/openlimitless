@@ -93,8 +93,9 @@ struct RealPendantDataTests {
         #expect(page.body.isEmpty)
     }
 
-    @Test(arguments: [("status-recording.notification", true, -11), ("status-idle.notification", false, 0)])
-    func readsStatus(name: String, isListening: Bool, milliamps: Int) throws {
+    // In the idle capture all storage is free: the only page is the one still being written.
+    @Test(arguments: [("status-recording.notification", true, -11, 65422...65432), ("status-idle.notification", false, 0, nil)])
+    func readsStatus(name: String, isListening: Bool, milliamps: Int, pages: ClosedRange<Int>?) throws {
         guard case .status(let status) = try PendantMessage(PendantPacket(fixture(name)).payload) else {
             Issue.record("not a status")
             return
@@ -102,7 +103,20 @@ struct RealPendantDataTests {
         #expect(status.isListening == isListening)
         #expect(status.battery == PendantBattery(percent: 14, milliamps: milliamps))
         #expect(status.storage?.totalPages == 95_232)
-        #expect(status.storage?.pages != nil)
+        #expect(status.storage?.pages == pages)
+    }
+}
+
+struct StorageReportTests {
+    @Test(arguments: [(0, 0xffff_ffff, 95_232), (0, -1, 95_232), (0, 0, 95_232)])
+    func emptyStorageHasNoPages(oldest: Int, newest: Int, free: Int) {
+        #expect(PendantStatus.Storage(oldestPage: oldest, newestPage: newest, freePages: free, totalPages: 95_232).pages == nil)
+    }
+
+    @Test func pageZeroArrivesWithoutANumber() throws {
+        var writer = ProtobufWriter()
+        writer.message(2) { $0.bytes(6, Data([1])) }
+        #expect(try PendantMessage(writer.data) == .page(StoredPage(session: 0, run: 0, index: 0, body: Data([1]))))
     }
 }
 

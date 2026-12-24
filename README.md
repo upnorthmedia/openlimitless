@@ -6,7 +6,7 @@ An iPhone app that keeps a Limitless Pendant working without Limitless. It copie
 
 The app cannot delete recordings, reset the pendant, change its firmware or turn on audio encryption. Those commands are not in the code (see `PendantCommand`), and a test checks what is sent.
 
-The cost is that the pendant's storage never empties. It holds about 35 hours of audio and stops recording when full, and every sync starts again from its oldest page.
+The cost is that the pendant's storage never empties. It holds about 35 hours of audio and stops recording when full, and the pendant may resend old pages on every sync.
 
 ## Layout
 
@@ -32,4 +32,4 @@ xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platfor
 
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
 
-The pendant pairs with one device at a time. If it is still paired to another one, the app says it didn't pair.
+The pendant pairs with one device at a time. If it is still paired to another one, the app says it didn't pair. Unplug it from USB before connecting: it may not be discoverable while charging.

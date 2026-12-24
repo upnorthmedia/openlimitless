@@ -59,6 +59,7 @@ extension SimulatedPendant {
         add(9, 26)
         add(3, 5)
         add(15, 1)
+        pages.append(telemetryPage(100 + pages.count, at: now))
         return SimulatedPendant(pages: pages, pageInterval: 0.03)
     }
 

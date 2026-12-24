@@ -7,6 +7,19 @@ public struct StorageError: Error, LocalizedError {
     public var errorDescription: String? { "Could not save recordings: \(message)" }
 }
 
+/// Proof that a run of pages is saved on this phone, so a pendant may free its own copies.
+/// Only `PageStore` can make one, after checking the pages on disk.
+public struct VerifiedPages: Equatable, Sendable {
+    public let source: PageStore.Source
+    /// Starts at the oldest page on the pendant and has no gaps.
+    public let pages: ClosedRange<Int>
+
+    fileprivate init(source: PageStore.Source, pages: ClosedRange<Int>) {
+        self.source = source
+        self.pages = pages
+    }
+}
+
 /// Keeps every page exactly as the pendant sent it. Recordings are derived from these
 /// pages, so improving the decoder later never needs the pendant again.
 public actor PageStore {
@@ -21,12 +34,31 @@ public actor PageStore {
         }
     }
 
+    /// How sure the store is that a saved copy is what the pendant holds for a page.
+    private enum Evidence {
+        /// The copy arrived while the pendant could still have been writing the page, or
+        /// was saved before copies were told apart. It may be incomplete.
+        static let none = 0
+        /// A finished page that is empty or cannot be decoded. That is what a failed read
+        /// or a damaged transfer looks like, so it counts once it has arrived twice.
+        static let unreadable = 1
+        /// A finished page that decodes.
+        static let readable = 2
+        static let enough = 2
+    }
+
+    /// The newest finished pages stay on the pendant until newer ones exist, so the pages
+    /// nearest to where it is writing are sent again later before they are freed.
+    static let pagesKeptOnPendant = 8
+
     // Used only from this actor, and closed once nothing else can reach it.
     private nonisolated(unsafe) let database: OpaquePointer
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    private let url: URL?
 
-    /// Pass nil for a temporary in-memory store.
+    /// Pass nil for a temporary in-memory store. It can never vouch for a page.
     public init(url: URL?) throws {
+        self.url = url
         if let url {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
@@ -41,9 +73,12 @@ public actor PageStore {
         }
         // The primary key includes a content hash because the pendant can send an unfinished
         // copy of a page before the finished one. Both are kept; readers use the fullest.
+        // fullfsync keeps commits and checkpoints in order on disk. See `flushToDisk` for
+        // why it is not enough before a pendant frees anything.
         let schema = """
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = FULL;
+            PRAGMA fullfsync = ON;
             CREATE TABLE IF NOT EXISTS page (
                 device_id INTEGER NOT NULL,
                 storage_instance INTEGER NOT NULL,
@@ -55,13 +90,25 @@ public actor PageStore {
                 packet_count INTEGER NOT NULL,
                 encrypted_count INTEGER NOT NULL,
                 body BLOB NOT NULL,
+                evidence INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (device_id, storage_instance, page_index, sha256)
             );
             CREATE INDEX IF NOT EXISTS page_audio ON page (device_id, storage_instance, page_index)
                 WHERE packet_count > 0 OR encrypted_count > 0;
-            PRAGMA user_version = 1;
             """
-        guard sqlite3_exec(handle, schema, nil, nil, nil) == SQLITE_OK else {
+        // Version 1 had no evidence column. Its pages count as unproven until they arrive again.
+        let upgrade = """
+            BEGIN IMMEDIATE;
+            ALTER TABLE page ADD COLUMN evidence INTEGER NOT NULL DEFAULT 0;
+            PRAGMA user_version = 2;
+            COMMIT;
+            """
+        var version: OpaquePointer?
+        let isVersion1 = sqlite3_prepare_v2(handle, "PRAGMA user_version", -1, &version, nil) == SQLITE_OK
+            && sqlite3_step(version) == SQLITE_ROW && sqlite3_column_int(version, 0) == 1
+        sqlite3_finalize(version)
+        guard sqlite3_exec(handle, schema, nil, nil, nil) == SQLITE_OK,
+              sqlite3_exec(handle, isVersion1 ? upgrade : "PRAGMA user_version = 2", nil, nil, nil) == SQLITE_OK else {
             let message = String(cString: sqlite3_errmsg(handle))
             sqlite3_close(handle)
             throw StorageError(message: message)
@@ -73,11 +120,19 @@ public actor PageStore {
         sqlite3_close(database)
     }
 
-    /// Saves all of the pages or none of them. Saving a page twice has no effect.
-    public func save(_ pages: [StoredPage], from source: Source) throws {
+    /// Saves all of the pages or none of them.
+    ///
+    /// - Parameter openPage: The page the pendant was writing when it was asked for these.
+    ///   Only earlier pages were certainly finished, so only they can later be freed.
+    public func save(_ pages: [StoredPage], from source: Source, finishedBefore openPage: Int = .min) throws {
         try execute("BEGIN IMMEDIATE")
         do {
-            let statement = try prepare("INSERT OR IGNORE INTO page VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            // Writing the body again repairs a saved copy that no longer matches its hash.
+            let statement = try prepare("""
+                INSERT INTO page VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (device_id, storage_instance, page_index, sha256)
+                DO UPDATE SET body = excluded.body, evidence = evidence + excluded.evidence
+                """)
             defer { sqlite3_finalize(statement) }
             for page in pages {
                 // An undecodable page is still kept, so a later version can try again.
@@ -92,6 +147,9 @@ public actor PageStore {
                 sqlite3_bind_int64(statement, 8, Int64(decoded?.opusPackets.count ?? 0))
                 sqlite3_bind_int64(statement, 9, Int64(decoded?.encryptedChunks ?? 0))
                 bind(page.body, at: 10, to: statement)
+                let evidence = page.index >= openPage ? Evidence.none
+                    : decoded == nil || page.body.isEmpty ? Evidence.unreadable : Evidence.readable
+                sqlite3_bind_int64(statement, 11, Int64(evidence))
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
             }
             try execute("COMMIT")
@@ -102,12 +160,52 @@ public actor PageStore {
     }
 
     public func savedPageIndexes(from source: Source) throws -> IndexSet {
-        let statement = try prepare("SELECT DISTINCT page_index FROM page WHERE device_id = ? AND storage_instance = ?")
+        try pageIndexes(from: source, withEvidence: Evidence.none)
+    }
+
+    /// Pages the pendant does not need to send again before it can free them.
+    public func provenPageIndexes(from source: Source) throws -> IndexSet {
+        try pageIndexes(from: source, withEvidence: Evidence.enough)
+    }
+
+    private func pageIndexes(from source: Source, withEvidence evidence: Int) throws -> IndexSet {
+        let statement = try prepare("""
+            SELECT DISTINCT page_index FROM page WHERE device_id = ? AND storage_instance = ? AND evidence >= ?
+            """)
         defer { sqlite3_finalize(statement) }
         bind(source, to: statement)
+        sqlite3_bind_int64(statement, 3, Int64(evidence))
         var indexes = IndexSet()
         while try step(statement) { indexes.insert(Int(sqlite3_column_int64(statement, 0))) }
         return indexes
+    }
+
+    /// The pages a pendant may free, given what it just reported, or nil if there are none.
+    ///
+    /// The run starts at the pendant's oldest page and stops before the first page that
+    /// lacks a proven copy whose bytes, read back from disk, still match their hash. It
+    /// never reaches the page being written or the few before it.
+    public func pagesSafeToFree(on info: PendantInfo, holding storage: PendantStatus.Storage) throws -> VerifiedPages? {
+        guard let held = storage.pages, held.lowerBound < held.upperBound - Self.pagesKeptOnPendant,
+              try flushToDisk() else { return nil }
+        let source = Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
+        let statement = try prepare("""
+            SELECT page_index, sha256, body FROM page
+            WHERE device_id = ? AND storage_instance = ? AND page_index >= ? AND page_index < ? AND evidence >= ?
+            ORDER BY page_index
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(source, to: statement)
+        sqlite3_bind_int64(statement, 3, Int64(held.lowerBound))
+        sqlite3_bind_int64(statement, 4, Int64(held.upperBound - Self.pagesKeptOnPendant))
+        sqlite3_bind_int64(statement, 5, Int64(Evidence.enough))
+        var next = held.lowerBound
+        while try step(statement) {
+            let index = Int(sqlite3_column_int64(statement, 0))
+            guard index <= next else { break }
+            if index == next, data(statement, 1) == Data(SHA256.hash(data: data(statement, 2))) { next += 1 }
+        }
+        return next > held.lowerBound ? VerifiedPages(source: source, pages: held.lowerBound...next - 1) : nil
     }
 
     /// All recordings, newest first.
@@ -155,6 +253,28 @@ public actor PageStore {
         return packets
     }
 
+    /// Makes every commit so far survive a power cut. False for an in-memory store.
+    ///
+    /// SQLite syncs each commit, but Apple's build stops at F_BARRIERFSYNC even with
+    /// `fullfsync` on: writes reach the drive in order and may then sit in its cache.
+    /// F_FULLFSYNC makes the drive write its whole cache out. Commits live in the
+    /// write-ahead log until SQLite has synced them into the main file, so flushing the log
+    /// and then the folder covers both. The main file is left alone because closing a
+    /// second descriptor for it would drop SQLite's locks.
+    private func flushToDisk() throws -> Bool {
+        guard let url else { return false }
+        let log = url.path + "-wal"
+        for path in [log, url.deletingLastPathComponent().path] {
+            let descriptor = open(path, O_RDONLY)
+            // The log is missing when nothing was written since it was last folded in.
+            if descriptor < 0, errno == ENOENT, path == log { continue }
+            guard descriptor >= 0 else { throw StorageError(message: String(cString: strerror(errno))) }
+            defer { close(descriptor) }
+            guard fcntl(descriptor, F_FULLFSYNC) == 0 else { throw StorageError(message: String(cString: strerror(errno))) }
+        }
+        return true
+    }
+
     // MARK: - SQLite
 
     private func execute(_ sql: String) throws {
@@ -175,6 +295,11 @@ public actor PageStore {
         case SQLITE_DONE: false
         default: throw lastError()
         }
+    }
+
+    private func data(_ statement: OpaquePointer, _ column: Int32) -> Data {
+        guard let bytes = sqlite3_column_blob(statement, column) else { return Data() }
+        return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column)))
     }
 
     private func bind(_ source: Source, to statement: OpaquePointer) {

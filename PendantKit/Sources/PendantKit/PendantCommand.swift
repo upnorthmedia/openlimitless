@@ -2,8 +2,10 @@ import Foundation
 
 /// Everything this app can ask a pendant to do.
 ///
-/// Commands that delete recordings, reset the pendant, change its firmware or turn on
-/// audio encryption are deliberately absent, so no bug can send one.
+/// The only command that removes recordings is `freeStorage`, and it cannot be built
+/// without the store's proof that those recordings are saved. Commands that erase all
+/// storage, reset the pendant, change its firmware or turn on audio encryption are
+/// deliberately absent, so no bug can send one.
 public enum PendantCommand: Equatable, Sendable {
     public enum TransferMode: Equatable, Sendable {
         /// Record to the pendant's own storage. The normal state.
@@ -16,6 +18,9 @@ public enum PendantCommand: Equatable, Sendable {
     case setTransferMode(TransferMode)
     case getDeviceInfo
     case getDeviceStatus
+    /// Removes the proven pages from the pendant for good. The pendant frees every page
+    /// up to the last one, which is why the proof has to start at its oldest page.
+    case freeStorage(VerifiedPages)
 
     /// The Bluetooth layer sends this first. iOS pairs when it is written, so a reply
     /// proves the pendant accepts this phone.
@@ -38,6 +43,8 @@ public enum PendantCommand: Equatable, Sendable {
             payload.message(14) { _ in }
         case .getDeviceStatus:
             payload.message(21) { _ in }
+        case .freeStorage(let proof):
+            payload.message(7) { $0.varint(1, UInt64(proof.pages.upperBound)) }
         }
         payload.message(30) {
             $0.varint(1, requestID)

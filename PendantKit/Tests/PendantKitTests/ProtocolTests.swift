@@ -1,4 +1,5 @@
 import Foundation
+import PendantSimulator
 import Testing
 @testable import PendantKit
 
@@ -37,6 +38,45 @@ struct CommandTests {
     @Test func statusRequestMatchesWorkingClient() {
         let bytes = PendantCommand.getDeviceStatus.encoded(messageIndex: 0, requestID: 1)
         #expect(bytes.suffix(10) == hex("aa0100 f20104 08011000"))
+    }
+
+    // Field 7 holding the last page to free in its field 1, which is the layout the clients
+    // that free storage on real pendants send. These bytes were worked out from it by hand.
+    @Test func freeingNamesTheLastVerifiedPage() async throws {
+        let folder = Folder()
+        let store = try PageStore(url: folder.database)
+        try await store.save((0..<310).map { stored(SimulatedPendant.telemetryPage($0, at: start)) }, from: source, finishedBefore: 310)
+        let info = PendantInfo(deviceID: 0x51, serialNumber: nil, firmwareVersion: nil, storageInstance: 7)
+        let storage = PendantStatus.Storage(oldestPage: 0, newestPage: 309, freePages: 94_922, totalPages: 95_232)
+        let proof = try #require(try await store.pagesSafeToFree(on: info, holding: storage))
+        #expect(PendantCommand.freeStorage(proof).encoded(messageIndex: 0, requestID: 1)
+            == hex("080010001801 220c 3a0308ac02 f20104 08011000"))
+    }
+}
+
+struct ResponseTests {
+    @Test(arguments: ["status-recording.notification", "status-idle.notification"])
+    func realReplyNamesTheRequestItAnswers(name: String) throws {
+        let response = try PendantResponse(PendantPacket(fixture(name)).payload)
+        #expect(response?.requestID == 2)
+        #expect(response?.isRefusal == false)
+    }
+
+    @Test func readsARefusal() throws {
+        var writer = ProtobufWriter()
+        writer.message(6) {
+            $0.varint(1, 9)
+            $0.message(2) { $0.varint(1, 3) }
+        }
+        let response = try PendantResponse(writer.data)
+        #expect(response?.requestID == 9)
+        #expect(response?.isRefusal == true)
+    }
+
+    @Test func messageThePendantSentUnpromptedAnswersNothing() throws {
+        var writer = ProtobufWriter()
+        writer.bytes(2, try fixture("3935.storagebuffer"))
+        #expect(try PendantResponse(writer.data) == nil)
     }
 }
 

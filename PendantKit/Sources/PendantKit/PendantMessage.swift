@@ -84,6 +84,21 @@ public enum PendantMessage: Equatable, Sendable {
     }
 }
 
+/// Names the request a message answers. Updates the pendant sends on its own have none,
+/// which is how a fresh answer is told apart from an older report.
+struct PendantResponse: Equatable, Sendable {
+    let requestID: UInt64
+    /// True when the pendant reported an error instead of doing what was asked.
+    let isRefusal: Bool
+
+    init?(_ payload: Data) throws {
+        guard let response = try ProtobufMessage(payload).message(6), let requestID = response.varint(1) else { return nil }
+        self.requestID = requestID
+        let error = try response.message(2)
+        isRefusal = (error?.varint(1) ?? 0) != 0 || error?.bytes(2) != nil
+    }
+}
+
 extension PendantBattery {
     init?(_ message: ProtobufMessage) {
         guard let percent = message.int(5) else { return nil }

@@ -1,33 +1,94 @@
 import AVFoundation
 import Foundation
 import PendantSimulator
+import SQLite3
 import Testing
 @testable import PendantKit
 
-private let start = Date(timeIntervalSince1970: 1_798_000_000)
-private let source = PageStore.Source(deviceID: 0x51, storageInstance: 7)
+let start = Date(timeIntervalSince1970: 1_798_000_000)
+let source = PageStore.Source(deviceID: 0x51, storageInstance: 7)
 
 /// 9 audio pages, 5 idle pages, 9 more audio pages an hour later, and page 23, which the
 /// pendant is still writing.
-private func twoConversations() -> [SimulatedPendant.Page] {
+func twoConversations() -> [SimulatedPendant.Page] {
     SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 0, startingAt: start)
         + (9..<14).map { SimulatedPendant.telemetryPage($0, at: start.addingTimeInterval(Double($0) * 60)) }
         + SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 14, startingAt: start.addingTimeInterval(3600))
         + [SimulatedPendant.telemetryPage(23, at: start.addingTimeInterval(4000))]
 }
 
-private final class Harness {
+func stored(_ page: SimulatedPendant.Page) -> StoredPage {
+    StoredPage(session: 1, run: 1, index: page.index, body: page.body)
+}
+
+/// A second connection to the saved pages, for looking at them and getting in the way
+/// the way another process or a failing disk would.
+final class Database {
+    private var handle: OpaquePointer?
+
+    init(_ url: URL) {
+        sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+    }
+
+    deinit { sqlite3_close(handle) }
+
+    @discardableResult func execute(_ sql: String) -> Bool {
+        sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK
+    }
+
+    func count(_ sql: String, _ blob: Data = Data()) -> Int {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { return -1 }
+        defer { sqlite3_finalize(statement) }
+        _ = blob.withUnsafeBytes {
+            sqlite3_bind_blob(statement, 1, $0.baseAddress, Int32($0.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+        if blob.isEmpty { sqlite3_bind_zeroblob(statement, 1, 0) }
+        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int64(statement, 0)) : -1
+    }
+}
+
+/// The folder saved pages live in, removed when the last app using it goes away.
+final class Folder {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    var database: URL { url.appending(path: "pages.sqlite") }
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+/// The app's sync engine, a simulated pendant and saved pages on disk.
+final class Harness {
     let pendant: SimulatedPendant
     let store: PageStore
     let session: PendantSession
+    /// Nil when pages are only kept in memory.
+    let database: URL?
+    private let folder: Folder
+    private let timeout: Duration
+    private let earlierDeletions: [SimulatedPendant.Deletion]
     private let task: Task<Void, Never>
     private var snapshots: AsyncStream<PendantSnapshot>.Iterator
     private var lastOutcome: PendantSnapshot.Sync?
     private(set) var lastProgress: PendantSnapshot.Sync?
+    private(set) var lastSnapshot = PendantSnapshot()
 
-    init(_ pages: [SimulatedPendant.Page], faults: SimulatedPendant.Faults = .init(), timeout: Duration = .milliseconds(300)) throws {
-        pendant = SimulatedPendant(pages: pages, faults: faults)
-        store = try PageStore(url: nil)
+    convenience init(
+        _ pages: [SimulatedPendant.Page], faults: SimulatedPendant.Faults = .init(),
+        timeout: Duration = .milliseconds(300), onDisk: Bool = true, pageInterval: TimeInterval = 0
+    ) throws {
+        let pendant = SimulatedPendant(pages: pages, faults: faults, pageInterval: pageInterval)
+        try self.init(pendant, Folder(), timeout: timeout, onDisk: onDisk, earlier: [])
+    }
+
+    private init(
+        _ pendant: SimulatedPendant, _ folder: Folder, timeout: Duration, onDisk: Bool,
+        earlier: [SimulatedPendant.Deletion]
+    ) throws {
+        self.pendant = pendant
+        self.folder = folder
+        self.timeout = timeout
+        earlierDeletions = earlier
+        database = onDisk ? folder.database : nil
+        store = try PageStore(url: database)
         let session = PendantSession(transport: pendant, store: store, replyTimeout: timeout, quietTimeout: timeout)
         self.session = session
         snapshots = session.snapshots.makeAsyncIterator()
@@ -36,10 +97,36 @@ private final class Harness {
 
     deinit { task.cancel() }
 
+    /// The app after it was closed or crashed and opened again: the same pendant and saved
+    /// pages, and nothing that was only in memory.
+    func relaunched() async throws -> Harness {
+        pendant.stop()
+        task.cancel()
+        await task.value
+        let pendant = SimulatedPendant(pages: pendant.storedPages, storageInstance: pendant.storageInstance)
+        // What is left of the old app may still be writing, which keeps the new one out.
+        for _ in 0..<50 {
+            if let harness = try? Harness(pendant, folder, timeout: timeout, onDisk: true, earlier: deletions) { return harness }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return try Harness(pendant, folder, timeout: timeout, onDisk: true, earlier: deletions)
+    }
+
+    /// Every page the pendant has freed, across relaunches.
+    var deletions: [SimulatedPendant.Deletion] { earlierDeletions + pendant.deletions }
+
+    /// The last page of each request to free storage.
+    var freeingRequests: [Int] {
+        pendant.receivedCommands.compactMap { command in
+            (try? ProtobufMessage(command).message(7)).flatMap { $0 }.map { $0.int(1) ?? 0 }
+        }
+    }
+
     /// Runs `action`, then waits for a sync result different from the previous one.
     func outcome(isolation: isolated (any Actor)? = #isolation, _ action: () async -> Void) async -> PendantSnapshot.Sync {
         await action()
         while let snapshot = await snapshots.next(isolation: isolation) {
+            lastSnapshot = snapshot
             switch snapshot.sync {
             case .idle: continue
             case .running: lastProgress = snapshot.sync
@@ -50,6 +137,28 @@ private final class Harness {
             }
         }
         return .idle
+    }
+
+    /// Connects from scratch and waits for the sync that follows, whatever its result.
+    func reconnect(isolation: isolated (any Actor)? = #isolation) async -> PendantSnapshot.Sync {
+        await session.disconnect()
+        lastOutcome = nil
+        return await outcome { await session.connect() }
+    }
+
+    /// Fails unless every page the pendant freed is saved on disk, byte for byte, and was
+    /// finished when it was freed.
+    func expectNothingLost(sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let saved = Database(try #require(database, sourceLocation: sourceLocation))
+        for deletion in deletions {
+            let page = deletion.page
+            let copies = saved.count("""
+                SELECT count(*) FROM page WHERE body = ? AND device_id = 81
+                AND storage_instance = \(deletion.storageInstance) AND page_index = \(page.index)
+                """, page.body)
+            #expect(copies == 1, "page \(page.index) was freed without being saved", sourceLocation: sourceLocation)
+            #expect(!deletion.wasBeingWritten, "page \(page.index) was freed while being written", sourceLocation: sourceLocation)
+        }
     }
 }
 
@@ -67,14 +176,19 @@ private final class Harness {
         #expect(try await harness.store.opusPackets(in: recordings[0]) == SimulatedPendant.speech)
     }
 
-    /// Field numbers of the only commands that are safe to send: time, transfer mode,
-    /// device info, status and the request trailer.
-    @Test func neverSendsACommandThatChangesStoredData() async throws {
+    /// Field numbers of everything the app sends: time, freeing saved pages, transfer mode,
+    /// device info, status and the request trailer. Resetting the pendant, erasing its
+    /// storage, firmware updates and encryption keys have other numbers.
+    @Test func sendsOnlyKnownCommandsAndFreesOnlySavedPages() async throws {
         let harness = try Harness(twoConversations())
         _ = await harness.outcome { await harness.session.connect() }
         try await Task.sleep(for: .milliseconds(100))
         let commands = try harness.pendant.receivedCommands.map { try ProtobufMessage($0) }
-        #expect(Set(commands.flatMap { $0.fields.map(\.number) }) == [6, 8, 14, 21, 30])
+        #expect(Set(commands.flatMap { $0.fields.map(\.number) }) == [6, 7, 8, 14, 21, 30])
+        // A request to free storage names its last page and nothing else.
+        #expect(try commands.compactMap { try $0.message(7)?.fields.map(\.number) } == [[1]])
+        #expect(!harness.deletions.isEmpty)
+        try harness.expectNothingLost()
         // The last command returns the pendant to normal recording.
         #expect(try commands.last?.message(8)?.varint(1) == 0)
     }
@@ -82,7 +196,7 @@ private final class Harness {
     @Test func secondSyncFetchesOnlyNewPages() async throws {
         let harness = try Harness(twoConversations())
         _ = await harness.outcome { await harness.session.connect() }
-        harness.pendant.setPages(twoConversations() + [SimulatedPendant.telemetryPage(24, at: start.addingTimeInterval(7200))])
+        harness.pendant.append([SimulatedPendant.telemetryPage(24, at: start.addingTimeInterval(7200))])
         await harness.session.sync()
         #expect(await harness.outcome {} == .finished(SyncSummary(newPages: 1, missingPages: 0)))
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...23))
@@ -137,16 +251,14 @@ private final class Harness {
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
     }
 
+    /// Pages an earlier version saved are sent again before the pendant can free them.
     @Test func progressMovesWhileThePendantResendsSavedPages() async throws {
-        let harness = try Harness(twoConversations())
-        _ = await harness.outcome { await harness.session.connect() }
-        harness.pendant.setPages(twoConversations() + [SimulatedPendant.telemetryPage(24, at: start.addingTimeInterval(7200))])
         var faults = SimulatedPendant.Faults()
         faults.stallBeforePage = 12
-        harness.pendant.setFaults(faults)
-        await harness.session.sync()
-        #expect(await harness.outcome {} == .finished(SyncSummary(newPages: 0, missingPages: 1)))
-        #expect(harness.lastProgress == .running(done: 12, total: 24))
+        let harness = try Harness(twoConversations(), faults: faults)
+        try await harness.store.save(twoConversations().dropLast().map(stored), from: source)
+        #expect(await harness.outcome { await harness.session.connect() } == .finished(SyncSummary(newPages: 0, missingPages: 0)))
+        #expect(harness.lastProgress == .running(done: 12, total: 23))
     }
 
     @Test func wipedPendantIsCopiedFromScratch() async throws {
@@ -167,10 +279,6 @@ private final class Harness {
 }
 
 struct StorageTests {
-    private func stored(_ page: SimulatedPendant.Page) -> StoredPage {
-        StoredPage(session: 1, run: 1, index: page.index, body: page.body)
-    }
-
     @Test func playsOnlyTheFullestCopyOfAPage() async throws {
         let store = try PageStore(url: nil)
         let full = SimulatedPendant.audioPages(Array(SimulatedPendant.speech.prefix(72)), firstIndex: 4, startingAt: start)
@@ -187,6 +295,23 @@ struct StorageTests {
         let url = folder.appending(path: "pages.sqlite")
         try await PageStore(url: url).save(twoConversations().map(stored), from: source)
         #expect(try await PageStore(url: url).recordings().count == 2)
+    }
+
+    @Test func pagesSavedByTheFirstVersionStayPlayableAndUnproven() async throws {
+        let folder = Folder()
+        try await PageStore(url: folder.database).save(twoConversations().map(stored), from: source, finishedBefore: 23)
+        // The first version's table, which could not tell a finished copy from an early one.
+        #expect(Database(folder.database).execute("ALTER TABLE page DROP COLUMN evidence; PRAGMA user_version = 1"))
+
+        for _ in 0..<2 {
+            let store = try PageStore(url: folder.database)
+            #expect(try await store.recordings().count == 2)
+            #expect(try await store.savedPageIndexes(from: source) == IndexSet(0...23))
+            #expect(try await store.provenPageIndexes(from: source).isEmpty)
+        }
+        let store = try PageStore(url: folder.database)
+        try await store.save(twoConversations().map(stored), from: source, finishedBefore: 23)
+        #expect(try await store.provenPageIndexes(from: source) == IndexSet(0...22))
     }
 
     @Test func flagsEncryptedAudio() async throws {

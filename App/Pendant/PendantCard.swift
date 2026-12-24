@@ -56,7 +56,7 @@ struct PendantCard: View {
 
     private var detail: String? {
         switch pendant.link {
-        case .stopped: "Connect to copy recordings to this iPhone. They stay on the pendant too."
+        case .stopped: "Connect to move recordings to this iPhone. Once saved here, they're cleared from the pendant."
         case .searching: "Keep it nearby. Close the Limitless app if it's open."
         case .connecting: "If iPhone asks to pair, tap Pair."
         case .connected:

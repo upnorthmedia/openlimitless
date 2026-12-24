@@ -1,12 +1,26 @@
 # Pendant
 
-An iPhone app that keeps a Limitless Pendant working without Limitless. It copies recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It uses no server or account.
+An iPhone app that keeps a Limitless Pendant working without Limitless. It moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It uses no server or account.
 
 ## Safety
 
-The app cannot delete recordings, reset the pendant, change its firmware or turn on audio encryption. Those commands are not in the code (see `PendantCommand`), and a test checks what is sent.
+The pendant holds about 35 hours of audio and stops recording when full. So, like the Limitless app did, this app copies recordings to the phone and then tells the pendant to free the pages it copied. Nobody has to ask for this or confirm it.
 
-The cost is that the pendant's storage never empties. It holds about 35 hours of audio and stops recording when full, and the pendant may resend old pages on every sync.
+Freed pages are gone from the pendant for good, so the app frees a page only when all of this holds:
+
+- The page is saved in the database, the database has been flushed to the drive with `F_FULLFSYNC`, and the saved bytes, read back, match their hash.
+- The copy arrived after the pendant had finished writing the page. A page that arrives empty or cannot be decoded has to arrive with the same bytes in two downloads.
+- Every page from the pendant's oldest up to this one passes too. Freeing stops at the first page that did not arrive.
+- The page is not the one being written or one of the 8 before it.
+- The pendant has just said who it is and what it holds, in answer to this app's own requests.
+
+If the pendant refuses, or what it reports afterwards does not fit what it was asked to free, the app frees nothing more until it is restarted and says the pendant's storage could not be cleared. Recordings keep being copied either way.
+
+`PendantCommand.freeStorage` is the only command that removes anything. It can only be built from `VerifiedPages`, which only `PageStore` can make. Resetting the pendant, erasing all its storage, changing its firmware and turning on audio encryption are not in the code, and a test checks what is sent.
+
+After a sync, this iPhone holds the only copy of a recording. Deleting the app deletes its recordings.
+
+Freeing has so far run only against the simulated pendant. See `todo.md` before the first sync with a real one.
 
 ## Layout
 

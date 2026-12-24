@@ -16,7 +16,7 @@ struct PendantCard: View {
                 Text(title).font(.headline)
                 Spacer()
                 if let battery = pendant.battery, pendant.link == .connected {
-                    Label("\(battery.percent)%", systemImage: battery.isCharging ? "battery.100percent.bolt" : "battery.75percent")
+                    Label("\(battery.percent)%", systemImage: battery.symbolName)
                         .font(.subheadline)
                         .foregroundStyle(battery.percent <= 15 && !battery.isCharging ? .red : .secondary)
                         .accessibilityLabel("Battery \(battery.percent) percent\(battery.isCharging ? ", charging" : "")")
@@ -122,5 +122,13 @@ private struct StorageMeter: View {
                 Text("It stops recording when it's full.").font(.footnote).foregroundStyle(.red)
             }
         }
+    }
+}
+
+private extension PendantBattery {
+    var symbolName: String {
+        if isCharging { return "battery.100percent.bolt" }
+        let nearestQuarter = Int((Double(percent) / 25).rounded()) * 25
+        return "battery.\(min(max(nearestQuarter, 0), 100))percent"
     }
 }

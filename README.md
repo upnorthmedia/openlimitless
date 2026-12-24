@@ -33,3 +33,12 @@ xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platfor
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
 
 The pendant pairs with one device at a time. If it is still paired to another one, the app says it didn't pair. Unplug it from USB before connecting: it may not be discoverable while charging.
+
+### Moving a pendant from another phone
+
+This worked on a real pendant with firmware 1.1.20 and left its stored pages in place:
+
+1. Connect the pendant to a computer over USB and open its serial console at 115200 baud.
+2. Type `ble unpair` and wait for `Unpaired BLE devices`. Type nothing else: the same console can erase the pendant.
+3. On the iPhone, forget Pendant in Settings > Bluetooth if it is listed, then turn Bluetooth off and on.
+4. Unplug the pendant and connect from the app.

@@ -49,7 +49,7 @@ Use one word for each thing:
 | transcript | the words of a recording | text, notes |
 | cleared | removed from the pendant after a verified copy | deleted, freed |
 
-"Page" is how the pendant stores audio. It never appears on screen.
+"Page" is how the pendant stores audio. It appears on screen only in Sync history, which counts the pages each sync copied and cleared.
 
 ### Fixed status words
 

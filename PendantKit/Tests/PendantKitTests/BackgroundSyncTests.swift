@@ -216,14 +216,14 @@ private final class App {
     @Test func answersThatNameNoRequestStartTheDownloadOnlyAfterTheReplyTime() async throws {
         var faults = SimulatedPendant.Faults()
         faults.unnamedReplies = [.info, .status]
-        // It waits a second for answers. Once pages stop coming, 0.2 seconds end the sync.
-        let app = try App(twoConversations(), faults: faults, timeout: .seconds(1), quietTimeout: .milliseconds(200))
+        // It waits a second for answers. Once pages stop coming, 0.3 seconds end the sync.
+        let app = try App(twoConversations(), faults: faults, timeout: .seconds(1), quietTimeout: .milliseconds(300))
         await app.session.connect()
         let record = try await app.endedSync()
         #expect(record.pagesCopied == 23)
         let took = try #require(record.endedAt).timeIntervalSince(record.startedAt)
-        // Without the wait for answers, the whole sync is over in little more than 0.2 seconds.
-        #expect(took > 0.6)
+        // Without the wait for answers, the whole sync is over in little more than 0.3 seconds.
+        #expect(took > 0.8)
     }
 
     /// A trigger arriving mid-sync: a second download would make the pendant start the

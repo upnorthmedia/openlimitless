@@ -4,7 +4,7 @@
 
 ## What it needs
 
-- Linux x64 with NVIDIA's driver. The CUDA libraries come in the image, so the computer needs only the driver.
+- Linux x64 with NVIDIA's driver, [525.60.13 or later](https://docs.nvidia.com/cuda/archive/12.9.2/cuda-toolkit-release-notes/index.html). Only 580.105 has been tried here. The CUDA 12 libraries come in the image.
 - Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). `docker info` lists `nvidia` under Runtimes when it is set up.
 - Free GPU memory. `large-v3-turbo` in `float32` took about 3.6 GB.
 - About 6 GB of disk for the image, and 1.6 GB for `large-v3-turbo`.

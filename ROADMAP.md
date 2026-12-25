@@ -38,8 +38,8 @@ The work is split into parts, each one pull request that is useful by itself. A 
 
 **Security and operations**
 
-- [ ] Private by default: reached over Tailscale or your own HTTPS proxy, never an open port. *Private access and backups*
-- [ ] Automatic backups, with a tested restore. *Private access and backups*
+- [x] Private by default: reached over Tailscale or your own HTTPS proxy, never an open port. *Private access and backups*
+- [x] Automatic backups, with a tested restore. *Private access and backups*
 
 **Open source**
 

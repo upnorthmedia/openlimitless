@@ -1,0 +1,397 @@
+"""Automatic backups with a tested restore (ROADMAP.md, Security and operations)."""
+
+import hashlib
+import os
+import random
+import re
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
+from itertools import pairwise
+from pathlib import Path
+from threading import Event
+
+import pytest
+from conftest import ROOT
+from psycopg import errors
+
+from openlimitless import backup
+from openlimitless.backup import BackupError
+from openlimitless.db import Connection, connect
+from openlimitless.migrate import migrate
+
+DAY = timedelta(days=1)
+PENDANT, STORAGE = "17293822569102707538", "1733774400123"
+# Pages a real pendant sent, from the Swift package's tests.
+PAGES = {
+    int(file.name.partition(".")[0]): bytes.fromhex(file.read_text())
+    for file in (ROOT / "PendantKit/Tests/PendantKitTests/Fixtures").glob("*.storagebuffer.hex")
+}
+
+
+@contextmanager
+def live() -> Iterator[Connection]:
+    """The live database for a moment. A restore refuses while anyone stays connected to it."""
+    with connect() as conn:
+        conn.autocommit = True
+        yield conn
+
+
+def one(query: str) -> dict:
+    with live() as conn:
+        return conn.execute(query).fetchone()
+
+
+def newest() -> dict:
+    return one("SELECT * FROM backup_run ORDER BY started_at DESC LIMIT 1")
+
+
+def databases() -> set[str]:
+    with live() as conn:
+        found = conn.execute("SELECT datname FROM pg_database WHERE starts_with(datname, current_database())")
+        return {row["datname"] for row in found}
+
+
+def add_pages(pages: dict[int, bytes]) -> None:
+    with live() as conn:
+        conn.cursor().executemany(
+            """
+            INSERT INTO page (owner_id, pendant_id, storage_instance, page_index, sha256, body, session, run)
+            SELECT id, %s, %s, %s, %s, %s, 3, 1 FROM owner
+            """,
+            [(PENDANT, STORAGE, index, hashlib.sha256(body).digest(), body) for index, body in pages.items()],
+        )
+
+
+def stored_pages() -> dict[int, bytes]:
+    with live() as conn:
+        return {row["page_index"]: row["body"] for row in conn.execute("SELECT page_index, body FROM page")}
+
+
+def named_in(detail: str) -> list[int]:
+    found = re.findall(rf"page (\d+) of pendant {PENDANT}, storage {STORAGE}", detail)
+    return [int(index) for index in found]
+
+
+@pytest.fixture
+def folder(backups: Path) -> Path:
+    """The backups folder of a server that holds a few real pages."""
+    with connect() as conn:
+        migrate(conn)
+    add_pages(PAGES)
+    return backups
+
+
+def test_a_backup_is_proven_to_restore(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    run = newest()
+    [file] = folder.iterdir()
+    assert (run["status"], run["file"], run["bytes"]) == ("ok", file.name, file.stat().st_size)
+    assert run["restore_check_status"] == "passed"
+    assert run["restore_checked_at"] > run["finished_at"] > run["started_at"]
+    assert f"page {len(PAGES)}," in run["detail"]
+    # A backup holds every recording, so only the server's own user may read it.
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert databases() == {os.environ["PGDATABASE"]}, "the scratch database is still there"
+
+
+def test_a_changed_byte_in_a_backup_fails_the_check_and_names_the_page(folder: Path) -> None:
+    noise = random.Random(11)
+    # Bodies that do not compress, like audio, so where a byte is in the file tells its page.
+    add_pages({100_000 + index: noise.randbytes(4_000) for index in range(100)})
+    assert backup.back_up(folder, keep=7)
+    [file] = folder.iterdir()
+    whole = file.read_bytes()
+    # Each table is one zstd frame, and the pages are by far the longest.
+    starts = [frame.start() for frame in re.finditer(rb"\x28\xb5\x2f\xfd", whole)] + [len(whole)]
+    start, end = max(pairwise(starts), key=lambda frame: frame[1] - frame[0])
+
+    for part in (0.3, 0.5, 0.7, 0.9):
+        damaged = bytearray(whole)
+        damaged[start + int((end - start) * part)] ^= 0xFF
+        file.write_bytes(damaged)
+        with pytest.raises(BackupError, match="has changed since it was written") as failure:
+            backup.restore(folder, file.name)
+        # 16 pages of this size are packed together, and one byte can spoil any of them.
+        assert named_in(str(failure.value))[0] == pytest.approx(100_000 + 100 * part, abs=17)
+
+
+def test_a_page_damaged_in_the_database_is_named(folder: Path) -> None:
+    assert backup.back_up(folder, keep=1)
+    good = newest()["file"]
+    with live() as conn:
+        conn.execute("UPDATE page SET body = set_byte(body, 40, 1) WHERE page_index = 3937")
+    for _ in range(2):
+        assert not backup.back_up(folder, keep=1)
+    run = newest()
+    assert (run["status"], run["restore_check_status"]) == ("ok", "failed")
+    assert named_in(run["detail"]) == [3937]
+    # The one that restores is not pushed out by newer ones that do not.
+    assert {file.name for file in folder.iterdir()} == {good, run["file"]}
+
+
+def test_a_backup_missing_rows_fails_the_check(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # pg_restore can report success after losing rows, so what it says is not enough.
+    program = Path(os.environ["PATH"].split(os.pathsep)[0]) / "pg_dump"
+    program.write_text(program.read_text().replace('"$@"', '--exclude-table-data=page "$@"'))
+    assert not backup.back_up(folder, keep=7)
+    detail = newest()["detail"]
+    assert f"page {len(PAGES)}" in detail.partition("Restored:")[0]
+    assert "page" not in detail.partition("Restored:")[2]
+
+
+def test_a_backup_that_cannot_be_written_is_recorded(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    [good] = folder.iterdir()
+    folder.chmod(0o500)
+    try:
+        assert not backup.back_up(folder, keep=7)
+    finally:
+        folder.chmod(0o700)
+    run = newest()
+    assert (run["status"], run["file"], run["restore_check_status"]) == ("failed", None, None)
+    assert "Permission denied" in run["detail"]
+    assert list(folder.iterdir()) == [good]
+
+
+def test_a_dump_that_stops_half_way_leaves_no_file(folder: Path) -> None:
+    program = Path(os.environ["PATH"].split(os.pathsep)[0]) / "pg_dump"
+    program.write_text(
+        '#!/bin/sh\nfor last; do :; done\nhead -c 5000 /dev/zero > "${last#--file=}"\n'
+        "echo 'pg_dump: error: could not write to output file: No space left on device' >&2\nexit 1\n"
+    )
+    assert not backup.back_up(folder, keep=7)
+    assert newest()["status"] == "failed"
+    assert "No space left on device" in newest()["detail"]
+    assert list(folder.iterdir()) == []
+
+
+def test_only_the_set_number_is_kept_and_no_other_file_is_touched(folder: Path) -> None:
+    other = folder / "openlimitless-20250101-000000-0123456789abcdef.dump"
+    other.write_text("from another server")
+    made = []
+    for _ in range(4):
+        assert backup.back_up(folder, keep=2)
+        made.append(newest()["file"])
+    assert {file.name for file in folder.iterdir()} == {other.name, *made[-2:]}
+
+
+def test_backups_follow_the_schedule(folder: Path) -> None:
+    # Longer than a backup takes here, so that the gaps come from the schedule.
+    every = timedelta(seconds=3)
+
+    class AfterThree(Event):
+        """Waits for real, and stops the service once it has made three backups."""
+
+        def is_set(self) -> bool:
+            return one("SELECT count(*) AS made FROM backup_run")["made"] >= 3
+
+    backup.run_forever(folder, every, 7, AfterThree())
+    with live() as conn:
+        runs = conn.execute("""
+            SELECT started_at - lag(started_at) OVER (ORDER BY started_at) AS gap, restore_check_status
+            FROM backup_run ORDER BY started_at""").fetchall()
+    assert [run["restore_check_status"] for run in runs] == ["passed"] * 3
+    assert all(run["gap"] >= every for run in runs[1:])
+
+
+def test_a_restart_keeps_the_schedule_and_a_failure_is_tried_again_soon(folder: Path) -> None:
+    waits: list[float] = []
+
+    class Restart(Event):
+        """Ends the service at its first wait, as a restart would."""
+
+        def wait(self, timeout: float | None = None) -> bool:
+            waits.append(timeout)
+            self.set()
+            return True
+
+    def start_again(ago: timedelta) -> tuple[int, float]:
+        with live() as conn:
+            conn.execute("UPDATE backup_run SET started_at = started_at - %s", [ago])
+        before = one("SELECT count(*) AS made FROM backup_run")["made"]
+        backup.run_forever(folder, DAY, 7, Restart())
+        return one("SELECT count(*) AS made FROM backup_run")["made"] - before, waits[-1] / 3600
+
+    assert start_again(timedelta(0)) == (1, pytest.approx(24, abs=0.1))
+    assert start_again(timedelta(hours=20)) == (0, pytest.approx(4, abs=0.1))
+    assert start_again(timedelta(hours=5)) == (1, pytest.approx(24, abs=0.1))
+    folder.chmod(0o500)
+    try:
+        assert start_again(DAY) == (1, pytest.approx(1, abs=0.1))
+    finally:
+        folder.chmod(0o700)
+    assert start_again(timedelta(hours=1)) == (1, pytest.approx(24, abs=0.1))
+    # A new or emptied folder holds no backup, whatever the schedule says.
+    (folder / newest()["file"]).unlink()
+    assert start_again(timedelta(0)) == (1, pytest.approx(24, abs=0.1))
+
+
+def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
+    name = os.environ["PGDATABASE"]
+    with live() as conn:
+        # What a computer that lost power leaves behind.
+        conn.execute("""
+            INSERT INTO backup_run (started_at, finished_at, file, status) VALUES
+                (now() - interval '2 days', now() - interval '2 days', 'unchecked.dump', 'ok'),
+                (now() - interval '1 day', NULL, NULL, 'running')""")
+        conn.execute(f"CREATE DATABASE {name}_scratch_0a1b2c3d")
+    (folder / "openlimitless-20261224-090000.partial").write_bytes(b"PGDMP")
+    assert backup.back_up(folder, keep=7)
+    with live() as conn:
+        runs = conn.execute(
+            "SELECT status, restore_check_status FROM backup_run ORDER BY started_at"
+        ).fetchall()
+    assert [tuple(run.values()) for run in runs] == [("ok", "failed"), ("failed", None), ("ok", "passed")]
+    assert databases() == {name}
+    assert [file.name for file in folder.iterdir()] == [newest()["file"]]
+
+
+def test_two_backups_never_run_at_once(folder: Path) -> None:
+    with backup._alone(), pytest.raises(BackupError, match="Another backup or restore is running"):
+        backup.back_up(folder, keep=7)
+    assert backup.back_up(folder, keep=7)
+
+
+def test_a_restore_brings_back_what_was_lost(folder: Path) -> None:
+    with live() as conn:
+        conn.execute("""
+            INSERT INTO device (owner_id, name, platform, token_hash)
+            SELECT owner.id, phone.name, 'ios', sha256(phone.name::bytea)
+            FROM owner, (VALUES ('Kept'), ('Lost')) AS phone (name)""")
+        conn.execute("""
+            INSERT INTO pairing_code (owner_id, code_hash, expires_at)
+            SELECT id, sha256('code'), now() + interval '10 minutes' FROM owner""")
+        # What the worker notes beside a page it has read.
+        conn.execute("""
+            UPDATE page SET started_at_ms = 1733774400123, packet_count = 11, encrypted_count = 2
+            WHERE page_index = 4891""")
+        pages = conn.execute("SELECT * FROM page ORDER BY page_index").fetchall()
+    assert backup.back_up(folder, keep=1)
+    chosen = newest()["file"]
+    before = one("SELECT server_id, restore_id FROM server_state")
+    with live() as conn:
+        conn.execute("DELETE FROM page WHERE page_index = 4891")
+        conn.execute("UPDATE device SET revoked_at = now() WHERE name = 'Lost'")
+        conn.execute("UPDATE pairing_code SET used_at = now()")
+
+    backup.restore(folder, chosen)
+
+    with live() as conn:
+        assert conn.execute("SELECT * FROM page ORDER BY page_index").fetchall() == pages
+    after = one("SELECT server_id, restore_id FROM server_state")
+    assert after["server_id"] == before["server_id"]
+    assert after["restore_id"] != before["restore_id"], "phones would trust answers from before the restore"
+    assert databases() == {os.environ["PGDATABASE"]}
+
+    # The replaced database was backed up first, and the history still knows both files.
+    fresh = newest()
+    assert (fresh["status"], fresh["restore_check_status"]) == ("ok", "passed")
+    assert {file.name for file in folder.iterdir()} == {chosen, fresh["file"]}
+    # What must not go back in time with the rest.
+    assert one("SELECT array_agg(name) AS names FROM device WHERE revoked_at IS NULL")["names"] == ["Kept"]
+    assert one("SELECT count(*) AS usable FROM pairing_code WHERE used_at IS NULL")["usable"] == 0
+    # Audio files are not backed up, so the worker is asked to make them again.
+    with live() as conn:
+        jobs = conn.execute("SELECT kind, payload, status FROM job").fetchall()
+    assert jobs == [
+        {
+            "kind": "derive_recordings",
+            "payload": {"pendant_id": PENDANT, "storage_instance": STORAGE},
+            "status": "queued",
+        }
+    ]
+
+
+def test_a_restore_can_be_undone_with_the_backup_it_made(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    empty = newest()["file"]
+    add_pages({7: b"recorded after the backup"})
+    backup.restore(folder, empty)
+    assert 7 not in stored_pages()
+    backup.restore(folder, newest()["file"])
+    assert stored_pages() == PAGES | {7: b"recorded after the backup"}
+
+
+@pytest.fixture
+def unchanged(folder: Path) -> Iterator[None]:
+    """Asserts at the end that the live database is what it was."""
+
+    def everything() -> tuple:
+        return stored_pages(), one("SELECT * FROM server_state"), databases()
+
+    before = everything()
+    yield
+    assert everything() == before
+
+
+@pytest.mark.usefixtures("unchanged")
+def test_a_restore_refuses_while_the_server_runs(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    with connect(), pytest.raises(BackupError, match="docker compose stop api worker"):
+        backup.restore(folder, newest()["file"])
+    assert len(list(folder.iterdir())) == 1, "it made another backup before it looked"
+
+
+@pytest.mark.usefixtures("unchanged")
+def test_a_server_started_too_early_cannot_lose_what_it_stores(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert backup.back_up(folder, keep=7)
+    chosen = newest()["file"]
+    make_current = backup._make_current
+
+    def someone_connects(restored: Connection, conn: Connection) -> None:
+        make_current(restored, conn)
+        early.append(connect())
+        with pytest.raises(errors.LockNotAvailable):
+            early[0].execute("SET lock_timeout = '100ms'; DELETE FROM page")
+        early[0].rollback()
+
+    early: list[Connection] = []
+    monkeypatch.setattr(backup, "_make_current", someone_connects)
+    try:
+        with pytest.raises(BackupError, match="docker compose stop api worker"):
+            backup.restore(folder, chosen)
+    finally:
+        early[0].close()
+
+
+@pytest.mark.usefixtures("unchanged")
+def test_a_restore_refuses_a_backup_from_a_newer_server(folder: Path) -> None:
+    with live() as conn:
+        conn.execute("INSERT INTO schema_migration (number) VALUES (9000)")
+    assert backup.back_up(folder, keep=7)
+    chosen = newest()["file"]
+    with live() as conn:
+        conn.execute("DELETE FROM schema_migration WHERE number = 9000")
+    with pytest.raises(BackupError, match="Update the server first"):
+        backup.restore(folder, chosen)
+
+
+@pytest.mark.usefixtures("unchanged")
+def test_a_restore_refuses_when_the_live_database_cannot_be_backed_up(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    chosen = newest()["file"]
+    folder.chmod(0o500)
+    try:
+        with pytest.raises(BackupError, match="Nothing was changed"):
+            backup.restore(folder, chosen)
+    finally:
+        folder.chmod(0o700)
+
+
+def test_a_damaged_live_database_is_kept_when_it_is_replaced(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    chosen = newest()["file"]
+    with live() as conn:
+        conn.execute("UPDATE page SET body = '' WHERE page_index = 4891")
+    backup.restore(folder, chosen)
+    assert stored_pages() == PAGES
+    name = os.environ["PGDATABASE"]
+    # Its fresh backup is not proven, so what was replaced is not thrown away.
+    [kept] = databases() - {name}
+    assert kept.startswith(f"{name}_replaced_")
+    with live() as conn:
+        conn.execute(f"DROP DATABASE {kept}")

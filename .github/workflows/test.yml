@@ -6,7 +6,7 @@ on:
     paths: &paths
       - .github/workflows/test.yml
       - .gitignore
-      - compose*.yaml
+      - '**/*compose*.y*ml'
       - contracts/**
       - docs/api/**
       - PendantKit/**
@@ -43,7 +43,7 @@ jobs:
           shared=(.github/workflows/test.yml contracts docs/api)
           {
             # The server's tests read the simulated pendant's speech and the captured pages.
-            echo "server=$(changed "${shared[@]}" .gitignore 'compose*.yaml' server \
+            echo "server=$(changed "${shared[@]}" .gitignore '*compose*.y*ml' server \
               PendantKit/Sources/PendantSimulator/Resources PendantKit/Tests/PendantKitTests/Fixtures)"
             echo "package=$(changed "${shared[@]}" PendantKit)"
           } | tee -a "$GITHUB_OUTPUT"

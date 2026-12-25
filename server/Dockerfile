@@ -1,5 +1,12 @@
 FROM python:3.13-slim-trixie
 
+# pg_dump has to be at least as new as the Postgres in compose.yaml, and Debian's is older.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates postgresql-common \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install --yes --no-install-recommends postgresql-client-18 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
 
@@ -15,7 +22,8 @@ ENV PATH="/app/.venv/bin:$PATH"
 # A new named volume takes the owner of the folder it covers, so these have to exist
 # and belong to the server's user before the first start.
 RUN useradd --system --uid 10001 --create-home openlimitless \
-    && install -d -o openlimitless -g openlimitless /data /models
+    && install -d -o openlimitless -g openlimitless /data /models \
+    && install -d -o openlimitless -g openlimitless -m 700 /backups
 USER openlimitless
 
 CMD ["openlimitless", "api"]

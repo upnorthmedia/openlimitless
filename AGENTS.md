@@ -36,7 +36,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `docs/api/` | The API's one description, with examples | Whoever changes the API |
 | `contracts/` | Cases that Swift and Python tests both read | Recordings, transcripts and search |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
-| `docs/private-access.md` | Reaching the server | Private access and backups |
+| `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `web/` | The web app | Web app |
 
 A folder in this table may not exist yet.

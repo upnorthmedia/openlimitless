@@ -464,7 +464,15 @@ components:
 
     Health:
       type: object
-      required: [status, version, server_id, restore_id, database, last_backup_at, last_restore_check_at]
+      required:
+        - status
+        - version
+        - server_id
+        - restore_id
+        - database
+        - backups
+        - last_backup_at
+        - last_restore_check_at
       properties:
         status: { enum: [ok, unavailable] }
         version: { type: string }
@@ -475,6 +483,15 @@ components:
           description: Null when the database cannot be reached.
           oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
         database: { enum: [ok, unreachable] }
+        backups:
+          description: |
+            How the server's own backups are doing. Null when the database cannot be reached.
+
+            - `none`: no backup has finished yet.
+            - `ok`: the newest backup was written and proven to restore.
+            - `failed`: the newest backup could not be written, or failed its restore check.
+            - `late`: the newest backup is good, but the next one is long overdue.
+          enum: [none, ok, failed, late, null]
         last_backup_at:
           description: When the last good backup finished. Null before the first.
           oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]

@@ -23,7 +23,7 @@ The work is split into parts, each one pull request that is useful by itself. A 
 
 **Transcription**
 
-- [ ] Whisper-family transcription on the server, on the CPU or a GPU. *Recordings, transcripts and search; GPU proof*
+- [x] Whisper-family transcription on the server, on the CPU or a GPU. *Recordings, transcripts and search; GPU proof*
 - [ ] Word timestamps, so you can tap a word to hear it. *Recordings, transcripts and search; iPhone transcripts and search*
 
 **iPhone app**

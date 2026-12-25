@@ -9,6 +9,9 @@ services:
         UV_EXTRAS: --extra gpu
     environment:
       OPENLIMITLESS_TRANSCRIBE_DEVICE: cuda
+      # The type the model was saved in, float16 for Whisper's, or float32 on a GPU too old for
+      # float16. Asking for float16 by name fails there.
+      OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE: ${OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE:-default}
       # The engine looks for NVIDIA's libraries on this path and nowhere in the Python packages.
       LD_LIBRARY_PATH: /app/.venv/lib/python3.13/site-packages/nvidia/cublas/lib:/app/.venv/lib/python3.13/site-packages/nvidia/cudnn/lib
     deploy:

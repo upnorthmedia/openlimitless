@@ -240,7 +240,11 @@ def test_a_restart_keeps_the_schedule_and_a_failure_is_tried_again_soon(folder: 
 
 def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
     name = os.environ["PGDATABASE"]
-    foreign = {"openlimitless-20250101-000000.partial", "holiday.partial"}
+    foreign = {
+        "holiday.partial",
+        "openlimitless-20250101-000000.partial",
+        "openlimitless-20250101-000000-0123456789abcdef.unproven.dump",
+    }
     for file in foreign:
         (folder / file).write_text("not from this server")
     with live() as conn:
@@ -261,8 +265,65 @@ def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
     assert {file.name for file in folder.iterdir()} == {newest()["file"], *foreign}
 
 
+class PowerCut(BaseException):
+    """Ends a backup where it is, with nothing of it done after that."""
+
+
+@pytest.mark.parametrize(
+    ("renamed", "recorded"),
+    [
+        pytest.param(1, ("failed", None), id="written"),
+        pytest.param(2, ("ok", "passed"), id="proven"),
+    ],
+)
+def test_a_backup_cut_off_right_after_its_file_got_a_name_is_settled(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, renamed: int, recorded: tuple[str, str | None]
+) -> None:
+    rename, names = backup._rename, []
+
+    def then_the_power_goes(file: Path, name: str) -> Path:
+        names.append(rename(file, name).name)
+        if len(names) == renamed:
+            raise PowerCut
+        return file.with_name(name)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backup, "_rename", then_the_power_goes)
+        with pytest.raises(PowerCut):
+            backup.back_up(folder, keep=7)
+    assert [file.name for file in folder.iterdir()] == names[-1:]
+
+    assert backup.back_up(folder, keep=1)
+    with live() as conn:
+        first, second = conn.execute("SELECT * FROM backup_run ORDER BY started_at").fetchall()
+    assert (first["status"], first["restore_check_status"]) == recorded
+    # A file that no record knows would never make room for newer ones.
+    assert [file.name for file in folder.iterdir()] == [second["file"]]
+
+
+@pytest.mark.parametrize("renamed", [1, 2], ids=["written", "proven"])
+def test_a_name_that_cannot_be_flushed_is_not_kept(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, renamed: int
+) -> None:
+    fsync, folders = os.fsync, []
+
+    def fails_for_the_folder(descriptor: int) -> None:
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            folders.append(descriptor)
+            if len(folders) == renamed:
+                raise OSError(5, "Input/output error")
+        fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fails_for_the_folder)
+    assert not backup.back_up(folder, keep=7)
+    run = newest()
+    assert "Input/output error" in run["detail"]
+    assert [file.name for file in folder.iterdir()] == ([run["file"]] if run["file"] else [])
+    assert [line.endswith("cannot be restored") for line in backup.listing(folder)] == [True] * (renamed - 1)
+
+
 def test_two_backups_never_run_at_once(folder: Path) -> None:
-    with backup._alone(), pytest.raises(BackupError, match="Another backup or restore is running"):
+    with backup._alone(folder), pytest.raises(BackupError, match="Another backup or restore is running"):
         backup.back_up(folder, keep=7)
     assert backup.back_up(folder, keep=7)
 

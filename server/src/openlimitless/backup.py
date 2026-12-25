@@ -43,6 +43,9 @@ _HOUR = timedelta(hours=1)
 _TRY_AGAIN = timedelta(minutes=1)
 _UNPROVEN = ".unproven"
 _NAME = re.compile(rf"openlimitless-\d{{8}}-\d{{6}}-([0-9a-f]{{16}})({re.escape(_UNPROVEN)})?\.dump")
+_UNFINISHED = re.compile(
+    rf"(openlimitless-\d{{8}}-\d{{6}})(\.partial|-[0-9a-f]{{16}}{re.escape(_UNPROVEN)}\.dump)"
+)
 
 _IN_USE = (
     "The live database is in use, so nothing was changed. "
@@ -121,7 +124,7 @@ def _until_due(folder: Path, every: timedelta) -> timedelta:
 
 def back_up(folder: Path, keep: int) -> bool:
     """Makes one backup and drops those there are too many of. Returns whether it is proven to restore."""
-    with _alone() as conn:
+    with _alone(folder) as conn:
         run = _back_up(conn, folder)
         if run["status"] == "ok":
             _prune(conn, folder, keep)
@@ -129,8 +132,8 @@ def back_up(folder: Path, keep: int) -> bool:
 
 
 @contextmanager
-def _alone() -> Iterator[Connection]:
-    """A connection that only one process has at a time, so what an earlier one left can be cleared."""
+def _alone(folder: Path) -> Iterator[Connection]:
+    """A connection that only one process has at a time, so what an earlier one left can be settled."""
     with connect() as conn:
         conn.autocommit = True
         if not conn.execute("SELECT pg_try_advisory_lock(%s) AS mine", [_LOCK]).fetchone()["mine"]:
@@ -139,10 +142,24 @@ def _alone() -> Iterator[Connection]:
             UPDATE backup_run SET status = 'failed', finished_at = now(),
                 detail = 'It was stopped before the file was written.'
             WHERE status = 'running'""")
-        conn.execute("""
-            UPDATE backup_run SET restore_check_status = 'failed', restore_checked_at = now(),
-                detail = 'It was stopped before the restore was checked.'
-            WHERE status = 'ok' AND restore_check_status IS NULL""")
+        unchecked = "SELECT id, file FROM backup_run WHERE status = 'ok' AND restore_check_status IS NULL"
+        for run in conn.execute(unchecked).fetchall():
+            # A backup gets its proven name first and is recorded as passed after that. When it was
+            # checked is lost, so the last time that is known stands for it.
+            proven = run["file"].replace(_UNPROVEN, "")
+            settled = (
+                [proven, "passed", "It passed, and was stopped before that was recorded."]
+                if (folder / proven).is_file()
+                else [run["file"], "failed", "It was stopped before the restore was checked."]
+            )
+            conn.execute(
+                """
+                UPDATE backup_run
+                SET file = %s, restore_check_status = %s, detail = %s, restore_checked_at = finished_at
+                WHERE id = %s
+                """,
+                [*settled, run["id"]],
+            )
         scratch = conn.execute(
             "SELECT datname FROM pg_database WHERE starts_with(datname, current_database() || '_scratch_')"
         )
@@ -155,7 +172,7 @@ def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
     """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row."""
     run = conn.execute("INSERT INTO backup_run DEFAULT VALUES RETURNING id, started_at").fetchone()
     try:
-        _clear_partials(conn, folder)
+        _clear_unfinished(conn, folder)
         file, rows = _dump(folder, run["started_at"])
     except (BackupError, OSError, psycopg.Error) as error:
         log.error("the backup failed: %s", error)
@@ -192,23 +209,24 @@ def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
     ).fetchone()
 
 
-def _partial(started_at: datetime) -> str:
-    """What a backup's file is called until all of it is written."""
-    return f"openlimitless-{started_at.astimezone(UTC):%Y%m%d-%H%M%S}.partial"
+def _stem(started_at: datetime) -> str:
+    """What the name of a backup's file begins with, from its first byte on."""
+    return f"openlimitless-{started_at.astimezone(UTC):%Y%m%d-%H%M%S}"
 
 
-def _clear_partials(conn: Connection, folder: Path) -> None:
-    """Deletes what this server's cut off backups left. The folder can hold other partial files too."""
+def _clear_unfinished(conn: Connection, folder: Path) -> None:
+    """Deletes what this server's cut off backups left. The folder can hold files like them of others."""
     unfinished = conn.execute("SELECT started_at FROM backup_run WHERE file IS NULL").fetchall()
-    ours = {_partial(run["started_at"]) for run in unfinished}
-    for file in folder.glob("*.partial"):
-        if file.name in ours:
+    ours = {_stem(run["started_at"]) for run in unfinished}
+    for file in folder.iterdir():
+        left = _UNFINISHED.fullmatch(file.name)
+        if left and left[1] in ours:
             file.unlink()
 
 
 def _dump(folder: Path, started_at: datetime) -> tuple[Path, dict[str, int]]:
     """Writes the database to a file and flushes it. Returns the file and the rows each table held."""
-    partial = folder / _partial(started_at)
+    partial = folder / f"{_stem(started_at)}.partial"
     # Made here so that nobody else on the computer can read it, whatever the umask is.
     partial.touch(mode=0o600, exist_ok=False)
     try:
@@ -230,13 +248,20 @@ def _dump(folder: Path, started_at: datetime) -> tuple[Path, dict[str, int]]:
 
 
 def _rename(file: Path, name: str) -> Path:
-    """Renames a file and flushes its folder, so that a power cut does not bring the old name back."""
+    """Renames a file and flushes its folder, so that a power cut does not bring the old name back.
+
+    When that fails, the file has its old name again, because that is the one that gets recorded.
+    """
     renamed = file.rename(file.with_name(name))
-    descriptor = os.open(file.parent, os.O_RDONLY)
     try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+        descriptor = os.open(file.parent, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        renamed.rename(file)
+        raise
     return renamed
 
 
@@ -380,7 +405,7 @@ def restore(folder: Path, name: str) -> None:
             f"{file.name} is not proven to restore, so nothing was changed. "
             "Choose one that the list calls restore checked."
         )
-    with _alone() as conn:
+    with _alone(folder) as conn:
         if not _nobody_else(conn):
             raise BackupError(_IN_USE)
         with connect() as still:

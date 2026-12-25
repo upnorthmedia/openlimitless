@@ -10,7 +10,8 @@ final class BackupUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app.launch()
-        forgetServer()
+        app.forgetServer()
+        app.goBack()
     }
 
     func testBacksUpByItselfAfterASync() async throws {
@@ -18,7 +19,7 @@ final class BackupUITests: XCTestCase {
         // No server is set up, so nothing is said about a backup.
         for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
         XCTAssertEqual(app.images.matching(identifier: "Backed up").count, 0)
-        attachScreenshot(named: "No server")
+        app.attachScreenshot(to: self, named: "No server")
 
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
@@ -27,17 +28,17 @@ final class BackupUITests: XCTestCase {
         // Pages that an earlier test backed up are asked about first.
         wait(for: "the first upload") { server.isHolding }
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 5))
-        attachScreenshot(named: "Backing up")
+        app.attachScreenshot(to: self, named: "Backing up")
         // The first of the two uploads finishes the two older recordings.
         server.release(andHoldMore: true)
         XCTAssertTrue(text(matching: "label BEGINSWITH '2 of '").waitForExistence(timeout: 10))
-        attachScreenshot(named: "Backing up, two done")
+        app.attachScreenshot(to: self, named: "Backing up, two done")
         server.release()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
         XCTAssertTrue(text(matching: "label BEGINSWITH 'Today at '").exists)
         XCTAssertFalse(app.staticTexts["Waiting to back up"].exists)
         XCTAssertGreaterThanOrEqual(app.images.matching(identifier: "Backed up").count, 3)
-        attachScreenshot(named: "Backed up")
+        app.attachScreenshot(to: self, named: "Backed up")
         attach(pages.stored.sorted().joined(separator: "\n"), named: "Pages on the server")
 
         // True without the server, so it stays.
@@ -59,13 +60,13 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
         XCTAssertEqual(pages.uploads.count, 2)
         XCTAssertEqual(pages.uploads[0], pages.uploads[1])
-        attachScreenshot(named: "Server error")
+        app.attachScreenshot(to: self, named: "Server error")
 
         server.stop()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts.matching(identifier: "Server not reachable").count, 1)
         XCTAssertGreaterThanOrEqual(app.staticTexts.matching(identifier: "Waiting to back up").count, 3)
-        attachScreenshot(named: "Server not reachable")
+        app.attachScreenshot(to: self, named: "Server not reachable")
 
         try await server.listen()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 45))
@@ -103,7 +104,7 @@ final class BackupUITests: XCTestCase {
         let refused = pages.uploads[0][0]
         XCTAssertEqual(pages.uploads.count { $0.contains(refused) }, 2)
         XCTAssertFalse(pages.stored.contains(refused))
-        attachScreenshot(named: "Refused page")
+        app.attachScreenshot(to: self, named: "Refused page")
 
         pages.fail(always: nil)
         reopen()
@@ -122,7 +123,7 @@ final class BackupUITests: XCTestCase {
         server.revoke()
         XCTAssertTrue(text(matching: "label CONTAINS 'no longer accepts this iPhone. Connect again with a new code.'").waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Waiting to back up"].firstMatch.exists)
-        attachScreenshot(named: "Revoked")
+        app.attachScreenshot(to: self, named: "Revoked")
         // The next try would have come within 20 seconds.
         let requests = server.requests.count
         let another = expectation(for: NSPredicate { _, _ in server.requests.count > requests }, evaluatedWith: nil)
@@ -188,7 +189,7 @@ final class BackupUITests: XCTestCase {
         scrollToStatus()
         app.buttons["Try again"].tap()
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
-        attachScreenshot(named: "Largest text, backing up")
+        app.attachScreenshot(to: self, named: "Largest text, backing up")
         server.release()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
         scrollThroughHome(named: "Largest text, backed up")
@@ -202,33 +203,14 @@ final class BackupUITests: XCTestCase {
     }
 
     private func connect(to server: StandInServer) {
-        openServerScreen()
+        app.openServerScreen()
         for (field, text) in [("Address", server.address), ("Code", StandInServer.code)] {
             app.textFields[field].tap()
             app.textFields[field].typeText(text)
         }
         app.buttons["Connect to server"].tap()
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-    }
-
-    /// The Keychain outlives the app, so an earlier run can leave a pairing.
-    private func forgetServer() {
-        openServerScreen()
-        for title in ["Disconnect from server", "Forget server"] where app.buttons[title].exists {
-            app.buttons[title].tap()
-            XCTAssertTrue(app.sheets.buttons[title].waitForExistence(timeout: 5))
-            app.sheets.buttons[title].tap()
-        }
-        XCTAssertTrue(app.buttons["Scan QR code"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-    }
-
-    private func openServerScreen() {
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Server,' OR label == 'Server'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Server"].waitForExistence(timeout: 5))
+        app.goBack()
     }
 
     /// iOS never suspends an app that a test launched.
@@ -261,13 +243,6 @@ final class BackupUITests: XCTestCase {
 
     // MARK: Pictures
 
-    private func attachScreenshot(named name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
-        picture.name = name
-        picture.lifetime = .keepAlways
-        add(picture)
-    }
-
     /// The largest text leaves room for little else than the pendant's card, and a list only knows
     /// the rows near the screen.
     private func scrollToStatus() {
@@ -276,7 +251,7 @@ final class BackupUITests: XCTestCase {
 
     private func scrollThroughHome(named name: String) {
         for part in 1...4 {
-            attachScreenshot(named: "\(name) \(part)")
+            app.attachScreenshot(to: self, named: "\(name) \(part)")
             app.swipeUp(velocity: .slow)
         }
         for _ in 1...4 { app.swipeDown() }

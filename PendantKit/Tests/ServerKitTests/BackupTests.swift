@@ -43,6 +43,7 @@ private func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageSer
     let recordings: [Recording]
     /// The one it is paired with, or could reach if it were.
     let server: PageServer
+    private var relaunches: [Backup] = []
 
     var pagesFile: URL { folder.appending(path: "pages.sqlite") }
     var backupFile: URL { folder.appending(path: "backup.sqlite") }
@@ -63,6 +64,7 @@ private func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageSer
         connection = ServerConnection(storage: StandInStorage(), deviceName: "iPhone", appVersion: "0.1", session: self.server.http.session)
         if let server { try await connection.pair(with: PairingLink(address: server.http.address, code: "Kx7Qw9Tb")) }
         (backup, network) = Self.backup(folder, connection, firstRetry, handsOver ? self.server.http.session.configuration : nil)
+        LeavesNothingRunning.phones?.all.append(self)
     }
 
     deinit { try? FileManager.default.removeItem(at: folder) }
@@ -81,7 +83,19 @@ private func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageSer
 
     /// The app after it was closed and opened again: the same files, and nothing it had in memory.
     func relaunched(firstRetry: Duration = .seconds(3600)) -> Backup {
-        Self.backup(folder, connection, firstRetry, nil).0
+        let (backup, _) = Self.backup(folder, connection, firstRetry, nil)
+        relaunches.append(backup)
+        return backup
+    }
+
+    func shutDown() async {
+        for backup in [backup] + relaunches {
+            // In front, it would try again after what is cancelled here.
+            backup.isInForeground = false
+            backup.run?.cancel()
+            await backup.run?.value
+            await backup.uploads?.cancelAll()
+        }
     }
 
     func save(_ pages: [SimulatedPendant.Page]) async throws {
@@ -121,13 +135,34 @@ private func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageSer
     }
 }
 
+/// Shuts a test's phones down before the test counts as over, also when it failed. A backup that goes
+/// on would send to a stand-in server that is gone, and what that does can end the whole test run.
+private struct LeavesNothingRunning: SuiteTrait, TestTrait, TestScoping {
+    @MainActor final class Phones {
+        var all: [Phone] = []
+        nonisolated init() {}
+    }
+    @TaskLocal static var phones: Phones?
+
+    /// Once around each test, not once around the suite.
+    var isRecursive: Bool { true }
+
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
+        let phones = Phones()
+        var failure: (any Error)?
+        do { try await Self.$phones.withValue(phones) { try await function() } } catch { failure = error }
+        for phone in await phones.all { await phone.shutDown() }
+        if let failure { throw failure }
+    }
+}
+
 private func isBackedUp(_ status: BackupStatus?) -> Bool {
     if case .backedUp = status { true } else { false }
 }
 
 private let had500 = BackupProblem.server(.unexpectedAnswer(status: 500))
 
-@MainActor @Suite(.timeLimit(.minutes(1)))
+@MainActor @Suite(.timeLimit(.minutes(1)), LeavesNothingRunning())
 struct BackupTests {
     private let server = PageServer()
 
@@ -513,13 +548,14 @@ struct BackupTests {
         let pendant = SimulatedPendant(pages: threeConversations)
         let session = PendantSession(transport: pendant, store: phone.store, replyTimeout: .milliseconds(300), quietTimeout: .milliseconds(300))
         let running = Task { await session.run() }
-        defer { running.cancel() }
         await session.connect()
         for await snapshot in session.snapshots {
             await phone.backup.refresh()
             phone.backup.start()
             if case .finished = snapshot.sync { break }
         }
+        running.cancel()
+        await running.value
 
         // The page being written and the 8 before it stay.
         #expect(pendant.storedPages.map(\.index) == threeConversations.suffix(9).map(\.index))

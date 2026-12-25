@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design specimen</title>
 <link rel="stylesheet" href="tokens.css">
+<link rel="icon" href="logo/favicon.svg" type="image/svg+xml">
 <!--
 Icons: Lucide 1.96.0, https://lucide.dev
 
@@ -85,6 +86,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .player .play .icon { width: 1.5rem; height: 1.5rem; fill: currentColor; }
   .player .position { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-3); font: var(--type-secondary); color: var(--color-text-secondary); }
   .player input { grid-column: 1 / -1; width: 100%; height: var(--target); margin: 0; accent-color: var(--color-accent); }
+  /* Firefox's own track is nearly white in dark mode, and so is the accent, so the part that has played wouldn't show. */
+  @supports (-moz-appearance: none) {
+    @media (forced-colors: none) {
+      .player input { background: none; }
+      .player input::-moz-range-track { box-sizing: border-box; height: 0.375rem; border: 1px solid var(--color-border); border-radius: var(--radius-round); background: var(--color-fill); }
+      .player input::-moz-range-progress { height: 0.375rem; border-radius: var(--radius-round); background: var(--color-accent); }
+    }
+  }
   @media (min-width: 40rem) {
     .player { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-5); }
     .player .buttons { gap: var(--space-3); }
@@ -95,16 +104,17 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .transcript { display: grid; gap: var(--space-4); max-width: var(--measure); }
   .transcript li { display: grid; grid-template-columns: 3.5rem 1fr; column-gap: var(--space-2); }
   .transcript p { font: var(--type-reading); padding-block: 0.375rem; }
-  .transcript button { justify-self: start; align-self: start; min-width: var(--target); min-height: var(--target); padding: 0; border: 0; border-radius: var(--radius-control); background: none; font: var(--type-secondary); font-variant-numeric: tabular-nums; text-align: start; color: var(--color-accent); cursor: pointer; }
-  .transcript button:hover { text-decoration: underline; }
+  .transcript button { justify-self: start; align-self: start; min-width: var(--target); min-height: var(--target); padding: 0; border: 0; border-radius: var(--radius-control); background: none; font: var(--type-secondary); font-variant-numeric: tabular-nums; text-align: start; text-decoration: underline; text-underline-offset: 0.2em; color: var(--color-accent); cursor: pointer; }
+  .transcript button:hover, a:hover { text-decoration-thickness: 0.125rem; }
   .word { border-radius: var(--radius-word); cursor: pointer; }
   .word:hover { background: var(--color-fill); }
   .row, .result, .word { transition: background-color var(--duration); }
-  /* The box-shadow widens the wash without moving the words around it. */
-  .spoken, .spoken:hover { border-radius: var(--radius-word); background: var(--color-spoken); box-shadow: 0 0 0 0.125rem var(--color-spoken); text-decoration: underline 0.125rem; text-underline-offset: 0.2em; }
-  mark { color: inherit; font-weight: 600; background: var(--color-match); border-radius: var(--radius-word); }
-  mark.spoken, mark.spoken:hover { background: var(--color-match); box-shadow: 0 0 0 0.125rem var(--color-match); }
-  .legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font: var(--type-reading); }
+  /* The padding widens the color, and the margin takes it back so no word moves. */
+  .spoken, mark { margin-inline: -0.125rem; padding: 0.125rem; border-radius: var(--radius-word); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .spoken, .spoken:hover { background: var(--color-spoken); text-decoration: underline 0.125rem; text-underline-offset: 0.2em; }
+  mark { color: var(--color-on-match); font-weight: 600; background: var(--color-match); }
+  mark.spoken, mark.spoken:hover { background: var(--color-match); }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font: var(--type-reading); white-space: nowrap; }
 
   .search { display: grid; gap: var(--space-2); max-width: var(--measure); }
   .search label { font: var(--type-headline); }
@@ -160,8 +170,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .pairs :is(th, td) + :is(th, td) { width: min(6rem, 25vw); padding-inline: var(--space-2) 0; }
   .ratio { display: block; padding: var(--space-2); border-radius: var(--radius-control); border: 1px solid var(--color-line); font: var(--type-headline); font-variant-numeric: tabular-nums; text-align: center; }
 
-  /* Color samples have to show the token, so forced-colors mode leaves them alone. */
-  .swatches, .ratio, .probe { forced-color-adjust: none; }
+  /* Color and logo samples have to show their own colors, so forced-colors mode leaves them alone. */
+  .swatches, .ratio, .probe, .sample { forced-color-adjust: none; }
 
   .types li { display: grid; gap: var(--space-1); padding-block: var(--space-3); }
   .types li + li { border-top: 1px solid var(--color-line); }
@@ -173,6 +183,19 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .radii i { display: block; width: 7rem; height: 4.5rem; margin-bottom: var(--space-2); background: var(--color-surface); border: 1px solid var(--color-border); }
   .rings { display: flex; flex-wrap: wrap; gap: var(--space-5); }
   .ring { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+  .sample { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); justify-items: start; padding: var(--space-5); border: 1px solid var(--color-line); border-radius: var(--radius-card); color: var(--color-text); background: var(--color-bg); }
+  .sample img, .icons img { display: block; }
+  /* The files have room around the mark. This lines up the cords instead of the files' edges. */
+  .sample > img { margin-inline-start: -12.7px; }
+  .sample .lockup img, .sample .one-color svg:first-child { margin-inline-start: -5.3px; }
+  .sample .sizes img:first-child { margin-inline-start: -1.7px; }
+  /* The gap is the width of the disc. */
+  .lockup { display: inline-flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: var(--space-3); font: var(--type-section); }
+  .sizes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .icons { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-5); }
+  .icons li { display: grid; gap: var(--space-2); max-width: 7.5rem; }
+  /* iOS cuts the corners itself. The files are square. */
+  .icons img[src*="app-icon"] { border-radius: 22.5%; }
   .box { display: grid; place-items: center; width: var(--target); height: var(--target); border: 1px dashed var(--color-border); font: var(--type-small); }
 </style>
 </head>
@@ -194,6 +217,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
   <symbol id="battery" viewBox="0 0 24 24"><rect x="2" y="6" width="16" height="12" rx="2"/><path d="M10 14v-4M22 14v-4M6 14v-4"/></symbol>
   <symbol id="battery-low" viewBox="0 0 24 24"><rect x="2" y="6" width="16" height="12" rx="2"/><path d="M22 14v-4M6 14v-4"/></symbol>
+  <symbol id="mark" viewBox="0 0 256 256"><path d="M90 157C70 127 48 112 48 78C48 46 88 26 128 26S208 46 208 78C208 112 186 127 166 157" fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round"/><circle fill="currentColor" cx="128" cy="206" r="38"/></symbol>
+  <symbol id="mark-small" viewBox="0 0 256 256"><path d="M74 137C54 107 38 107 38 73C38 50 83 30 128 30S218 50 218 73C218 107 202 107 182 137" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round"/><circle fill="currentColor" cx="128" cy="206" r="48"/></symbol>
 </svg>
 
 <div class="page">
@@ -205,6 +230,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
       <li><a href="#playback">Player and transcript</a></li>
       <li><a href="#searching">Search</a></li>
       <li><a href="#messages">Empty and error</a></li>
+      <li><a href="#logo">Logo and icon</a></li>
       <li><a href="#color">Color</a></li>
       <li><a href="#type">Type</a></li>
       <li><a href="#space">Space and radii</a></li>
@@ -303,7 +329,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
     <section id="playback">
       <h2>Player and transcript</h2>
-      <p class="note">The word being spoken gets a pale blue background and an underline, so it doesn't depend on color. A search match gets a yellow background and heavier type. A word that is both keeps the match and gains the underline. Pressing a word plays from it. With a keyboard, each time on the left plays from its line.</p>
+      <p class="note">The word being spoken gets a pale slate background and an underline, so it doesn't depend on color. A search match gets an amber background and heavier type. A word that is both keeps the match and gains the underline. Pressing a word plays from it. The times on the left are underlined because they can be pressed too. With a keyboard, each one plays from its line.</p>
       <div class="player" role="group" aria-label="Player">
         <div class="buttons">
           <button type="button" aria-label="Back 15 seconds"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
@@ -360,6 +386,35 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
       </div>
     </section>
 
+    <section id="logo">
+      <h2>Logo and icon</h2>
+      <p class="note">The mark is a pendant on its cord. The files are in <code>logo/</code> and hold no lettering. The name beside the mark is text, and "openlimitless" stands in until a name is chosen. iOS colors the tinted icon itself.</p>
+      <div class="pair-grid">
+        <div class="sample on-light">
+          <img src="logo/mark-light.svg" width="96" height="96" alt="The mark in its two colors for a light page">
+          <span class="lockup"><img src="logo/mark-light.svg" width="40" height="40" alt="">openlimitless</span>
+          <span class="sizes"><img src="logo/mark-small-light.svg" width="24" height="24" alt=""><img src="logo/mark-small-light.svg" width="16" height="16" alt=""><span class="secondary">24px and 16px, the heavier drawing</span></span>
+          <span class="sizes one-color"><svg width="40" height="40" aria-hidden="true"><use href="#mark"/></svg><svg width="24" height="24" aria-hidden="true"><use href="#mark-small"/></svg><svg width="16" height="16" aria-hidden="true"><use href="#mark-small"/></svg><span class="secondary">One color, the color of the words</span></span>
+        </div>
+        <div class="sample on-dark">
+          <img src="logo/mark-dark.svg" width="96" height="96" alt="The mark in its two colors for a dark page">
+          <span class="lockup"><img src="logo/mark-dark.svg" width="40" height="40" alt="">openlimitless</span>
+          <span class="sizes"><img src="logo/mark-small-dark.svg" width="24" height="24" alt=""><img src="logo/mark-small-dark.svg" width="16" height="16" alt=""><span class="secondary">24px and 16px, the heavier drawing</span></span>
+          <span class="sizes one-color"><svg width="40" height="40" aria-hidden="true"><use href="#mark"/></svg><svg width="24" height="24" aria-hidden="true"><use href="#mark-small"/></svg><svg width="16" height="16" aria-hidden="true"><use href="#mark-small"/></svg><span class="secondary">One color, the color of the words</span></span>
+        </div>
+      </div>
+      <div>
+        <h3>App icon and favicon</h3>
+        <ul class="icons">
+          <li><img src="logo/app-icon.svg" width="120" height="120" alt=""><span class="secondary">Light</span></li>
+          <li><img src="logo/app-icon-dark.svg" width="120" height="120" alt=""><span class="secondary">Dark</span></li>
+          <li><img src="logo/app-icon-tinted.svg" width="120" height="120" alt=""><span class="secondary">Tinted</span></li>
+          <li><img src="logo/app-icon.svg" width="60" height="60" alt=""><span class="secondary">At 60px</span></li>
+          <li><img src="logo/favicon.svg" width="32" height="32" alt=""><span class="secondary">Favicon</span></li>
+        </ul>
+      </div>
+    </section>
+
     <section id="color">
       <h2>Color</h2>
       <p class="note">Each swatch shows light on the left and dark on the right. Values and ratios are read from <code>tokens.css</code> when the page loads.</p>
@@ -374,7 +429,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
     <section id="type">
       <h2>Type</h2>
-      <p class="note">The reader's own system font, from <code>--font-sans</code>, with no added letter spacing. Sizes grow with the browser's text size setting.</p>
+      <p class="note">Radio Canada, from <code>--font-sans</code>, in two weights and with no added letter spacing. Letters it doesn't have use the reader's system font. Sizes grow with the browser's text size setting.</p>
       <ul class="types">
         <li><span style="font: var(--type-title)">Recordings</span><span class="secondary"><code>--type-title</code> 28px, semibold. The page and its main parts.</span></li>
         <li><span style="font: var(--type-section)">Yesterday</span><span class="secondary"><code>--type-section</code> 20px, semibold. Day headings and messages.</span></li>
@@ -383,6 +438,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
         <li><span style="font: var(--type-reading); max-width: var(--measure)">Thursday works. Can we stop at the library on the way home? My books are due.</span><span class="secondary"><code>--type-reading</code> 18px with open lines, up to <code>--measure</code> wide. Transcripts only.</span></li>
         <li><span style="font: var(--type-secondary)">11 recordings are only on your iPhone.</span><span class="secondary"><code>--type-secondary</code> 14px. Details and times.</span></li>
         <li><span style="font: var(--type-small)">Ends in 4 minutes</span><span class="secondary"><code>--type-small</code> 13px, the smallest size. Notes beside a control.</span></li>
+        <li><span>Zoë, Łukasz, Gülşen and Nguyễn. Ελένη, Ольга and 美咲.</span><span class="secondary">The first four names use both font files. The last three use the system font.</span></li>
         <li><span style="font: var(--type-code)">0O 1lI 5S 8B</span><span class="secondary"><code>--type-code</code> 16px, monospaced, from <code>--font-mono</code>. Pairing codes and server addresses, which people compare or type.</span></li>
       </ul>
     </section>
@@ -419,11 +475,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
     ["line", "Between rows"], ["border", "Edges of fields"],
     ["text", "Words"], ["text-secondary", "Details, and icons that only support words"],
     ["accent", "Anything you can press, focus and progress"], ["on-accent", "Words on a filled button"],
-    ["spoken", "Behind the word being spoken"], ["match", "Behind a search match"],
+    ["spoken", "Behind the word being spoken"], ["match", "Behind a search match"], ["on-match", "Words on a search match"],
     ["live", "A live connection"], ["danger", "Act now or lose something"],
   ];
   const pairs = [
-    ["text", "bg"], ["text", "surface"], ["text", "spoken"], ["text", "match"],
+    ["text", "bg"], ["text", "surface"], ["text", "spoken"], ["on-match", "match"],
     ["text-secondary", "bg"], ["text-secondary", "surface"],
     ["accent", "bg"], ["accent", "surface"], ["accent", "fill"], ["on-accent", "accent"],
     ["live", "surface"], ["danger", "bg"], ["danger", "surface"], ["border", "bg", "edge"],

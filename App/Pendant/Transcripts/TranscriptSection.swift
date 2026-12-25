@@ -117,7 +117,7 @@ struct ServerProblem: View {
             } description: {
                 Text(error.localizedDescription)
             } actions: {
-                if error == .deviceRefused { NavigationLink("Connect to server") { ServerView() } }
+                if error == .deviceRefused { NavigationLink("Connect to server") { ServerView() }.fontWeight(.semibold) }
             }
         }
     }

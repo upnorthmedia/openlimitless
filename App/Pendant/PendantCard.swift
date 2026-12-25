@@ -91,9 +91,9 @@ struct PendantCard: View {
     @ViewBuilder private var actions: some View {
         switch pendant.link {
         case .stopped, .problem(.pairingRefused), .problem(.pairingForgotten):
-            Button("Connect pendant") { model.connect() }.buttonStyle(.borderedProminent)
+            Button("Connect pendant") { model.connect() }.filledButton()
         case .problem(.bluetoothNotAllowed):
-            Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+            Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!).fontWeight(.semibold)
         case .searching, .connecting:
             Button("Stop looking") { model.disconnect() }.buttonStyle(.bordered)
         case .connected:

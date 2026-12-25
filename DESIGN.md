@@ -2,11 +2,12 @@
 
 One design for the iPhone app and the web app. Each rule here comes with its reason, so you can tell when it stops applying.
 
-- `design/tokens.css` holds the web's colors, type, spacing, radii and focus ring.
+- `design/tokens.css` holds the web's colors, type, spacing, radii and focus ring, and loads the font from `design/fonts/`.
 - `design/specimen.html` draws every token and component. Open it in a browser, no build needed.
-- The iPhone app uses neither file. It uses Apple's own components, colors and text styles, and this document says which.
+- `design/logo/` holds the mark, the app icon and the favicon.
+- The iPhone app reads none of these files. It uses Apple's own components and text styles, with the brand's icon and five colors in `App/Pendant/Assets.xcassets`, and this document says where each goes.
 
-The product's name, logo and icon are not decided here. Nothing below depends on them.
+The product's name is not decided here. Nothing below depends on it.
 
 ## What it should feel like
 
@@ -14,7 +15,7 @@ You wear a pendant all day and it holds private conversations. The app has one j
 
 - **State before decoration.** The first thing on screen is what's happening and whether you need to do anything.
 - **Quiet when all is well.** Nothing celebrates. "Backed up" is plain text and a gray check.
-- **It looks like the device it's on.** On iPhone that means Apple's components. On the web it means the reader's system font, plain rows and one kind of filled card.
+- **It looks like the device it's on.** On iPhone that means Apple's components and font. On the web it means native controls, plain rows and one kind of filled card. The brand is a near-black ink, an amber that marks what you searched for, and one font.
 
 ## Voice
 
@@ -73,10 +74,11 @@ The iPhone app and the web app use these six labels exactly, letter for letter. 
 
 Color carries four meanings: press this, live, act now, and here in the text. Everything else is gray.
 
-- **Blue** is anything you can press, plus the focus ring and progress. On iPhone it's the system's own blue. The web's is darker, so it can be read on white. No brand color has been chosen, and this isn't one. Rows and search results can be pressed too, but they show it with a chevron, so a long list isn't a wall of blue.
+- **Ink** is anything you can press, plus the focus ring and progress. It's near-black in light mode and a warm white in dark, which leaves green, red and amber the only colors on the screen.
+- **Ink is almost the color of plain text**, 1.17:1 against it, so color alone can't say "press this". Web links and the times in a transcript are always underlined, on the web and on iPhone. Buttons have a filled shape, or on iPhone, where some are only words, semibold type. Rows and search results have a chevron.
 - **Green means a live connection right now, and nothing else.** If a finished backup were green too, a glance at the screen couldn't tell you whether the pendant is connected.
 - **Red means act now or lose something**: the pendant is about to stop recording, or recordings can't be saved. A problem that costs you nothing yet gets a plain triangle and, if you can fix it, a button. "Server not reachable" isn't red, because the recordings are still on the phone and the app keeps trying.
-- **Pale blue and yellow** sit behind words in a transcript: blue for the word being spoken, yellow for a search match.
+- **Pale slate and amber** sit behind words in a transcript: slate for the word being spoken, amber for a search match. Amber is used nowhere else in the apps, so a match is easy to find.
 - Color is never the only sign. Green comes with "Connected", red with a sentence, and both highlights with a second mark.
 
 ### Web
@@ -87,39 +89,42 @@ Contrast is measured with the WCAG 2.2 formula and rounded down. Text needs 4.5:
 
 | Color | Background | Light | Dark | Needs |
 | --- | --- | --- | --- | --- |
-| `text` | `bg` | 17.18 | 16.74 | 4.5 |
-| `text` | `surface` | 15.50 | 15.04 | 4.5 |
-| `text` | `spoken` | 13.78 | 10.37 | 4.5 |
-| `text` | `match` | 13.76 | 7.71 | 4.5 |
-| `text-secondary` | `bg` | 6.84 | 8.02 | 4.5 |
-| `text-secondary` | `surface` | 6.17 | 7.21 | 4.5 |
-| `accent` | `bg` | 5.80 | 8.41 | 4.5 |
-| `accent` | `surface` | 5.23 | 7.56 | 4.5 |
-| `accent` | `fill` | 4.66 | 6.07 | 4.5 |
-| `on-accent` | `accent` | 5.80 | 7.80 | 4.5 |
-| `live` | `surface` | 4.88 | 8.06 | 3 |
-| `danger` | `bg` | 5.97 | 7.61 | 4.5 |
-| `danger` | `surface` | 5.38 | 6.84 | 4.5 |
-| `border` | `bg` | 3.66 | 4.52 | 3 |
+| `text` | `bg` | 17.71 | 17.29 | 4.5 |
+| `text` | `surface` | 15.96 | 15.45 | 4.5 |
+| `text` | `spoken` | 12.76 | 8.42 | 4.5 |
+| `on-match` | `match` | 11.47 | 10.99 | 4.5 |
+| `text-secondary` | `bg` | 7.11 | 8.60 | 4.5 |
+| `text-secondary` | `surface` | 6.41 | 7.68 | 4.5 |
+| `accent` | `bg` | 15.04 | 16.29 | 4.5 |
+| `accent` | `surface` | 13.55 | 14.55 | 4.5 |
+| `accent` | `fill` | 11.81 | 11.73 | 4.5 |
+| `on-accent` | `accent` | 15.04 | 15.64 | 4.5 |
+| `live` | `surface` | 4.87 | 8.07 | 3 |
+| `danger` | `bg` | 5.97 | 7.67 | 4.5 |
+| `danger` | `surface` | 5.38 | 6.85 | 4.5 |
+| `border` | `bg` | 3.95 | 4.77 | 3 |
 
-- `line` is only 1.40 on `bg` in light and 1.55 in dark, on purpose. It only separates rows that spacing already separates. Never use it as the edge of a control.
+- `line` is only 1.41 on `bg` in light and 1.56 in dark, on purpose. It only separates rows that spacing already separates. Never use it as the edge of a control.
 - Use only the pairs above. A new pair goes in this table and in the specimen first.
-- Web blue, green and red are darker in light mode than Apple's, which don't reach 4.5:1 on white.
+- Words on a match use `on-match`, never `text`. The match is amber in dark mode too, where `text` is 1.57:1 on it.
+- Web green and red are darker in light mode than Apple's, which don't reach 4.5:1 on white.
 
 ### iPhone
 
-Use semantic system colors and no hex values, so dark mode, Increase Contrast and future iOS versions work without us.
+Use semantic system colors, plus five named ones from `App/Pendant/Assets.xcassets`: `AccentColor`, `OnAccent`, `Spoken`, `Match` and `OnMatch`. They have the same light and dark values as `accent`, `on-accent`, `spoken`, `match` and `on-match` on the web, so change both together. Never put a hex value in the code. Then dark mode, Increase Contrast and future iOS versions work without us.
 
 | Role | SwiftUI |
 | --- | --- |
 | Words | `.primary` |
 | Details | `.secondary` |
-| Things you can press | the default tint |
+| Things you can press | the default tint, which is `AccentColor` |
+| Words on a filled button | `Color(.onAccent)`, through `.filledButton()` |
+| A button that is only words, such as "Try again" | the default tint, or the red of a `.destructive` role, semibold |
 | Live connection | `.green`, on the icon |
 | Act now | `.red`, on the icon |
-| Word being spoken | tint at 20% behind `.primary` text, with a `.primary` underline |
-| Search match | `.yellow` at 35% behind `.primary` text, semibold |
-| Both at once | the search match, plus the underline |
+| Word being spoken | `Color(.spoken)` behind `.primary` text, with a `.primary` underline |
+| Search match | `Color(.match)` behind `Color(.onMatch)` text, semibold |
+| Both at once | the search match, plus an underline in `Color(.onMatch)` |
 
 Measured on iOS 26.5. "Contrast on" is the Increase Contrast setting. The light background is white, and the dark one is a list cell.
 
@@ -127,27 +132,32 @@ Measured on iOS 26.5. "Contrast on" is the Increase Contrast setting. The light 
 | --- | --- | --- | --- | --- |
 | `.primary` | 21.00 | 17.01 | 21.00 | 15.49 |
 | `.secondary` | 3.44 | 5.95 | 5.97 | 7.10 |
-| tint (blue) | 3.52 | 5.26 | 4.57 | 7.20 |
-| white on the tint | 3.52 | 3.23 | 4.57 | 2.15 |
+| `AccentColor` | 15.04 | 14.70 | 15.04 | 13.38 |
+| `OnAccent` on `AccentColor` | 15.04 | 15.64 | 15.04 | 15.64 |
 | `.green` | 2.22 | 8.42 | 4.54 | 8.42 |
 | `.red` | 3.57 | 4.96 | 4.56 | 5.28 |
-| `.primary` on the spoken word | 16.46 | 12.99 | 16.03 | 10.44 |
-| `.primary` on a search match | 17.93 | 6.54 | 13.19 | 5.81 |
+| `.primary` on `Spoken` | 15.13 | 9.18 | 15.13 | 9.18 |
+| `OnMatch` on `Match` | 11.47 | 10.99 | 11.47 | 10.99 |
 
 Apple's colors miss 4.5:1 in several places. What we do about it:
 
 - **Red and green go on the icon, and the words beside them stay `.primary`.** Small red text on white is 3.57:1, on the one message you must not miss.
 - **The green icon is 2.22:1 on white, so it never stands alone.** The word "Connected" beside it carries the meaning.
 - **`.secondary` never holds the only copy of something you need to act on.** It's fine for details, and Increase Contrast lifts it to 5.97:1.
-- **Buttons keep Apple's colors.** Matching every other app on the phone is worth more here than a private blue. Use the system's button styles and don't draw your own: white text on the raw tint can drop to 2.15:1.
+- **Every filled button uses `.filledButton()`**, never `.borderedProminent` by itself. It's Apple's filled style with the label in `OnAccent`, or in `.secondary` while the button is disabled and its fill is gray. On its own iOS writes the label in white, which is 1.15:1 on the dark mode accent. Keep the system's button styles and don't draw your own.
 
 ## Type
 
-Both apps use the system font. No font earns its download here: the screens are times, short statuses and long transcripts, which system fonts are drawn for. It also covers every language a transcript may be in, never shifts the page while loading and needs no license.
+The web uses Radio Canada. The iPhone app uses Apple's font.
 
-**On iPhone** that's SF through Apple's text styles. Never set a size in points for text. The one fixed size in the app is the 64 pt play symbol, which is a control and not text.
+**On iPhone** that's SF through Apple's text styles. It grows with Dynamic Type, covers every language a transcript may be in and matches the rest of the phone, and the brand shows in the icon and the colors instead. Never set a size in points for text. The one fixed size in the app is the 64 pt play symbol, which is a control and not text.
 
-**On the web** it's the reader's own system font: SF on Apple devices, Segoe UI on Windows, Roboto on Android, with Noto Sans, Helvetica Neue and Arial behind them. The list names fonts instead of using `system-ui`, which on some Windows languages picks a font drawn for a different script. Apple doesn't license SF as a web font, so never bundle it.
+**On the web** it's [Radio Canada](https://github.com/cbcrc/radiocanadafonts), drawn for Canada's public broadcaster. It's plain enough for times and statuses, its digits line up, and it looks the same on every computer.
+
+- `design/fonts/` holds two files, each with weights 400 to 600: Latin, 20 KB, and extended Latin, 23 KB. The second downloads only when a page shows a letter from it. Serve both with the app, never from another site.
+- Letters in neither file, such as Greek, Cyrillic, Chinese, Japanese and Korean, use the reader's system font: SF on Apple devices, Segoe UI on Windows, Roboto on Android, with Noto Sans, Helvetica Neue and Arial behind them. The list names fonts instead of using `system-ui`, which on some Windows languages picks a font drawn for a different script. Apple doesn't license SF as a web font, so never bundle it.
+- Words show in the system font until Radio Canada has loaded, so a slow connection never hides them. Line heights are fixed, so only the line breaks can move.
+- It's under the SIL Open Font License, which lets us bundle it. Keep `OFL.txt` beside the files.
 
 | Role | Web token | Web | iPhone style | Use |
 | --- | --- | --- | --- | --- |
@@ -161,7 +171,7 @@ Both apps use the system font. No font earns its download here: the screens are 
 | Code | `--type-code` | 16px monospaced | `.body.monospaced()` | pairing codes, server addresses |
 
 - **Two weights, regular and semibold.** More would ask the reader to rank things the layout already ranks.
-- **No letter spacing changes.** SF and Segoe UI Variable already adjust spacing by size, and tightening small text makes it harder to read.
+- **No letter spacing changes.** Radio Canada is spaced for reading and SF adjusts itself by size. Tightening small text makes it harder to read.
 - **No all-caps labels.** They're slower to read, and a heading that needs a second heading above it needs rewriting.
 - **Digits line up.** Use `.monospacedDigit()` or `tabular-nums` for times, lengths and counts, so a running clock doesn't jitter.
 - Transcripts stop at `--measure`, 65 characters. Longer lines make it easy to lose your place.
@@ -176,6 +186,26 @@ Web spacing is 4, 8, 12, 16, 24, 40 and 64 px, as `--space-1` to `--space-7`. Th
 - **No shadows and no gradients.** Nothing floats, so nothing needs to look like it does.
 - **One kind of filled card**, for status. Recordings, results and messages sit on the page, split by space and hairlines. If every row were a card, status would stop standing out.
 - On a phone-width page everything is one column. From 64rem wide, the web app may put the list beside the open recording. Below that, they're separate pages.
+
+## Logo and app icon
+
+The mark is the pendant itself: a cord, open at the bottom, and the disc hanging below it. The disc is amber.
+
+| File in `design/logo/` | Use it for |
+| --- | --- |
+| `mark-light.svg`, `mark-dark.svg` | the mark in two colors, on a page in light or dark mode |
+| `mark-one-color.svg` | the mark in one color. It takes `currentColor`, so put it in the page as inline SVG |
+| `mark-small-light.svg`, `mark-small-dark.svg`, `mark-small-one-color.svg` | the same three at 24 px and below, drawn heavier so the cord doesn't thin out |
+| `app-icon.svg`, `app-icon-dark.svg`, `app-icon-tinted.svg` | the iPhone's icon |
+| `favicon.svg` | browser tabs. It follows light and dark mode itself |
+
+- **The files hold no lettering.** Beside the mark, write the name as text in Radio Canada semibold, with a gap about as wide as the disc.
+- Keep that much space clear on every side. Never draw the mark smaller than 16 px.
+- In the light colors the disc is 3.14:1 on `bg` but only 2.83:1 on `surface`. On a card, use the one-color mark.
+- One color means the color of the words around it. Never tilt or outline the mark, give it a shadow or swap its colors.
+- The web app shows the mark once, in its header, as `mark-small-one-color.svg` at 24 px. The iPhone app shows it only as its icon.
+- **App icon:** the mark on an ink tile, `#1e2435`. The dark icon's tile is lighter, `#323b55`, so its edge still shows on a dark home screen. The tinted one is gray, because iOS adds the color. iOS rounds the corners, so the files are square and have no transparency.
+- The PNGs in `AppIcon.appiconset` are drawn from these files. After changing one, draw it again: `rsvg-convert -w 1024 -h 1024 app-icon.svg | magick - -alpha off -strip AppIcon.png`.
 
 ## Icons
 
@@ -228,14 +258,16 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 
 - Play is the one filled control, and the largest.
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
+- Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
 - It stays in view while a long transcript scrolls under it.
 
 ### Transcript
 
 Lines with a start time at the left. Pressing a word plays from it. Pressing a time plays from the start of its line.
 
-- **The word being spoken** gets a pale blue background and an underline in the text color. The underline carries it without color. It isn't blue, because a blue underline looks like a link.
-- **A search match** gets a yellow background and semibold type.
+- **The word being spoken** gets a pale slate background and an underline in the text color. The underline carries it without color.
+- **The time** is underlined, always, because it can be pressed and its color hardly differs from the words beside it.
+- **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
 - **A word that is both** keeps the match and gains the underline. This is the first thing you see after opening a search result, so neither mark may hide the other.
 - The spoken mark never changes the space a word takes, so lines don't reflow during playback.
 - The page follows playback until you scroll. Then it stays where you put it until you press play or a word.
@@ -276,7 +308,7 @@ These are requirements, not goals.
 **Web**
 
 - **Targets** are at least 44 by 44 px (`--target`). Words in a transcript, and links inside a sentence, are the exceptions. The time beside each line does the same job at full size.
-- **Focus** is always visible: a 3px accent ring with a 2px gap (`--focus-ring`, `--focus-offset`), on `:focus-visible`. It's at least 5.23:1 against the page and the card. The gap keeps it visible around a filled blue button. Never remove an outline without drawing this one.
+- **Focus** is always visible: a 3px accent ring with a 2px gap (`--focus-ring`, `--focus-offset`), on `:focus-visible`. It's at least 13.55:1 against the page and the card. The gap keeps it visible around a filled button. Never remove an outline without drawing this one.
 - **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, transcript. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
 - Opening a recording moves focus to its title. Going back returns it to the row you came from.

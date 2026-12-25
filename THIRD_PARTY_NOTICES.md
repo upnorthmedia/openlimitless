@@ -28,6 +28,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Radio Canada
+
+The two font files in `design/fonts` are cut from Radio Canada 2.104 (https://github.com/cbcrc/radiocanadafonts), Copyright 2019 The Radio-Canada Project Authors, to the characters listed in `design/tokens.css` and to weights 400 to 600. They stay under the SIL Open Font License 1.1, which is in `design/fonts/OFL.txt`.
+
 ## Earshot
 
 The files in `PendantKit/Tests/PendantKitTests/Fixtures` come from Earshot (https://github.com/nickpending/earshot). Its field notes also informed the message decoding.

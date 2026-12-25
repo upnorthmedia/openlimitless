@@ -2,39 +2,54 @@ import Foundation
 import Network
 import os
 
-/// Answers pairing, and whatever a test adds, over real HTTP on this computer, which the simulator shares, in the shapes of
-/// the server's API.
+/// Answers pairing, and whatever a test adds, over real HTTP on this computer, which the simulator
+/// shares, in the shapes of the server's API.
 final class StandInServer: Sendable {
-    /// Gets the request's query. Nil answers that there is no such thing.
-    typealias Answer = @Sendable ([String: String]) -> Data?
+    enum Answer: Sendable {
+        case json(String, Data)
+        /// The connection closes instead.
+        case nothing
+    }
 
     private struct State {
+        var listener: NWListener?
+        var port = NWEndpoint.Port.any
         var isRevoked = false
-        var answers: [String: Answer] = [:]
+        var restoreId = "r1"
+        var answers: [String: @Sendable (Request) -> Answer?] = [:]
+        /// Answers waiting to be sent. Nil when they go out at once.
+        var held: [@Sendable () -> Void]?
         var requests: [String] = []
     }
 
     static let code = "Kx7Qw9Tb"
     private static let token = "stand-in-token"
 
-    private let listener: NWListener
+    private let id: String
     private let queue = DispatchQueue(label: "StandInServer")
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    private let id: String
-
-    init(id: String = "s1") async throws {
+    /// - Parameter id: the app takes a server with another one for another server.
+    init(id: String = UUID().uuidString) async throws {
         self.id = id
+        try await listen()
+    }
+
+    deinit { stop() }
+
+    /// Starts listening, at the same address as before.
+    func listen() async throws {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
-        listener = try NWListener(using: parameters)
+        parameters.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: parameters, on: state.withLock { $0.port })
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return connection.cancel() }
             connection.start(queue: queue)
             receive(on: connection, after: Data())
         }
         try await withCheckedThrowingContinuation { (started: CheckedContinuation<Void, any Error>) in
-            listener.stateUpdateHandler = { [listener] state in
+            listener.stateUpdateHandler = { state in
                 switch state {
                 case .ready: started.resume()
                 case .failed(let error): started.resume(throwing: error)
@@ -44,29 +59,57 @@ final class StandInServer: Sendable {
             }
             listener.start(queue: queue)
         }
+        state.withLock {
+            $0.listener = listener
+            $0.port = listener.port ?? .any
+        }
     }
 
-    deinit { listener.cancel() }
+    /// Nothing listens at the address any more.
+    func stop() { state.withLock { $0.listener?.cancel() } }
 
-    var address: String { "http://localhost:\(listener.port!.rawValue)" }
+    var address: String { "http://localhost:\(state.withLock { $0.port.rawValue })" }
     /// The method, path and query of every request so far.
     var requests: [String] { state.withLock { $0.requests } }
 
     /// Refuses the iPhone's token from now on.
     func revoke() { state.withLock { $0.isRevoked = true } }
 
-    /// - Parameter line: the method and path, such as `GET /v1/search`.
-    func answer(_ line: String, _ answer: @escaping Answer) { state.withLock { $0.answers[line] = answer } }
+    /// Changes with every restore of the server's database.
+    var restoreId: String {
+        get { state.withLock { $0.restoreId } }
+        set { state.withLock { $0.restoreId = newValue } }
+    }
 
-    /// Nothing listens at the address any more.
-    func stop() { listener.cancel() }
+    /// - Parameters:
+    ///   - line: the method and path, such as `POST /v1/pages`.
+    ///   - answer: nil when there is no such thing.
+    func answer(_ line: String, _ answer: @escaping @Sendable (Request) -> Answer?) { state.withLock { $0.answers[line] = answer } }
+
+    /// For requests that only read. Gets the request's query.
+    func answer(_ line: String, _ answer: @escaping @Sendable ([String: String]) -> Data?) {
+        self.answer(line) { request in answer(request.query).map { .json("200 OK", $0) } }
+    }
+
+    /// Keeps back what a test's own answers say, so that there is time to see what the app shows meanwhile.
+    func holdAnswers() { state.withLock { $0.held = $0.held ?? [] } }
+
+    /// Sends the answers held so far. Later ones are held too, unless told otherwise.
+    func releaseAnswers(andHoldMore holdsMore: Bool = false) {
+        let held = state.withLock {
+            let held = $0.held ?? []
+            $0.held = holdsMore ? [] : nil
+            return held
+        }
+        for send in held { send() }
+    }
 
     private func receive(on connection: NWConnection, after earlier: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { return connection.cancel() }
             let received = earlier + (data ?? Data())
             if let request = Request(received) {
-                connection.send(content: answer(to: request), completion: .contentProcessed { _ in connection.cancel() })
+                answer(request, on: connection)
             } else if isComplete || error != nil {
                 connection.cancel()
             } else {
@@ -75,46 +118,51 @@ final class StandInServer: Sendable {
         }
     }
 
-    private func answer(to request: Request) -> Data {
-        let (isRevoked, added) = state.withLock {
+    private func answer(_ request: Request, on connection: NWConnection) {
+        let (isRevoked, restoreId, added) = state.withLock {
             $0.requests.append(request.line)
-            return ($0.isRevoked, $0.answers[request.path])
+            return ($0.isRevoked, $0.restoreId, $0.answers[request.path])
         }
         let who = #"""
             "device": {"id": "d1", "name": "iPhone"}, "owner": {"id": "o1", "name": "Owner"},
-            "server": {"id": "\#(id)", "name": "Home recorder", "restore_id": "r1", "version": "0.1.0"}
+            "server": {"id": "\#(id)", "name": "Home recorder", "restore_id": "\#(restoreId)", "version": "0.1.0"}
             """#
-        return switch request.line {
-        case "POST /v1/pair" where request.code == Self.code:
-            Self.response("201 Created", #"{"token": "\#(Self.token)", \#(who)}"#)
+        let answer: Answer = switch request.line {
+        case "POST /v1/pair" where (request.json["code"] as? String) == Self.code:
+            Self.json("201 Created", #"{"token": "\#(Self.token)", \#(who)}"#)
         case "POST /v1/pair":
-            Self.response("401 Unauthorized", #"{"error": {"code": "code_invalid", "message": "This code is not valid."}}"#)
-        case "GET /v1/me" where request.token == Self.token && !isRevoked:
-            Self.response("200 OK", "{\(who)}")
+            Self.json("401 Unauthorized", #"{"error": {"code": "code_invalid", "message": "This code is not valid."}}"#)
         case _ where request.token != Self.token || isRevoked:
-            Self.response("401 Unauthorized", #"{"error": {"code": "token_invalid", "message": "This device is not signed in."}}"#)
+            Self.json("401 Unauthorized", #"{"error": {"code": "token_invalid", "message": "This device is not signed in."}}"#)
+        case "GET /v1/me":
+            Self.json("200 OK", "{\(who)}")
         default:
-            if let found = added?(request.query) {
-                Self.response("200 OK", String(decoding: found, as: UTF8.self))
-            } else {
-                Self.response("404 Not Found", #"{"error": {"code": "not_found", "message": "Not found."}}"#)
-            }
+            added?(request) ?? Self.json("404 Not Found", #"{"error": {"code": "not_found", "message": "Not found."}}"#)
         }
+        guard case .json(let status, let body) = answer else { return connection.cancel() }
+        let head = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        let send = { @Sendable in
+            connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+        }
+        let isHeld = added != nil && state.withLock {
+            $0.held?.append(send)
+            return $0.held != nil
+        }
+        if !isHeld { send() }
     }
 
-    private static func response(_ status: String, _ json: String) -> Data {
-        Data("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(json.utf8.count)\r\nConnection: close\r\n\r\n\(json)".utf8)
-    }
+    private static func json(_ status: String, _ json: String) -> Answer { .json(status, Data(json.utf8)) }
 }
 
-private struct Request {
+struct Request {
     let line: String
     /// The line without its query.
     let path: String
     let query: [String: String]
     let token: String?
-    /// The pairing code in the body.
-    let code: String?
+    private let body: Data
+
+    var json: [String: Any] { ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any]) ?? [:] }
 
     /// Nil until all of it has arrived.
     init?(_ data: Data) {
@@ -124,13 +172,12 @@ private struct Request {
             lines.first { $0.lowercased().hasPrefix(name + ":") }
                 .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
         }
-        let body = data[end.upperBound...]
+        body = data[end.upperBound...]
         guard body.count >= Int(header("content-length") ?? "0") ?? 0 else { return nil }
         line = lines[0].split(separator: " ").prefix(2).joined(separator: " ")
         path = String(line.prefix { $0 != "?" })
         let items = URLComponents(string: String(line.split(separator: " ").last ?? ""))?.queryItems ?? []
         query = Dictionary(items.map { ($0.name, $0.value ?? "") }) { first, _ in first }
         token = header("authorization").map { String($0.dropFirst("Bearer ".count)) }
-        code = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["code"] as? String
     }
 }

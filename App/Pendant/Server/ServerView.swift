@@ -30,7 +30,7 @@ struct ServerView: View {
             switch server.state {
             case .notPaired:
                 ConnectSections(address: "") {
-                    Text("Connect to the server you run. This version doesn't back up recordings to it yet. The app works without a server too.")
+                    Text("Connect to the server you run. Your recordings then back up to it by themselves. The app works without a server too.")
                 }
             case .refused(let pairing):
                 ConnectSections(address: pairing.address.displayName) {

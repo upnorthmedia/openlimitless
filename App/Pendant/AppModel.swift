@@ -2,6 +2,8 @@ import Foundation
 import Observation
 import PendantKit
 import PendantSimulator
+import ServerKit
+import UIKit
 
 @MainActor @Observable
 final class AppModel {
@@ -9,16 +11,33 @@ final class AppModel {
     private(set) var recordings: [Recording] = []
     /// Set when saved recordings cannot be read or written.
     private(set) var storageProblem: String?
+    /// Nil when saved recordings cannot be opened.
+    private(set) var backup: Backup?
+
+    /// What iOS names when it starts the app again for its uploads.
+    nonisolated static let uploadsIdentifier = "backup"
 
     private var store: PageStore?
     private var session: PendantSession?
 
-    init() {
+    init(server: ServerConnection) {
         do {
-            let store = try PageStore(url: .applicationSupportDirectory.appending(path: "pages.sqlite"))
+            let pages = URL.applicationSupportDirectory.appending(path: "pages.sqlite")
+            let store = try PageStore(url: pages)
             let session = PendantSession(transport: Self.makeTransport(), store: store)
             self.store = store
             self.session = session
+            backup = Backup(
+                pages: pages, ledger: .applicationSupportDirectory.appending(path: "backup.sqlite"), server: server,
+                uploads: BackgroundUploads(
+                    configuration: BackgroundUploads.configuration(identifier: Self.uploadsIdentifier),
+                    folder: .cachesDirectory.appending(path: "backup")
+                ),
+                stayAwake: {
+                    let time = ExtraTime()
+                    return time.end
+                }
+            )
             Task { await session.run() }
             Task { [weak self] in
                 for await snapshot in session.snapshots { await self?.update(snapshot) }
@@ -69,14 +88,38 @@ final class AppModel {
         default: false
         }
         pendant = snapshot
-        if syncEnded { await reloadRecordings() }
+        if syncEnded {
+            await reloadRecordings()
+            backup?.start()
+        } else if case .running = snapshot.sync, case .backedUp = backup?.status(of: recordings) {
+            // The first page this sync saves ends "Backed up", not the last.
+            await backup?.refresh()
+        }
     }
 
     private func reloadRecordings() async {
         do {
-            recordings = try await store?.recordings() ?? []
+            let saved = try await store?.recordings() ?? []
+            await backup?.refresh()
+            recordings = saved
         } catch {
             storageProblem = error.localizedDescription
         }
+    }
+}
+
+/// Time iOS gives the app to finish something after it leaves the screen, about 30 seconds.
+@MainActor private final class ExtraTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask { [weak self] in self?.end() }
+    }
+
+    /// iOS closes an app that doesn't say it is done in time.
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

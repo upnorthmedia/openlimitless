@@ -51,7 +51,7 @@ def test_two_workers_never_take_the_same_job(conn: Connection, owner: str) -> No
     assert queue.claim(conn, ["copy"], "third", 60) is None
 
 
-@pytest.mark.parametrize("ending", [signal.SIGKILL, signal.SIGTERM])
+@pytest.mark.parametrize("ending", [signal.SIGKILL, signal.SIGTERM], ids=["killed", "stopped"])
 def test_a_job_whose_worker_died_is_retried(
     conn: Connection, owner: str, worker: Callable[..., Worker], tmp_path: Path, ending: signal.Signals
 ) -> None:

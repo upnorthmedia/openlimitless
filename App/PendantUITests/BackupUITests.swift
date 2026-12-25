@@ -166,6 +166,13 @@ final class BackupUITests: XCTestCase {
         app.launch()
         scrollToStatus()
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        let length = app.staticTexts["35 sec"]
+        for _ in 1...4 where !length.isHittable { app.swipeUp(velocity: .slow) }
+        // The words need two lines here. On one, they are cut off.
+        for state in app.staticTexts.matching(identifier: "Waiting to back up").allElementsBoundByIndex {
+            XCTAssertGreaterThan(state.frame.height, length.frame.height * 1.5)
+        }
+        for _ in 1...4 { app.swipeDown() }
         scrollThroughHome(named: "Largest text, server error")
         server.stop()
         scrollToStatus()

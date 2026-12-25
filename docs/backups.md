@@ -18,7 +18,13 @@ docker compose up --detach --wait
 
 The server makes a backup there at once. Backups made before stay where they were.
 
-If the disk is missing when a backup is due, the backup fails, `/healthz` says so, and the server tries again every hour.
+If the disk is missing, no backup is written anywhere else. `/healthz` says `failed`, or turns `late` where Docker does not start the backup service without the folder, as on a Mac. Connect the disk, then run:
+
+```sh
+docker compose restart backup
+```
+
+On a Mac, quit Docker Desktop before you eject the disk. Until then it keeps the folder open.
 
 ## Settings
 

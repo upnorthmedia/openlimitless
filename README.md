@@ -32,7 +32,7 @@ Once a pendant is connected, recordings keep moving to the phone with the app in
 
 - The pendant reports its status by itself now and then. When that shows a page finished since the last sync, the app asks the pendant who it is and what it holds, and copies the new pages. The download begins from the answers to those two requests, not from the report. Answers that leave out which request they answer are used only after the pendant has had 30 seconds to send ones that say.
 - A download makes the pendant send everything it still holds, so after a sync its reports start the next one only after a wait: a minute, or ten times as long as the last sync took if that is longer. Opening the app and Sync now do not wait.
-- The app always leaves a connect request waiting with iOS. When the pendant comes back into range, iOS connects and wakes the app, or starts it again if it had ended it to free memory, and the sync follows.
+- While it is looking for the pendant, the app always has a link to it or a connect request waiting with iOS. It ends a link itself only when you stop it, or when pairing fails in a way only you can fix. A link that stops working is started again without being dropped. When the pendant comes back into range, iOS connects and wakes the app, or starts it again if it had ended it to free memory, and the sync follows.
 
 Sync history, under the pendant on the main screen, lists every sync: when it started, what started it, whether the app was in the background, how many pages it copied and freed, and how it ended. A sync that was cut off because iOS ended the app is listed with the pages it had copied by then.
 

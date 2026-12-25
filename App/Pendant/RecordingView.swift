@@ -29,14 +29,14 @@ struct RecordingView: View {
                     PlayerWithTranscript(recording: recording, player: player, matches: matches) {
                         PlayerControls(player: player)
                     }
-                    // A large title would take the room of three lines of words, above a player that stays put.
-                    .navigationBarTitleDisplayMode(.inline)
                 }
             } else {
                 ProgressView("Opening recording")
             }
         }
         .navigationTitle(recording.title)
+        // Above a transcript, a large title would take the room of three lines of words.
+        .navigationBarTitleDisplayMode(server.state == .notPaired ? .automatic : .inline)
         .navigationSubtitleIfAvailable(recording.startedAt?.formatted(date: .long, time: .omitted) ?? "Date unknown")
         .task { await open() }
         .onDisappear(perform: close)

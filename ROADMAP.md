@@ -34,7 +34,7 @@ The work is split into parts, each one pull request that is useful by itself. A 
 
 **Design**
 
-- [ ] `DESIGN.md`: voice, colors, type, spacing, components and accessibility, shared by iPhone and web. *Design reference*
+- [x] `DESIGN.md`: voice, colors, type, spacing, components and accessibility, shared by iPhone and web. *Design reference*
 
 **Security and operations**
 

@@ -135,7 +135,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   /* The specimen page itself */
   .page { max-width: 72rem; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-7); }
   h1 { font: var(--type-title); }
-  h2 { font: var(--type-title); }
+  h2 { font: var(--type-title); overflow-wrap: anywhere; }
   h3 { font: var(--type-section); }
   .intro { display: grid; gap: var(--space-4); }
   .contents { margin-bottom: var(--space-6); }
@@ -190,7 +190,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .sample .lockup img, .sample .one-color svg:first-child { margin-inline-start: -5.3px; }
   .sample .sizes img:first-child { margin-inline-start: -1.7px; }
   /* The gap is the width of the disc. */
-  .lockup { display: inline-flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: var(--space-3); font: var(--type-section); }
+  .lockup { display: inline-flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: var(--space-3); font: var(--type-section); overflow-wrap: anywhere; }
   .sizes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .icons { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-5); }
   .icons li { display: grid; gap: var(--space-2); max-width: 7.5rem; }

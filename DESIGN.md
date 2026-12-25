@@ -205,7 +205,14 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 - One color means the color of the words around it. Never tilt or outline the mark, give it a shadow or swap its colors.
 - The web app shows the mark once, in its header, as `mark-small-one-color.svg` at 24 px. The iPhone app shows it only as its icon.
 - **App icon:** the mark on an ink tile, `#1e2435`. The dark icon's tile is lighter, `#323b55`, so its edge still shows on a dark home screen. The tinted one is gray, because iOS adds the color. iOS rounds the corners, so the files are square and have no transparency.
-- The PNGs in `AppIcon.appiconset` are drawn from these files. After changing one, draw it again: `rsvg-convert -w 1024 -h 1024 app-icon.svg | magick - -alpha off -strip AppIcon.png`.
+- The PNGs in `AppIcon.appiconset` are drawn from these files. After changing one, draw all three again from the repository's root:
+
+  ```sh
+  for look in "" -dark -tinted; do
+    rsvg-convert -w 1024 -h 1024 "design/logo/app-icon$look.svg" |
+      magick - -alpha off -strip "App/Pendant/Assets.xcassets/AppIcon.appiconset/AppIcon$look.png"
+  done
+  ```
 
 ## Icons
 

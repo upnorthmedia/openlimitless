@@ -49,13 +49,15 @@ def terminal_qr(text: str) -> str:
     """The QR code in half blocks, two rows to a line.
 
     Both colors are set, because a scanner needs dark on light whatever the terminal's theme is.
+    The block is the lower half: in the Mac terminal's fonts the upper one starts below the top of
+    its line, which leaves stripes through the code that a phone cannot read past.
     """
     rows = [list(row) for row in segno.make(text, error="l", micro=False).matrix_iter()]
     # A QR code has an odd number of rows, so the last line needs a light one under it.
     rows.append([0] * len(rows[0]))
     color = {0: 231, 1: 16}
     lines = (
-        "".join(f"\x1b[38;5;{color[top]};48;5;{color[bottom]}m▀" for top, bottom in zip(*pair, strict=True))
+        "".join(f"\x1b[38;5;{color[bottom]};48;5;{color[top]}m▄" for top, bottom in zip(*pair, strict=True))
         for pair in zip(rows[::2], rows[1::2], strict=True)
     )
     return "\n".join(f"{line}\x1b[0m" for line in lines)

@@ -196,19 +196,28 @@ def test_the_page_runs_nothing_from_its_link(client: TestClient) -> None:
     assert "default-src 'none'" in answer.headers["Content-Security-Policy"]
 
 
+def terminal_picture(printed: str) -> memoryview:
+    """The colored cells as macOS draws them in Menlo at 12 points: 7 by 14 pixels each.
+
+    The half blocks are glyphs of the font, and only the lower one reaches the edge of its cell.
+    """
+    drawn = {"▀": range(2, 8), "▄": range(8, 14)}
+    shade = {"231": b"\xff", "16": b"\x00"}
+    pixels = bytearray()
+    lines = [re.findall(r"\x1b\[38;5;(\d+);48;5;(\d+)m(.)", line) for line in printed.splitlines()]
+    lines = [cells for cells in lines if cells]
+    for cells in lines:
+        for y in range(14):
+            pixels += b"".join(
+                shade[front if y in drawn[block] else back] * 7 for front, back, block in cells
+            )
+    return memoryview(pixels).cast("B", shape=[len(lines) * 14, len(lines[0]) * 7])
+
+
 def test_a_scanner_reads_the_printed_qr_code(command: Command) -> None:
     printed = command("pair")
-    light, dark = "231", "16"
-    rows = []
-    for line in printed.splitlines():
-        if cells := re.findall(r"\x1b\[38;5;(\d+);48;5;(\d+)m▀", line):
-            rows += [[top for top, _ in cells], [bottom for _, bottom in cells]]
-    shade = {light: b"\xff", dark: b"\x00"}
-    scale = 4
-    pixels = b"".join(b"".join(shade[cell] * scale for cell in row) * scale for row in rows)
-    picture = memoryview(pixels).cast("B", shape=[len(rows) * scale, len(rows[0]) * scale])
     link = re.search(r"^https://\S+$", printed, re.MULTILINE)[0]
-    assert [found.text for found in zxingcpp.read_barcodes(picture)] == [link]
+    assert [found.text for found in zxingcpp.read_barcodes(terminal_picture(printed))] == [link]
 
 
 @pytest.mark.parametrize(

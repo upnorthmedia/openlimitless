@@ -168,13 +168,27 @@ struct TranscriptWordsTests {
         #expect(word(at: 9460) == "and")
     }
 
-    /// Whisper can give a short word the same start and end, and search then answers with both.
+    /// Whisper can give a short word the same start and end, and search then answers with both. The
+    /// next word can start at that time too.
     @Test func matchesAWordWithoutLength() throws {
-        let words = #"[{"w":"call","s":400,"e":600,"p":1},{"w":"a","s":600,"e":600,"p":1},{"w":"dentist","s":601,"e":900,"p":1}]"#
+        let words = #"[{"w":"call","s":400,"e":600,"p":1},{"w":"a","s":600,"e":600,"p":1},{"w":"dentist","s":600,"e":900,"p":1}]"#
         let match = #"{"start_ms":600,"end_ms":600,"text":"a"}"#
         let found = try JSONDecoder.server.decode(SearchAnswer.Match.self, from: Data(match.utf8))
         let read = try JSONDecoder.server.decode([Transcript.Word].self, from: Data(words.utf8))
         #expect(read.filter { $0.isPart(of: found) }.map(\.text) == ["a"])
+    }
+
+    @Test(arguments: [
+        ("Call the Dentist, not the dentists.", "dentist,", ["Dentist,"]),
+        ("今日、歯医者、明日", "歯医者", ["歯医者、"]),
+        ("歯医者に電話", " 歯医者", ["歯医者"]),
+        ("the end", " - ", []),
+    ])
+    func marksTheWordsThatWereFound(snippet: String, match: String, expected: [String]) throws {
+        let example = try JSONDecoder.server.decode(SearchAnswer.self, from: example("search")).results[0]
+        let found = SearchAnswer.Match(startMs: 0, endMs: 300, text: match)
+        let answer = SearchAnswer.Result(recording: example.recording, snippet: snippet, matches: [found])
+        #expect(answer.snippetMatches.map { String(snippet[$0]) } == expected)
     }
 
     @Test func staysOnALineThroughAPause() async throws {
@@ -217,6 +231,12 @@ struct RecordingSearchTests {
         #expect(results.map(\.recording.key) == [key])
         #expect(results.first?.matches.first?.startMs == 8680)
         #expect(search.isUpToDate)
+    }
+
+    /// The API takes 500 code points. This "é" is two of them.
+    @Test func asksForNoMoreThanTheServerTakes() {
+        search.text = String(repeating: "a", count: 499) + "e\u{301}"
+        #expect(search.query.unicodeScalars.count == 500)
     }
 
     /// DESIGN.md: "Otherwise 'No results' would claim more than the app knows."

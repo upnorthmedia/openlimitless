@@ -1,4 +1,5 @@
 import Foundation
+import RegexBuilder
 
 extension Transcript {
     /// The line that has started most recently at a time, which stays the same through a pause.
@@ -11,7 +12,8 @@ extension Transcript.Segment {
     /// The word being said at a time, or nil in a pause.
     public func word(at milliseconds: Int) -> Int? {
         guard let index = words.lastIndex(where: { $0.startMs <= milliseconds }) else { return nil }
-        return words[index].covers(milliseconds..<milliseconds + 1) ? index : nil
+        // Engines sometimes give a short word no length. It still has to be markable.
+        return milliseconds < max(words[index].endMs, words[index].startMs + 1) ? index : nil
     }
 
     /// Where each word sits in `text`, nil for one that isn't there. Looking them up keeps the
@@ -29,11 +31,23 @@ extension Transcript.Segment {
 
 extension Transcript.Word {
     public func isPart(of match: SearchAnswer.Match) -> Bool {
-        covers(match.startMs..<max(match.endMs, match.startMs + 1))
+        // A word without length overlaps nothing, and the next one can start at the same time.
+        (startMs == match.startMs && endMs == match.endMs) || (startMs < match.endMs && match.startMs < endMs)
     }
+}
 
-    fileprivate func covers(_ times: Range<Int>) -> Bool {
-        // Engines sometimes give a short word no length. It still has to be markable.
-        times.overlaps(startMs..<max(endMs, startMs + 1))
+extension SearchAnswer.Result {
+    /// Where the words that were found sit in `snippet`, each with the punctuation after it.
+    public var snippetMatches: [Range<String.Index>] {
+        let found = Set(matches.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) })
+        return found.filter { !$0.isEmpty }.flatMap { word in
+            // Unicode's word boundaries, because not every language puts spaces between words.
+            snippet.ranges(of: Regex {
+                Anchor.wordBoundary
+                word
+                Anchor.wordBoundary
+                ZeroOrMore(/\p{P}/)
+            }.ignoresCase())
+        }
     }
 }

@@ -164,7 +164,7 @@ private struct TranscriptLine: View {
     }
 }
 
-extension AttributedString {
+extension AttributedStringProtocol {
     mutating func markAsMatch() {
         self.backgroundColor = Color.yellow.opacity(0.35)
         self.font = Font.body.weight(.semibold)

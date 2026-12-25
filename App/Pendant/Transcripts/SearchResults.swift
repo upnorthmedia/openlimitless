@@ -125,18 +125,10 @@ private struct SearchResultRow: View {
     }
 
     private var snippet: AttributedString {
-        let found = Set(result.matches.map { Self.bare($0.text) })
-        var snippet = AttributedString()
-        for (index, word) in result.snippet.split(separator: " ").enumerated() {
-            if index > 0 { snippet += AttributedString(" ") }
-            var part = AttributedString(word)
-            if found.contains(Self.bare(word)) { part.markAsMatch() }
-            snippet += part
+        var snippet = AttributedString(result.snippet)
+        for match in result.snippetMatches {
+            if let range = Range(match, in: snippet) { snippet[range].markAsMatch() }
         }
         return snippet
-    }
-
-    private static func bare(_ word: some StringProtocol) -> String {
-        word.trimmingCharacters(in: .punctuationCharacters).lowercased()
     }
 }

@@ -40,6 +40,8 @@ struct PlayerWithTranscript<Player: View>: View {
 
     @Environment(ServerConnection.self) private var server
     @State private var transcript: RecordingTranscript?
+    /// The times in `matches` belong to the transcript of the server that was searched.
+    @State private var hasLeftSearchedServer = false
 
     var body: some View {
         TranscriptScroller(player: player, transcript: readyTranscript) {
@@ -55,7 +57,7 @@ struct PlayerWithTranscript<Player: View>: View {
                     description: Text("Your server didn't hear anyone speak. You can still play the recording.")
                 )
             case .ready(let words):
-                TranscriptLines(transcript: words, player: player, matches: matches)
+                TranscriptLines(transcript: words, player: player, matches: hasLeftSearchedServer ? [] : matches)
             case .notReady:
                 ContentUnavailableView(
                     "Transcript not ready", systemImage: "clock",
@@ -82,6 +84,7 @@ struct PlayerWithTranscript<Player: View>: View {
             // Said only to someone who was waiting for it.
             if old == .notReady, case .ready = new { AccessibilityNotification.Announcement("Transcript ready").post() }
         }
+        .onChange(of: server.serverID) { hasLeftSearchedServer = true }
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
                 of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: .app

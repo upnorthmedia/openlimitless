@@ -30,8 +30,8 @@ public final class RecordingSearch {
 
     /// What is searched for: empty until something other than spaces is typed.
     public var query: String {
-        // The server takes at most 500 characters.
-        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        // The server takes at most 500 code points, and one of Swift's characters can be several.
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.prefix(500))
     }
 
     /// Searches for `query`, and keeps trying while the server can't be reached. Cancel it when

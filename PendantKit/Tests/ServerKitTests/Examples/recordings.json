@@ -1,0 +1,28 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recordings": [
+    {
+      "id": "71d8f3f2-3f0b-4f7c-8f55-7d3c3ac0f1a4",
+      "pendant_id": "17293822569102707538",
+      "storage_instance": "1733774400123",
+      "first_page": 48980,
+      "last_page": 49052,
+      "started_at": "2026-12-23T15:04:05.250000Z",
+      "duration_ms": 176100,
+      "has_encrypted_audio": false,
+      "transcript_status": "ready"
+    },
+    {
+      "id": "d2b2e6b8-55d1-4f0e-9d3e-0f7c2c1b9a77",
+      "pendant_id": "17293822569102707538",
+      "storage_instance": "1733774400123",
+      "first_page": 3935,
+      "last_page": 3937,
+      "started_at": null,
+      "duration_ms": 840,
+      "has_encrypted_audio": true,
+      "transcript_status": "queued"
+    }
+  ],
+  "next_before": "2026-12-22T09:00:00Z"
+}

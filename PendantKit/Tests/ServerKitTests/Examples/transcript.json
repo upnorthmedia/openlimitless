@@ -1,0 +1,35 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recording": {
+    "id": "71d8f3f2-3f0b-4f7c-8f55-7d3c3ac0f1a4",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 48980,
+    "last_page": 49052,
+    "started_at": "2026-12-23T15:04:05Z",
+    "duration_ms": 176100,
+    "has_encrypted_audio": false,
+    "transcript_status": "ready"
+  },
+  "transcript": {
+    "status": "ready",
+    "language": "en",
+    "engine": "faster-whisper",
+    "model": "small",
+    "text": "Call the dentist on Monday.",
+    "segments": [
+      {
+        "start_ms": 480,
+        "end_ms": 2160,
+        "text": "Call the dentist on Monday.",
+        "words": [
+          {"w": "Call", "s": 480, "e": 760, "p": 0.98},
+          {"w": "the", "s": 760, "e": 880, "p": 0.99},
+          {"w": "dentist", "s": 880, "e": 1420, "p": 0.97},
+          {"w": "on", "s": 1420, "e": 1600, "p": 0.99},
+          {"w": "Monday.", "s": 1600, "e": 2160, "p": 0.96}
+        ]
+      }
+    ]
+  }
+}

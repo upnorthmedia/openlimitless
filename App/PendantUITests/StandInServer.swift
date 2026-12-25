@@ -17,8 +17,8 @@ final class StandInServer: Sendable {
         var isRevoked = false
         var restoreId = "r1"
         var answers: [String: @Sendable (Request) -> Answer?] = [:]
-        /// Requests of which only the start was taken in. Nil when none is held.
-        var held: [@Sendable () -> Void]?
+        /// The request to hold, and those of which only the start was taken in.
+        var held: (line: String, goOn: [@Sendable () -> Void])?
         var requests: [String] = []
     }
 
@@ -91,18 +91,21 @@ final class StandInServer: Sendable {
         self.answer(line) { request in answer(request.query).map { .json("200 OK", $0) } }
     }
 
-    /// Stops at the start of each request that a test answers, so that there is time to see what the
-    /// app does meanwhile. The rest of it, with its pages, hasn't arrived.
-    func holdRequests() { state.withLock { $0.held = $0.held ?? [] } }
+    /// Stops at the start of each such request, so that there is time to see what the app does
+    /// meanwhile. The rest of it, with its pages, hasn't arrived.
+    /// - Parameter line: the method and path, such as `POST /v1/pages`.
+    func hold(_ line: String) { state.withLock { $0.held = (line, []) } }
+
+    var isHolding: Bool { state.withLock { $0.held?.goOn.isEmpty == false } }
 
     /// Takes in and answers what is held so far.
-    func releaseRequests(andHoldMore holdsMore: Bool = false) {
+    func release(andHoldMore holdsMore: Bool = false) {
         let held = state.withLock {
-            let held = $0.held ?? []
-            $0.held = holdsMore ? [] : nil
+            let held = $0.held
+            $0.held = holdsMore ? held.map { ($0.line, []) } : nil
             return held
         }
-        for goOn in held { goOn() }
+        for goOn in held?.goOn ?? [] { goOn() }
     }
 
     private func receive(on connection: NWConnection, after earlier: Data) {
@@ -122,8 +125,8 @@ final class StandInServer: Sendable {
 
     private func hold(_ start: Data, on connection: NWConnection) -> Bool {
         state.withLock {
-            guard $0.held != nil, $0.answers.keys.contains(where: { start.starts(with: Data("\($0) ".utf8)) }) else { return false }
-            $0.held?.append { [weak self] in self?.receive(on: connection, after: start) }
+            guard let line = $0.held?.line, start.starts(with: Data("\(line) ".utf8)) else { return false }
+            $0.held?.goOn.append { [weak self] in self?.receive(on: connection, after: start) }
             return true
         }
     }

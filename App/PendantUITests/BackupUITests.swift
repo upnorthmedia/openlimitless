@@ -22,15 +22,17 @@ final class BackupUITests: XCTestCase {
 
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
-        server.holdRequests()
+        server.hold("POST /v1/pages")
         connect(to: server)
+        // Pages that an earlier test backed up are asked about first.
+        wait(for: "the first upload") { server.isHolding }
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 5))
         attachScreenshot(named: "Backing up")
         // The first of the two uploads finishes the two older recordings.
-        server.releaseRequests(andHoldMore: true)
+        server.release(andHoldMore: true)
         XCTAssertTrue(text(matching: "label BEGINSWITH '2 of '").waitForExistence(timeout: 10))
         attachScreenshot(named: "Backing up, two done")
-        server.releaseRequests()
+        server.release()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
         XCTAssertTrue(text(matching: "label BEGINSWITH 'Today at '").exists)
         XCTAssertFalse(app.staticTexts["Waiting to back up"].exists)
@@ -140,12 +142,12 @@ final class BackupUITests: XCTestCase {
         XCTAssertEqual(pages.stored, [])
 
         // No page arrives before iOS has suspended the app.
-        server.holdRequests()
+        server.hold("POST /v1/pages")
         pages.fail(always: nil)
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackgroundSuspended, timeout: 60))
         XCTAssertEqual(pages.stored, [])
-        server.releaseRequests()
+        server.release()
         wait(for: "every page to arrive without the app in front") { Set(pages.uploads.joined()) == pages.stored && pages.stored.count > 256 }
         XCTAssertNotEqual(app.state, .runningForeground)
 
@@ -179,13 +181,13 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 30))
         scrollThroughHome(named: "Largest text, server not reachable")
         pages.fail(always: nil)
-        server.holdRequests()
+        server.hold("POST /v1/pages")
         try await server.listen()
         scrollToStatus()
         app.buttons["Try again"].tap()
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
         attachScreenshot(named: "Largest text, backing up")
-        server.releaseRequests()
+        server.release()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
         scrollThroughHome(named: "Largest text, backed up")
     }

@@ -3,6 +3,10 @@
 A backup is one pg_dump file. Its name ends in the start of its SHA-256, because pg_restore can read
 a damaged file without an error: in a trial, one changed byte cost 2,889 of 20,000 pages and it still
 reported success. For the same reason the rows are counted after each restore.
+
+A backup is called unproven until it has passed that check, and only one that has passed can replace
+the live database. Its name says so, and not only backup_run, because a new server has to know it too
+when all that is left of the old one is its backups.
 """
 
 import hashlib
@@ -12,6 +16,7 @@ import re
 import secrets
 import subprocess
 from collections.abc import Iterator
+from concurrent import futures
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -36,7 +41,8 @@ FOLDER = Path("/backups")
 _LOCK = 0x4F4C424B
 _HOUR = timedelta(hours=1)
 _TRY_AGAIN = timedelta(minutes=1)
-_NAME = re.compile(r"openlimitless-\d{8}-\d{6}-([0-9a-f]{16})\.dump")
+_UNPROVEN = ".unproven"
+_NAME = re.compile(rf"openlimitless-\d{{8}}-\d{{6}}-([0-9a-f]{{16}})({re.escape(_UNPROVEN)})?\.dump")
 
 _IN_USE = (
     "The live database is in use, so nothing was changed. "
@@ -149,6 +155,7 @@ def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
     """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row."""
     run = conn.execute("INSERT INTO backup_run DEFAULT VALUES RETURNING id, started_at").fetchone()
     try:
+        _clear_partials(conn, folder)
         file, rows = _dump(folder, run["started_at"])
     except (BackupError, OSError, psycopg.Error) as error:
         log.error("the backup failed: %s", error)
@@ -168,25 +175,40 @@ def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
     )
     try:
         with _restored(file, rows):
-            passed, detail = "passed", f"Rows restored: {_summary(rows)}."
+            pass
+        file = _rename(file, file.name.replace(_UNPROVEN, ""))
+        passed, detail = "passed", f"Rows restored: {_summary(rows)}."
         log.info("%s restores. %s", file.name, detail)
     except (BackupError, OSError, psycopg.Error) as error:
         passed, detail = "failed", str(error)
         log.error("%s failed its restore check: %s", file.name, detail)
     return conn.execute(
         """
-        UPDATE backup_run SET restore_check_status = %s, restore_checked_at = clock_timestamp(), detail = %s
+        UPDATE backup_run
+        SET file = %s, restore_check_status = %s, restore_checked_at = clock_timestamp(), detail = %s
         WHERE id = %s RETURNING *
         """,
-        [passed, detail, run["id"]],
+        [file.name, passed, detail, run["id"]],
     ).fetchone()
+
+
+def _partial(started_at: datetime) -> str:
+    """What a backup's file is called until all of it is written."""
+    return f"openlimitless-{started_at.astimezone(UTC):%Y%m%d-%H%M%S}.partial"
+
+
+def _clear_partials(conn: Connection, folder: Path) -> None:
+    """Deletes what this server's cut off backups left. The folder can hold other partial files too."""
+    unfinished = conn.execute("SELECT started_at FROM backup_run WHERE file IS NULL").fetchall()
+    ours = {_partial(run["started_at"]) for run in unfinished}
+    for file in folder.glob("*.partial"):
+        if file.name in ours:
+            file.unlink()
 
 
 def _dump(folder: Path, started_at: datetime) -> tuple[Path, dict[str, int]]:
     """Writes the database to a file and flushes it. Returns the file and the rows each table held."""
-    for abandoned in folder.glob("*.partial"):
-        abandoned.unlink()
-    partial = folder / f"openlimitless-{started_at.astimezone(UTC):%Y%m%d-%H%M%S}.partial"
+    partial = folder / _partial(started_at)
     # Made here so that nobody else on the computer can read it, whatever the umask is.
     partial.touch(mode=0o600, exist_ok=False)
     try:
@@ -200,17 +222,22 @@ def _dump(folder: Path, started_at: datetime) -> tuple[Path, dict[str, int]]:
             )
         with partial.open("rb") as written:
             os.fsync(written.fileno())
-        file = partial.with_name(f"{partial.stem}-{_fingerprint(partial)}.dump")
-        partial.rename(file)
+        file = _rename(partial, f"{partial.stem}-{_fingerprint(partial)}{_UNPROVEN}.dump")
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    descriptor = os.open(folder, os.O_RDONLY)
+    return file, rows
+
+
+def _rename(file: Path, name: str) -> Path:
+    """Renames a file and flushes its folder, so that a power cut does not bring the old name back."""
+    renamed = file.rename(file.with_name(name))
+    descriptor = os.open(file.parent, os.O_RDONLY)
     try:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
-    return file, rows
+    return renamed
 
 
 @contextmanager
@@ -219,10 +246,7 @@ def _restored(file: Path, rows: dict[str, int] | None = None) -> Iterator[str]:
 
     The database is dropped afterwards unless it has been given another name.
     """
-    name = _NAME.fullmatch(file.name)
-    if not name:
-        raise BackupError(f"{file.name} is not named the way backups are, so it cannot be checked.")
-    if _fingerprint(file) != name[1]:
+    if _fingerprint(file) != _NAME.fullmatch(file.name)[1]:
         raise BackupError(f"The file has changed since it was written. {_damage(file)}")
     with _maintenance() as admin:
         database = f"{_live()}_scratch_{secrets.token_hex(4)}"
@@ -351,8 +375,14 @@ def restore(folder: Path, name: str) -> None:
     file = folder / Path(name).name
     if not file.is_file():
         raise BackupError(f"There is no {file.name} in the backups folder.")
+    if not _proven(file):
+        raise BackupError(
+            f"{file.name} is not proven to restore, so nothing was changed. "
+            "Choose one that the list calls restore checked."
+        )
     with _alone() as conn:
-        _nobody_else(conn)
+        if not _nobody_else(conn):
+            raise BackupError(_IN_USE)
         with connect() as still:
             # Nothing can be written after the fresh backup, even if the API is started too early.
             tables = [sql.Identifier("public", table) for table in _tables(still) if table != "backup_run"]
@@ -367,10 +397,7 @@ def restore(folder: Path, name: str) -> None:
             with _restored(file) as database:
                 with connect(conninfo(dbname=database)) as restored:
                     _make_current(restored, conn)
-                # Postgres renames a database only while nobody is connected to it.
-                still.close()
-                conn.close()
-                replaced = _swap(database)
+                replaced = _swap(database, conn, still)
     if fresh["restore_check_status"] == "passed":
         with _maintenance() as admin:
             _drop(admin, replaced)
@@ -385,27 +412,28 @@ def restore(folder: Path, name: str) -> None:
 
 def listing(folder: Path) -> list[str]:
     """One line for each backup in the folder, newest first."""
-    with connect() as conn:
-        checks = {
-            row["file"]: row["restore_check_status"]
-            for row in conn.execute(
-                "SELECT file, restore_check_status FROM backup_run WHERE file IS NOT NULL"
-            )
-        }
-    words = {"passed": "restore checked", "failed": "failed its restore check", None: "not checked"}
     return [
-        f"{file.name}  {file.stat().st_size / 1e6:,.1f} MB  {words[checks.get(file.name)]}"
+        f"{file.name}  {file.stat().st_size / 1e6:,.1f} MB  "
+        f"{'restore checked' if _proven(file) else 'cannot be restored'}"
         for file in sorted(folder.glob("*.dump"), reverse=True)
     ]
 
 
-def _nobody_else(conn: Connection) -> None:
-    others = conn.execute("""
-        SELECT count(*) AS connections FROM pg_stat_activity
-        WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()
-    """).fetchone()["connections"]
-    if others:
-        raise BackupError(_IN_USE)
+def _proven(file: Path) -> bool:
+    name = _NAME.fullmatch(file.name)
+    return name is not None and not name[2]
+
+
+def _nobody_else(*ours: Connection) -> bool:
+    """Whether nobody but `ours` is connected to the database they are connected to."""
+    others = ours[0].execute(
+        """
+        SELECT count(*) AS found FROM pg_stat_activity
+        WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> ALL(%s)
+        """,
+        [[conn.info.backend_pid for conn in ours]],
+    )
+    return others.fetchone()["found"] == 0
 
 
 def _make_current(restored: Connection, live: Connection) -> None:
@@ -436,17 +464,38 @@ def _make_current(restored: Connection, live: Connection) -> None:
     restored.execute("UPDATE server_state SET restore_id = gen_random_uuid()")
 
 
-def _swap(database: str) -> str:
-    """Gives a database the live one's name. Returns the name the replaced one has now."""
+def _swap(database: str, *ours: Connection) -> str:
+    """Gives a database the live one's name. Returns the name the replaced one has now.
+
+    Postgres renames a database only once nobody is connected to it. It waits 5 seconds for that, and
+    lets nobody new in meanwhile. `ours` keep others from writing, so they are closed only during that
+    wait and once nobody else is left. Someone who stays is then never let write to the database that is
+    being replaced, and the rename fails.
+    """
     live, replaced = _live(), f"{_live()}_replaced_{secrets.token_hex(4)}"
     rename = sql.SQL("ALTER DATABASE {} RENAME TO {}")
-    with _maintenance() as admin, admin.transaction():
+    with _maintenance() as admin, futures.ThreadPoolExecutor(1) as beside, admin.transaction():
+        renaming = beside.submit(admin.execute, rename.format(sql.Identifier(live), sql.Identifier(replaced)))
+        while not renaming.done() and not (_shut(ours[0]) and _nobody_else(*ours)):
+            futures.wait([renaming], timeout=0.01)
+        for conn in ours:
+            conn.close()
         try:
-            admin.execute(rename.format(sql.Identifier(live), sql.Identifier(replaced)))
+            renaming.result()
         except errors.ObjectInUse as error:
             raise BackupError(_IN_USE) from error
         admin.execute(rename.format(sql.Identifier(database), sql.Identifier(live)))
     return replaced
+
+
+def _shut(conn: Connection) -> bool:
+    """Whether a rename of the database that `conn` is connected to keeps new connections out by now."""
+    return conn.execute("""
+        SELECT EXISTS (
+            SELECT FROM pg_locks JOIN pg_database ON pg_database.oid = objid
+            WHERE locktype = 'object' AND classid = 'pg_database'::regclass
+                AND datname = current_database() AND mode = 'AccessExclusiveLock' AND granted
+        ) AS closed""").fetchone()["closed"]
 
 
 def _live() -> str:

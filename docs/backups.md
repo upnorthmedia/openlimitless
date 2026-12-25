@@ -33,7 +33,7 @@ These are in `.env`. Run `docker compose up --detach --wait` after a change.
 
 An hour of recording takes about 12 MB in each backup. During a check, the disk with the database also needs room for a second copy of it.
 
-A backup that failed its check never pushes out one that passed. The server deletes only backups that it made itself.
+A backup that failed its check never pushes out one that passed. Its name ends in `.unproven.dump`, and the server never restores it. The server deletes only files that it made itself.
 
 ## See how backups are doing
 
@@ -56,7 +56,7 @@ docker compose exec backup openlimitless backup --now
 
 This replaces everything in the live database with what is in the backup.
 
-1. List the backups, newest first. The time in each name is UTC.
+1. List the backups, newest first, and choose one marked `restore checked`. The time in each name is UTC.
 
    ```sh
    docker compose exec backup openlimitless restore

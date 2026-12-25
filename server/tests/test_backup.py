@@ -5,16 +5,18 @@ import os
 import random
 import re
 import stat
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from threading import Event
 
+import psycopg
 import pytest
-from conftest import ROOT
-from psycopg import errors
+from conftest import ROOT, until_stopped
 
 from openlimitless import backup
 from openlimitless.backup import BackupError
@@ -94,6 +96,7 @@ def test_a_backup_is_proven_to_restore(folder: Path) -> None:
     # A backup holds every recording, so only the server's own user may read it.
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
     assert databases() == {os.environ["PGDATABASE"]}, "the scratch database is still there"
+    assert backup.listing(folder) == [f"{file.name}  0.0 MB  restore checked"]
 
 
 def test_a_changed_byte_in_a_backup_fails_the_check_and_names_the_page(folder: Path) -> None:
@@ -131,7 +134,8 @@ def test_a_page_damaged_in_the_database_is_named(folder: Path) -> None:
     assert {file.name for file in folder.iterdir()} == {good, run["file"]}
 
 
-def test_a_backup_missing_rows_fails_the_check(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("unchanged")
+def test_a_backup_missing_rows_fails_the_check_and_is_never_restored(folder: Path) -> None:
     # pg_restore can report success after losing rows, so what it says is not enough.
     program = Path(os.environ["PATH"].split(os.pathsep)[0]) / "pg_dump"
     program.write_text(program.read_text().replace('"$@"', '--exclude-table-data=page "$@"'))
@@ -139,6 +143,12 @@ def test_a_backup_missing_rows_fails_the_check(folder: Path, monkeypatch: pytest
     detail = newest()["detail"]
     assert f"page {len(PAGES)}" in detail.partition("Restored:")[0]
     assert "page" not in detail.partition("Restored:")[2]
+
+    # Its file is as it was written and its other tables are whole, so only the record tells.
+    [file] = folder.iterdir()
+    assert backup.listing(folder) == [f"{file.name}  0.0 MB  cannot be restored"]
+    with pytest.raises(BackupError, match="is not proven to restore, so nothing was changed"):
+        backup.restore(folder, file.name)
 
 
 def test_a_backup_that_cannot_be_written_is_recorded(folder: Path) -> None:
@@ -230,12 +240,15 @@ def test_a_restart_keeps_the_schedule_and_a_failure_is_tried_again_soon(folder: 
 
 def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
     name = os.environ["PGDATABASE"]
+    foreign = {"openlimitless-20250101-000000.partial", "holiday.partial"}
+    for file in foreign:
+        (folder / file).write_text("not from this server")
     with live() as conn:
         # What a computer that lost power leaves behind.
         conn.execute("""
             INSERT INTO backup_run (started_at, finished_at, file, status) VALUES
-                (now() - interval '2 days', now() - interval '2 days', 'unchecked.dump', 'ok'),
-                (now() - interval '1 day', NULL, NULL, 'running')""")
+                ('2026-12-23T09:00:00Z', '2026-12-23T09:01:00Z', 'unchecked.dump', 'ok'),
+                ('2026-12-24T09:00:00Z', NULL, NULL, 'running')""")
         conn.execute(f"CREATE DATABASE {name}_scratch_0a1b2c3d")
     (folder / "openlimitless-20261224-090000.partial").write_bytes(b"PGDMP")
     assert backup.back_up(folder, keep=7)
@@ -245,7 +258,7 @@ def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
         ).fetchall()
     assert [tuple(run.values()) for run in runs] == [("ok", "failed"), ("failed", None), ("ok", "passed")]
     assert databases() == {name}
-    assert [file.name for file in folder.iterdir()] == [newest()["file"]]
+    assert {file.name for file in folder.iterdir()} == {newest()["file"], *foreign}
 
 
 def test_two_backups_never_run_at_once(folder: Path) -> None:
@@ -304,6 +317,16 @@ def test_a_restore_brings_back_what_was_lost(folder: Path) -> None:
     ]
 
 
+def test_a_new_server_restores_a_backup_it_has_no_record_of(folder: Path) -> None:
+    # As after the disk with the database broke, with the backups on another one.
+    assert backup.back_up(folder, keep=7)
+    [file] = folder.iterdir()
+    with live() as conn:
+        conn.execute("TRUNCATE backup_run, page")
+    backup.restore(folder, file.name)
+    assert stored_pages() == PAGES
+
+
 def test_a_restore_can_be_undone_with_the_backup_it_made(folder: Path) -> None:
     assert backup.back_up(folder, keep=7)
     empty = newest()["file"]
@@ -334,28 +357,61 @@ def test_a_restore_refuses_while_the_server_runs(folder: Path) -> None:
     assert len(list(folder.iterdir())) == 1, "it made another backup before it looked"
 
 
-@pytest.mark.usefixtures("unchanged")
-def test_a_server_started_too_early_cannot_lose_what_it_stores(
-    folder: Path, monkeypatch: pytest.MonkeyPatch
+LATE = b"stored while a restore ran"
+
+
+@pytest.fixture
+def store(folder: Path) -> Iterator[Callable[[], Future[None]]]:
+    """Stores a page as a server would that was started too early: it connects, writes and leaves."""
+    with ThreadPoolExecutor(1) as beside:
+        yield lambda: beside.submit(add_pages, {7: LATE})
+
+
+def test_a_page_stored_by_a_server_started_too_early_is_not_lost(
+    folder: Path, store: Callable[[], Future[None]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert backup.back_up(folder, keep=7)
-    chosen = newest()["file"]
+    chosen, before = newest()["file"], one("SELECT * FROM server_state")
     make_current = backup._make_current
+    stored: list[Future[None]] = []
 
-    def someone_connects(restored: Connection, conn: Connection) -> None:
+    def someone_stores(restored: Connection, conn: Connection) -> None:
         make_current(restored, conn)
-        early.append(connect())
-        with pytest.raises(errors.LockNotAvailable):
-            early[0].execute("SET lock_timeout = '100ms'; DELETE FROM page")
-        early[0].rollback()
+        stored.append(store())
+        until_stopped(conn, 1)
 
-    early: list[Connection] = []
-    monkeypatch.setattr(backup, "_make_current", someone_connects)
-    try:
-        with pytest.raises(BackupError, match="docker compose stop api worker"):
-            backup.restore(folder, chosen)
-    finally:
-        early[0].close()
+    monkeypatch.setattr(backup, "_make_current", someone_stores)
+    with pytest.raises(BackupError, match="docker compose stop api worker"):
+        backup.restore(folder, chosen)
+    stored[0].result(timeout=20)
+    assert stored_pages() == PAGES | {7: LATE}
+    assert one("SELECT * FROM server_state") == before
+    assert databases() == {os.environ["PGDATABASE"]}
+
+
+def test_nobody_gets_in_while_the_databases_change_places(
+    folder: Path, store: Callable[[], Future[None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert backup.back_up(folder, keep=7)
+    nobody_else = backup._nobody_else
+    stored: list[Future[None]] = []
+
+    def someone_comes(*ours: Connection) -> bool:
+        """Lets someone in as late as possible: once the restore has seen that nobody is there."""
+        alone = nobody_else(*ours)
+        if len(ours) > 1 and alone and not stored:
+            stored.append(store())
+            deadline = time.monotonic() + 20
+            while not ours[0].execute("SELECT FROM pg_locks WHERE NOT granted").fetchall():
+                assert time.monotonic() < deadline, "they never got there"
+        return alone
+
+    monkeypatch.setattr(backup, "_nobody_else", someone_comes)
+    backup.restore(folder, newest()["file"])
+    # They are told that it failed, so they try again and nothing is lost.
+    with pytest.raises(psycopg.OperationalError, match="does not exist"):
+        stored[0].result(timeout=20)
+    assert stored_pages() == PAGES
 
 
 @pytest.mark.usefixtures("unchanged")

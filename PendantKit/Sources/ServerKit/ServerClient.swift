@@ -23,15 +23,15 @@ public enum ServerError: Error, Equatable {
 extension ServerError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .notReachable: "Server not reachable. Check that it's running and that this iPhone is on its network."
-        case .notSecure: "The connection isn't secure. Check the server's https certificate."
-        case .codeRefused: "The server didn't accept that code. It may be mistyped, already used or expired. Make a new one and try again."
+        case .notReachable: "Your server didn't answer. Check that it's running and that this iPhone can reach its network."
+        case .notSecure: "The connection isn't secure. Check your server's https certificate."
+        case .codeRefused: "Your server didn't accept that code. It may be mistyped, already used or expired. Make a new one on the server and try again."
         case .tooManyAttempts: "Too many wrong codes. Wait a few minutes, then make a new one."
-        case .deviceRefused: "The server no longer accepts this iPhone. Connect it again with a new code."
-        case .notFound: "The server doesn't have that."
+        case .deviceRefused: "Your server no longer accepts this iPhone. Connect again with a new code."
+        case .notFound: "Your server doesn't have that."
         case .tooLarge: "That was too much to send at once."
-        case .refused(_, _, let message): "The server said: \(message)"
-        case .unexpectedAnswer(let status) where status >= 500: "The server had a problem (\(status)). Try again."
+        case .refused(_, _, let message): "Your server couldn't do that. It said: \(message)"
+        case .unexpectedAnswer(let status) where status >= 500: "Your server had a problem. Check it, then try again."
         case .unexpectedAnswer: "This address didn't answer like an OpenLimitless server. Check the address."
         case .notPaired: "This iPhone isn't connected to a server."
         case .notSaved: "This iPhone couldn't save the connection. Make a new code and try again."
@@ -195,13 +195,7 @@ extension JSONDecoder {
     static var server: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        // On older systems `.iso8601` refuses the fractions of a second that some servers write.
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let text = try decoder.singleValueContainer().decode(String.self)
-            let whole = Date.ISO8601FormatStyle()
-            if let date = try? whole.parse(text) { return date }
-            return try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text)
-        }
+        decoder.dateDecodingStrategy = .iso8601
         return decoder
     }
 }

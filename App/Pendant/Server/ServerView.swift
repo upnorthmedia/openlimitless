@@ -13,7 +13,7 @@ struct ServerRow: View {
                 switch server.state {
                 case .notPaired: Text("Not connected")
                 case .paired(let pairing): Text(pairing.server.name)
-                case .refused: Label("Disconnected", systemImage: "exclamationmark.triangle")
+                case .refused: Label("Needs a new code", systemImage: "exclamationmark.triangle")
                 case .unreadable: EmptyView()
                 }
             }
@@ -30,13 +30,13 @@ struct ServerView: View {
             switch server.state {
             case .notPaired:
                 ConnectSections(address: "") {
-                    Text("Connect this iPhone to an OpenLimitless server you run. The app also works without one.")
+                    Text("Connect to the server you run. This version doesn't back up recordings to it yet. The app works without a server too.")
                 }
             case .refused(let pairing):
                 ConnectSections(address: pairing.address.displayName) {
                     ProblemLabel(text: "\(pairing.server.name) no longer accepts this iPhone. Connect again with a new code.")
-                    Button("Forget this server") { try? server.disconnect() }
                 }
+                Section { DisconnectButton(title: "Forget server") }
             case .paired(let pairing):
                 PairedSections(pairing: pairing)
             case .unreadable:
@@ -55,14 +55,12 @@ private struct PairedSections: View {
     let pairing: ServerConnection.Pairing
 
     @Environment(ServerConnection.self) private var server
-    @State private var isConfirming = false
-    @State private var problem: String?
 
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(pairing.server.name).font(.headline)
-                Text(pairing.address.displayName).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(pairing.address.displayName).font(.body.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
             }
             switch server.reach {
             case .unknown:
@@ -70,19 +68,34 @@ private struct PairedSections: View {
             case .reachable:
                 Label("Connected", systemImage: "checkmark").font(.subheadline).foregroundStyle(.secondary)
             case .failed(let error):
-                Label(error.localizedDescription, systemImage: "exclamationmark.triangle").font(.subheadline)
+                if error == .notReachable {
+                    ProblemLabel(text: "Server not reachable")
+                    Text(error.localizedDescription).font(.subheadline)
+                } else {
+                    ProblemLabel(text: error.localizedDescription)
+                }
                 Button("Try again") { Task { await server.check() } }
             }
         }
-        Section {
-            Button("Disconnect", role: .destructive) { isConfirming = true }
-                .confirmationDialog("Disconnect from \(pairing.server.name)?", isPresented: $isConfirming, titleVisibility: .visible) {
-                    Button("Disconnect", role: .destructive, action: disconnect)
-                } message: {
-                    Text("Recordings on this iPhone and on the server stay. Connecting again takes a new code.")
-                }
-            if let problem { ProblemLabel(text: problem) }
-        }
+        Section { DisconnectButton(title: "Disconnect from server") }
+    }
+}
+
+private struct DisconnectButton: View {
+    let title: String
+
+    @Environment(ServerConnection.self) private var server
+    @State private var isConfirming = false
+    @State private var problem: String?
+
+    var body: some View {
+        Button(title, role: .destructive) { isConfirming = true }
+            .confirmationDialog("\(title)?", isPresented: $isConfirming, titleVisibility: .visible) {
+                Button(title, role: .destructive, action: disconnect)
+            } message: {
+                Text("Recordings on this iPhone and on the server stay. Connecting again takes a new code.")
+            }
+        if let problem { ProblemLabel(text: problem) }
     }
 
     private func disconnect() {
@@ -115,13 +128,15 @@ private struct ConnectSections<Introduction: View>: View {
                     PairingScanner { link in connect { link } }
                 }
         }
-        Section("Or type the address and code") {
+        Section {
             TextField("Address", text: $address, prompt: Text("recorder.example.com"))
                 .accessibilityLabel("Address")
                 .keyboardType(.URL)
                 .textContentType(.URL)
+                .font(.body.monospaced())
             TextField("Code", text: $code)
                 .keyboardType(.asciiCapable)
+                .font(.body.monospaced())
             Button {
                 connect { PairingLink(address: try ServerAddress(address), code: code) }
             } label: {
@@ -129,6 +144,10 @@ private struct ConnectSections<Introduction: View>: View {
             }
             .disabled(address.isEmpty || code.isEmpty || attempt.isRunning)
             if let problem = attempt.problem { ProblemLabel(text: problem) }
+        } header: {
+            Text("Or type the address and code")
+        } footer: {
+            Text("Make a code on the computer that runs your server. Each code works once.")
         }
         .focused($isTyping)
         .autocorrectionDisabled()

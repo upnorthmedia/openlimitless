@@ -11,8 +11,7 @@ final class ServerUITests: XCTestCase {
         app.launch()
         // The Keychain outlives the app, so an earlier run that stopped half way can leave a pairing.
         openServerScreen()
-        if app.buttons["Disconnect"].exists { disconnect() }
-        if app.buttons["Forget this server"].exists { app.buttons["Forget this server"].tap() }
+        for title in ["Disconnect from server", "Forget server"] where app.buttons[title].exists { disconnect(title) }
         XCTAssertTrue(app.buttons["Scan QR code"].waitForExistence(timeout: 5))
     }
 
@@ -21,14 +20,14 @@ final class ServerUITests: XCTestCase {
         attachScreenshot(named: "Not connected")
         type(server.address, into: "Address")
         type("wrong", into: "Code")
-        app.buttons["Connect"].tap()
+        app.buttons["Connect to server"].tap()
         XCTAssertTrue(text(containing: "didn't accept that code").waitForExistence(timeout: 5))
         attachScreenshot(named: "Code refused")
 
         app.textFields["Code"].tap()
         app.textFields["Code"].typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "wrong".count))
         type(StandInServer.code, into: "Code")
-        app.buttons["Connect"].tap()
+        app.buttons["Connect to server"].tap()
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 5))
         attachScreenshot(named: "Connected")
@@ -43,7 +42,7 @@ final class ServerUITests: XCTestCase {
         XCTAssertTrue(text(containing: "Home recorder no longer accepts this iPhone").waitForExistence(timeout: 5))
         attachScreenshot(named: "Refused")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(text(containing: "Disconnected").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(containing: "Needs a new code").waitForExistence(timeout: 5))
     }
 
     func testALinkConnectsOnlyAfterAsking() async throws {
@@ -54,16 +53,16 @@ final class ServerUITests: XCTestCase {
         XCTAssertEqual(server.requests, [])
         attachScreenshot(named: "Link")
 
-        app.navigationBars["Connect to server"].buttons["Cancel"].tap()
-        XCTAssertTrue(app.navigationBars["Connect to server"].waitForNonExistence(timeout: 5))
+        app.navigationBars["Pairing link"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Pairing link"].waitForNonExistence(timeout: 5))
         XCTAssertEqual(server.requests, [])
 
         app.open(URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!)
-        XCTAssertTrue(app.navigationBars["Connect to server"].waitForExistence(timeout: 5))
-        app.buttons["Connect"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
+        app.buttons["Connect to server"].firstMatch.tap()
         openServerScreen()
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
-        disconnect()
+        disconnect("Disconnect from server")
         XCTAssertTrue(app.buttons["Scan QR code"].waitForExistence(timeout: 5))
     }
 
@@ -74,11 +73,11 @@ final class ServerUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Server"].waitForExistence(timeout: 5))
     }
 
-    private func disconnect() {
-        app.buttons["Disconnect"].tap()
-        XCTAssertTrue(text(containing: "Disconnect from").waitForExistence(timeout: 5))
+    private func disconnect(_ title: String) {
+        app.buttons[title].tap()
+        XCTAssertTrue(app.sheets.buttons[title].waitForExistence(timeout: 5))
         attachScreenshot(named: "Disconnecting")
-        app.sheets.buttons["Disconnect"].tap()
+        app.sheets.buttons[title].tap()
     }
 
     private func type(_ text: String, into field: String) {

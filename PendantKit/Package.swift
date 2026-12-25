@@ -18,6 +18,6 @@ let package = Package(
             dependencies: ["PendantKit", "PendantSimulator"],
             resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "ServerKitTests", dependencies: ["ServerKit"], resources: [.copy("Examples")]),
+        .testTarget(name: "ServerKitTests", dependencies: ["ServerKit"]),
     ]
 )

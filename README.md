@@ -1,6 +1,6 @@
 # OpenLimitless
 
-An iPhone app that keeps a Limitless Pendant working without Limitless. It moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It uses no server or account.
+An iPhone app that keeps a Limitless Pendant working without Limitless. It moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It needs no server or account.
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 
@@ -26,7 +26,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 
 ## Server
 
-A server you run yourself is being built, to back up, transcribe and search recordings. The app does not use it yet. `ROADMAP.md` says what works and what comes next.
+A server you run yourself is being built, to back up, transcribe and search recordings. The app can connect to it, but doesn't back up recordings to it yet. `ROADMAP.md` says what works and what comes next.
 
 With Docker installed, this starts it:
 
@@ -42,6 +42,7 @@ It listens only on the computer it runs on. `docker compose down` stops it and k
 
 - `App/Pendant`: the SwiftUI app.
 - `PendantKit/Sources/PendantKit`: Bluetooth, protocol, sync and storage. Also builds for macOS.
+- `PendantKit/Sources/ServerKit`: the app's only client for the server. Also builds for macOS.
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
 - `server`: the server, in Python. `compose.yaml` runs it.
 - `docs/api`: the server's API, with examples.

@@ -63,8 +63,10 @@ final class StandInServer: Sendable {
     fileprivate struct Weak: @unchecked Sendable { weak var server: StandInServer? }
 }
 
+/// One of the API description's own examples, which the server's tests check against it too.
 func example(_ name: String) throws -> Data {
-    try Data(contentsOf: Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Examples")!)
+    let repository = URL(filePath: #filePath).appending(path: "../../../..").standardized
+    return try Data(contentsOf: repository.appending(path: "docs/api/examples/\(name).json"))
 }
 
 private final class StandInProtocol: URLProtocol {

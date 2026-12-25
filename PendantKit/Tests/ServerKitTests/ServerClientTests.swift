@@ -3,7 +3,7 @@ import Testing
 @testable import ServerKit
 
 // The intent behind these tests is the first version's API contract: the app reads every answer
-// and writes every request in the shapes the server was built to.
+// and writes every request in the shapes of docs/api.
 
 private let pendant: UInt64 = 0xF000_0000_0000_0B52 // Past what a signed 64-bit number or a JSON number holds.
 
@@ -16,18 +16,18 @@ struct ServerClientTests {
 
     @Test func readsRecordings() async throws {
         try server.answer("GET /v1/recordings", example: "recordings")
-        let answer = try await client().recordings(before: "2026-12-24T00:00:00Z", limit: 2)
+        let answer = try await client().recordings(before: "2026-12-25T00:00:00Z", limit: 2)
 
-        #expect(server.requests.first?.query == "before=2026-12-24T00:00:00Z&limit=2")
+        #expect(server.requests.first?.query == "before=2026-12-25T00:00:00Z&limit=2")
         #expect(server.requests.first?.authorization == "Bearer a-token")
-        #expect(answer.nextBefore == "2026-12-22T09:00:00Z")
+        #expect(answer.nextBefore == nil)
         let first = try #require(answer.recordings.first)
         #expect(first.pendantId == pendant)
         #expect(first.storageInstance == 1_733_774_400_123)
-        #expect(first.firstPage == 48980)
-        #expect(first.lastPage == 49052)
-        #expect(first.startedAt == Date(timeIntervalSince1970: 1_798_038_245.25))
-        #expect(first.durationMs == 176_100)
+        #expect(first.firstPage == 100)
+        #expect(first.lastPage == 108)
+        #expect(first.startedAt == Date(timeIntervalSince1970: 1_798_124_645))
+        #expect(first.durationMs == 11740)
         #expect(first.transcriptStatus == .ready)
         let undated = try #require(answer.recordings.last)
         #expect(undated.startedAt == nil)
@@ -35,24 +35,34 @@ struct ServerClientTests {
         #expect(undated.transcriptStatus == .queued)
     }
 
-    @Test func readsATranscriptWithItsWordTimes() async throws {
-        try server.answer("GET /v1/transcript", example: "transcript")
-        let answer = try await client().transcript(pendantId: pendant, storageInstance: 7, firstPage: 48980)
-
-        #expect(server.requests.first?.query == "first_page=48980&pendant_id=17293822569102707538&storage_instance=7")
-        #expect(answer.recording.startedAt == Date(timeIntervalSince1970: 1_798_038_245))
-        #expect(answer.transcript.status == .ready)
-        #expect(answer.transcript.text == "Call the dentist on Monday.")
-        let words = try #require(answer.transcript.segments.first).words
-        #expect(words.map(\.text) == ["Call", "the", "dentist", "on", "Monday."])
-        #expect(words[2].startMs == 880)
-        #expect(words[2].endMs == 1420)
-        #expect(words[2].probability == 0.97)
+    @Test func readsWhereTheNextRecordingsStart() async throws {
+        server.answer("GET /v1/recordings", .json(200, Data(#"{"restore_id":"r","recordings":[],"next_before":"b2"}"#.utf8)))
+        #expect(try await client().recordings().nextBefore == "b2")
     }
 
-    @Test func readsATranscriptByRecording() async throws {
-        try server.answer("GET /v1/recordings/71d8f3f2/transcript", example: "transcript")
-        #expect(try await client().transcript(recordingID: "71d8f3f2").transcript.language == "en")
+    @Test func readsATranscriptWithItsWordTimes() async throws {
+        try server.answer("GET /v1/transcript", example: "transcript")
+        let answer = try await client().transcript(pendantId: pendant, storageInstance: 7, firstPage: 100)
+
+        #expect(server.requests.first?.query == "first_page=100&pendant_id=17293822569102707538&storage_instance=7")
+        #expect(answer.recording.firstPage == 100)
+        #expect(answer.transcript.status == .ready)
+        #expect(answer.transcript.text?.hasPrefix("Hello from the simulated pendant") == true)
+        let segment = try #require(answer.transcript.segments.first)
+        #expect(segment.endMs == 4680)
+        #expect(segment.words.prefix(3).map(\.text) == ["Hello", "from", "the"])
+        #expect(segment.words[1].startMs == 260)
+        #expect(segment.words[1].endMs == 520)
+        #expect(segment.words[1].probability == 0.96)
+    }
+
+    @Test func readsATranscriptThatIsNotReady() async throws {
+        let id = "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77"
+        try server.answer("GET /v1/recordings/\(id)/transcript", example: "transcript-queued")
+        let transcript = try await client().transcript(recordingID: id).transcript
+        #expect(transcript.status == .queued)
+        #expect(transcript.language == nil)
+        #expect(transcript.segments.isEmpty)
     }
 
     @Test func searchesForExactlyWhatWasTyped() async throws {
@@ -61,44 +71,61 @@ struct ServerClientTests {
 
         #expect(server.requests.first?.query == "limit=20&q=c%2B%2B%20%26%20dentist")
         let result = try #require(answer.results.first)
-        #expect(result.snippet == "Call the dentist on Monday.")
-        #expect(result.recording.firstPage == 48980)
-        #expect(result.matches.map(\.startMs) == [880])
+        #expect(result.snippet.contains("call the dentist"))
+        #expect(result.recording.firstPage == 100)
+        #expect(result.matches.map(\.startMs) == [8680])
     }
 
-    @Test func asksWhichPagesAreMissing() async throws {
-        try server.answer("POST /v1/pages/check", example: "pages-check")
-        let page = PageKey(pendantId: pendant, storageInstance: 7, pageIndex: 3935, sha256: "ab12")
-        let answer = try await client().checkPages([page])
+    private let keys = [
+        PageKey(
+            pendantId: pendant, storageInstance: 1_733_774_400_123, pageIndex: 109,
+            sha256: "41bc438c3d26946d991bb9fbf0709b0173eee12d42a491846d1fe77413cfa432"
+        ),
+        PageKey(
+            pendantId: pendant, storageInstance: 1_733_774_400_123, pageIndex: 110,
+            sha256: "e61c48fb167d194358e03480e41f9bc5e14c1758637e0a92c85e3128fe04e933"
+        ),
+    ]
 
+    @Test func asksWhichPagesAreMissing() async throws {
+        try server.answer("POST /v1/pages/check", example: "pages-check-response")
+        let answer = try await client().checkPages(keys)
         #expect(answer.missing == [1])
         #expect(answer.restoreId == "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10")
-        #expect(server.requests.first?.json == ["pages": [
-            ["pendant_id": "17293822569102707538", "storage_instance": "7", "page_index": 3935, "sha256": "ab12"],
-        ]])
+        #expect(try server.requests.first?.json == json("pages-check-request"))
     }
 
     @Test func uploadsPagesByteForByte() async throws {
-        try server.answer("POST /v1/pages", example: "pages-upload")
-        let key = PageKey(pendantId: pendant, storageInstance: 7, pageIndex: 3935, sha256: "ab12")
-        let answer = try await client().uploadPages([PageUpload(key: key, body: Data([0xFF, 0x00, 0xFE]), session: 2, run: 1)])
-
+        try server.answer("POST /v1/pages", example: "pages-response-refused")
+        let bodies = [
+            Data([0x08, 0xC8, 0x8D, 0xD5, 0xC4, 0xAA, 0x34, 0x10, 0x01, 0x1A, 0x04, 0x32, 0x02, 0x28, 0x52]),
+            Data([0x08, 0xA8, 0xE2, 0xD8, 0xC4, 0xAA, 0x34, 0x10, 0x01, 0x1A, 0x04, 0x32, 0x02, 0x28, 0x52]),
+        ]
+        let answer = try await client().uploadPages(zip(keys, bodies).map { PageUpload(key: $0, body: $1, session: 1, run: 1) })
         #expect(answer.results.map(\.status) == [.stored, .hashMismatch, .invalid])
-        #expect(server.requests.first?.json == ["pages": [[
-            "pendant_id": "17293822569102707538", "storage_instance": "7", "page_index": 3935, "sha256": "ab12",
-            "body": "/wD+", "session": 2, "run": 1,
-        ] as NSDictionary]])
+        #expect(try server.requests.first?.json == json("pages-request"))
+    }
+
+    private func json(_ name: String) throws -> NSDictionary? {
+        try JSONSerialization.jsonObject(with: example(name)) as? NSDictionary
     }
 
     @Test(arguments: [
-        (404, #"{"error":{"code":"not_found","message":"No transcript."}}"#, ServerError.notFound),
-        (413, #"{"error":{"code":"too_large","message":"Too large."}}"#, .tooLarge),
-        (400, #"{"error":{"code":"bad_request","message":"No pages."}}"#, .refused(status: 400, code: "bad_request", message: "No pages.")),
-        (502, "<html>Bad gateway</html>", .notReachable),
+        (404, "error-not-found", ServerError.notFound),
+        (413, "error-too-large", .tooLarge),
+        (422, "error-invalid-request", .refused(status: 422, code: "invalid_request", message: "body.pages: Field required")),
+    ])
+    func readsTheServersErrors(status: Int, name: String, expected: ServerError) async throws {
+        try server.answer("GET /v1/me", status, example: name)
+        await #expect(throws: expected) { try await client().me() }
+    }
+
+    @Test(arguments: [
+        (502, "<html>Bad gateway</html>", ServerError.notReachable),
         (500, "Internal Server Error", .unexpectedAnswer(status: 500)),
         (200, "<html>Sign in to this Wi-Fi</html>", .unexpectedAnswer(status: 200)),
     ])
-    func namesWhatWentWrong(status: Int, body: String, expected: ServerError) async throws {
+    func seesWhenItIsNotTheServerAnswering(status: Int, body: String, expected: ServerError) async throws {
         server.answer("GET /v1/me", .json(status, Data(body.utf8)))
         await #expect(throws: expected) { try await client().me() }
     }

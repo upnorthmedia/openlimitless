@@ -54,7 +54,7 @@ struct PairingScanner: View {
             }
             .ignoresSafeArea(edges: .bottom)
             .overlay(alignment: .bottom) {
-                Text(problem ?? "Point the camera at the QR code your server shows.")
+                Text(problem ?? "Point the camera at the QR code from your server.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
                     .padding()
@@ -71,7 +71,7 @@ struct PairingScanner: View {
             }
         case .unsupported:
             ContentUnavailableView(
-                "This device can't scan", systemImage: "qrcode.viewfinder", description: Text("Type the address and code.")
+                "This iPhone can't scan codes", systemImage: "qrcode.viewfinder", description: Text("Type the address and code.")
             )
         }
     }

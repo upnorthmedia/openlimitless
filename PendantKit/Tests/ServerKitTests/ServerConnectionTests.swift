@@ -47,10 +47,15 @@ struct ServerConnectionTests {
     private func link() throws -> PairingLink { PairingLink(address: try server.address, code: "Kx_7-Qw") }
 
     private func paired() async throws -> ServerConnection {
-        try server.answer("POST /v1/pair", 201, example: "pair")
+        try server.answer("POST /v1/pair", 201, example: "pair-response")
         let connection = open()
         try await connection.pair(with: link())
         return connection
+    }
+
+    private func answerWithANewName() throws {
+        let me = String(decoding: try example("me"), as: UTF8.self).replacing(#""OpenLimitless""#, with: #""Attic recorder""#)
+        server.answer("GET /v1/me", .json(200, Data(me.utf8)))
     }
 
     private func pairing(of connection: ServerConnection) -> ServerConnection.Pairing? {
@@ -65,13 +70,13 @@ struct ServerConnectionTests {
         let connection = try await paired()
         #expect(server.requests.first?.json == ["code": "Kx_7-Qw", "device_name": "iPhone", "platform": "ios", "app_version": "0.1"])
         #expect(server.requests.first?.authorization == nil)
-        #expect(pairing(of: connection)?.server.name == "Home recorder")
+        #expect(pairing(of: connection)?.server.name == "OpenLimitless")
         #expect(connection.reach == .reachable)
 
         // A later launch signs in with the token it was given and picks up the server's new name.
-        try server.answer("GET /v1/me", example: "me")
+        try answerWithANewName()
         let later = open()
-        #expect(pairing(of: later)?.server.name == "Home recorder")
+        #expect(pairing(of: later)?.server.name == "OpenLimitless")
         await later.check()
         #expect(server.requests.last?.authorization == "Bearer p3Vt0b9hQk2nYw7sJxE5dLr8uZc1mAf4gTi6oNqXvBk")
         #expect(pairing(of: later)?.server.name == "Attic recorder")
@@ -87,7 +92,7 @@ struct ServerConnectionTests {
     }
 
     @Test func tooManyWrongCodesSaysToWait() async throws {
-        server.answer("POST /v1/pair", .json(429, Data(#"{"error":{"code":"too_many_attempts","message":"Wait."}}"#.utf8)))
+        try server.answer("POST /v1/pair", 429, example: "error-too-many-attempts")
         await #expect(throws: ServerError.tooManyAttempts) { try await open().pair(with: link()) }
     }
 
@@ -124,9 +129,12 @@ struct ServerConnectionTests {
 
     @Test func aServerInTroubleIsNotCalledConnected() async throws {
         let connection = try await paired()
-        server.answer("GET /v1/me", .json(503, Data(#"{"error":{"code":"unavailable","message":"The database is away."}}"#.utf8)))
+        try server.answer("GET /v1/me", 503, example: "error-unavailable")
         await connection.check()
-        #expect(connection.reach == .failed(.refused(status: 503, code: "unavailable", message: "The database is away.")))
+        let expected = ServerError.refused(
+            status: 503, code: "unavailable", message: "The server cannot reach its database. Try again shortly."
+        )
+        #expect(connection.reach == .failed(expected))
         #expect(pairing(of: connection) != nil)
     }
 
@@ -141,7 +149,7 @@ struct ServerConnectionTests {
                 Issue.record("Expected refused, got \(current.state)")
                 return
             }
-            #expect(pairing.server.name == "Home recorder")
+            #expect(pairing.server.name == "OpenLimitless")
             await #expect(throws: ServerError.notPaired) { try await current.perform { try await $0.me() } }
         }
         #expect(token(in: storage.data) == nil)
@@ -157,7 +165,7 @@ struct ServerConnectionTests {
 
     @Test func aLateRefusalOfAnOldTokenLeavesANewPairingAlone() async throws {
         let connection = try await paired()
-        let newer = String(decoding: try example("pair"), as: UTF8.self).replacing("p3Vt0b9h", with: "n3w0b9hQ")
+        let newer = String(decoding: try example("pair-response"), as: UTF8.self).replacing("p3Vt0b9h", with: "n3w0b9hQ")
         server.answer("POST /v1/pair", .json(201, Data(newer.utf8)))
         let newLink = try link()
         await #expect(throws: ServerError.deviceRefused) {
@@ -180,7 +188,7 @@ struct ServerConnectionTests {
     /// Bluetooth can start the app after a restart, before the iPhone is first unlocked.
     @Test func aLockedKeychainIsNotTakenForNoPairing() async throws {
         _ = try await paired()
-        try server.answer("GET /v1/me", example: "me")
+        try answerWithANewName()
         storage.isLocked = true
         let connection = open()
         #expect(connection.state == .unreadable)
@@ -193,7 +201,7 @@ struct ServerConnectionTests {
     }
 
     @Test func aTokenThatCannotBeKeptIsNotCalledPaired() async throws {
-        try server.answer("POST /v1/pair", 201, example: "pair")
+        try server.answer("POST /v1/pair", 201, example: "pair-response")
         let connection = open()
         storage.isLocked = true
         await #expect(throws: ServerError.notSaved) { try await connection.pair(with: link()) }

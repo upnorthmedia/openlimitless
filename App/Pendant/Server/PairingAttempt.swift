@@ -25,11 +25,11 @@ final class PairingAttempt {
     }
 }
 
-/// Why connecting failed, under the button that was tapped.
+/// What went wrong. Not red, because nothing is lost while there is no server.
 struct ProblemLabel: View {
     let text: String
 
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.red)
+        Label(text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.primary)
     }
 }

@@ -38,7 +38,7 @@ private struct PairingLinkSheet: View {
                 case .failure(let error): ProblemLabel(text: error.localizedDescription)
                 }
             }
-            .navigationTitle("Connect to server")
+            .navigationTitle("Pairing link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -47,12 +47,14 @@ private struct PairingLinkSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // The address has to be easy to read, so Home does not show through behind it.
+        .presentationBackground(Color(.systemGroupedBackground))
         .interactiveDismissDisabled(attempt.isRunning)
     }
 
     @ViewBuilder private func confirmation(_ link: PairingLink) -> some View {
         Section {
-            Text(link.address.displayName).font(.headline).textSelection(.enabled)
+            Text(link.address.displayName).font(.body.monospaced()).textSelection(.enabled)
         } header: {
             Text("Address")
         } footer: {
@@ -70,7 +72,7 @@ private struct PairingLinkSheet: View {
     }
 
     private var footer: String {
-        let advice = "Connect only to a server you run or trust."
+        let advice = "Connect only to a server you run or trust. It's where your recordings will be backed up."
         guard case .paired(let pairing) = server.state else { return advice }
         return "\(advice) It replaces \(pairing.server.name)."
     }
@@ -81,7 +83,7 @@ struct ConnectLabel: View {
 
     var body: some View {
         HStack {
-            Text(isRunning ? "Connecting" : "Connect")
+            Text(isRunning ? "Connecting" : "Connect to server")
             if isRunning {
                 Spacer()
                 ProgressView()

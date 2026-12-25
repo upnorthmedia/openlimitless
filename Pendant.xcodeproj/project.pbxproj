@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A00000000000000000000012 /* PendantKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000011 /* PendantKit */; };
 		A00000000000000000000022 /* PendantSimulator in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000021 /* PendantSimulator */; };
+		A00000000000000000000032 /* ServerKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000031 /* ServerKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -38,6 +39,7 @@
 			files = (
 				A00000000000000000000012 /* PendantKit in Frameworks */,
 				A00000000000000000000022 /* PendantSimulator in Frameworks */,
+				A00000000000000000000032 /* ServerKit in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -84,6 +86,7 @@
 			packageProductDependencies = (
 				A00000000000000000000011 /* PendantKit */,
 				A00000000000000000000021 /* PendantSimulator */,
+				A00000000000000000000031 /* ServerKit */,
 			);
 			productName = Pendant;
 			productReference = A00000000000000000000007 /* Pendant.app */;
@@ -199,6 +202,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Pendant uses Bluetooth to copy recordings from your pendant.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Pendant uses the camera to scan your server's QR code.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pendant connects to your server when it's on the same network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				MARKETING_VERSION = 0.1;
@@ -216,6 +221,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Pendant uses Bluetooth to copy recordings from your pendant.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Pendant uses the camera to scan your server's QR code.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pendant connects to your server when it's on the same network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				MARKETING_VERSION = 0.1;
@@ -264,6 +271,7 @@
 /* Begin XCSwiftPackageProductDependency section */
 		A00000000000000000000011 /* PendantKit */ = {isa = XCSwiftPackageProductDependency; productName = PendantKit; };
 		A00000000000000000000021 /* PendantSimulator */ = {isa = XCSwiftPackageProductDependency; productName = PendantSimulator; };
+		A00000000000000000000031 /* ServerKit */ = {isa = XCSwiftPackageProductDependency; productName = ServerKit; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A00000000000000000000001 /* Project object */;

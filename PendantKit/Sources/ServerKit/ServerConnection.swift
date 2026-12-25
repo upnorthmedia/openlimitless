@@ -106,7 +106,7 @@ public final class ServerConnection {
         } catch let error as ServerError {
             switch error {
             case .deviceRefused: refuse(token)
-            case .notReachable, .notSecure, .unexpectedAnswer: note(.failed(error), for: token)
+            case .notReachable, .notSecure, .unexpectedAnswer, .refused(status: 500..., _, _): note(.failed(error), for: token)
             default: note(.reachable, for: token)
             }
             throw error

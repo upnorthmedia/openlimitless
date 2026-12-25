@@ -15,6 +15,7 @@ struct PendantApp: App {
         WindowGroup {
             HomeView()
                 .handlesPairingLinks()
+                .forgetsTranscriptsWhenDisconnected()
                 .environment(model)
                 .environment(server)
         }

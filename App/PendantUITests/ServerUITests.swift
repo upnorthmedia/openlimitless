@@ -9,20 +9,17 @@ final class ServerUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app.launch()
-        // The Keychain outlives the app, so an earlier run that stopped half way can leave a pairing.
-        openServerScreen()
-        for title in ["Disconnect from server", "Forget server"] where app.buttons[title].exists { disconnect(title) }
-        XCTAssertTrue(app.buttons["Scan QR code"].waitForExistence(timeout: 5))
+        app.forgetServer()
     }
 
     func testPairsWithATypedCodeUntilTheServerRefusesIt() async throws {
         let server = try await StandInServer()
-        attachScreenshot(named: "Not connected")
+        app.attachScreenshot(to: self, named: "Not connected")
         type(server.address, into: "Address")
         type("wrong", into: "Code")
         app.buttons["Connect to server"].tap()
         XCTAssertTrue(text(containing: "didn't accept that code").waitForExistence(timeout: 5))
-        attachScreenshot(named: "Code refused")
+        app.attachScreenshot(to: self, named: "Code refused")
 
         app.textFields["Code"].tap()
         app.textFields["Code"].typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "wrong".count))
@@ -30,18 +27,18 @@ final class ServerUITests: XCTestCase {
         app.buttons["Connect to server"].tap()
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 5))
-        attachScreenshot(named: "Connected")
+        app.attachScreenshot(to: self, named: "Connected")
 
         app.terminate()
         app.launch()
         XCTAssertTrue(text(containing: "Home recorder").waitForExistence(timeout: 5))
-        attachScreenshot(named: "Home connected")
+        app.attachScreenshot(to: self, named: "Home connected")
 
         server.revoke()
-        openServerScreen()
+        app.openServerScreen()
         XCTAssertTrue(text(containing: "Home recorder no longer accepts this iPhone").waitForExistence(timeout: 5))
-        attachScreenshot(named: "Refused")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.attachScreenshot(to: self, named: "Refused")
+        app.goBack()
         XCTAssertTrue(text(containing: "Needs a new code").waitForExistence(timeout: 5))
     }
 
@@ -51,7 +48,7 @@ final class ServerUITests: XCTestCase {
         app.open(URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!)
         XCTAssertTrue(app.staticTexts[server.address].waitForExistence(timeout: 5))
         XCTAssertEqual(server.requests, [])
-        attachScreenshot(named: "Link")
+        app.attachScreenshot(to: self, named: "Link")
 
         app.navigationBars["Pairing link"].buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForNonExistence(timeout: 5))
@@ -60,24 +57,10 @@ final class ServerUITests: XCTestCase {
         app.open(URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!)
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
         app.buttons["Connect to server"].firstMatch.tap()
-        openServerScreen()
+        app.openServerScreen()
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
-        disconnect("Disconnect from server")
+        app.disconnect("Disconnect from server") { app.attachScreenshot(to: self, named: "Disconnecting") }
         XCTAssertTrue(app.buttons["Scan QR code"].waitForExistence(timeout: 5))
-    }
-
-    private func openServerScreen() {
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Server'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Server"].waitForExistence(timeout: 5))
-    }
-
-    private func disconnect(_ title: String) {
-        app.buttons[title].tap()
-        XCTAssertTrue(app.sheets.buttons[title].waitForExistence(timeout: 5))
-        attachScreenshot(named: "Disconnecting")
-        app.sheets.buttons[title].tap()
     }
 
     private func type(_ text: String, into field: String) {
@@ -87,12 +70,5 @@ final class ServerUITests: XCTestCase {
 
     private func text(containing part: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
-    }
-
-    private func attachScreenshot(named name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }

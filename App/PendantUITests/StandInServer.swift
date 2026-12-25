@@ -2,11 +2,15 @@ import Foundation
 import Network
 import os
 
-/// Answers pairing over real HTTP on this computer, which the simulator shares, in the shapes of
+/// Answers pairing, and whatever a test adds, over real HTTP on this computer, which the simulator shares, in the shapes of
 /// the server's API.
 final class StandInServer: Sendable {
+    /// Gets the request's query. Nil answers that there is no such thing.
+    typealias Answer = @Sendable ([String: String]) -> Data?
+
     private struct State {
         var isRevoked = false
+        var answers: [String: Answer] = [:]
         var requests: [String] = []
     }
 
@@ -42,11 +46,17 @@ final class StandInServer: Sendable {
     deinit { listener.cancel() }
 
     var address: String { "http://localhost:\(listener.port!.rawValue)" }
-    /// The method and path of every request so far.
+    /// The method, path and query of every request so far.
     var requests: [String] { state.withLock { $0.requests } }
 
     /// Refuses the iPhone's token from now on.
     func revoke() { state.withLock { $0.isRevoked = true } }
+
+    /// - Parameter line: the method and path, such as `GET /v1/search`.
+    func answer(_ line: String, _ answer: @escaping Answer) { state.withLock { $0.answers[line] = answer } }
+
+    /// Nothing listens at the address any more.
+    func stop() { listener.cancel() }
 
     private func receive(on connection: NWConnection, after earlier: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
@@ -63,9 +73,9 @@ final class StandInServer: Sendable {
     }
 
     private func answer(to request: Request) -> Data {
-        let isRevoked = state.withLock {
+        let (isRevoked, added) = state.withLock {
             $0.requests.append(request.line)
-            return $0.isRevoked
+            return ($0.isRevoked, $0.answers[request.path])
         }
         let who = #"""
             "device": {"id": "d1", "name": "iPhone"}, "owner": {"id": "o1", "name": "Owner"},
@@ -78,10 +88,14 @@ final class StandInServer: Sendable {
             Self.response("401 Unauthorized", #"{"error": {"code": "code_invalid", "message": "This code is not valid."}}"#)
         case "GET /v1/me" where request.token == Self.token && !isRevoked:
             Self.response("200 OK", "{\(who)}")
-        case "GET /v1/me":
+        case _ where request.token != Self.token || isRevoked:
             Self.response("401 Unauthorized", #"{"error": {"code": "token_invalid", "message": "This device is not signed in."}}"#)
         default:
-            Self.response("404 Not Found", #"{"error": {"code": "not_found", "message": "Not found."}}"#)
+            if let found = added?(request.query) {
+                Self.response("200 OK", String(decoding: found, as: UTF8.self))
+            } else {
+                Self.response("404 Not Found", #"{"error": {"code": "not_found", "message": "Not found."}}"#)
+            }
         }
     }
 
@@ -92,6 +106,9 @@ final class StandInServer: Sendable {
 
 private struct Request {
     let line: String
+    /// The line without its query.
+    let path: String
+    let query: [String: String]
     let token: String?
     /// The pairing code in the body.
     let code: String?
@@ -107,6 +124,9 @@ private struct Request {
         let body = data[end.upperBound...]
         guard body.count >= Int(header("content-length") ?? "0") ?? 0 else { return nil }
         line = lines[0].split(separator: " ").prefix(2).joined(separator: " ")
+        path = String(line.prefix { $0 != "?" })
+        let items = URLComponents(string: String(line.split(separator: " ").last ?? ""))?.queryItems ?? []
+        query = Dictionary(items.map { ($0.name, $0.value ?? "") }) { first, _ in first }
         token = header("authorization").map { String($0.dropFirst("Bearer ".count)) }
         code = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["code"] as? String
     }

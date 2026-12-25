@@ -1,0 +1,84 @@
+import Foundation
+import Observation
+
+/// Finds words across the server's transcripts while someone types.
+@MainActor @Observable
+public final class RecordingSearch {
+    public enum State {
+        case searching
+        case found([SearchAnswer.Result])
+        /// - Parameter untranscribed: how many recordings couldn't be searched, if that is known.
+        case nothing(query: String, untranscribed: Int?)
+        case failed(ServerError)
+    }
+
+    /// The most results the server gives.
+    public static let limit = 100
+
+    public var text = ""
+    public private(set) var state = State.searching
+    /// False while `state` still answers the words typed before.
+    public private(set) var isUpToDate = false
+
+    private let typingPause: Duration
+    private let retryDelay: Duration
+
+    public init(typingPause: Duration = .milliseconds(300), retryDelay: Duration = .seconds(5)) {
+        self.typingPause = typingPause
+        self.retryDelay = retryDelay
+    }
+
+    /// What is searched for: empty until something other than spaces is typed.
+    public var query: String {
+        // The server takes at most 500 characters.
+        String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+    }
+
+    /// Searches for `query`, and keeps trying while the server can't be reached. Cancel it when
+    /// the query changes.
+    /// - Parameter recordings: the ones on this iPhone that could have a transcript.
+    public func run(on connection: ServerConnection, recordings: Set<RecordingKey>) async {
+        let query = query
+        isUpToDate = false
+        guard !query.isEmpty else {
+            state = .searching
+            return
+        }
+        do {
+            try await Task.sleep(for: typingPause)
+            while true {
+                let found = await outcome(of: query, on: connection, recordings: recordings)
+                try Task.checkCancellation()
+                state = found
+                isUpToDate = true
+                guard case .failed(.notReachable) = found else { return }
+                try await Task.sleep(for: retryDelay)
+            }
+        } catch {} // Cancelled: another search has taken over.
+    }
+
+    private func outcome(of query: String, on connection: ServerConnection, recordings: Set<RecordingKey>) async -> State {
+        do {
+            let results = try await connection.perform { try await $0.search(query, limit: Self.limit) }.results
+            if !results.isEmpty { return .found(results) }
+            let transcribed = try? await transcribedRecordings(on: connection)
+            return .nothing(query: query, untranscribed: transcribed.map { recordings.subtracting($0).count })
+        } catch let error as ServerError {
+            return .failed(error)
+        } catch {
+            return .searching
+        }
+    }
+
+    private func transcribedRecordings(on connection: ServerConnection) async throws -> Set<RecordingKey> {
+        var transcribed: Set<RecordingKey> = []
+        var before: String?
+        repeat {
+            let page = before
+            let answer = try await connection.perform { try await $0.recordings(before: page, limit: Self.limit) }
+            transcribed.formUnion(answer.recordings.filter { $0.transcriptStatus == .ready }.map(\.key))
+            before = answer.nextBefore
+        } while before != nil
+        return transcribed
+    }
+}

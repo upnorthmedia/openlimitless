@@ -93,7 +93,7 @@ private struct DisconnectButton: View {
             .confirmationDialog("\(title)?", isPresented: $isConfirming, titleVisibility: .visible) {
                 Button(title, role: .destructive, action: disconnect)
             } message: {
-                Text("Recordings on this iPhone and on the server stay. Connecting again takes a new code.")
+                Text("Recordings on this iPhone and on the server stay. Transcripts stay on the server only. Connecting again takes a new code.")
             }
         if let problem { ProblemLabel(text: problem) }
     }

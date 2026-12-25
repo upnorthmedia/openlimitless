@@ -1,27 +1,34 @@
 import PendantKit
+import ServerKit
 import SwiftUI
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @State private var search = RecordingSearch()
 
     var body: some View {
         NavigationStack {
             List {
-                if let problem = model.storageProblem {
-                    Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-                }
-                Section { PendantCard() }
-                Section { ServerRow() }
-                ForEach(days, id: \.title) { day in
-                    Section(day.title) {
-                        ForEach(day.recordings) { recording in
-                            NavigationLink(value: recording) { RecordingRow(recording: recording) }
+                if search.query.isEmpty {
+                    if let problem = model.storageProblem {
+                        Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                    }
+                    Section { PendantCard() }
+                    Section { ServerRow() }
+                    ForEach(days, id: \.title) { day in
+                        Section(day.title) {
+                            ForEach(day.recordings) { recording in
+                                NavigationLink(value: recording) { RecordingRow(recording: recording) }
+                            }
                         }
                     }
+                } else {
+                    SearchResults(search: search)
                 }
             }
+            .searchesRecordings(search)
             .overlay(alignment: .bottom) {
-                if model.recordings.isEmpty, model.pendant.link == .connected, case .finished = model.pendant.sync {
+                if search.query.isEmpty, model.recordings.isEmpty, model.pendant.link == .connected, case .finished = model.pendant.sync {
                     ContentUnavailableView(
                         "No recordings yet", systemImage: "waveform",
                         description: Text("Wear your pendant and talk. Recordings appear here after they sync.")
@@ -31,6 +38,7 @@ struct HomeView: View {
             }
             .navigationTitle("Pendant")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
+            .navigationDestination(for: FoundRecording.self) { RecordingView(recording: $0.recording, matches: $0.matches) }
         }
     }
 
@@ -47,7 +55,7 @@ struct HomeView: View {
         return days
     }
 
-    private static func dayTitle(_ date: Date) -> String {
+    static func dayTitle(_ date: Date) -> String {
         if Calendar.current.isDateInToday(date) { return "Today" }
         if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
         return date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())

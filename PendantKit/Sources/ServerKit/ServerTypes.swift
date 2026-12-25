@@ -132,7 +132,7 @@ public struct PagesUploadAnswer: Decodable, Sendable {
 
 // MARK: - Recordings and transcripts
 
-public enum TranscriptStatus: String, Decodable, Sendable {
+public enum TranscriptStatus: String, Codable, Sendable {
     case none, queued, running, ready, failed
 }
 
@@ -181,15 +181,15 @@ public struct RecordingsAnswer: Decodable, Sendable {
 }
 
 /// Times are milliseconds into the recording's audio: its Opus packets in page order, 20 ms each.
-public struct Transcript: Decodable, Hashable, Sendable {
-    public struct Segment: Decodable, Hashable, Sendable {
+public struct Transcript: Codable, Hashable, Sendable {
+    public struct Segment: Codable, Hashable, Sendable {
         public let startMs: Int
         public let endMs: Int
         public let text: String
         public let words: [Word]
     }
 
-    public struct Word: Decodable, Hashable, Sendable {
+    public struct Word: Codable, Hashable, Sendable {
         public let text: String
         public let startMs: Int
         public let endMs: Int

@@ -195,7 +195,7 @@ extension JSONDecoder {
     static var server: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        // `.iso8601` refuses the fractions of a second that servers write.
+        // On older systems `.iso8601` refuses the fractions of a second that some servers write.
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
             let whole = Date.ISO8601FormatStyle()

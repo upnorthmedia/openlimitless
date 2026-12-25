@@ -122,6 +122,14 @@ struct ServerConnectionTests {
         #expect(open().state == before)
     }
 
+    @Test func aServerInTroubleIsNotCalledConnected() async throws {
+        let connection = try await paired()
+        server.answer("GET /v1/me", .json(503, Data(#"{"error":{"code":"unavailable","message":"The database is away."}}"#.utf8)))
+        await connection.check()
+        #expect(connection.reach == .failed(.refused(status: 503, code: "unavailable", message: "The database is away.")))
+        #expect(pairing(of: connection) != nil)
+    }
+
     @Test func aRevokedTokenClearsThePairingAndSaysSo() async throws {
         let connection = try await paired()
         #expect(token(in: storage.data) == "kept")

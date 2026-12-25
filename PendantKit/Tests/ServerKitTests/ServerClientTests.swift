@@ -154,7 +154,7 @@ struct PairingLinkTests {
         #expect(try PairingLink("https://example.com/limitless/pair?code=K").address.url.absoluteString == "https://example.com/limitless")
     }
 
-    @Test(arguments: ["https://example.com/menu", "https://example.com/pair", "openlimitless://pair?code=K", "WIFI:S:Home;;", "tel:5551234"])
+    @Test(arguments: ["https://example.com/menu?code=K", "https://example.com/pair", "openlimitless://pair?code=K", "WIFI:S:Home;;", "tel:5551234"])
     func refusesOtherCodes(text: String) {
         #expect(throws: PairingLink.NotAPairingLink()) { try PairingLink(text) }
     }

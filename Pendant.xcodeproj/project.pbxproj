@@ -31,6 +31,7 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A00000000000000000000006 /* Pendant */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Pendant; path = App/Pendant; sourceTree = "<group>"; };
 		B00000000000000000000006 /* PendantUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; name = PendantUITests; path = App/PendantUITests; sourceTree = "<group>"; };
+		B00000000000000000000016 /* examples */ = {isa = PBXFileSystemSynchronizedRootGroup; name = examples; path = docs/api/examples; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -51,6 +52,7 @@
 				A000000000000000000000F1 /* Signing.xcconfig */,
 				A00000000000000000000006 /* Pendant */,
 				B00000000000000000000006 /* PendantUITests */,
+				B00000000000000000000016 /* examples */,
 				A00000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -97,6 +99,7 @@
 			buildConfigurationList = B00000000000000000000008;
 			buildPhases = (
 				B00000000000000000000013 /* Sources */,
+				B00000000000000000000018 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -105,6 +108,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B00000000000000000000006 /* PendantUITests */,
+				B00000000000000000000016 /* examples */,
 			);
 			name = PendantUITests;
 			productName = PendantUITests;
@@ -148,6 +152,7 @@
 
 /* Begin PBXResourcesBuildPhase section */
 		A00000000000000000000018 /* Resources */ = {isa = PBXResourcesBuildPhase; files = (); };
+		B00000000000000000000018 /* Resources */ = {isa = PBXResourcesBuildPhase; files = (); };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */

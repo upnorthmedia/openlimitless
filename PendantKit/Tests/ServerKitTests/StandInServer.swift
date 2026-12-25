@@ -17,6 +17,8 @@ final class StandInServer: Sendable {
     enum Answer: Sendable {
         case json(Int, Data)
         case redirect(to: String)
+        /// Sent once the semaphore is signalled.
+        case held(DispatchSemaphore, Int, Data)
         case failure(URLError.Code)
     }
 
@@ -86,6 +88,12 @@ private final class StandInProtocol: URLProtocol {
         switch server?.receive(received) ?? .failure(.cannotFindHost) {
         case .json(let status, let data):
             respond(status, data)
+        case .held(let semaphore, let status, let data):
+            nonisolated(unsafe) let request = self
+            DispatchQueue.global().async {
+                semaphore.wait()
+                request.respond(status, data)
+            }
         case .redirect(let target):
             let response = HTTPURLResponse(url: url, statusCode: 307, httpVersion: nil, headerFields: ["Location": target])!
             var next = request

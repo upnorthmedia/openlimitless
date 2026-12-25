@@ -7,7 +7,7 @@ import Testing
 // server that is away, and it ends, visibly, when the server refuses this iPhone.
 
 /// The bytes the app would keep in its Keychain.
-private final class StandInStorage: PairingStorage {
+final class StandInStorage: PairingStorage {
     struct Locked: Error {}
 
     private struct State {

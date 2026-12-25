@@ -1,0 +1,53 @@
+import Foundation
+import RegexBuilder
+
+extension Transcript {
+    /// The line that has started most recently at a time, which stays the same through a pause.
+    public func line(at milliseconds: Int) -> Int? {
+        segments.lastIndex { $0.startMs <= milliseconds }
+    }
+}
+
+extension Transcript.Segment {
+    /// The word being said at a time, or nil in a pause.
+    public func word(at milliseconds: Int) -> Int? {
+        guard let index = words.lastIndex(where: { $0.startMs <= milliseconds }) else { return nil }
+        // Engines sometimes give a short word no length. It still has to be markable.
+        return milliseconds < max(words[index].endMs, words[index].startMs + 1) ? index : nil
+    }
+
+    /// Where each word sits in `text`, nil for one that isn't there. Looking them up keeps the
+    /// text's own spacing, which languages such as Japanese don't have.
+    public var wordRanges: [Range<String.Index>?] {
+        var cursor = text.startIndex
+        return words.map { word in
+            let spelled = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !spelled.isEmpty, let range = text.range(of: spelled, range: cursor..<text.endIndex) else { return nil }
+            cursor = range.upperBound
+            return range
+        }
+    }
+}
+
+extension Transcript.Word {
+    public func isPart(of match: SearchAnswer.Match) -> Bool {
+        // A word without length overlaps nothing, and the next one can start at the same time.
+        (startMs == match.startMs && endMs == match.endMs) || (startMs < match.endMs && match.startMs < endMs)
+    }
+}
+
+extension SearchAnswer.Result {
+    /// Where the words that were found sit in `snippet`, each with the punctuation after it.
+    public var snippetMatches: [Range<String.Index>] {
+        let found = Set(matches.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) })
+        return found.filter { !$0.isEmpty }.flatMap { word in
+            // Unicode's word boundaries, because not every language puts spaces between words.
+            snippet.ranges(of: Regex {
+                Anchor.wordBoundary
+                word
+                Anchor.wordBoundary
+                ZeroOrMore(/\p{P}/)
+            }.ignoresCase())
+        }
+    }
+}

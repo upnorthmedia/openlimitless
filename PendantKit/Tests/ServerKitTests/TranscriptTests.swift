@@ -1,0 +1,280 @@
+import Foundation
+import Testing
+@testable import ServerKit
+
+// The intent is the first version's "Transcripts and search" on the iPhone, in the states DESIGN.md
+// names. Every answer is an example from docs/api.
+
+private let key = RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123, firstPage: 100)
+/// The last page in the transcript example.
+private let lastPage = 108
+
+@MainActor @discardableResult
+private func pairedConnection(to server: StandInServer, storage: StandInStorage = StandInStorage()) async throws -> ServerConnection {
+    try server.answer("POST /v1/pair", 201, example: "pair-response")
+    let connection = ServerConnection(storage: storage, deviceName: "iPhone", appVersion: "0.1", session: server.session)
+    try await connection.pair(with: PairingLink(address: server.address, code: "Kx_7-Qw"))
+    return connection
+}
+
+@MainActor
+private func wait(until condition: () -> Bool) async throws {
+    for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(condition())
+}
+
+@MainActor
+final class RecordingTranscriptTests {
+    private let server = StandInServer()
+    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    private func transcript(on connection: ServerConnection, lastPage: Int = lastPage) -> RecordingTranscript {
+        RecordingTranscript(
+            of: key, lastPage: lastPage, connection: connection, cache: TranscriptCache(folder: folder), retryDelay: .milliseconds(10)
+        )
+    }
+
+    private func text(_ transcript: RecordingTranscript) -> String? {
+        if case .ready(let words) = transcript.state { words.text } else { nil }
+    }
+
+    @Test func readsAFetchedTranscriptWhileTheServerIsAway() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        await transcript(on: connection).follow()
+        #expect(server.requests.last?.query == "first_page=100&pendant_id=17293822569102707538&storage_instance=1733774400123")
+
+        server.answer("GET /v1/transcript", .failure(.cannotConnectToHost))
+        let later = transcript(on: connection)
+        // Unlike a `Task`, this has ended when the test returns and its server closes the session.
+        // A request made after that would end the whole run.
+        async let _ = later.follow()
+        try await wait { connection.reach == .failed(.notReachable) }
+        #expect(text(later)?.contains("call the dentist") == true)
+        #expect(!later.isMissingTheEnd)
+    }
+
+    @Test func waitsForATranscriptTheServerDoesNotHaveYet() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", 404, example: "error-not-found")
+        let transcript = transcript(on: connection)
+        let following = Task { await transcript.follow() }
+        try await wait { transcript.state == .notReady }
+
+        server.answer("GET /v1/transcript", .failure(.cannotConnectToHost))
+        try await wait { transcript.state == .unavailable(.notReachable) }
+        try server.answer("GET /v1/transcript", example: "transcript-queued")
+        try await wait { transcript.state == .notReady }
+        try server.answer("GET /v1/transcript", example: "transcript")
+        await following.value
+        #expect(text(transcript)?.contains("call the dentist") == true)
+    }
+
+    @Test func saysWhenTheServerGaveUp() async throws {
+        let connection = try await pairedConnection(to: server)
+        server.answer("GET /v1/transcript", .json(200, try example("transcript-failed")))
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        #expect(transcript.state == .failed)
+    }
+
+    @Test func keepsTheWordsItHasWhileTheRestIsTranscribed() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        let transcript = transcript(on: connection, lastPage: lastPage + 1)
+        let following = Task { await transcript.follow() }
+        try await wait { transcript.isMissingTheEnd }
+
+        try server.answer("GET /v1/transcript", example: "transcript-queued")
+        let asked = server.requests.count
+        try await wait { server.requests.count > asked + 1 }
+        #expect(text(transcript)?.contains("call the dentist") == true)
+
+        let whole = String(decoding: try example("transcript"), as: UTF8.self)
+            .replacing(#""last_page": 108"#, with: #""last_page": 109"#)
+        server.answer("GET /v1/transcript", .json(200, Data(whole.utf8)))
+        await following.value
+        #expect(!transcript.isMissingTheEnd)
+    }
+
+    @Test func showsNothingSavedFromAnotherServer() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        await transcript(on: connection).follow()
+        let cache = TranscriptCache(folder: folder)
+        #expect(await cache.entry(for: key, from: "another server") == nil)
+
+        let id = try #require(connection.serverID)
+        try await cache.removeAll(except: id)
+        #expect(await cache.entry(for: key, from: id) != nil)
+        try await cache.removeAll(except: "another server")
+        #expect(await cache.entry(for: key, from: id) == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [])
+    }
+
+    /// One server's words must not be shown or kept as another's.
+    @Test func dropsAnAnswerFromTheServerItLeft() async throws {
+        let connection = try await pairedConnection(to: server)
+        let left = try #require(connection.serverID)
+        let arrives = DispatchSemaphore(value: 0)
+        server.answer("GET /v1/transcript", .held(arrives, 200, try example("transcript")))
+        let transcript = transcript(on: connection)
+        async let _ = transcript.follow()
+        try await wait { server.requests.last?.line == "GET /v1/transcript" }
+
+        let other = StandInServer()
+        let answer = String(decoding: try example("pair-response"), as: UTF8.self).replacing(left, with: "another server")
+        other.answer("POST /v1/pair", .json(201, Data(answer.utf8)))
+        try other.answer("GET /v1/transcript", example: "transcript-queued")
+        try await connection.pair(with: PairingLink(address: other.address, code: "Kx_7-Qw"))
+        arrives.signal()
+        try await wait { transcript.state != .loading }
+        #expect(transcript.state == .notReady)
+        #expect(await TranscriptCache(folder: folder).entry(for: key, from: "another server") == nil)
+    }
+
+    /// Before the iPhone is first unlocked after a restart, nothing says the server refused it.
+    @Test func waitsForAPairingItCannotReadYet() async throws {
+        let storage = StandInStorage()
+        try await pairedConnection(to: server, storage: storage)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        storage.isLocked = true
+        let connection = ServerConnection(storage: storage, deviceName: "iPhone", appVersion: "0.1", session: server.session)
+        let transcript = transcript(on: connection)
+        let following = Task { await transcript.follow() }
+        try await wait { transcript.state == .unavailable(.pairingUnreadable) }
+        storage.isLocked = false
+        await following.value
+        #expect(text(transcript)?.contains("call the dentist") == true)
+    }
+}
+
+struct TranscriptWordsTests {
+    private func segments() throws -> [Transcript.Segment] {
+        try JSONDecoder.server.decode(TranscriptAnswer.self, from: example("transcript")).transcript.segments
+    }
+
+    /// "dentist," is said from 8680 to 8980 ms in the second line, and "and" starts at 9460.
+    @Test func findsTheWordBeingSaid() throws {
+        let segments = try segments()
+        let line = segments[1]
+        func word(at milliseconds: Int) -> String? { line.word(at: milliseconds).map { line.words[$0].text } }
+        #expect(word(at: 8679) == "the")
+        #expect(word(at: 8680) == "dentist,")
+        #expect(word(at: 8979) == "dentist,")
+        #expect(word(at: 8980) == nil)
+        #expect(word(at: 9460) == "and")
+    }
+
+    /// Whisper can give a short word the same start and end, and search then answers with both. The
+    /// next word can start at that time too.
+    @Test func matchesAWordWithoutLength() throws {
+        let words = #"[{"w":"call","s":400,"e":600,"p":1},{"w":"a","s":600,"e":600,"p":1},{"w":"dentist","s":600,"e":900,"p":1}]"#
+        let match = #"{"start_ms":600,"end_ms":600,"text":"a"}"#
+        let found = try JSONDecoder.server.decode(SearchAnswer.Match.self, from: Data(match.utf8))
+        let read = try JSONDecoder.server.decode([Transcript.Word].self, from: Data(words.utf8))
+        #expect(read.filter { $0.isPart(of: found) }.map(\.text) == ["a"])
+    }
+
+    @Test(arguments: [
+        ("Call the Dentist, not the dentists.", "dentist,", ["Dentist,"]),
+        ("今日、歯医者、明日", "歯医者", ["歯医者、"]),
+        ("歯医者に電話", " 歯医者", ["歯医者"]),
+        ("the end", " - ", []),
+    ])
+    func marksTheWordsThatWereFound(snippet: String, match: String, expected: [String]) throws {
+        let example = try JSONDecoder.server.decode(SearchAnswer.self, from: example("search")).results[0]
+        let found = SearchAnswer.Match(startMs: 0, endMs: 300, text: match)
+        let answer = SearchAnswer.Result(recording: example.recording, snippet: snippet, matches: [found])
+        #expect(answer.snippetMatches.map { String(snippet[$0]) } == expected)
+    }
+
+    @Test func staysOnALineThroughAPause() async throws {
+        let transcript = try JSONDecoder.server.decode(TranscriptAnswer.self, from: example("transcript")).transcript
+        #expect(transcript.line(at: 0) == 0)
+        #expect(transcript.line(at: 9000) == 1)
+        #expect(transcript.line(at: 11700) == 2)
+    }
+
+    @Test func placesEveryWordInItsLine() throws {
+        for segment in try segments() {
+            let placed = segment.wordRanges.map { $0.map { String(segment.text[$0]) } }
+            #expect(placed == segment.words.map(\.text))
+            // The "is" in "this is a" isn't the end of "this".
+            let ranges = segment.wordRanges.compactMap(\.self)
+            #expect(zip(ranges, ranges.dropFirst()).allSatisfy { $0.upperBound <= $1.lowerBound })
+        }
+    }
+
+    /// The same words can come without spaces between them, and with a word the text leaves out.
+    @Test func keepsTheSpacingOfTheText() throws {
+        let json = #"{"start_ms":0,"end_ms":900,"text":"歯医者に電話","words":[{"w":" 歯医者","s":0,"e":300,"p":1},{"w":"え","s":300,"e":400,"p":1},{"w":"に","s":400,"e":500,"p":1},{"w":"電話","s":500,"e":900,"p":1}]}"#
+        let segment = try JSONDecoder.server.decode(Transcript.Segment.self, from: Data(json.utf8))
+        #expect(segment.wordRanges.map { $0.map { String(segment.text[$0]) } } == ["歯医者", nil, "に", "電話"])
+    }
+}
+
+@MainActor
+struct RecordingSearchTests {
+    private let server = StandInServer()
+    private let search = RecordingSearch(typingPause: .zero, retryDelay: .milliseconds(10))
+
+    @Test func findsWhereTheWordWasSaid() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/search", example: "search")
+        search.text = " dentist "
+        await search.run(on: connection, recordings: { [key] })
+        #expect(server.requests.last?.query == "limit=100&q=dentist")
+        guard case .found(let results) = search.state else { throw ServerError.notFound }
+        #expect(results.map(\.recording.key) == [key])
+        #expect(results.first?.matches.first?.startMs == 8680)
+        #expect(search.isUpToDate)
+    }
+
+    /// The API takes 500 code points. This "é" is two of them.
+    @Test func asksForNoMoreThanTheServerTakes() {
+        search.text = String(repeating: "a", count: 499) + "e\u{301}"
+        #expect(search.query.unicodeScalars.count == 500)
+    }
+
+    /// DESIGN.md: "Otherwise 'No results' would claim more than the app knows."
+    @Test func countsTheRecordingsItCouldNotSearch() async throws {
+        let connection = try await pairedConnection(to: server)
+        server.answer("GET /v1/search", .json(200, Data(#"{"restore_id":"r","query":"zebra","results":[]}"#.utf8)))
+        // One is ready and one is queued.
+        try server.answer("GET /v1/recordings", example: "recordings")
+        search.text = "zebra"
+        let queued = RecordingKey(pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: 3)
+        let onlyOnThisPhone = RecordingKey(pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: 500)
+        await search.run(on: connection, recordings: { [key, queued, onlyOnThisPhone] })
+        guard case .nothing("zebra", let untranscribed) = search.state else { throw ServerError.notFound }
+        #expect(untranscribed == 2)
+    }
+
+    @Test func searchesAgainOnceTheServerIsBack() async throws {
+        let connection = try await pairedConnection(to: server)
+        search.text = "dentist"
+        let running = Task { await search.run(on: connection, recordings: { [] }) }
+        try await wait { if case .failed(.notReachable) = search.state { true } else { false } }
+        try server.answer("GET /v1/search", example: "search")
+        await running.value
+        guard case .found = search.state else { throw ServerError.notFound }
+    }
+
+    /// A sync can add a recording while the server is away.
+    @Test func countsARecordingAddedWhileItWaited() async throws {
+        let connection = try await pairedConnection(to: server)
+        search.text = "zebra"
+        var recordings: Set = [key]
+        let running = Task { await search.run(on: connection, recordings: { recordings }) }
+        try await wait { if case .failed(.notReachable) = search.state { true } else { false } }
+        recordings.insert(RecordingKey(pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: 500))
+        try server.answer("GET /v1/recordings", example: "recordings")
+        server.answer("GET /v1/search", .json(200, Data(#"{"restore_id":"r","query":"zebra","results":[]}"#.utf8)))
+        await running.value
+        guard case .nothing("zebra", let untranscribed) = search.state else { throw ServerError.notFound }
+        #expect(untranscribed == 1)
+    }
+}

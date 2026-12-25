@@ -96,7 +96,8 @@ def test_a_backup_is_proven_to_restore(folder: Path) -> None:
     # A backup holds every recording, so only the server's own user may read it.
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
     assert databases() == {os.environ["PGDATABASE"]}, "the scratch database is still there"
-    assert backup.listing(folder) == [f"{file.name}  0.0 MB  restore checked"]
+    [line] = backup.listing(folder)
+    assert line.startswith(file.name) and line.endswith("  restore checked")
 
 
 def test_a_changed_byte_in_a_backup_fails_the_check_and_names_the_page(folder: Path) -> None:
@@ -146,7 +147,8 @@ def test_a_backup_missing_rows_fails_the_check_and_is_never_restored(folder: Pat
 
     # Its file is as it was written and its other tables are whole, so only the record tells.
     [file] = folder.iterdir()
-    assert backup.listing(folder) == [f"{file.name}  0.0 MB  cannot be restored"]
+    [line] = backup.listing(folder)
+    assert line.startswith(file.name) and line.endswith("  cannot be restored")
     with pytest.raises(BackupError, match="is not proven to restore, so nothing was changed"):
         backup.restore(folder, file.name)
 
@@ -299,6 +301,22 @@ def test_a_backup_cut_off_right_after_its_file_got_a_name_is_settled(
     assert (first["status"], first["restore_check_status"]) == recorded
     # A file that no record knows would never make room for newer ones.
     assert [file.name for file in folder.iterdir()] == [second["file"]]
+
+
+def test_the_list_lines_up_and_no_backup_looks_empty(tmp_path: Path) -> None:
+    # An unproven backup has the longer name, and a new server's first backup is about 26 KB.
+    sizes = {
+        "openlimitless-20261225-190815-6fba4067699d91d1.unproven.dump": 12_345_678,
+        "openlimitless-20261225-190805-4004d2bd0209f71d.dump": 26_230,
+    }
+    for name, size in sizes.items():
+        with (tmp_path / name).open("wb") as file:
+            file.truncate(size)
+    assert backup.listing(tmp_path) == [
+        "openlimitless-20261225-190815-6fba4067699d91d1.unproven.dump  12.35 MB  cannot be restored",
+        "openlimitless-20261225-190805-4004d2bd0209f71d.dump            0.03 MB  restore checked",
+    ]
+    assert backup.listing(tmp_path / "nothing") == []
 
 
 @pytest.mark.parametrize("renamed", [1, 2], ids=["written", "proven"])

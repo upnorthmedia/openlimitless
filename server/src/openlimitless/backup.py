@@ -437,10 +437,12 @@ def restore(folder: Path, name: str) -> None:
 
 def listing(folder: Path) -> list[str]:
     """One line for each backup in the folder, newest first."""
+    files = sorted(folder.glob("*.dump"), reverse=True)
+    sizes = [f"{file.stat().st_size / 1e6:,.2f} MB" for file in files]
+    name, size = (max(map(len, column), default=0) for column in ([file.name for file in files], sizes))
     return [
-        f"{file.name}  {file.stat().st_size / 1e6:,.1f} MB  "
-        f"{'restore checked' if _proven(file) else 'cannot be restored'}"
-        for file in sorted(folder.glob("*.dump"), reverse=True)
+        f"{file.name:<{name}}  {of:>{size}}  {'restore checked' if _proven(file) else 'cannot be restored'}"
+        for file, of in zip(files, sizes, strict=True)
     ]
 
 

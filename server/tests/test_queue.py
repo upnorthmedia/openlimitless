@@ -157,6 +157,15 @@ def test_work_queued_while_the_same_work_runs_is_done_afterwards(conn: Connectio
     assert queue.claim(conn, ["derive"], "worker", 60).id == second
 
 
+def test_slow_kinds_wait_until_no_other_kind_is_due(conn: Connection, owner: str) -> None:
+    # A new recording is listed while the ones before it wait hours for their transcripts.
+    transcribe = queue.enqueue(conn, owner, "transcribe", {})
+    derive = queue.enqueue(conn, owner, "derive", {})
+    kinds = ["transcribe", "derive"]
+    assert queue.claim(conn, kinds, "worker", 60, slow=["transcribe"]).id == derive
+    assert queue.claim(conn, kinds, "worker", 60, slow=["transcribe"]).id == transcribe
+
+
 def test_a_result_is_dropped_when_another_worker_has_the_job(
     conn: Connection, owner: str, worker: Callable[..., Worker]
 ) -> None:

@@ -28,12 +28,13 @@ log = logging.getLogger("openlimitless.worker")
 class Handler:
     run: Callable[[Connection, Job], None]
     gave_up: Callable[[Connection, Job, str], None] | None = None
+    slow: bool = False
 
 
 def load_handlers() -> dict[str, Handler]:
     """The handlers in openlimitless.jobs. Its docstring says how to write one."""
     return {
-        kind: Handler(module.run, getattr(module, "gave_up", None))
+        kind: Handler(module.run, getattr(module, "gave_up", None), getattr(module, "slow", False))
         for kind, module in modules(openlimitless.jobs).items()
     }
 
@@ -58,6 +59,7 @@ class Worker:
         self._pool = pool
         self._handlers = handlers
         self._kinds = list(handlers)
+        self._slow = [kind for kind, handler in handlers.items() if handler.slow]
         self._lock_seconds = lock_seconds
         self._poll_seconds = poll_seconds
         self._alive_file = alive_file
@@ -85,7 +87,7 @@ class Worker:
         """Runs one job if one is waiting. Returns whether there was one."""
         self._bury_abandoned()
         with self._pool.connection() as conn:
-            job = queue.claim(conn, self._kinds, self.name, self._lock_seconds)
+            job = queue.claim(conn, self._kinds, self.name, self._lock_seconds, self._slow)
         self._alive_file.touch()
         if not job:
             return False

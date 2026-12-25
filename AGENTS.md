@@ -28,6 +28,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
 | `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
 | `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
+| `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
 | `server/src/openlimitless/routes/` | One module per group of routes | The part that adds the module |
 | `server/src/openlimitless/jobs/` | One module per kind of job | The part that adds the module |
 | `server/src/openlimitless/commands/` | One module per `openlimitless` command | The part that adds the module |
@@ -79,6 +80,7 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - No two workers have the same job. A worker renews its lock while it works; a job whose worker died goes to another once the lock ends, after a minute.
 - A failed job waits 10 seconds, then twice as long each time, and is marked failed after 5 tries. A handler therefore has to be safe to repeat.
 - A worker takes only the kinds it has a handler for. Other kinds stay queued.
+- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription.
 - With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
 
 ## Local config

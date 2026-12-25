@@ -1,0 +1,20 @@
+# Transcribes on an NVIDIA GPU. Needs Docker with the NVIDIA Container Toolkit, on Linux x64:
+#
+#   docker compose --file compose.yaml --file compose.gpu.yaml up --detach --wait
+
+services:
+  worker:
+    build:
+      args:
+        UV_EXTRAS: --extra gpu
+    environment:
+      OPENLIMITLESS_TRANSCRIBE_DEVICE: cuda
+      # The engine looks for NVIDIA's libraries on this path and nowhere in the Python packages.
+      LD_LIBRARY_PATH: /app/.venv/lib/python3.13/site-packages/nvidia/cublas/lib:/app/.venv/lib/python3.13/site-packages/nvidia/cudnn/lib
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

@@ -17,6 +17,7 @@
     "engine": null,
     "model": null,
     "text": "",
+    "error": null,
     "segments": []
   }
 }

@@ -17,9 +17,9 @@ The work is split into parts, each one pull request that is useful by itself. A 
 
 **Data and search**
 
-- [ ] Postgres for pages, recordings, transcripts, people and jobs, with audio kept as files on disk. *Server foundation; Recordings, transcripts and search*
+- [x] Postgres for pages, recordings, transcripts, people and jobs, with audio kept as files on disk. *Server foundation; Recordings, transcripts and search*
 - [x] An owner on every record from day one. *Server foundation*
-- [ ] Keyword search. *Recordings, transcripts and search*
+- [x] Keyword search. *Recordings, transcripts and search*
 
 **Transcription**
 

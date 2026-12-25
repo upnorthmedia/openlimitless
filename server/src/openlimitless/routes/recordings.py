@@ -1,0 +1,147 @@
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+from fastapi.responses import FileResponse
+
+from openlimitless.auth import SignedIn
+from openlimitless.db import Connection
+from openlimitless.deps import Database
+from openlimitless.errors import ApiError
+from openlimitless.recordings.store import DamagedCopies, audio_path, ensure_audio, find_recording, source_of
+from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
+from openlimitless.settings import settings
+
+router = APIRouter()
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+UInt64 = Annotated[str, Query(pattern=r"^(0|[1-9][0-9]{0,19})$")]
+
+
+@router.get("/v1/recordings")
+def list_recordings(
+    caller: SignedIn,
+    conn: Database,
+    before: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict[str, Any]:
+    started_at, last_id = _read_cursor(before) if before is not None else (None, None)
+    rows = conn.execute(
+        f"""
+        {RECORDING} WHERE recording.owner_id = %(owner)s AND (
+            %(id)s::uuid IS NULL
+            OR recording.started_at IS NULL
+                AND (%(started_at)s::timestamptz IS NOT NULL OR recording.id < %(id)s)
+            OR (recording.started_at, recording.id) < (%(started_at)s, %(id)s))
+        ORDER BY recording.started_at DESC NULLS LAST, recording.id DESC LIMIT %(limit)s
+        """,
+        {"owner": caller.owner_id, "started_at": started_at, "id": last_id, "limit": limit + 1},
+    ).fetchall()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return {
+        "restore_id": restore_id(conn),
+        "recordings": [wire_recording(row) for row in rows],
+        "next_before": _cursor(rows[-1]) if more else None,
+    }
+
+
+def _cursor(row: dict[str, Any]) -> str:
+    """Where a page of the list ends: the last recording's time, if it has one, and its id."""
+    started_at = row["started_at"]
+    return f"{(started_at - _EPOCH) // timedelta(milliseconds=1) if started_at else ''}~{row['id']}"
+
+
+def _read_cursor(cursor: str) -> tuple[datetime | None, UUID]:
+    time, _, last_id = cursor.partition("~")
+    try:
+        return _EPOCH + timedelta(milliseconds=int(time)) if time else None, UUID(last_id)
+    except (ValueError, OverflowError):
+        raise ApiError(422, "invalid_request", "query.before: Pass next_before as it was given.") from None
+
+
+@router.get("/v1/transcript")
+def find_transcript(
+    caller: SignedIn,
+    conn: Database,
+    pendant_id: UInt64,
+    storage_instance: UInt64,
+    first_page: Annotated[int, Query(ge=0, lt=2**63)],
+) -> dict[str, Any]:
+    if max(int(pendant_id), int(storage_instance)) >= 2**64:
+        raise ApiError(422, "invalid_request", "query: Ids are 64-bit numbers.")
+    return _transcript(
+        conn,
+        """
+        recording.owner_id = %s AND recording.pendant_id = %s AND recording.storage_instance = %s
+        AND recording.first_page = %s
+        """,
+        [caller.owner_id, pendant_id, storage_instance, first_page],
+    )
+
+
+@router.get("/v1/recordings/{id}/transcript")
+def get_transcript(caller: SignedIn, conn: Database, id: str) -> dict[str, Any]:
+    return _transcript(conn, "recording.owner_id = %s AND recording.id = %s", [caller.owner_id, _known(id)])
+
+
+def _transcript(conn: Connection, condition: str, values: list[Any]) -> dict[str, Any]:
+    recording = conn.execute(f"{RECORDING} WHERE {condition}", values).fetchone()
+    if not recording or not recording["transcript_id"]:
+        raise _not_found()
+    transcript = conn.execute(
+        """
+        SELECT status, language, engine, model, coalesce(text, '') AS text, error,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                    'start_ms', start_ms, 'end_ms', end_ms, 'text', segment.text, 'words', words
+                ) ORDER BY idx), '[]')
+                FROM segment
+                WHERE segment.owner_id = transcript.owner_id AND transcript_id = transcript.id) AS segments
+        FROM transcript WHERE owner_id = %s AND id = %s
+        """,
+        [values[0], recording["transcript_id"]],
+    ).fetchone()
+    return {
+        "restore_id": restore_id(conn),
+        "recording": wire_recording(recording),
+        "transcript": transcript,
+    }
+
+
+@router.get("/v1/recordings/{id}/audio")
+def get_audio(caller: SignedIn, conn: Database, id: str) -> FileResponse:
+    row = conn.execute(
+        "SELECT * FROM recording WHERE owner_id = %s AND id = %s", [caller.owner_id, _known(id)]
+    ).fetchone()
+    if not row or not row["duration_ms"]:
+        raise _not_found()
+    path = audio_path(source_of(row), row["first_page"], row["content_sha256"])
+    if not (settings().data_dir / path).exists():
+        # Backups hold pages and no audio files, so after a restore one is made when it is asked for.
+        found = find_recording(conn, row)
+        try:
+            if not found or not ensure_audio(conn, *found):
+                raise _not_found()
+        except DamagedCopies:
+            raise _not_found() from None
+    if row["audio_path"] != str(path):
+        conn.execute(
+            """
+            UPDATE recording SET audio_path = %s WHERE owner_id = %s AND id = %s AND content_sha256 = %s
+            """,
+            [str(path), caller.owner_id, row["id"], row["content_sha256"]],
+        )
+    return FileResponse(settings().data_dir / path, media_type="audio/ogg")
+
+
+def _known(id: str) -> UUID:
+    try:
+        return UUID(id)
+    except ValueError:
+        raise _not_found() from None
+
+
+def _not_found() -> ApiError:
+    return ApiError(404, "not_found", "The server has no transcript or audio for this recording yet.")

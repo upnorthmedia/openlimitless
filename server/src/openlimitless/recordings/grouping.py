@@ -1,0 +1,92 @@
+"""Groups one pendant's pages into recordings by the rules in PendantKit's Recording.swift.
+
+contracts/recording-cases.json holds the cases both have to agree on. If they disagree, the phone
+cannot find the transcript of a recording it has.
+"""
+
+import hashlib
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+PACKET_MS = 20
+# The pendant stops storing audio when nobody is speaking. A longer pause starts a new recording.
+_MAXIMUM_PAUSE_MS = 5 * 60 * 1000
+# 2020-01-01. Earlier values are time since the pendant started, not dates.
+_EARLIEST_DATE_MS = 1_577_836_800_000
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class PageCopy:
+    """One stored copy of a page. A pendant can send an unfinished one before the finished one."""
+
+    index: int
+    sha256: bytes
+    started_at_ms: int
+    packet_count: int
+    encrypted_count: int
+
+    @property
+    def fullness(self) -> int:
+        return self.packet_count + self.encrypted_count
+
+    @property
+    def ends_at_ms(self) -> int:
+        return self.started_at_ms + self.packet_count * PACKET_MS
+
+
+@dataclass(frozen=True)
+class Recording:
+    pages: tuple[PageCopy, ...]
+    """The pages with audio, encrypted or not. Pages without any are left out."""
+
+    @property
+    def first_page(self) -> int:
+        return self.pages[0].index
+
+    @property
+    def last_page(self) -> int:
+        return self.pages[-1].index
+
+    @property
+    def started_at(self) -> datetime | None:
+        """None when the pendant did not know the time."""
+        started = self.pages[0].started_at_ms
+        try:
+            return _EPOCH + timedelta(milliseconds=started) if started >= _EARLIEST_DATE_MS else None
+        except OverflowError:
+            return None
+
+    @property
+    def duration_ms(self) -> int:
+        return sum(page.packet_count for page in self.pages) * PACKET_MS
+
+    @property
+    def has_encrypted_audio(self) -> bool:
+        return any(page.encrypted_count for page in self.pages)
+
+    @property
+    def content_sha256(self) -> bytes:
+        return hashlib.sha256(b"".join(page.sha256 for page in self.pages)).digest()
+
+
+def fullest(copies: Iterable[PageCopy]) -> list[PageCopy]:
+    """The copy to use of each page that has audio, in page order."""
+    best: dict[int, PageCopy] = {}
+    # In hash order, so equally full copies give the same choice every time.
+    for copy in sorted(copies, key=lambda copy: copy.sha256):
+        if copy.fullness > (best[copy.index].fullness if copy.index in best else 0):
+            best[copy.index] = copy
+    return [best[index] for index in sorted(best)]
+
+
+def group(copies: Iterable[PageCopy]) -> list[Recording]:
+    """The recordings in the pages of one pendant and storage instance, in page order."""
+    groups: list[list[PageCopy]] = []
+    for page in fullest(copies):
+        if groups and abs(page.started_at_ms - groups[-1][-1].ends_at_ms) <= _MAXIMUM_PAUSE_MS:
+            groups[-1].append(page)
+        else:
+            groups.append([page])
+    return [Recording(tuple(pages)) for pages in groups]

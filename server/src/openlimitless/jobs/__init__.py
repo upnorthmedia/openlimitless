@@ -10,4 +10,8 @@ another try, so a run has to be safe to repeat.
     def gave_up(conn: Connection, job: Job, error: str) -> None
 
 Optional. Called in the transaction that marks the job failed after its last try.
+
+    slow = True
+
+Optional. For jobs that take minutes: they wait until no other kind has a job due.
 """

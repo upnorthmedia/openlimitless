@@ -11,8 +11,7 @@ extension Transcript.Segment {
     /// The word being said at a time, or nil in a pause.
     public func word(at milliseconds: Int) -> Int? {
         guard let index = words.lastIndex(where: { $0.startMs <= milliseconds }) else { return nil }
-        // Engines sometimes give a short word no length. It still has to be markable.
-        return milliseconds < max(words[index].endMs, words[index].startMs + 1) ? index : nil
+        return words[index].covers(milliseconds..<milliseconds + 1) ? index : nil
     }
 
     /// Where each word sits in `text`, nil for one that isn't there. Looking them up keeps the
@@ -25,5 +24,16 @@ extension Transcript.Segment {
             cursor = range.upperBound
             return range
         }
+    }
+}
+
+extension Transcript.Word {
+    public func isPart(of match: SearchAnswer.Match) -> Bool {
+        covers(match.startMs..<max(match.endMs, match.startMs + 1))
+    }
+
+    fileprivate func covers(_ times: Range<Int>) -> Bool {
+        // Engines sometimes give a short word no length. It still has to be markable.
+        times.overlaps(startMs..<max(endMs, startMs + 1))
     }
 }

@@ -98,6 +98,7 @@ public final class ServerConnection {
         _ request: @Sendable (ServerClient) async throws -> Answer
     ) async throws -> Answer {
         if state == .unreadable { load() }
+        if state == .unreadable { throw ServerError.pairingUnreadable }
         guard case .paired(let pairing) = state, let token = pairing.token else { throw ServerError.notPaired }
         do {
             let answer = try await request(ServerClient(address: pairing.address, token: token, session: session))

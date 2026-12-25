@@ -37,7 +37,8 @@ public final class RecordingTranscript {
 
     /// Returns once there is nothing more to wait for, or when the task is cancelled.
     public func follow() async {
-        if let serverID = connection.serverID, let entry = await cache.entry(for: key, from: serverID) { show(entry) }
+        if let serverID = connection.serverID, let entry = await cache.entry(for: key, from: serverID),
+           connection.serverID == serverID { show(entry) }
         while !Task.isCancelled {
             guard await !fetch() else { return }
             try? await Task.sleep(for: retryDelay)
@@ -46,15 +47,23 @@ public final class RecordingTranscript {
 
     /// - Returns: whether asking again would change nothing.
     private func fetch() async -> Bool {
-        let key = key
+        let key = key, serverID = connection.serverID
+        let result: Result<TranscriptAnswer, any Error>
         do {
-            let answer = try await connection.perform {
+            result = .success(try await connection.perform {
                 try await $0.transcript(pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: key.firstPage)
-            }
+            })
+        } catch {
+            result = .failure(error)
+        }
+        // While the answer was on its way, the person may have connected to another server. One
+        // server's words must not be shown or kept as another's.
+        guard connection.serverID == serverID else { return false }
+        do {
+            let answer = try result.get()
             switch answer.transcript.status {
             case .ready:
-                // The person may have disconnected while the answer was on its way.
-                guard let serverID = connection.serverID else { return true }
+                guard let serverID else { return true }
                 let entry = TranscriptCache.Entry(
                     serverID: serverID, lastPage: answer.recording.lastPage, transcript: answer.transcript
                 )
@@ -99,7 +108,7 @@ public final class RecordingTranscript {
 
 extension ServerConnection {
     /// The server this iPhone is, or was last, accepted by.
-    var serverID: String? {
+    public var serverID: String? {
         switch state {
         case .paired(let pairing), .refused(let pairing): pairing.server.id
         case .notPaired, .unreadable: nil

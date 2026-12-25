@@ -36,8 +36,9 @@ public final class RecordingSearch {
 
     /// Searches for `query`, and keeps trying while the server can't be reached. Cancel it when
     /// the query changes.
-    /// - Parameter recordings: the ones on this iPhone that could have a transcript.
-    public func run(on connection: ServerConnection, recordings: Set<RecordingKey>) async {
+    /// - Parameter recordings: the ones on this iPhone that could have a transcript, asked for once
+    ///   they are needed, because a sync can add some meanwhile.
+    public func run(on connection: ServerConnection, recordings: () -> Set<RecordingKey>) async {
         let query = query
         isUpToDate = false
         guard !query.isEmpty else {
@@ -57,12 +58,12 @@ public final class RecordingSearch {
         } catch {} // Cancelled: another search has taken over.
     }
 
-    private func outcome(of query: String, on connection: ServerConnection, recordings: Set<RecordingKey>) async -> State {
+    private func outcome(of query: String, on connection: ServerConnection, recordings: () -> Set<RecordingKey>) async -> State {
         do {
             let results = try await connection.perform { try await $0.search(query, limit: Self.limit) }.results
             if !results.isEmpty { return .found(results) }
             let transcribed = try? await transcribedRecordings(on: connection)
-            return .nothing(query: query, untranscribed: transcribed.map { recordings.subtracting($0).count })
+            return .nothing(query: query, untranscribed: transcribed.map { recordings().subtracting($0).count })
         } catch let error as ServerError {
             return .failed(error)
         } catch {

@@ -160,7 +160,7 @@ private struct TranscriptLine: View {
     }
 
     private func isMatch(_ word: Transcript.Word) -> Bool {
-        matches.contains { word.startMs < $0.endMs && $0.startMs < word.endMs }
+        matches.contains { word.isPart(of: $0) }
     }
 }
 

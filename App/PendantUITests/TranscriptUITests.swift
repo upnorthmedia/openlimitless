@@ -61,6 +61,17 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertEqual(elapsed.label, "0:08")
         XCTAssertTrue(line("when no real device").isSelected)
         app.attachScreenshot(to: self, named: "Opened from search")
+
+        // One server's words and results don't stay when another takes its place.
+        let other = try await StandInServer(id: "s2")
+        // Unlike the app's own `open`, the system's leaves the recording on the screen.
+        XCUIDevice.shared.system.open(pairingLink(to: other))
+        acceptPairingLink()
+        XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
+        XCTAssertFalse(line("when no real device").exists)
+        app.goBack()
+        XCTAssertTrue(app.buttons["Connect pendant"].waitForExistence(timeout: 5))
+        XCTAssertFalse(result.exists)
     }
 
     func testSaysWhyThereIsNoTranscriptAndKeepsTheOnesItHas() async throws {
@@ -109,12 +120,20 @@ final class TranscriptUITests: XCTestCase {
     }
 
     private func connect(to server: StandInServer) {
-        let address = server.address.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        app.open(URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!)
-        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
-        app.buttons["Connect to server"].firstMatch.tap()
+        app.open(pairingLink(to: server))
+        acceptPairingLink()
         let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Home recorder'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
+    private func pairingLink(to server: StandInServer) -> URL {
+        let address = server.address.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        return URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!
+    }
+
+    private func acceptPairingLink() {
+        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
+        app.buttons["Connect to server"].firstMatch.tap()
     }
 
     private func seconds(_ clock: String) throws -> Int {

@@ -13,7 +13,7 @@ extension TranscriptCache {
 }
 
 extension View {
-    /// A server's transcripts leave this iPhone together with its pairing.
+    /// A server's transcripts leave this iPhone together with its pairing, or when another takes its place.
     func forgetsTranscriptsWhenDisconnected() -> some View { modifier(TranscriptForgetter()) }
 }
 
@@ -21,8 +21,11 @@ private struct TranscriptForgetter: ViewModifier {
     @Environment(ServerConnection.self) private var server
 
     func body(content: Content) -> some View {
-        content.task(id: server.state == .notPaired) {
-            if server.state == .notPaired { try? await TranscriptCache.app.removeAll() }
+        // Nil while the pairing can't be read, because there may be one.
+        let serverID: String?? = server.state == .unreadable ? nil : .some(server.serverID)
+        content.task(id: serverID) {
+            // What can't be removed is tried again the next time the app opens.
+            if let serverID { try? await TranscriptCache.app.removeAll(except: serverID) }
         }
     }
 }
@@ -79,7 +82,7 @@ struct PlayerWithTranscript<Player: View>: View {
             // Said only to someone who was waiting for it.
             if old == .notReady, case .ready = new { AccessibilityNotification.Announcement("Transcript ready").post() }
         }
-        .task {
+        .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
                 of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: .app
             )

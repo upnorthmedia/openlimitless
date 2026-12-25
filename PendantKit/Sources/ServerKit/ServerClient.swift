@@ -16,6 +16,8 @@ public enum ServerError: Error, Equatable {
     /// Not the answer of an OpenLimitless server.
     case unexpectedAnswer(status: Int)
     case notPaired
+    /// There may be a pairing, but it can't be read now.
+    case pairingUnreadable
     /// The pairing worked but could not be kept.
     case notSaved
 }
@@ -34,6 +36,7 @@ extension ServerError: LocalizedError {
         case .unexpectedAnswer(let status) where status >= 500: "Your server had a problem. Check it, then try again."
         case .unexpectedAnswer: "This address didn't answer like an OpenLimitless server. Check the address."
         case .notPaired: "This iPhone isn't connected to a server."
+        case .pairingUnreadable: "The saved connection can't be read right now."
         case .notSaved: "This iPhone couldn't save the connection. Make a new code and try again."
         }
     }

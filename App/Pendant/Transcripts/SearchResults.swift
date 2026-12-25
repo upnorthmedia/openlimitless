@@ -26,9 +26,10 @@ private struct RecordingSearchField: ViewModifier {
             .background {
                 if server.isPaired { Color.clear.searchable(text: $search.text, prompt: "Search recordings") }
             }
-            .onChange(of: server.isPaired) { if !server.isPaired { search.text = "" } }
+            // What one server found says nothing about another.
+            .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
             .task(id: search.query) {
-                await search.run(on: server, recordings: Set(model.recordings.filter { $0.duration > 0 }.map(\.key)))
+                await search.run(on: server, recordings: { Set(model.recordings.filter { $0.duration > 0 }.map(\.key)) })
             }
     }
 }

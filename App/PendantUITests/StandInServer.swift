@@ -21,7 +21,10 @@ final class StandInServer: Sendable {
     private let queue = DispatchQueue(label: "StandInServer")
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    init() async throws {
+    private let id: String
+
+    init(id: String = "s1") async throws {
+        self.id = id
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
         listener = try NWListener(using: parameters)
@@ -79,7 +82,7 @@ final class StandInServer: Sendable {
         }
         let who = #"""
             "device": {"id": "d1", "name": "iPhone"}, "owner": {"id": "o1", "name": "Owner"},
-            "server": {"id": "s1", "name": "Home recorder", "restore_id": "r1", "version": "0.1.0"}
+            "server": {"id": "\#(id)", "name": "Home recorder", "restore_id": "r1", "version": "0.1.0"}
             """#
         return switch request.line {
         case "POST /v1/pair" where request.code == Self.code:

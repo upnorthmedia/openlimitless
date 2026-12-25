@@ -73,8 +73,7 @@ final class RecordingTranscriptTests {
 
     @Test func saysWhenTheServerGaveUp() async throws {
         let connection = try await pairedConnection(to: server)
-        let failed = String(decoding: try example("transcript-queued"), as: UTF8.self).replacing(#""queued""#, with: #""failed""#)
-        server.answer("GET /v1/transcript", .json(200, Data(failed.utf8)))
+        server.answer("GET /v1/transcript", .json(200, try example("transcript-failed")))
         let transcript = transcript(on: connection)
         await transcript.follow()
         #expect(transcript.state == .failed)
@@ -142,6 +141,9 @@ struct TranscriptWordsTests {
         for segment in try segments() {
             let placed = segment.wordRanges.map { $0.map { String(segment.text[$0]) } }
             #expect(placed == segment.words.map(\.text))
+            // The "is" in "this is a" isn't the end of "this".
+            let ranges = segment.wordRanges.compactMap(\.self)
+            #expect(zip(ranges, ranges.dropFirst()).allSatisfy { $0.upperBound <= $1.lowerBound })
         }
     }
 

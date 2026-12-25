@@ -21,7 +21,8 @@ final class PendantUITests: XCTestCase {
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "0:00")
         app.buttons["Play"].tap()
-        let moved = expectation(for: NSPredicate(format: "label == '0:02'"), evaluatedWith: elapsed)
+        // Any time from there on, because XCTest can take longer than a second between two looks.
+        let moved = expectation(for: NSPredicate(format: "label MATCHES '0:(0[2-9]|[1-5][0-9])'"), evaluatedWith: elapsed)
         wait(for: [moved], timeout: 10)
         XCTAssertTrue(app.buttons["Pause"].exists)
         app.attachScreenshot(to: self, named: "Playing")

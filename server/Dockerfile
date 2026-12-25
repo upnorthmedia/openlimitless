@@ -5,9 +5,11 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBU
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+# compose.gpu.yaml sets this to add NVIDIA's libraries, over a gigabyte nobody else needs.
+ARG UV_EXTRAS=""
+RUN uv sync --frozen --no-dev --no-install-project $UV_EXTRAS
 COPY src ./src
-RUN uv sync --frozen --no-dev --no-editable
+RUN uv sync --frozen --no-dev --no-editable $UV_EXTRAS
 ENV PATH="/app/.venv/bin:$PATH"
 
 # A new named volume takes the owner of the folder it covers, so these have to exist

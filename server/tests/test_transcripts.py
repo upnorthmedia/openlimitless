@@ -1,0 +1,542 @@
+"""Stored pages become recordings, an audio file and a searchable transcript with word times.
+
+ROADMAP.md, Transcription and Data and search. Everything is asked for through the API, as a phone
+does. The engine is the real one with its smallest model, except where a test needs it to misbehave.
+"""
+
+import hashlib
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import av
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from pendant import PENDANT, STARTED, STORAGE, audio_pages, page, speech, store
+from test_api import SPEC, check
+
+from openlimitless.auth import token_hash
+from openlimitless.commands import retry_transcripts
+from openlimitless.db import Connection
+from openlimitless.jobs import derive_recordings, transcribe
+from openlimitless.recordings import samples
+from openlimitless.recordings.engine import Segment, Transcription, Word, whole_words
+
+type Work = Callable[..., None]
+
+
+def ask(api: TestClient, path: str, **query: Any) -> dict[str, Any]:
+    """An answer that has the shape docs/api/openapi.yaml gives it."""
+    answer = api.get(path, params=query)
+    assert answer.status_code == 200, answer.text
+    described = re.sub(r"(/recordings/)[^/]+", r"\1{id}", path)
+    media = SPEC["paths"][described]["get"]["responses"]["200"]["content"]["application/json"]
+    check(media["schema"], answer.json())
+    return answer.json()
+
+
+def only_recording(api: TestClient) -> dict[str, Any]:
+    [recording] = ask(api, "/v1/recordings")["recordings"]
+    return recording
+
+
+def transcript_of(api: TestClient, recording: dict[str, Any]) -> dict[str, Any]:
+    return ask(api, f"/v1/recordings/{recording['id']}/transcript")["transcript"]
+
+
+def words_of(transcript: dict[str, Any]) -> list[dict[str, Any]]:
+    return [word for segment in transcript["segments"] for word in segment["words"]]
+
+
+def packets_in(ogg: bytes) -> tuple[list[bytes], float]:
+    """What a player finds in the file: its packets and its length in seconds."""
+    with av.open(io.BytesIO(ogg)) as file:
+        [stream] = file.streams.audio
+        assert (stream.codec_context.name, stream.codec_context.layout.name) == ("opus", "mono")
+        return [bytes(packet) for packet in file.demux(stream) if packet.size], file.duration / 1_000_000
+
+
+class StandIn:
+    """An engine for tests of what happens around one. It hears one segment, or raises."""
+
+    name, model = "stand-in", "none"
+
+    def __init__(self, hears: Callable[[], Segment]) -> None:
+        self.hears = hears
+
+    def transcribe(self, samples: np.ndarray) -> Transcription:
+        return Transcription("en", [self.hears()])
+
+
+@pytest.fixture
+def use_engine(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[], Segment]], None]:
+    return lambda hears: monkeypatch.setattr(transcribe, "load_engine", lambda: StandIn(hears))
+
+
+def said(text: str) -> Segment:
+    return Segment(f" {text}", 0, 500, [Word(text, 0, 500, 0.9)])
+
+
+def test_speech_becomes_a_transcript_that_search_finds(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    recording = only_recording(api)
+    assert (recording["duration_ms"], recording["transcript_status"]) == (11_740, "queued")
+    waiting = transcript_of(api, recording)
+    assert (waiting["status"], waiting["text"], waiting["segments"]) == ("queued", "", [])
+
+    work()
+    source = {"pendant_id": PENDANT, "storage_instance": STORAGE}
+    found = ask(api, "/v1/transcript", **source, first_page=100)
+    assert found["recording"] == {
+        "id": recording["id"],
+        **source,
+        "first_page": 100,
+        "last_page": 108,
+        "started_at": "2026-12-24T15:04:05Z",
+        "duration_ms": 11_740,
+        "has_encrypted_audio": False,
+        "transcript_status": "ready",
+    }
+    transcript = found["transcript"]
+    assert transcript == transcript_of(api, recording)
+    assert (transcript["engine"], transcript["model"], transcript["language"]) == (
+        "faster-whisper",
+        "tiny",
+        "en",
+    )
+    for word in ("coffee", "dentist", "Friday"):
+        assert word in transcript["text"]
+    times = [time for word in words_of(transcript) for time in (word["s"], word["e"])]
+    assert len(times) > 60
+    assert times == sorted(times)
+    assert times[0] >= 0
+    assert times[-1] <= 11_740
+
+    # "dentist" is said from 8.68 to 8.98 seconds: docs/api/examples/transcript.json, which a
+    # larger model made.
+    [result] = ask(api, "/v1/search", q="dentist")["results"]
+    assert result["recording"] == found["recording"]
+    assert "call the dentist" in result["snippet"]
+    [match] = result["matches"]
+    assert match["start_ms"] == pytest.approx(8680, abs=300)
+    assert "dentist" in match["text"]
+
+
+@pytest.mark.parametrize(
+    ("query", "matches"),
+    [
+        ("DENTIST!", ["dentist"]),
+        ("friday hello", ["Hello", "Friday"]),
+        ("made-up", []),
+        ("dent", []),
+        ("dentist unicorn", []),
+        ("-", []),
+        ("dentist \0", ["dentist"]),
+    ],
+)
+def test_search_needs_every_word_whole_and_nothing_else(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    use_engine: Callable,
+    query: str,
+    matches: list[str],
+) -> None:
+    said_in_turn = ["Hello", "dentist,", "Friday."]
+    use_engine(lambda: Segment(
+        " ".join(said_in_turn), 0, 3000,
+        [Word(text, at * 1000, at * 1000 + 500, 0.9) for at, text in enumerate(said_in_turn)],
+    ))  # fmt: skip
+    store(conn, owner, audio_pages(speech()))
+    work()
+    results = ask(api, "/v1/search", q=query)["results"]
+    assert [match["text"].strip(",.") for result in results for match in result["matches"]] == matches
+
+
+def test_the_audio_file_holds_the_pendants_own_packets_and_can_be_read_in_parts(
+    api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path
+) -> None:
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    assert [file.suffix for file in data_dir.rglob("*") if file.is_file()] == [".opus"]
+    url = f"/v1/recordings/{only_recording(api)['id']}/audio"
+    whole = api.get(url)
+    assert (whole.status_code, whole.headers["content-type"]) == (200, "audio/ogg")
+    assert packets_in(whole.content) == (speech(), 11.74)
+
+    part = api.get(url, headers={"Range": "bytes=1000-1999"})
+    assert (part.status_code, part.content) == (206, whole.content[1000:2000])
+    assert part.headers["content-range"] == f"bytes 1000-1999/{len(whole.content)}"
+    assert api.get(url, headers={"Range": f"bytes={len(whole.content)}-"}).status_code == 416
+
+
+def test_an_encrypted_page_is_a_recording_marked_as_such(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    store(conn, owner, {7: page(STARTED, [], encrypted=3)})
+    work()
+    recording = only_recording(api)
+    assert (recording["has_encrypted_audio"], recording["duration_ms"]) == (True, 0)
+    assert recording["transcript_status"] == "none"
+    for part in ("audio", "transcript"):
+        assert api.get(f"/v1/recordings/{recording['id']}/{part}").status_code == 404
+
+
+def test_two_workers_finish_each_job_once(
+    api: TestClient, conn: Connection, owner: str, data_dir: Path, tmp_path: Path
+) -> None:
+    env = os.environ | {"OPENLIMITLESS_TRANSCRIBE_MODEL": "tiny", "OPENLIMITLESS_WORKER_POLL_SECONDS": "0.05"}
+    logs = [tmp_path / "first.log", tmp_path / "second.log"]
+    workers = []
+    try:
+        for log in logs:
+            alive = {"OPENLIMITLESS_WORKER_ALIVE_FILE": str(log.with_suffix(".alive"))}
+            command = [sys.executable, "-m", "openlimitless", "worker"]
+            with log.open("w") as out:
+                workers.append(subprocess.Popen(command, env=env | alive, stdout=out, stderr=out))
+        eventually(lambda: all("handles derive_recordings, transcribe" in log.read_text() for log in logs))
+        for hour in range(6):
+            pages = audio_pages(speech(), first=100 + hour * 10, started_at_ms=STARTED + hour * 3_600_000)
+            store(conn, owner, pages)
+        eventually(lambda: not conn.execute("SELECT FROM job WHERE status IN ('queued', 'running')").rowcount)
+    finally:
+        for worker in workers:
+            worker.terminate()
+        for worker in workers:
+            worker.wait(timeout=20)
+
+    tries = [re.findall(r"transcribe (\S+): try 1 of 5", log.read_text()) for log in logs]
+    assert all(tries), "one worker did nothing"
+    jobs = conn.execute("SELECT id::text, status, attempts FROM job WHERE kind = 'transcribe'").fetchall()
+    assert sorted(tries[0] + tries[1]) == sorted(job["id"] for job in jobs)
+    assert {(job["status"], job["attempts"]) for job in jobs} == {("done", 1)}
+    recordings = ask(api, "/v1/recordings")["recordings"]
+    assert [recording["first_page"] for recording in recordings] == [150, 140, 130, 120, 110, 100]
+    for recording in recordings:
+        assert transcript_of(api, recording)["text"].count("dentist") == 1
+
+
+def eventually(check: Callable[[], bool], seconds: float = 60) -> None:
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "it never happened"
+        time.sleep(0.05)
+
+
+def test_a_recording_that_grows_is_transcribed_again(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    pages = audio_pages(speech())
+    store(conn, owner, {index: body for index, body in pages.items() if index < 105})
+    work()
+    first = only_recording(api)
+    assert "Friday" not in transcript_of(api, first)["text"]
+
+    store(conn, owner, pages)
+    work("derive_recordings")
+    assert only_recording(api)["transcript_status"] == "queued"
+    assert ask(api, "/v1/search", q="hello")["results"] == []
+    work()
+    grown = only_recording(api)
+    assert (grown["id"], grown["last_page"], grown["duration_ms"]) == (first["id"], 108, 11_740)
+    assert transcript_of(api, grown)["text"].count("Friday") == 1
+    assert packets_in(api.get(f"/v1/recordings/{grown['id']}/audio").content)[0] == speech()
+
+
+def test_a_page_that_arrives_while_its_recordings_are_made_is_not_missed(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pages = audio_pages(speech())
+    late = {108: pages.pop(108)}
+    really = derive_recordings.note_contents
+
+    def after_a_late_upload(*args: Any) -> None:
+        if late:
+            store(conn, owner, {108: late.pop(108)})
+        really(*args)
+
+    monkeypatch.setattr(derive_recordings, "note_contents", after_a_late_upload)
+    store(conn, owner, pages)
+    work("derive_recordings")
+    assert only_recording(api)["last_page"] == 108
+
+
+def test_a_transcript_of_audio_that_has_changed_is_dropped(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    pages = audio_pages(speech())
+    late = {108: pages.pop(108)}
+
+    def hears() -> Segment:
+        if late:
+            store(conn, owner, {108: late.pop(108)})
+            work("derive_recordings")
+            return said("early")
+        return said("whole")
+
+    use_engine(hears)
+    store(conn, owner, pages)
+    work()
+    assert transcript_of(api, only_recording(api))["text"] == "whole"
+    assert ask(api, "/v1/search", q="early")["results"] == []
+
+
+def test_a_transcript_that_keeps_failing_says_why_and_can_be_tried_again(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    def breaks() -> Segment:
+        raise MemoryError("the model does not fit")
+
+    use_engine(breaks)
+    store(conn, owner, audio_pages(speech()))
+    seen = []
+    for _ in range(5):
+        work()
+        seen.append(only_recording(api)["transcript_status"])
+        conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    assert seen == ["queued", "queued", "queued", "queued", "failed"]
+    failed = transcript_of(api, only_recording(api))
+    assert (failed["status"], failed["error"]) == ("failed", "MemoryError: the model does not fit")
+
+    use_engine(lambda: said("better"))
+    retry_transcripts.run(None)
+    work()
+    better = transcript_of(api, only_recording(api))
+    assert (better["status"], better["text"], better["error"]) == ("ready", "better", None)
+
+
+@pytest.mark.parametrize("lost", ["file", "path"])
+@pytest.mark.parametrize("made_by", ["worker", "api"])
+def test_audio_missing_after_a_restore_is_made_again_and_the_transcript_stays(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable, data_dir: Path,
+    lost: str, made_by: str,
+) -> None:  # fmt: skip
+    use_engine(lambda: said("once"))
+    store(conn, owner, audio_pages(speech()))
+    work()
+    before = conn.execute(
+        "SELECT audio_path, transcript.id AS transcript FROM recording, transcript"
+    ).fetchone()
+    shutil.rmtree(data_dir)
+    if lost == "path":
+        conn.execute("UPDATE recording SET audio_path = NULL")
+    if made_by == "worker":
+        store(conn, owner, {})
+        work("derive_recordings")
+        assert (data_dir / before["audio_path"]).exists()
+
+    assert packets_in(api.get(f"/v1/recordings/{only_recording(api)['id']}/audio").content)[0] == speech()
+    assert conn.execute(
+        "SELECT audio_path, transcript.id AS transcript FROM recording, transcript"
+    ).fetchall() == [before]
+    assert conn.execute("SELECT status FROM job WHERE kind = 'transcribe'").fetchall() == [{"status": "done"}]
+
+
+def test_audio_is_never_made_from_a_damaged_page_and_follows_its_repair(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable, data_dir: Path
+) -> None:
+    use_engine(lambda: said("heard"))
+    pages = audio_pages(speech())
+    store(conn, owner, pages)
+    work()
+    # Still a page, with a few bytes of its sound changed.
+    damaged = pages[108][:-4] + b"\0\0\0\0"
+    conn.execute("UPDATE page SET body = %s WHERE page_index = 108", [damaged])
+    shutil.rmtree(data_dir)
+    store(conn, owner, {})
+    work()
+    without = only_recording(api)
+    assert (without["last_page"], without["transcript_status"]) == (107, "ready")
+    audio = api.get(f"/v1/recordings/{without['id']}/audio").content
+    assert packets_in(audio)[0] == speech()[: 8 * 72]
+
+    # What an upload does when the bytes it has stored do not match their hash.
+    conn.execute(
+        """
+        UPDATE page SET body = %s, started_at_ms = NULL, packet_count = NULL, encrypted_count = NULL
+        WHERE page_index = 108
+        """,
+        [pages[108]],
+    )
+    store(conn, owner, {})
+    work()
+    repaired = only_recording(api)
+    assert (repaired["id"], repaired["last_page"]) == (without["id"], 108)
+    assert repaired["transcript_status"] == "ready"
+    assert packets_in(api.get(f"/v1/recordings/{repaired['id']}/audio").content)[0] == speech()
+
+
+def test_a_transcript_that_failed_on_a_damaged_page_is_tried_again_after_its_repair(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    use_engine(lambda: said("heard"))
+    pages = audio_pages(speech())
+    store(conn, owner, pages)
+    work("derive_recordings")
+    conn.execute("UPDATE page SET body = 'damaged' WHERE page_index = 103")
+    for _ in range(5):
+        work()
+        conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    failed = transcript_of(api, only_recording(api))
+    assert failed["status"] == "failed"
+    assert "page 103" in failed["error"]
+
+    conn.execute(
+        "UPDATE page SET body = %s, packet_count = NULL WHERE sha256 = %s",
+        [pages[103], hashlib.sha256(pages[103]).digest()],
+    )
+    store(conn, owner, {})
+    work()
+    assert transcript_of(api, only_recording(api))["text"] == "heard"
+
+
+def test_an_impossible_time_does_not_hold_up_other_recordings(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    store(conn, owner, audio_pages(speech()) | {200: page(2**62, speech()[:5])})
+    work("derive_recordings")
+    recordings = ask(api, "/v1/recordings")["recordings"]
+    assert [(item["first_page"], item["started_at"]) for item in recordings] == [
+        (100, "2026-12-24T15:04:05Z"),
+        (200, None),
+    ]
+
+
+def test_nobody_sees_another_owners_recordings(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    use_engine(lambda: said("dentist"))
+    store(conn, owner, audio_pages(speech()))
+    work()
+    recording = only_recording(api)
+    conn.execute(
+        """
+        WITH other AS (INSERT INTO owner (name) VALUES ('Someone else') RETURNING id)
+        INSERT INTO device (owner_id, name, platform, token_hash) SELECT id, 'iPhone', 'ios', %s FROM other
+        """,
+        [token_hash("another owner's token")],
+    )
+    api.headers["Authorization"] = "Bearer another owner's token"
+    assert ask(api, "/v1/recordings")["recordings"] == []
+    assert ask(api, "/v1/search", q="dentist")["results"] == []
+    source = f"pendant_id={PENDANT}&storage_instance={STORAGE}&first_page=100"
+    for path in (
+        f"recordings/{recording['id']}/transcript",
+        f"recordings/{recording['id']}/audio",
+        f"transcript?{source}",
+    ):
+        assert api.get(f"/v1/{path}").status_code == 404
+    del api.headers["Authorization"]
+    for path in (
+        "recordings",
+        f"recordings/{recording['id']}/audio",
+        f"transcript?{source}",
+        "search?q=dentist",
+    ):
+        assert api.get(f"/v1/{path}").status_code == 401
+
+
+def test_the_list_can_be_read_a_page_at_a_time(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    hour = 3_600_000
+    starts = {1: 5000, 2: 9 * hour, 3: STARTED, 4: STARTED + hour, 5: STARTED + 2 * hour}
+    store(conn, owner, {index: page(start, speech()[:5]) for index, start in starts.items()})
+    work("derive_recordings")
+    seen, before = [], {}
+    while True:
+        answer = ask(api, "/v1/recordings", limit=1, **before)
+        seen += [recording["first_page"] for recording in answer["recordings"]]
+        if not answer["next_before"]:
+            break
+        before = {"before": answer["next_before"]}
+    assert seen == [5, 4, 3, 2, 1]
+
+
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [
+        ("recordings?before=yesterday", 422),
+        ("recordings?limit=101", 422),
+        ("search?q=", 422),
+        ("transcript?pendant_id=18446744073709551616&storage_instance=1&first_page=0", 422),
+        ("transcript?pendant_id=-1&storage_instance=1&first_page=0", 422),
+        ("transcript?pendant_id=1&storage_instance=1&first_page=0", 404),
+        ("recordings/not-an-id/transcript", 404),
+        ("recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4/audio", 404),
+    ],
+)
+def test_a_request_that_makes_no_sense_is_refused(api: TestClient, path: str, status: int) -> None:
+    answer = api.get(f"/v1/{path}")
+    assert answer.status_code == status
+    check(SPEC["components"]["schemas"]["Error"], answer.json())
+
+
+def test_long_recordings_are_cut_where_nobody_speaks_and_keep_their_word_times(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Half an hour takes too long to transcribe here, so 15 seconds stands in for it.
+    monkeypatch.setattr(samples, "_LONGEST_WINDOW", 15 * samples.RATE)
+    twice = speech() * 2
+    before, after = [sound for _, sound in samples.windows(twice)]
+    around_the_cut = np.concatenate([before[-800:], after[:800]])
+    assert np.abs(around_the_cut).max() < np.abs(before).max() / 20
+    store(conn, owner, audio_pages(twice))
+    work()
+    [result] = ask(api, "/v1/search", q="dentist")["results"]
+    said_at = [match["start_ms"] for match in result["matches"]]
+    assert said_at == pytest.approx([8680, 8680 + 11_740], abs=300)
+    transcript = transcript_of(api, result["recording"])
+    assert transcript["text"].count("Friday") == 2
+
+
+def test_a_packet_that_cannot_be_decoded_does_not_move_the_words_after_it() -> None:
+    sound = np.concatenate([window for _, window in samples.windows(speech())])
+    broken = speech()
+    broken[100] = b"\xff\xff\xff"
+    with_a_gap = np.concatenate([window for _, window in samples.windows(broken)])
+    assert len(with_a_gap) == len(sound) == 587 * 320
+    # A few packets later the decoder has caught up.
+    np.testing.assert_allclose(with_a_gap[110 * 320 :], sound[110 * 320 :], atol=0.05)
+
+
+def test_a_word_the_engine_splits_is_one_word() -> None:
+    # The small model's own pieces of the simulated speech.
+    pieces = [
+        Word(" made", 2420, 2620, 0.99),
+        Word("-up", 2620, 2740, 0.95),
+        Word(" recording", 2740, 3280, 1.0),
+    ]
+    assert whole_words(pieces) == [Word("made-up", 2420, 2740, 0.95), Word("recording", 2740, 3280, 1.0)]
+    # "Buy coffee" in Chinese, which has no spaces to go by.
+    unspaced = [Word("买", 0, 200, 0.9), Word("咖啡", 200, 700, 0.9)]
+    assert whole_words(unspaced) == unspaced
+
+
+def test_word_times_rise_and_stay_inside_the_audio_whatever_the_engine_says(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    use_engine(lambda: Segment(" a b c", 0, 99_000, [
+        Word("a", 5000, 6000, 0.9), Word("b", 4000, 4500, 0.9), Word("c", 11_000, 99_000, 0.9),
+    ]))  # fmt: skip
+    store(conn, owner, audio_pages(speech()))
+    work()
+    [segment] = transcript_of(api, only_recording(api))["segments"]
+    assert [(word["s"], word["e"]) for word in segment["words"]] == [
+        (5000, 6000),
+        (5000, 5000),
+        (11_000, 11_740),
+    ]
+    assert (segment["start_ms"], segment["end_ms"]) == (5000, 11_740)

@@ -38,6 +38,15 @@ curl http://127.0.0.1:8080/healthz
 
 It listens only on the computer it runs on. `docker compose down` stops it and keeps its data.
 
+Speech is turned into text on this computer too, with [Whisper](https://github.com/SYSTRAN/faster-whisper). The first recording downloads the model from Hugging Face, about 500 MB. After that nothing leaves the computer. These lines in `.env` change what it uses, after another `docker compose up --detach --wait`:
+
+- `OPENLIMITLESS_TRANSCRIBE_MODEL`: `small` unless you say otherwise. `tiny` and `base` are faster, `large-v3-turbo` hears better.
+- `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE`: `int8` on the CPU and `float16` on a GPU unless you say otherwise.
+
+To use an NVIDIA GPU, start it with `docker compose --file compose.yaml --file compose.gpu.yaml up --detach --wait`. This has not been tried on a GPU yet.
+
+A recording that could not be transcribed after 5 tries says why. `docker compose exec worker openlimitless retry-transcripts` tries those again.
+
 ## Layout
 
 - `App/Pendant`: the SwiftUI app.

@@ -1,15 +1,20 @@
 import secrets
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import psycopg
 import pytest
 import yaml
+from fastapi.testclient import TestClient
 
+from openlimitless.app import create_app
+from openlimitless.auth import token_hash
 from openlimitless.db import Connection, Pool, connect, open_pool
 from openlimitless.migrate import migrate
+from openlimitless.settings import settings
+from openlimitless.worker import Worker, load_handlers
 
 ROOT = Path(__file__).parents[2]
 
@@ -87,3 +92,38 @@ def _info(address: dict[str, str], database: str) -> str:
         password=address["PGPASSWORD"],
         dbname=database,
     )
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("OPENLIMITLESS_DATA_DIR", str(tmp_path / "data"))
+    settings.cache_clear()
+    yield tmp_path / "data"
+    settings.cache_clear()
+
+
+@pytest.fixture
+def api(conn: Connection, owner: str, data_dir: Path) -> Iterator[TestClient]:
+    """The API, asked by a paired device of the owner."""
+    conn.execute(
+        "INSERT INTO device (owner_id, name, platform, token_hash) VALUES (%s, 'iPhone', 'ios', %s)",
+        [owner, token_hash("the owner's token")],
+    )
+    headers = {"Authorization": "Bearer the owner's token"}
+    with TestClient(create_app(), headers=headers, raise_server_exceptions=False) as client:
+        yield client
+
+
+@pytest.fixture
+def work(pool: Pool, data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Runs waiting jobs until none is due: those of the kinds named, or of every kind."""
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_MODEL", "tiny")
+    handlers = load_handlers()
+
+    def run(*kinds: str) -> None:
+        chosen = {kind: handler for kind, handler in handlers.items() if not kinds or kind in kinds}
+        worker = Worker(pool, chosen, 60, 0.05, tmp_path / "alive")
+        while worker.run_one():
+            pass
+
+    return run

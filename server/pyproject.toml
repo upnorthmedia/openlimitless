@@ -4,11 +4,17 @@ version = "0.1.0"
 description = "The server that stores, transcribes and searches pendant recordings"
 requires-python = "==3.13.*"
 dependencies = [
+    "av>=19.1",
     "fastapi>=0.168",
+    "faster-whisper>=1.2.1",
+    "numpy>=2.5",
     "psycopg[binary]>=3.3",
     "psycopg-pool>=3.3",
     "uvicorn>=0.58",
 ]
+
+[project.optional-dependencies]
+gpu = ["nvidia-cublas-cu12>=12.9,<13", "nvidia-cudnn-cu12>=9.10,<10"]
 
 [project.scripts]
 openlimitless = "openlimitless.__main__:main"

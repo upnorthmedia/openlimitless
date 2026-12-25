@@ -1,5 +1,6 @@
 """The job queue, kept in Postgres so that work is queued in the transaction that needs it."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -45,10 +46,13 @@ def enqueue(
     return row["id"]
 
 
-def claim(conn: Connection, kinds: list[str], worker: str, lock_seconds: float) -> Job | None:
+def claim(
+    conn: Connection, kinds: list[str], worker: str, lock_seconds: float, slow: Sequence[str] = ()
+) -> Job | None:
     """Takes the next job that is due, or one whose worker went silent, and counts the try.
 
     Only the named kinds are taken: a kind this worker does not know waits for one that does.
+    Slow kinds wait until no other kind has a job due.
     """
     row = conn.execute(
         """
@@ -62,12 +66,12 @@ def claim(conn: Connection, kinds: list[str], worker: str, lock_seconds: float) 
                     SELECT FROM job AS running
                     WHERE running.status = 'running' AND running.owner_id = next.owner_id
                         AND running.kind = next.kind AND running.dedup_key = next.dedup_key))
-            ORDER BY run_at, id
+            ORDER BY kind = ANY(%(slow)s), run_at, id
             LIMIT 1
             FOR UPDATE SKIP LOCKED)
         RETURNING id::text, owner_id::text, kind, payload, attempts, max_attempts, locked_by
         """,
-        {"kinds": kinds, "worker": worker, "lock": lock_seconds},
+        {"kinds": kinds, "worker": worker, "lock": lock_seconds, "slow": list(slow)},
     ).fetchone()
     return Job(**row) if row else None
 

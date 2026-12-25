@@ -276,7 +276,7 @@ paths:
         "200":
           description: |
             The recording and its transcript. While `status` is `queued`, `running` or `failed`,
-            `text` is empty and there are no segments.
+            `text` is empty and there are no segments. `failed` comes with the reason in `error`.
           content:
             application/json:
               schema:
@@ -289,6 +289,7 @@ paths:
               examples:
                 ready: { externalValue: examples/transcript.json }
                 not_ready: { externalValue: examples/transcript-queued.json }
+                failed: { externalValue: examples/transcript-failed.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
@@ -329,6 +330,9 @@ paths:
     get:
       operationId: search
       summary: Find words in transcripts
+      description: |
+        Finds recordings that contain every word of `q`, in any order and anywhere in them.
+        Capitals and punctuation make no difference. Only whole words match.
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 500 } }
         - $ref: "#/components/parameters/Limit"
@@ -525,17 +529,22 @@ components:
         has_encrypted_audio:
           type: boolean
           description: Some of it was encrypted for another app and cannot be played or transcribed.
-        transcript_status: { enum: [none, queued, running, ready, failed] }
+        transcript_status:
+          enum: [none, queued, running, ready, failed]
+          description: "`none` when all of it is encrypted. It then has no audio or transcript either."
 
     Transcript:
       type: object
-      required: [status, language, engine, model, text, segments]
+      required: [status, language, engine, model, text, segments, error]
       properties:
         status: { enum: [queued, running, ready, failed] }
         language: { type: [string, "null"], description: "Such as `en`. Null until ready." }
         engine: { type: [string, "null"] }
         model: { type: [string, "null"] }
         text: { type: string }
+        error:
+          type: [string, "null"]
+          description: Why it failed, for people. Null unless `status` is `failed`.
         segments:
           type: array
           items: { $ref: "#/components/schemas/Segment" }
@@ -569,7 +578,7 @@ components:
         snippet: { type: string, description: Plain text around the first match. }
         matches:
           type: array
-          description: Where the words were said, earliest first.
+          description: Where the words were said, earliest first. At most the first 100.
           items:
             type: object
             required: [start_ms, end_ms, text]

@@ -26,7 +26,8 @@ public final class BackgroundUploads: Sendable {
 
     /// - Parameters:
     ///   - configuration: from `configuration(identifier:)`. There may be only one session with an identifier.
-    ///   - folder: holds the requests on their way, and nothing else.
+    ///   - folder: holds the requests on their way, and nothing else. Not in Caches: iOS may empty
+    ///     that while the app is suspended, before it has sent them.
     public init(configuration: URLSessionConfiguration, folder: URL) {
         let (events, continuation) = AsyncStream<Event>.makeStream()
         self.events = events
@@ -53,12 +54,21 @@ public final class BackgroundUploads: Sendable {
         var request = try client.uploadRequest(batch.pages)
         let delivery = Delivery(rows: batch.rows, deviceId: deviceId, file: "\(UUID().uuidString).json")
         let file = folder.appending(path: delivery.file)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try createFolder()
         try (request.httpBody ?? Data()).write(to: file)
         request.httpBody = nil
         let task = session.uploadTask(with: request, fromFile: file)
         task.taskDescription = String(decoding: try JSONEncoder().encode(delivery), as: UTF8.self)
         task.resume()
+    }
+
+    private func createFolder() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // These are copies of pages the phone keeps anyway, so its own backups leave them out.
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var folder = folder
+        try folder.setResourceValues(values)
     }
 
     func cancelAll() async {
@@ -94,8 +104,10 @@ private final class Answers: NSObject, URLSessionDataDelegate {
         let data = received.withLock { $0.removeValue(forKey: task.taskIdentifier) } ?? Data()
         guard let delivery = BackgroundUploads.delivery(of: task) else { return }
         try? FileManager.default.removeItem(at: folder.appending(path: delivery.file))
-        // A background session follows redirects without asking, so an answer from another address
-        // is told apart here: it isn't the server's.
+        // A background session follows redirects and never calls the delegate method that could refuse
+        // them. iOS leaves the token out, but sends the pages along after a 307 or 308. So `Backup`
+        // hands nothing over when the server's address has just answered it with a redirect, and an
+        // answer from another address is told apart here: it isn't the server's.
         guard error == nil, let response = task.response, response.url == task.originalRequest?.url else { return }
         events.yield(.answered(delivery, data, response))
     }

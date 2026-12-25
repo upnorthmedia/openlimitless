@@ -201,7 +201,11 @@ public final class Backup {
 
     private func runOnce() async {
         do {
-            problem = try await backUp() ? nil : .refusedPages
+            let hasEverything = try await backUp()
+            // Not after each answer: a server that keeps changing its mind answers some requests well,
+            // and would be asked again without a pause for as long as it does.
+            failures = 0
+            problem = hasEverything ? nil : .refusedPages
         } catch {
             fail(with: error)
         }
@@ -270,7 +274,6 @@ public final class Backup {
             } else {
                 break
             }
-            failures = 0
             try await look()
         }
         try await look()

@@ -18,6 +18,8 @@ final class PageServer: Sendable {
         case answerLost
         /// Nothing happens, as while iOS waits for a good moment to send.
         case noAnswer
+        /// Another copy of the server answers, whose database was restored at another time.
+        case otherCopy
     }
 
     private struct State {
@@ -120,7 +122,7 @@ final class PageServer: Sendable {
                 return ["status": "stored"]
             }
             if fault == .answerLost { return .failure(.networkConnectionLost) }
-            return .json(200, Self.json(["restore_id": state.restoreId, "results": results]))
+            return .json(200, Self.json(["restore_id": fault == .otherCopy ? "restore-of-the-copy" : state.restoreId, "results": results]))
         }
     }
 

@@ -31,7 +31,7 @@ final class AppModel {
                 pages: pages, ledger: .applicationSupportDirectory.appending(path: "backup.sqlite"), server: server,
                 uploads: BackgroundUploads(
                     configuration: BackgroundUploads.configuration(identifier: Self.uploadsIdentifier),
-                    folder: .cachesDirectory.appending(path: "backup")
+                    folder: .applicationSupportDirectory.appending(path: "uploads")
                 ),
                 stayAwake: {
                     let time = ExtraTime()

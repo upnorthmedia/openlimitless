@@ -47,7 +47,8 @@ private func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageSer
     var pagesFile: URL { folder.appending(path: "pages.sqlite") }
     var backupFile: URL { folder.appending(path: "backup.sqlite") }
     /// The requests written for iOS to send. Nil if there never were any.
-    var filesOnTheirWay: [String]? { try? FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "uploads").path) }
+    var filesOnTheirWay: [String]? { try? FileManager.default.contentsOfDirectory(atPath: uploadsFolder.path) }
+    var uploadsFolder: URL { folder.appending(path: "uploads") }
 
     /// - Parameter firstRetry: long unless the test is about trying again.
     init(
@@ -299,6 +300,21 @@ struct BackupTests {
         #expect(server.pages == onServer(threeConversations.dropLast()))
     }
 
+    /// Each failed try waits longer than the one before, whatever the server answered in between.
+    @Test func aServerThatKeepsChangingItsMindIsLeftAloneForAWhile() async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        await phone.finishBackup()
+        let uploads = server.uploads.count
+        // Ends after ten, or a phone that never pauses would go on until the time limit.
+        server.fail { upload, _ in upload <= uploads + 10 ? .otherCopy : nil }
+        try await phone.save(idlePages(1000..<1001))
+        await phone.backup.start().value
+
+        // Once more at once, as after any restore, and then not before the wait is over.
+        #expect(server.uploads.count == uploads + 2)
+        #expect(!isBackedUp(phone.status))
+    }
+
     // MARK: Another server, another owner, another phone
 
     @Test(arguments: [("server-2", "owner-1"), ("server-1", "owner-2")])
@@ -452,6 +468,8 @@ struct BackupTests {
         let uploads = try #require(phone.backup.uploads)
         #expect(await uploads.deliveries().count == 2)
         #expect(phone.filesOnTheirWay?.count == 2)
+        // The phone's own backups hold these pages already.
+        #expect(try phone.uploadsFolder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
 
         server.fail { _, _ in nil }
         phone.backup.isInForeground = true
@@ -459,6 +477,15 @@ struct BackupTests {
         #expect(await uploads.deliveries().isEmpty)
         #expect(phone.filesOnTheirWay == [])
         #expect(server.pages == onServer(threeConversations.dropLast()))
+    }
+
+    /// iOS would follow the redirect and take the recordings along, which nobody asked for.
+    @Test func handsNothingOverToAnAddressThatRedirects() async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server, handsOver: true)
+        server.http.answer("GET /v1/me", .redirect(to: "https://elsewhere.example/v1/me"))
+        await phone.backup.start().value
+        #expect(phone.filesOnTheirWay == nil)
+        #expect(server.uploads.isEmpty)
     }
 
     @Test func stopsWaitingForiOSWhenTimeIsUp() async throws {

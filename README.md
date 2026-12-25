@@ -38,7 +38,7 @@ Sync history, under the pendant on the main screen, lists every sync: when it st
 
 iOS does not start the app again for the pendant after someone swipes it away in the app switcher or turns Bluetooth off in Settings, or after a restart until the phone has been unlocked once. From iOS 26 the same goes for the Bluetooth button in Control Center and for Airplane Mode, unless an app uses AccessorySetupKit, which this one does not. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
 
-Background sync has only run against the simulated pendant so far, not a real one.
+On a real pendant and iPhone, background sync has run for a quarter of an hour with the phone locked: the pendant's reports started a sync every minute or two. A link that drops and comes back, and iOS starting the app again, have only run against the simulated pendant so far.
 
 ## Server
 

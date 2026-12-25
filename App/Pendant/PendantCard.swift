@@ -100,7 +100,7 @@ struct PendantCard: View {
             if case .running = pendant.sync {
                 EmptyView()
             } else {
-                Button("Sync now") { model.syncIfConnected() }.buttonStyle(.bordered)
+                Button("Sync now") { model.syncNow() }.buttonStyle(.bordered)
             }
         case .problem:
             EmptyView()

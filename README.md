@@ -26,6 +26,20 @@ After a sync, this iPhone holds the only copy of a recording until it is backed 
 
 Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it freed 16,773 pages in 68 rounds, and every one was then found intact in the phone's database.
 
+## Background sync
+
+Once a pendant is connected, recordings keep moving to the phone with the app in the background.
+
+- The pendant reports its status by itself now and then. When that shows a page finished since the last sync, the app asks the pendant who it is and what it holds, and copies the new pages. The download begins from the answers to those two requests, not from the report. Answers that leave out which request they answer are used only after the pendant has had 30 seconds to send ones that say.
+- A download makes the pendant send everything it still holds, so after a sync its reports start the next one only after a wait: a minute, or ten times as long as the last sync took if that is longer. Opening the app and Sync now do not wait.
+- The app always leaves a connect request waiting with iOS. When the pendant comes back into range, iOS connects and wakes the app, or starts it again if it had ended it to free memory, and the sync follows.
+
+Sync history, under the pendant on the main screen, lists every sync: when it started, what started it, whether the app was in the background, how many pages it copied and freed, and how it ended. A sync that was cut off because iOS ended the app is listed with the pages it had copied by then.
+
+iOS does not start the app again for the pendant after someone swipes it away in the app switcher or turns Bluetooth off in Settings, or after a restart until the phone has been unlocked once. From iOS 26 the same goes for the Bluetooth button in Control Center and for Airplane Mode, unless an app uses AccessorySetupKit, which this one does not. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
+
+Background sync has only run against the simulated pendant so far, not a real one.
+
 ## Server
 
 A server you run yourself is being built, to back up, transcribe and search recordings. Once connected to it, the app backs up its recordings by itself. `ROADMAP.md` says what works and what comes next.

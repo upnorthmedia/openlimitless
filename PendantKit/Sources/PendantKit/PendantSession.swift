@@ -31,12 +31,65 @@ public struct PendantSnapshot: Equatable, Sendable {
     public init() {}
 }
 
+/// How soon after a sync the pendant's own updates may start another.
+///
+/// A download makes the pendant send everything it holds, from its oldest page. That is
+/// little while freeing keeps up, and a great deal when it cannot, so the rest grows
+/// with how long the last sync took.
+public struct UpdatePacing: Sendable {
+    public var minimumRest: Duration
+    public var restPerSyncDuration: Double
+
+    public init(minimumRest: Duration = .seconds(60), restPerSyncDuration: Double = 10) {
+        self.minimumRest = minimumRest
+        self.restPerSyncDuration = restPerSyncDuration
+    }
+
+    func rest(after sync: Duration) -> Duration {
+        max(minimumRest, sync * restPerSyncDuration)
+    }
+}
+
 /// Talks to one pendant and moves its stored pages into a `PageStore`: pages are copied,
 /// and the pendant is told to free them only once the store proves it holds them.
 public actor PendantSession {
     public nonisolated let snapshots: AsyncStream<PendantSnapshot>
 
+    /// A sync that has asked the pendant who it is and what it holds, and has not heard.
+    private struct Request {
+        var trigger: SyncTrigger
+        let startedAt: Date
+        let clockStart: ContinuousClock.Instant
+        var inBackground: Bool
+        let infoRequest: UInt64
+        let statusRequest: UInt64
+        var info: PendantInfo?
+        var storage: PendantStatus.Storage?
+        /// Reports that came since and name no request. They can be updates the pendant
+        /// sent on its own, so they count only once it has had its time to name an answer.
+        var unnamedInfo: PendantInfo?
+        var unnamedStorage: PendantStatus.Storage?
+        /// Set while the store is read to work out what to fetch. The request stays in
+        /// place meanwhile, so nothing else starts a sync or acts on a second answer.
+        var isBeginning = false
+
+        mutating func hear(_ info: PendantInfo, answering response: PendantResponse?) {
+            guard let response else { return unnamedInfo = info }
+            if response.requestID == infoRequest { self.info = info }
+        }
+
+        mutating func hear(_ storage: PendantStatus.Storage, answering response: PendantResponse?) {
+            guard let response else { return unnamedStorage = storage }
+            if response.requestID == statusRequest { self.storage = storage }
+        }
+    }
+
     private struct Download {
+        /// This sync's entry in the history, when one is kept.
+        let record: UUID?
+        let clockStart: ContinuousClock.Instant
+        /// The pendant's oldest page when the download began.
+        let oldestPage: Int
         let source: PageStore.Source
         /// Pages with any copy on the phone when the download began.
         let saved: IndexSet
@@ -102,9 +155,12 @@ public actor PendantSession {
     /// A long download frees storage as it goes, so a dropped link does not start it over.
     private static let pagesPerFreeing = 250
     private static let log = Logger(subsystem: "PendantKit", category: "freeing")
+    private static let syncLog = Logger(subsystem: "PendantKit", category: "sync")
 
     private let transport: any PendantTransport
     private let store: PageStore
+    private let history: SyncHistory?
+    private let pacing: UpdatePacing
     private let replyTimeout: Duration
     private let quietTimeout: Duration
     private let snapshotContinuation: AsyncStream<PendantSnapshot>.Continuation
@@ -121,21 +177,30 @@ public actor PendantSession {
     /// can lag behind, and the same request is never sent twice.
     private var freedThrough: Int?
     private var freeingPause: FreeingPause?
-    /// Set while waiting for the status reply that starts a sync.
-    private var syncRequested = false
-    private var hasFreshStorage = false
+    private var request: Request?
+    /// The page the pendant was writing when a sync last heard what it holds, on this
+    /// connection. A report that names a later page means pages have finished since.
+    private var lastOpenPage: Int?
+    private var lastSync: (endedAt: ContinuousClock.Instant, took: Duration)?
+    private var isInBackground = false
+    /// Set when iOS starts the app again and hands its pendant back, until the link is up.
+    private var linkWasRestored = false
     private var isStarted = false
     private var watchdog: Task<Void, Never>?
 
     /// - Parameters:
     ///   - replyTimeout: How long to wait for the pendant to start answering.
     ///   - quietTimeout: How long a silence ends a download. The pendant does not say when it is done.
+    ///   - history: Where each sync is noted, if anywhere.
     public init(
         transport: any PendantTransport, store: PageStore,
-        replyTimeout: Duration = .seconds(30), quietTimeout: Duration = .seconds(10)
+        replyTimeout: Duration = .seconds(30), quietTimeout: Duration = .seconds(10),
+        history: SyncHistory? = nil, updatePacing: UpdatePacing = UpdatePacing()
     ) {
         self.transport = transport
         self.store = store
+        self.history = history
+        pacing = updatePacing
         self.replyTimeout = replyTimeout
         self.quietTimeout = quietTimeout
         (snapshots, snapshotContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -158,13 +223,31 @@ public actor PendantSession {
         snapshot = PendantSnapshot()
     }
 
+    /// Each sync notes in the history whether anyone could see the app when it started.
+    public func setInBackground(_ inBackground: Bool) {
+        isInBackground = inBackground
+    }
+
     /// Copies everything on the pendant that is not already saved, then frees what is.
-    public func sync() {
-        guard snapshot.link == .connected, !syncRequested, download == nil else { return }
-        syncRequested = true
-        snapshot.sync = .running(done: 0, total: 0)
-        if snapshot.info == nil { send(.getDeviceInfo) }
-        send(.getDeviceStatus)
+    public func sync(_ trigger: SyncTrigger = .manual) {
+        guard snapshot.link == .connected, download == nil else { return }
+        if let waiting = request {
+            // The pendant has been asked already. A sync someone is watching takes over
+            // one its own update started, which shows nothing until it has pages to copy.
+            if waiting.trigger == .pendantUpdate, trigger != .pendantUpdate {
+                request?.trigger = trigger
+                request?.inBackground = isInBackground
+                snapshot.sync = .running(done: 0, total: 0)
+            }
+            return
+        }
+        if trigger != .pendantUpdate { snapshot.sync = .running(done: 0, total: 0) }
+        // Both are asked every time: the download begins from the answers to these two
+        // requests, not from whatever the pendant said before.
+        request = Request(
+            trigger: trigger, startedAt: .now, clockStart: .now, inBackground: isInBackground,
+            infoRequest: send(.getDeviceInfo), statusRequest: send(.getDeviceStatus)
+        )
         restartWatchdog()
     }
 
@@ -182,6 +265,8 @@ public actor PendantSession {
         case .disconnected:
             await loseLink()
             snapshot.link = .searching
+        case .restored:
+            linkWasRestored = true
         case .ready:
             assembler.reset()
             messageIndex = PendantCommand.firstMessageIndexAfterReady
@@ -190,10 +275,12 @@ public actor PendantSession {
             // again, so the sync asks who it is before trusting any page number.
             snapshot.info = nil
             freedThrough = nil
+            lastOpenPage = nil
             if freeingPause == .untilReconnected { freeingPause = nil }
             // Without the time, the pendant cannot date recordings and may refuse to record.
             send(.setCurrentTime(milliseconds: UInt64(Date.now.timeIntervalSince1970 * 1000)))
-            sync()
+            sync(linkWasRestored ? .restored : .connected)
+            linkWasRestored = false
         case .received(let data):
             guard let packet = try? PendantPacket(data), let payload = assembler.add(packet),
                   let message = try? PendantMessage(payload) else { return }
@@ -209,6 +296,7 @@ public actor PendantSession {
         switch message {
         case .info(let info):
             snapshot.info = info
+            request?.hear(info, answering: response)
             if let response, response.requestID == freeing?.infoRequest { freeing?.info = info }
             await beginDownloadIfPossible()
         case .status(let status):
@@ -216,13 +304,15 @@ public actor PendantSession {
             snapshot.storage = status.storage ?? snapshot.storage
             snapshot.battery = status.battery ?? snapshot.battery
             snapshot.isListening = status.isListening ?? snapshot.isListening
-            if syncRequested, status.storage != nil { hasFreshStorage = true }
+            if let storage = status.storage { request?.hear(storage, answering: response) }
             if let response, response.requestID == freeing?.statusRequest, let storage = status.storage {
                 await free(holding: storage)
             }
             await beginDownloadIfPossible()
+            if response == nil { pendantSpoke(holding: status.storage) }
         case .battery(let battery):
             snapshot.battery = battery
+            if response == nil { pendantSpoke(holding: nil) }
         case .page(let page):
             await receive(page)
         case .other:
@@ -230,26 +320,70 @@ public actor PendantSession {
         }
     }
 
+    // MARK: - Starting by itself
+
+    /// The pendant said something nobody asked for. In the background nothing else wakes
+    /// this app, so it is the moment to ask whether pages have finished since the last sync.
+    ///
+    /// The report itself is not acted on: it may be old, and it can leave out what the
+    /// pendant holds. It only makes the app send its own request.
+    private func pendantSpoke(holding storage: PendantStatus.Storage?) {
+        guard snapshot.link == .connected, request == nil, download == nil else { return }
+        if let storage, !hasFinishedPages(storage) { return }
+        if let lastSync, ContinuousClock.now - lastSync.endedAt < pacing.rest(after: lastSync.took) { return }
+        Self.syncLog.notice("The pendant's own update starts a sync")
+        sync(.pendantUpdate)
+    }
+
+    private func hasFinishedPages(_ storage: PendantStatus.Storage) -> Bool {
+        guard let pages = storage.pages else { return false }
+        // The newest page it holds is the one it is writing.
+        guard let lastOpenPage else { return pages.count > 1 }
+        return pages.upperBound > lastOpenPage
+    }
+
     // MARK: - Download
 
     private func beginDownloadIfPossible() async {
-        guard syncRequested, hasFreshStorage, let info = snapshot.info, let storage = snapshot.storage else { return }
-        syncRequested = false
-        hasFreshStorage = false
+        guard let waiting = request, !waiting.isBeginning,
+              let info = waiting.info, let storage = waiting.storage else { return }
+        let hasNews = hasFinishedPages(storage)
+        lastOpenPage = storage.pages?.upperBound
+        // The pendant sends everything it holds on each download, so its own updates
+        // only start one for pages that have finished since the last.
+        guard hasNews || waiting.trigger != .pendantUpdate else {
+            watchdog?.cancel()
+            request = nil
+            return syncEnded(since: waiting.clockStart)
+        }
+        request?.isBeginning = true
         let source = PageStore.Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
         do {
             let saved = try await store.savedPageIndexes(from: source)
             let proven = try await store.provenPageIndexes(from: source)
-            guard snapshot.link == .connected else { return }
+            // The store was awaited. If the link went or the person disconnected in the
+            // meantime, that ended this sync and noted why.
+            guard let waiting = request, waiting.isBeginning else { return }
+            request = nil
             let offered = storage.pages.map { $0.lowerBound..<$0.upperBound } ?? 0..<0
             let needed = IndexSet(integersIn: offered).subtracting(proven)
             // With nothing to fetch, the pendant may still hold saved pages it can free.
             guard !needed.isEmpty || (offered.count > PageStore.pagesKeptOnPendant && freeingPause == nil) else {
                 watchdog?.cancel()
+                // A look the pendant's own update started that found nothing is not a sync.
+                if waiting.trigger == .pendantUpdate { return syncEnded(since: waiting.clockStart) }
                 snapshot.sync = .finished(SyncSummary(newPages: 0, missingPages: 0))
-                return
+                return end(waiting, .finished(missingPages: 0))
+            }
+            let record = history.map { history in
+                let record = SyncRecord(
+                    id: UUID(), startedAt: waiting.startedAt, trigger: waiting.trigger, inBackground: waiting.inBackground
+                )
+                history.add(record)
+                return record.id
             }
             let started = Download(
+                record: record, clockStart: waiting.clockStart, oldestPage: storage.oldestPage,
                 source: source, saved: saved, needed: needed, offered: offered, openPage: offered.upperBound
             )
             download = started
@@ -259,8 +393,11 @@ public actor PendantSession {
             restartWatchdog()
             if needed.isEmpty { await finishDownload() }
         } catch {
+            guard let waiting = request, waiting.isBeginning else { return }
+            request = nil
             watchdog?.cancel()
             snapshot.sync = .failed(error.localizedDescription)
+            end(waiting, .failed(error.localizedDescription))
         }
     }
 
@@ -293,6 +430,19 @@ public actor PendantSession {
         watchdog?.cancel()
         try await store.save(current.unsaved, from: current.source, finishedBefore: current.openPage)
         download?.savedSinceFreeing += current.unsaved.count
+        guard let record = current.record else { return }
+        let copied = current.unsaved.count { !current.saved.contains($0.index) }
+        let freed = pagesFreed(since: current)
+        history?.update(record) {
+            $0.pagesCopied += copied
+            $0.pagesFreed = max($0.pagesFreed, freed)
+        }
+    }
+
+    /// How far the pendant's oldest page has moved since the download began. The pendant
+    /// can take a while to report freed pages as gone, so this can lag behind.
+    private func pagesFreed(since download: Download) -> Int {
+        max(0, (snapshot.storage?.oldestPage ?? download.oldestPage) - download.oldestPage)
     }
 
     /// Copying is over. Saves what is left, then frees what the pendant no longer needs.
@@ -371,10 +521,12 @@ public actor PendantSession {
     /// Saves what arrived, then puts the pendant back to normal recording.
     private func endDownload(_ outcome: PendantSnapshot.Sync) async {
         watchdog?.cancel()
-        syncRequested = false
-        hasFreshStorage = false
         freeing = nil
-        guard download != nil else {
+        if let waiting = request {
+            request = nil
+            end(waiting, Self.ending(of: outcome))
+        }
+        guard let current = download else {
             snapshot.sync = outcome
             return
         }
@@ -383,10 +535,45 @@ public actor PendantSession {
         download = nil
         if snapshot.link == .connected { send(.setTransferMode(.record)) }
         snapshot.sync = outcome
+        syncEnded(since: current.clockStart)
+        guard let record = current.record else { return }
+        let freed = pagesFreed(since: current)
+        history?.update(record) {
+            // The store is awaited above, so another caller may have ended this sync first.
+            guard $0.ending == nil else { return }
+            $0.pagesFreed = max($0.pagesFreed, freed)
+            $0.endedAt = .now
+            $0.ending = Self.ending(of: outcome)
+        }
+    }
+
+    // MARK: - History
+
+    /// Notes a sync that ended before any download began.
+    private func end(_ waiting: Request, _ ending: SyncRecord.Ending) {
+        syncEnded(since: waiting.clockStart)
+        history?.add(SyncRecord(
+            id: UUID(), startedAt: waiting.startedAt, trigger: waiting.trigger, inBackground: waiting.inBackground,
+            endedAt: .now, ending: ending
+        ))
+    }
+
+    private func syncEnded(since start: ContinuousClock.Instant) {
+        let now = ContinuousClock.now
+        lastSync = (now, now - start)
+    }
+
+    private static func ending(of outcome: PendantSnapshot.Sync) -> SyncRecord.Ending {
+        switch outcome {
+        case .finished(let summary): .finished(missingPages: summary.missingPages)
+        case .failed(let message): .failed(message)
+        // Only the person disconnecting ends a sync without a result.
+        case .idle, .running: .stopped
+        }
     }
 
     private func loseLink() async {
-        let wasSyncing = download != nil || syncRequested
+        let wasSyncing = download != nil || request != nil
         snapshot.link = .searching
         await endDownload(wasSyncing ? .failed("The pendant disconnected. Everything received so far is saved.") : snapshot.sync)
     }
@@ -407,6 +594,13 @@ public actor PendantSession {
             await endDownload(download.outcome)
         } else if let download, !download.received.isEmpty {
             await finishDownload()
+        } else if download == nil, let waiting = request,
+                  let info = waiting.info ?? waiting.unnamedInfo, let storage = waiting.storage ?? waiting.unnamedStorage {
+            // The pendant has had its time to name an answer. One that leaves the request
+            // out of its answers is still copied from what it said since being asked.
+            request?.info = info
+            request?.storage = storage
+            await beginDownloadIfPossible()
         } else {
             await endDownload(.failed("The pendant stopped responding. Try syncing again."))
         }

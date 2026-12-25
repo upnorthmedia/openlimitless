@@ -160,6 +160,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .pairs :is(th, td) + :is(th, td) { width: min(6rem, 25vw); padding-inline: var(--space-2) 0; }
   .ratio { display: block; padding: var(--space-2); border-radius: var(--radius-control); border: 1px solid var(--color-line); font: var(--type-headline); font-variant-numeric: tabular-nums; text-align: center; }
 
+  /* Color samples have to show the token, so forced-colors mode leaves them alone. */
+  .swatches, .ratio, .probe { forced-color-adjust: none; }
+
   .types li { display: grid; gap: var(--space-1); padding-block: var(--space-3); }
   .types li + li { border-top: 1px solid var(--color-line); }
   .spaces li { display: flex; flex-wrap: wrap; align-items: center; min-height: 2rem; }
@@ -423,11 +426,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
     ["text", "bg"], ["text", "surface"], ["text", "spoken"], ["text", "match"],
     ["text-secondary", "bg"], ["text-secondary", "surface"],
     ["accent", "bg"], ["accent", "surface"], ["accent", "fill"], ["on-accent", "accent"],
-    ["live", "surface"], ["danger", "bg"], ["danger", "surface"], ["border", "bg"],
+    ["live", "surface"], ["danger", "bg"], ["danger", "surface"], ["border", "bg", "edge"],
   ];
 
   // Resolved through a probe element, because a custom property reads back as the text "light-dark(...)".
   const probe = document.body.appendChild(document.createElement("i"));
+  probe.className = "probe";
   function resolve(role, scheme) {
     probe.style.colorScheme = scheme;
     probe.style.color = `var(--color-${role})`;
@@ -454,14 +458,16 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
     return `<li><div class="swatches">${swatch("light")}${swatch("dark")}</div><code>--color-${role}</code><span class="secondary">${use}</span></li>`;
   }).join("");
 
-  document.getElementById("pairs").innerHTML = pairs.map(([front, back]) => {
-    const cell = (scheme) => `<td><span class="ratio on-${scheme}" style="color: var(--color-${front}); background: var(--color-${back})">${shown(contrast(resolve(front, scheme), resolve(back, scheme)))}</span></td>`;
+  document.getElementById("pairs").innerHTML = pairs.map(([front, back, edge]) => {
+    // An edge only has to reach 3:1, too faint for the number itself, so it is drawn as the cell's edge.
+    const ink = edge ? `color: var(--color-text); border-color: var(--color-${front})` : `color: var(--color-${front})`;
+    const cell = (scheme) => `<td><span class="ratio on-${scheme}" style="${ink}; background: var(--color-${back})">${shown(contrast(resolve(front, scheme), resolve(back, scheme)))}</span></td>`;
     return `<tr><td><code>${front}</code> on <code>${back}</code></td>${cell("light")}${cell("dark")}</tr>`;
   }).join("");
 
   const root = getComputedStyle(document.documentElement);
   document.getElementById("spaces").innerHTML = [1, 2, 3, 4, 5, 6, 7].map((n) =>
-    `<li><code>--space-${n}</code><span class="secondary time">${parseFloat(root.getPropertyValue(`--space-${n}`)) * 16}px</span><i style="width: var(--space-${n})"></i></li>`).join("");
+    `<li><code>--space-${n}</code><span class="secondary time">${parseFloat(root.getPropertyValue(`--space-${n}`)) * parseFloat(root.fontSize)}px</span><i style="width: var(--space-${n})"></i></li>`).join("");
   probe.remove();
 
   for (const input of document.querySelectorAll("input[name=theme]")) {

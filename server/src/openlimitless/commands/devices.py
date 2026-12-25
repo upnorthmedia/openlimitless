@@ -34,7 +34,7 @@ def show(args: argparse.Namespace) -> None:
     if not devices:
         print("No device is paired. Connect one with: openlimitless pair")
         return
-    table = [("ID", "NAME", "PLATFORM", "PAIRED", "LAST SEEN", "REVOKED")]
+    table = [("ID", "Name", "Platform", "Paired", "Last seen", "Revoked")]
     for one in devices:
         times = (_time(one[column]) for column in ("created_at", "last_seen_at", "revoked_at"))
         table.append((one["id"], one["name"], one["platform"], *times))

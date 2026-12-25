@@ -47,6 +47,8 @@ def make_code(conn: Connection, owner_id: str) -> str:
     """A code that replaces the owner's last one. Only its hash is kept, so it is shown once."""
     code = secrets.token_urlsafe(16)
     with conn.transaction():
+        # Two codes made at once would each miss the other's row, and both would stay alive.
+        conn.execute("SELECT FROM owner WHERE id = %s FOR NO KEY UPDATE", [owner_id])
         conn.execute("DELETE FROM pairing_code WHERE owner_id = %s", [owner_id])
         conn.execute(
             "INSERT INTO pairing_code (owner_id, code_hash, expires_at) VALUES (%s, %s, now() + %s)",

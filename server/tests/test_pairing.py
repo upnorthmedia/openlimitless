@@ -140,6 +140,19 @@ def test_a_new_code_ends_the_one_before(client: TestClient, command: Command) ->
     assert send_code(client, second)[0] == 201
 
 
+def test_of_two_codes_made_at_once_one_works(client: TestClient, conn: Connection, owner: str) -> None:
+    def make() -> str:
+        with connect() as own:
+            return make_code(own, owner)
+
+    with ThreadPoolExecutor(2) as commands, connect() as holding:
+        holding.execute("SELECT FROM owner FOR UPDATE")
+        codes = [commands.submit(make) for _ in range(2)]
+        until_stopped(conn, 2)
+        holding.commit()
+    assert sorted(send_code(client, code.result())[0] for code in codes) == [201, 401]
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [("device_name", ""), ("device_name", "iPhone\x1b[2J"), ("platform", "i\x00s"), ("app_version", 1)],

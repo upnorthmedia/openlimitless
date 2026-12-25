@@ -13,33 +13,29 @@ final class BackupUITests: XCTestCase {
         forgetServer()
     }
 
-    override func tearDown() async throws {
-        XCUIDevice.shared.appearance = .light
-    }
-
     func testBacksUpByItselfAfterASync() async throws {
         syncPendant()
         // No server is set up, so nothing is said about a backup.
         for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
         XCTAssertEqual(app.images.matching(identifier: "Backed up").count, 0)
-        attachScreenshots(named: "No server")
+        attachScreenshot(named: "No server")
 
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
-        server.holdAnswers()
+        server.holdRequests()
         connect(to: server)
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 5))
-        attachScreenshots(named: "Backing up")
+        attachScreenshot(named: "Backing up")
         // The first of the two uploads finishes the two older recordings.
-        server.releaseAnswers(andHoldMore: true)
+        server.releaseRequests(andHoldMore: true)
         XCTAssertTrue(text(matching: "label BEGINSWITH '2 of '").waitForExistence(timeout: 10))
-        attachScreenshots(named: "Backing up, two done")
-        server.releaseAnswers()
+        attachScreenshot(named: "Backing up, two done")
+        server.releaseRequests()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
         XCTAssertTrue(text(matching: "label BEGINSWITH 'Today at '").exists)
         XCTAssertFalse(app.staticTexts["Waiting to back up"].exists)
         XCTAssertGreaterThanOrEqual(app.images.matching(identifier: "Backed up").count, 3)
-        attachScreenshots(named: "Backed up")
+        attachScreenshot(named: "Backed up")
         attach(pages.stored.sorted().joined(separator: "\n"), named: "Pages on the server")
 
         // True without the server, so it stays.
@@ -61,13 +57,13 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
         XCTAssertEqual(pages.uploads.count, 2)
         XCTAssertEqual(pages.uploads[0], pages.uploads[1])
-        attachScreenshots(named: "Server error")
+        attachScreenshot(named: "Server error")
 
         server.stop()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts.matching(identifier: "Server not reachable").count, 1)
         XCTAssertGreaterThanOrEqual(app.staticTexts.matching(identifier: "Waiting to back up").count, 3)
-        attachScreenshots(named: "Server not reachable")
+        attachScreenshot(named: "Server not reachable")
 
         try await server.listen()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 45))
@@ -105,7 +101,7 @@ final class BackupUITests: XCTestCase {
         let refused = pages.uploads[0][0]
         XCTAssertEqual(pages.uploads.count { $0.contains(refused) }, 2)
         XCTAssertFalse(pages.stored.contains(refused))
-        attachScreenshots(named: "Refused page")
+        attachScreenshot(named: "Refused page")
 
         pages.fail(always: nil)
         reopen()
@@ -124,7 +120,7 @@ final class BackupUITests: XCTestCase {
         server.revoke()
         XCTAssertTrue(text(matching: "label CONTAINS 'no longer accepts this iPhone. Connect again with a new code.'").waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Waiting to back up"].firstMatch.exists)
-        attachScreenshots(named: "Revoked")
+        attachScreenshot(named: "Revoked")
         // The next try would have come within 20 seconds.
         let requests = server.requests.count
         let another = expectation(for: NSPredicate { _, _ in server.requests.count > requests }, evaluatedWith: nil)
@@ -138,23 +134,25 @@ final class BackupUITests: XCTestCase {
         pages.fail(always: .serverError)
         syncPendant()
         connect(to: server)
+        app.terminate()
+        openFromTheHomeScreen()
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
         XCTAssertEqual(pages.stored, [])
 
-        // No answer comes before iOS has suspended the app.
-        server.holdAnswers()
+        // No page arrives before iOS has suspended the app.
+        server.holdRequests()
         pages.fail(always: nil)
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackgroundSuspended, timeout: 60))
-        attach("\(pages.stored.count) pages on the server when iOS suspended the app", named: "Suspended")
-        server.releaseAnswers()
+        XCTAssertEqual(pages.stored, [])
+        server.releaseRequests()
         wait(for: "every page to arrive without the app in front") { Set(pages.uploads.joined()) == pages.stored && pages.stored.count > 256 }
         XCTAssertNotEqual(app.state, .runningForeground)
 
-        let uploads = pages.uploads.count
+        attach("\(pages.stored.count) pages arrived while iOS had suspended the app", named: "Suspended")
+
         app.activate()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
-        attach("\(uploads) uploads before the app was opened again, \(pages.uploads.count) after", named: "Uploads")
     }
 
     func testReadsWellAtTheLargestTextSize() async throws {
@@ -166,18 +164,21 @@ final class BackupUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
+        scrollToStatus()
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
         scrollThroughHome(named: "Largest text, server error")
         server.stop()
+        scrollToStatus()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 30))
         scrollThroughHome(named: "Largest text, server not reachable")
         pages.fail(always: nil)
-        server.holdAnswers()
+        server.holdRequests()
         try await server.listen()
+        scrollToStatus()
         app.buttons["Try again"].tap()
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
-        attachScreenshots(named: "Largest text, backing up")
-        server.releaseAnswers()
+        attachScreenshot(named: "Largest text, backing up")
+        server.releaseRequests()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
         scrollThroughHome(named: "Largest text, backed up")
     }
@@ -219,6 +220,18 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Server"].waitForExistence(timeout: 5))
     }
 
+    /// iOS never suspends an app that a test launched.
+    private func openFromTheHomeScreen() {
+        let homeScreen = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = homeScreen.icons["Pendant"]
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        // A new app's icon goes to the first page with room for it.
+        for _ in 1...3 where !icon.isHittable { homeScreen.swipeLeft() }
+        icon.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    }
+
     private func reopen() {
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
@@ -237,20 +250,22 @@ final class BackupUITests: XCTestCase {
 
     // MARK: Pictures
 
-    /// In light and in dark.
-    private func attachScreenshots(named name: String) {
-        for (appearance, suffix) in [(XCUIDevice.Appearance.dark, ", dark"), (.light, "")] {
-            XCUIDevice.shared.appearance = appearance
-            let picture = XCTAttachment(screenshot: app.screenshot())
-            picture.name = name + suffix
-            picture.lifetime = .keepAlways
-            add(picture)
-        }
+    private func attachScreenshot(named name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    /// The largest text leaves room for little else than the pendant's card, and a list only knows
+    /// the rows near the screen.
+    private func scrollToStatus() {
+        for _ in 1...4 where !labels.contains(where: { app.staticTexts[$0].exists }) { app.swipeUp(velocity: .slow) }
     }
 
     private func scrollThroughHome(named name: String) {
         for part in 1...4 {
-            attachScreenshots(named: "\(name) \(part)")
+            attachScreenshot(named: "\(name) \(part)")
             app.swipeUp(velocity: .slow)
         }
         for _ in 1...4 { app.swipeDown() }

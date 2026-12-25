@@ -21,6 +21,8 @@ final class StandInServer: Sendable {
         /// Sent once the semaphore is signalled.
         case held(DispatchSemaphore, Int, Data)
         case failure(URLError.Code)
+        /// The request stays open until the app cancels it.
+        case nothing
     }
 
     private struct State {
@@ -103,7 +105,7 @@ private final class StandInProtocol: URLProtocol {
             respond(307, Data())
         case .failure(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
-        case .reply:
+        case .reply, .nothing:
             break
         }
     }

@@ -41,7 +41,8 @@ private func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageSer
     let network: AsyncStream<Bool>.Continuation
     let backup: Backup
     let recordings: [Recording]
-    private let server: PageServer
+    /// The one it is paired with, or could reach if it were.
+    let server: PageServer
 
     var pagesFile: URL { folder.appending(path: "pages.sqlite") }
     var backupFile: URL { folder.appending(path: "backup.sqlite") }
@@ -176,6 +177,7 @@ struct BackupTests {
         let shown = await phone.statuses(until: isBackedUp)
 
         #expect(shown.contains(.serverNotReachable(recordings: 3)))
+        try #require(server.uploads.count > 1)
         #expect(server.uploads[0] == server.uploads[1])
         #expect(server.pages == onServer(threeConversations.dropLast()))
     }
@@ -194,8 +196,8 @@ struct BackupTests {
         relaunched.isInForeground = true
         await relaunched.run?.value
         #expect(isBackedUp(relaunched.status(of: phone.recordings)))
+        try #require(server.uploads.count == 3)
         #expect(server.uploads[2] == server.uploads[1])
-        #expect(server.uploads.count == 3)
     }
 
     @Test func theBackupGoesOnByItselfAfterServerErrors() async throws {
@@ -344,9 +346,15 @@ struct BackupTests {
 
     // MARK: When nothing can be sent
 
-    @Test func anUnpairedPhoneShowsNothingAndAsksNothing() async throws {
-        let server = PageServer()
-        let phone = try await Phone(threeConversations.dropLast(), pairedWith: nil)
+    @Test(arguments: [false, true])
+    func anUnpairedPhoneShowsNothingAndAsksNothing(wasPaired: Bool) async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: wasPaired ? server : nil)
+        if wasPaired {
+            await phone.finishBackup()
+            try phone.connection.disconnect()
+            try await phone.save(idlePages(1000..<1001))
+        }
+        let requests = phone.server.http.requests.count
         phone.backup.isInForeground = true
         phone.network.yield(true)
         phone.backup.start()
@@ -354,7 +362,7 @@ struct BackupTests {
         await phone.backup.run?.value
         #expect(phone.status == nil)
         #expect(phone.recordings.map(phone.backup.state) == [nil, nil, nil])
-        #expect(server.http.requests.isEmpty)
+        #expect(phone.server.http.requests.count == requests)
     }
 
     @Test func aRevokedPhoneStops() async throws {
@@ -434,24 +442,38 @@ struct BackupTests {
 
     @Test func theAppTakesItsUploadsBackWhenItIsOpened() async throws {
         let phone = try await Phone(threeConversations.dropLast(), pairedWith: server, handsOver: true)
-        server.isAway = true
+        let (arrivals, arrival) = AsyncStream<Void>.makeStream()
+        server.fail { upload, _ in
+            if upload == 2 { arrival.finish() }
+            return .noAnswer
+        }
         phone.backup.start()
-        await phone.backup.run?.value
-        server.isAway = false
+        for await _ in arrivals {}
+        let uploads = try #require(phone.backup.uploads)
+        #expect(await uploads.deliveries().count == 2)
+        #expect(phone.filesOnTheirWay?.count == 2)
+
+        server.fail { _, _ in nil }
         phone.backup.isInForeground = true
         await phone.statuses(until: isBackedUp)
-        let deliveries = try await #require(phone.backup.uploads).deliveries()
-        #expect(deliveries.isEmpty)
+        #expect(await uploads.deliveries().isEmpty)
         #expect(phone.filesOnTheirWay == [])
         #expect(server.pages == onServer(threeConversations.dropLast()))
     }
 
     @Test func stopsWaitingForiOSWhenTimeIsUp() async throws {
         let phone = try await Phone(idlePages(0..<1), pairedWith: server, handsOver: true)
-        let waiting = Task { await phone.backup.finishBackgroundUploads() }
+        var isWaiting = true
+        let waiting = Task {
+            await phone.backup.finishBackgroundUploads()
+            isWaiting = false
+        }
         await Task.yield()
+        #expect(isWaiting)
         waiting.cancel()
-        await waiting.value
+        // All of it happens on this actor, so it needs turns and no time.
+        for _ in 0..<1000 where isWaiting { await Task.yield() }
+        #expect(!isWaiting)
     }
 
     // MARK: The pendant

@@ -89,9 +89,14 @@ struct BackupLabel: View {
     let state: RecordingBackup
 
     var body: some View {
-        Label(state == .backingUp ? "Backing up" : "Waiting to back up", systemImage: state == .backingUp ? "arrow.up" : "clock")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+        // A Label in a list gets a wide icon and moves the line between the rows.
+        HStack(spacing: 6) {
+            Image(systemName: state == .backingUp ? "arrow.up" : "clock").accessibilityHidden(true)
+            // Without this a list cuts it off at the largest text sizes.
+            Text(state == .backingUp ? "Backing up" : "Waiting to back up").fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
     }
 }
 

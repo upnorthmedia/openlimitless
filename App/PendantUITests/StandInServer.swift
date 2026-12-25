@@ -17,7 +17,7 @@ final class StandInServer: Sendable {
         var isRevoked = false
         var restoreId = "r1"
         var answers: [String: @Sendable (Request) -> Answer?] = [:]
-        /// Answers waiting to be sent. Nil when they go out at once.
+        /// Requests of which only the start was taken in. Nil when none is held.
         var held: [@Sendable () -> Void]?
         var requests: [String] = []
     }
@@ -91,23 +91,25 @@ final class StandInServer: Sendable {
         self.answer(line) { request in answer(request.query).map { .json("200 OK", $0) } }
     }
 
-    /// Keeps back what a test's own answers say, so that there is time to see what the app shows meanwhile.
-    func holdAnswers() { state.withLock { $0.held = $0.held ?? [] } }
+    /// Stops at the start of each request that a test answers, so that there is time to see what the
+    /// app does meanwhile. The rest of it, with its pages, hasn't arrived.
+    func holdRequests() { state.withLock { $0.held = $0.held ?? [] } }
 
-    /// Sends the answers held so far. Later ones are held too, unless told otherwise.
-    func releaseAnswers(andHoldMore holdsMore: Bool = false) {
+    /// Takes in and answers what is held so far.
+    func releaseRequests(andHoldMore holdsMore: Bool = false) {
         let held = state.withLock {
             let held = $0.held ?? []
             $0.held = holdsMore ? [] : nil
             return held
         }
-        for send in held { send() }
+        for goOn in held { goOn() }
     }
 
     private func receive(on connection: NWConnection, after earlier: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { return connection.cancel() }
             let received = earlier + (data ?? Data())
+            if earlier.isEmpty, hold(received, on: connection) { return }
             if let request = Request(received) {
                 answer(request, on: connection)
             } else if isComplete || error != nil {
@@ -115,6 +117,14 @@ final class StandInServer: Sendable {
             } else {
                 receive(on: connection, after: received)
             }
+        }
+    }
+
+    private func hold(_ start: Data, on connection: NWConnection) -> Bool {
+        state.withLock {
+            guard $0.held != nil, $0.answers.keys.contains(where: { start.starts(with: Data("\($0) ".utf8)) }) else { return false }
+            $0.held?.append { [weak self] in self?.receive(on: connection, after: start) }
+            return true
         }
     }
 
@@ -141,14 +151,7 @@ final class StandInServer: Sendable {
         }
         guard case .json(let status, let body) = answer else { return connection.cancel() }
         let head = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-        let send = { @Sendable in
-            connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
-        }
-        let isHeld = added != nil && state.withLock {
-            $0.held?.append(send)
-            return $0.held != nil
-        }
-        if !isHeld { send() }
+        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
     }
 
     private static func json(_ status: String, _ json: String) -> Answer { .json(status, Data(json.utf8)) }

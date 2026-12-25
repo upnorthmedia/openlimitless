@@ -14,9 +14,10 @@ final class PageServer: Sendable {
 
     enum Fault: Sendable {
         case serverError
-        case notReachable
         /// The pages are stored, and the connection drops before the answer arrives.
         case answerLost
+        /// Nothing happens, as while iOS waits for a good moment to send.
+        case noAnswer
     }
 
     private struct State {
@@ -109,7 +110,7 @@ final class PageServer: Sendable {
         }
         let fault = faults(count, sent.map(\.page))
         if fault == .serverError { return .json(500, Data("Internal Server Error".utf8)) }
-        if fault == .notReachable { return .failure(.cannotConnectToHost) }
+        if fault == .noAnswer { return .nothing }
         return state.withLock { state in
             let results = sent.map { page, body in
                 guard SHA256.hash(data: body).map({ String(format: "%02x", $0) }).joined() == page.sha256 else {

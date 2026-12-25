@@ -48,8 +48,9 @@ final class RecordingTranscriptTests {
 
         server.answer("GET /v1/transcript", .failure(.cannotConnectToHost))
         let later = transcript(on: connection)
-        let following = Task { await later.follow() }
-        defer { following.cancel() }
+        // Unlike a `Task`, this has ended when the test returns and its server closes the session.
+        // A request made after that would end the whole run.
+        async let _ = later.follow()
         try await wait { connection.reach == .failed(.notReachable) }
         #expect(text(later)?.contains("call the dentist") == true)
         #expect(!later.isMissingTheEnd)
@@ -120,8 +121,7 @@ final class RecordingTranscriptTests {
         let arrives = DispatchSemaphore(value: 0)
         server.answer("GET /v1/transcript", .held(arrives, 200, try example("transcript")))
         let transcript = transcript(on: connection)
-        let following = Task { await transcript.follow() }
-        defer { following.cancel() }
+        async let _ = transcript.follow()
         try await wait { server.requests.last?.line == "GET /v1/transcript" }
 
         let other = StandInServer()
@@ -242,6 +242,7 @@ struct RecordingSearchTests {
         await running.value
         guard case .found = search.state else { throw ServerError.notFound }
     }
+
     /// A sync can add a recording while the server is away.
     @Test func countsARecordingAddedWhileItWaited() async throws {
         let connection = try await pairedConnection(to: server)

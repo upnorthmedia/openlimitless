@@ -1,0 +1,179 @@
+"""The job queue, kept in Postgres so that work is queued in the transaction that needs it."""
+
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+
+from psycopg import errors
+from psycopg.types.json import Jsonb
+
+from openlimitless.db import Connection
+
+FIRST_RETRY = timedelta(seconds=10)
+LONGEST_RETRY = timedelta(hours=1)
+
+
+@dataclass(frozen=True)
+class Job:
+    id: str
+    owner_id: str
+    kind: str
+    payload: dict[str, Any]
+    attempts: int
+    max_attempts: int
+    locked_by: str
+
+
+def enqueue(
+    conn: Connection, owner_id: str, kind: str, payload: dict[str, Any], dedup_key: str | None = None
+) -> str:
+    """Queues a job in the caller's transaction, so it exists only if that commits. Returns its id.
+
+    With a dedup key, a job already waiting under that key is returned instead of a second one.
+    That job stays locked until the caller commits, so no worker can start it early and miss
+    what the caller is writing. Queue last in a transaction to keep that wait short.
+    """
+    row = conn.execute(
+        """
+        INSERT INTO job (owner_id, kind, payload, dedup_key) VALUES (%s, %s, %s, %s)
+        ON CONFLICT (owner_id, kind, dedup_key) WHERE status = 'queued'
+        DO UPDATE SET run_at = least(job.run_at, excluded.run_at), payload = excluded.payload
+        RETURNING id::text
+        """,
+        [owner_id, kind, Jsonb(payload), dedup_key],
+    ).fetchone()
+    return row["id"]
+
+
+def claim(conn: Connection, kinds: list[str], worker: str, lock_seconds: float) -> Job | None:
+    """Takes the next job that is due, or one whose worker went silent, and counts the try.
+
+    Only the named kinds are taken: a kind this worker does not know waits for one that does.
+    """
+    row = conn.execute(
+        """
+        UPDATE job SET status = 'running', attempts = attempts + 1, locked_by = %(worker)s,
+            locked_until = clock_timestamp() + make_interval(secs => %(lock)s)
+        WHERE id = (
+            SELECT id FROM job AS next
+            WHERE kind = ANY(%(kinds)s) AND attempts < max_attempts
+                AND (status = 'queued' AND run_at <= now() OR status = 'running' AND locked_until < now())
+                AND NOT (status = 'queued' AND EXISTS (
+                    SELECT FROM job AS running
+                    WHERE running.status = 'running' AND running.owner_id = next.owner_id
+                        AND running.kind = next.kind AND running.dedup_key = next.dedup_key))
+            ORDER BY run_at, id
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED)
+        RETURNING id::text, owner_id::text, kind, payload, attempts, max_attempts, locked_by
+        """,
+        {"kinds": kinds, "worker": worker, "lock": lock_seconds},
+    ).fetchone()
+    return Job(**row) if row else None
+
+
+def claim_abandoned(conn: Connection, kinds: list[str], worker: str, lock_seconds: float) -> Job | None:
+    """Takes a job whose worker went silent on its last try, so the caller can give up on it."""
+    row = conn.execute(
+        """
+        UPDATE job SET locked_by = %(worker)s,
+            locked_until = clock_timestamp() + make_interval(secs => %(lock)s)
+        WHERE id = (
+            SELECT id FROM job
+            WHERE kind = ANY(%(kinds)s) AND status = 'running' AND locked_until < now()
+                AND attempts >= max_attempts
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED)
+        RETURNING id::text, owner_id::text, kind, payload, attempts, max_attempts, locked_by
+        """,
+        {"kinds": kinds, "worker": worker, "lock": lock_seconds},
+    ).fetchone()
+    return Job(**row) if row else None
+
+
+# Every change below names the worker and the try. If the job has since gone to another
+# worker, nothing matches and False comes back.
+_STILL_MINE = "id = %(id)s AND status = 'running' AND locked_by = %(locked_by)s AND attempts = %(attempts)s"
+
+
+def _mine(job: Job, **values: Any) -> dict[str, Any]:
+    return {"id": job.id, "locked_by": job.locked_by, "attempts": job.attempts, **values}
+
+
+def extend(conn: Connection, job: Job, lock_seconds: float) -> bool:
+    return bool(
+        conn.execute(
+            f"""
+            UPDATE job SET locked_until = clock_timestamp() + make_interval(secs => %(lock)s)
+            WHERE {_STILL_MINE}
+            """,
+            _mine(job, lock=lock_seconds),
+        ).rowcount
+    )
+
+
+def finish(conn: Connection, job: Job) -> bool:
+    # clock_timestamp(), because now() is when the handler's transaction began.
+    return bool(
+        conn.execute(
+            f"""
+            UPDATE job SET status = 'done', locked_by = NULL, locked_until = NULL, last_error = NULL,
+                finished_at = clock_timestamp()
+            WHERE {_STILL_MINE}
+            """,
+            _mine(job),
+        ).rowcount
+    )
+
+
+def give_up(conn: Connection, job: Job, error: str) -> bool:
+    return bool(
+        conn.execute(
+            f"""
+            UPDATE job SET status = 'failed', locked_by = NULL, locked_until = NULL, last_error = %(error)s,
+                finished_at = now()
+            WHERE {_STILL_MINE}
+            """,
+            _mine(job, error=error),
+        ).rowcount
+    )
+
+
+def retry_later(conn: Connection, job: Job, error: str) -> bool:
+    """Queues another try, waiting twice as long after each one."""
+    wait = min(FIRST_RETRY * 2 ** (job.attempts - 1), LONGEST_RETRY)
+    return _requeue(conn, job, wait, error, job.attempts)
+
+
+def release(conn: Connection, job: Job) -> bool:
+    """Puts a job back when its worker is asked to stop. The interrupted try does not count."""
+    return _requeue(conn, job, timedelta(0), None, job.attempts - 1)
+
+
+def _requeue(conn: Connection, job: Job, wait: timedelta, error: str | None, attempts: int) -> bool:
+    values = _mine(job, wait=wait, error=error, new_attempts=attempts)
+    try:
+        with conn.transaction():
+            return bool(
+                conn.execute(
+                    f"""
+                    UPDATE job SET status = 'queued', locked_by = NULL, locked_until = NULL,
+                        run_at = now() + %(wait)s, last_error = coalesce(%(error)s, last_error),
+                        attempts = %(new_attempts)s
+                    WHERE {_STILL_MINE}
+                    """,
+                    values,
+                ).rowcount
+            )
+    except errors.UniqueViolation:
+        # The same work was queued again while this try ran, and only one may wait per key.
+        return bool(
+            conn.execute(
+                f"""
+                UPDATE job SET status = 'superseded', locked_by = NULL, locked_until = NULL,
+                    last_error = coalesce(%(error)s, last_error), finished_at = now()
+                WHERE {_STILL_MINE}
+                """,
+                values,
+            ).rowcount
+        )

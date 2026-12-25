@@ -1,0 +1,93 @@
+# Nothing here is reachable from another computer: the API listens on this computer only,
+# and Postgres only inside this file's own network. Keep it that way. A phone reaches the
+# API through Tailscale or your own HTTPS proxy.
+
+x-server: &server
+  build: server
+  restart: unless-stopped
+  init: true
+  depends_on:
+    db:
+      condition: service_healthy
+  # Settings a part adds to .env reach the server without a change here.
+  env_file:
+    - path: .env
+      required: false
+  environment: &environment
+    PGHOST: db
+    PGUSER: openlimitless
+    PGDATABASE: openlimitless
+    OPENLIMITLESS_DATABASE_PASSWORD_FILE: /secrets/database-password
+
+services:
+  api:
+    <<: *server
+    command: openlimitless api
+    ports:
+      - "127.0.0.1:${OPENLIMITLESS_PORT:-8080}:8080"
+    volumes:
+      - secrets:/secrets:ro
+      - data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 1s
+
+  worker:
+    <<: *server
+    command: openlimitless worker
+    volumes:
+      - secrets:/secrets:ro
+      - data:/data
+      - models:/models
+    environment:
+      <<: *environment
+      HF_HOME: /models
+    healthcheck:
+      # The worker touches this file each time it reaches the queue.
+      test: ["CMD-SHELL", "find /tmp/worker-alive -mmin -2 | grep -q ."]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+  db:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    # Makes the password on the first start, so `docker compose up` needs no setup before it.
+    # The file is the one place it is kept: a later change in .env does nothing, because
+    # Postgres keeps the password it was created with.
+    entrypoint:
+      - bash
+      - -euc
+      - |
+        file=/secrets/database-password
+        if [ ! -s "$$file" ]; then
+          printf %s "$${FIRST_PASSWORD:-$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}" > "$$file.new"
+          chmod 444 "$$file.new"
+          mv "$$file.new" "$$file"
+        fi
+        exec docker-entrypoint.sh postgres
+    environment:
+      FIRST_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USER: openlimitless
+      POSTGRES_DB: openlimitless
+      POSTGRES_PASSWORD_FILE: /secrets/database-password
+    volumes:
+      - secrets:/secrets
+      - database:/var/lib/postgresql
+    healthcheck:
+      # By address, because the first start runs a temporary Postgres on the socket alone.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "openlimitless", "-d", "openlimitless"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+volumes:
+  secrets:
+  database:
+  data:
+  models:

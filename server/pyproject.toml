@@ -1,0 +1,38 @@
+[project]
+name = "openlimitless"
+version = "0.1.0"
+description = "The server that stores, transcribes and searches pendant recordings"
+requires-python = "==3.13.*"
+dependencies = [
+    "fastapi>=0.168",
+    "psycopg[binary]>=3.3",
+    "psycopg-pool>=3.3",
+    "uvicorn>=0.58",
+]
+
+[project.scripts]
+openlimitless = "openlimitless.__main__:main"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18",
+    "openapi-spec-validator>=0.9",
+    "jsonschema[format]>=4.26",
+    "pytest>=9.2",
+    "pyyaml>=6.0",
+    "ruff>=0.17",
+]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

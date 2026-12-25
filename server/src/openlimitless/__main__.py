@@ -1,0 +1,22 @@
+import argparse
+import logging
+
+import openlimitless.commands
+from openlimitless.discovery import modules
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    parser = argparse.ArgumentParser(prog="openlimitless")
+    commands = parser.add_subparsers(required=True, metavar="command")
+    for name, module in modules(openlimitless.commands).items():
+        command = commands.add_parser(name.replace("_", "-"), help=module.__doc__, description=module.__doc__)
+        if arguments := getattr(module, "arguments", None):
+            arguments(command)
+        command.set_defaults(run=module.run)
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,22 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recording": {
+    "id": "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 3,
+    "last_page": 3,
+    "started_at": null,
+    "duration_ms": 840,
+    "has_encrypted_audio": true,
+    "transcript_status": "queued"
+  },
+  "transcript": {
+    "status": "queued",
+    "language": null,
+    "engine": null,
+    "model": null,
+    "text": "",
+    "segments": []
+  }
+}

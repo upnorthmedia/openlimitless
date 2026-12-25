@@ -1,0 +1,22 @@
+"""Bring the database up to date and run queued jobs."""
+
+import argparse
+
+from openlimitless.db import connect, open_pool
+from openlimitless.migrate import migrate
+from openlimitless.settings import settings
+from openlimitless.worker import Worker, load_handlers
+
+
+def run(args: argparse.Namespace) -> None:
+    with connect() as conn:
+        migrate(conn)
+    config = settings()
+    with open_pool(max_size=4) as pool:
+        Worker(
+            pool,
+            load_handlers(),
+            lock_seconds=config.worker_lock_seconds,
+            poll_seconds=config.worker_poll_seconds,
+            alive_file=config.worker_alive_file,
+        ).run_forever()

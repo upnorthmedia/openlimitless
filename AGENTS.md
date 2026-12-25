@@ -1,0 +1,99 @@
+# Working on OpenLimitless
+
+What to build is in `ROADMAP.md`. How to build it is here.
+
+## Gate
+
+Run what your change touches before opening a pull request:
+
+```sh
+swift test --package-path PendantKit
+xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+server/scripts/test
+```
+
+`server/scripts/test` needs [uv](https://docs.astral.sh/uv/) and Docker. It checks lint and format, then runs the tests; arguments go to pytest, such as `server/scripts/test tests/test_queue.py`. `cd server && uv run ruff format .` fixes the format.
+
+CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It does not run the simulator tests, so run those yourself when you change the app.
+
+## Layout
+
+| Path | What it is | Owned by |
+| --- | --- | --- |
+| `App/` | The SwiftUI app | The iPhone parts, one screen or section each |
+| `PendantKit/Sources/PendantKit` | Bluetooth, protocol, sync and storage | Background sync |
+| `PendantKit/Sources/PendantSimulator` | The simulated pendant | Background sync |
+| `PendantKit/Sources/ServerKit` | The app's only client for the server | iPhone pairing |
+| `compose.yaml` | The API, the worker and Postgres | Server foundation, then Private access and backups, then End-to-end proof |
+| `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
+| `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
+| `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
+| `server/src/openlimitless/routes/` | One module per group of routes | The part that adds the module |
+| `server/src/openlimitless/jobs/` | One module per kind of job | The part that adds the module |
+| `server/src/openlimitless/commands/` | One module per `openlimitless` command | The part that adds the module |
+| `server/src/openlimitless/migrations/` | Numbered SQL | The part that adds the file |
+| `docs/api/` | The API's one description, with examples | Whoever changes the API |
+| `contracts/` | Cases that Swift and Python tests both read | Recordings, transcripts and search |
+| `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
+| `docs/private-access.md` | Reaching the server | Private access and backups |
+| `web/` | The web app | Web app |
+
+A folder in this table may not exist yet.
+
+## Working side by side
+
+Several parts are built at once, each in its own worktree.
+
+- Add files. Do not edit a file another part owns. If a shared file has to change, keep it to the lines you need.
+- Routes, jobs and commands are found by module name, so adding one edits no list. Each package's `__init__.py` says what a module needs.
+- A new migration takes the next free number when its branch is rebased onto `main`. Never edit a merged migration: databases that have run it will not run it again.
+- Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
+- `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes. The server's tests refuse a route it does not describe and an example that does not fit it.
+- Python runs with uv. JavaScript uses pnpm.
+
+## Rules nobody may weaken
+
+A page the pendant has freed is gone for good. The Safety section of `README.md` says when a page may be freed, and every rule there holds in every change:
+
+- `PendantCommand.freeStorage` is the only command that removes anything. It can be built only from `VerifiedPages`, and only `PageStore` can make those.
+- A page is freed only when its saved bytes have been flushed to the drive, read back through a second connection and matched to their hash.
+- The copy arrived after the pendant had finished writing the page. One that is empty or cannot be read has to arrive the same way twice.
+- Freeing starts at the pendant's oldest page and stops at the first page that fails. The page being written and the 8 before it are never freed.
+- It happens only after the pendant has answered this app's own requests, and stops until a restart if the answers do not fit.
+- Resetting the pendant, erasing its storage, changing its firmware and turning on encryption stay out of the code.
+
+Only a part about freeing edits `PageStore.swift`, `PendantCommand.swift` or the freeing rounds in `PendantSession.swift`. The tests in `FreeingTests.swift` are not loosened to make a change pass. Nobody removes a rule from the Safety section.
+
+Two more, for the server:
+
+- Nothing is published on any address but `127.0.0.1`, and Postgres is not published at all.
+- Every table that holds someone's data has `owner_id NOT NULL`, and every query filters by it. A reference to another record carries the owner, as in migration `0001`, so Postgres refuses a mix-up.
+
+## Real recordings
+
+Recordings are private. They are never fixtures, examples or attachments. Tests use the simulated pendant's speech, which is computer-generated, and the captured pages in `PendantKit/Tests/PendantKitTests/Fixtures`.
+
+## Jobs
+
+- `queue.enqueue` runs in the caller's transaction, so work is queued only if what it depends on is saved.
+- No two workers have the same job. A worker renews its lock while it works; a job whose worker died goes to another once the lock ends, after a minute.
+- A failed job waits 10 seconds, then twice as long each time, and is marked failed after 5 tries. A handler therefore has to be safe to repeat.
+- A worker takes only the kinds it has a handler for. Other kinds stay queued.
+- With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
+
+## Local config
+
+Neither file is in the repository, and neither is needed to run the tests.
+
+- `Local.xcconfig`: one line, `DEVELOPMENT_TEAM = <your team ID>`. Needed only to install on an iPhone. A new worktree does not have it, so copy it from your own checkout.
+- `.env`: the server's settings. `server/scripts/setup` writes it with a generated password. `docker compose up` also works without it.
+
+Never commit either one, and never put a team ID, a password, a token, a private address or a path from your own computer in a commit.
+
+## Commits and pull requests
+
+- The subject is a plain sentence in the imperative, with a capital and no period, prefix or scope: `Free pendant storage once pages are verified on disk`.
+- The body says why, wrapped at 72 columns. Leave it out when the subject is enough.
+- Pull requests are squashed, so the title follows the same style.
+- No em dashes, and no credit lines for tools.
+- Close a note in `todo.md` by removing it in the change that settles it, and tick the item in `ROADMAP.md`.

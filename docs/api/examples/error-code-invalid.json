@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "code_invalid",
+    "message": "This pairing code does not work. Make a new one on the server."
+  }
+}

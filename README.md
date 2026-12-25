@@ -24,11 +24,27 @@ After a sync, this iPhone holds the only copy of a recording. Deleting the app d
 
 Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it freed 16,773 pages in 68 rounds, and every one was then found intact in the phone's database.
 
+## Server
+
+A server you run yourself is being built, to back up, transcribe and search recordings. The app does not use it yet. `ROADMAP.md` says what works and what comes next.
+
+With Docker installed, this starts it:
+
+```sh
+server/scripts/setup
+docker compose up --detach --wait
+curl http://127.0.0.1:8080/healthz
+```
+
+It listens only on the computer it runs on. `docker compose down` stops it and keeps its data.
+
 ## Layout
 
 - `App/Pendant`: the SwiftUI app.
 - `PendantKit/Sources/PendantKit`: Bluetooth, protocol, sync and storage. Also builds for macOS.
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
+- `server`: the server, in Python. `compose.yaml` runs it.
+- `docs/api`: the server's API, with examples.
 
 Pages are stored exactly as the pendant sent them, in SQLite. Recordings are worked out from the pages each time.
 
@@ -37,7 +53,10 @@ Pages are stored exactly as the pendant sent them, in SQLite. Recordings are wor
 ```sh
 swift test --package-path PendantKit
 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+server/scripts/test
 ```
+
+The last one needs [uv](https://docs.astral.sh/uv/) and Docker. `AGENTS.md` has the rules for contributing.
 
 ## Run on an iPhone
 

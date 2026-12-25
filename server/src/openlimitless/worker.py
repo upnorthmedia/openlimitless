@@ -1,0 +1,154 @@
+"""Runs queued jobs, one at a time. Start more workers to run more at once."""
+
+import logging
+import os
+import signal
+import socket
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+import psycopg
+from psycopg_pool import PoolTimeout
+
+import openlimitless.jobs
+from openlimitless import queue
+from openlimitless.db import Connection, Pool
+from openlimitless.discovery import modules
+from openlimitless.queue import Job
+
+log = logging.getLogger("openlimitless.worker")
+
+
+@dataclass(frozen=True)
+class Handler:
+    run: Callable[[Connection, Job], None]
+    gave_up: Callable[[Connection, Job, str], None] | None = None
+
+
+def load_handlers() -> dict[str, Handler]:
+    """The handlers in openlimitless.jobs. Its docstring says how to write one."""
+    return {
+        kind: Handler(module.run, getattr(module, "gave_up", None))
+        for kind, module in modules(openlimitless.jobs).items()
+    }
+
+
+class Stopping(BaseException):
+    """Raised in the running job when the worker is told to stop.
+
+    Not an Exception, so a handler that catches those does not swallow it.
+    """
+
+
+class Worker:
+    def __init__(
+        self,
+        pool: Pool,
+        handlers: dict[str, Handler],
+        lock_seconds: float,
+        poll_seconds: float,
+        alive_file: Path,
+    ) -> None:
+        self.name = f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        self._pool = pool
+        self._handlers = handlers
+        self._kinds = list(handlers)
+        self._lock_seconds = lock_seconds
+        self._poll_seconds = poll_seconds
+        self._alive_file = alive_file
+
+    def run_forever(self) -> None:
+        def stop(*_: object) -> None:
+            raise Stopping
+
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        log.info("worker %s handles %s", self.name, ", ".join(self._kinds) or "no kinds yet")
+        try:
+            while True:
+                try:
+                    busy = self.run_one()
+                except (psycopg.OperationalError, PoolTimeout) as error:
+                    log.warning("cannot reach the queue: %s", error)
+                    busy = False
+                if not busy:
+                    time.sleep(self._poll_seconds)
+        except Stopping:
+            log.info("worker %s stopped", self.name)
+
+    def run_one(self) -> bool:
+        """Runs one job if one is waiting. Returns whether there was one."""
+        self._bury_abandoned()
+        with self._pool.connection() as conn:
+            job = queue.claim(conn, self._kinds, self.name, self._lock_seconds)
+        self._alive_file.touch()
+        if not job:
+            return False
+        log.info("%s %s: try %d of %d", job.kind, job.id, job.attempts, job.max_attempts)
+        try:
+            # The handler's last writes and the job's completion commit together or not at all.
+            with self._keep(job), self._pool.connection() as conn:
+                self._handlers[job.kind].run(conn, job)
+                if not queue.finish(conn, job):
+                    conn.rollback()
+                    log.warning("%s %s: another worker has it, so this result is dropped", job.kind, job.id)
+        except Stopping:
+            with self._pool.connection() as conn:
+                queue.release(conn, job)
+            raise
+        except Exception as error:
+            log.exception("%s %s failed", job.kind, job.id)
+            self._failed(job, f"{type(error).__name__}: {error}")
+        return True
+
+    def _failed(self, job: Job, error: str) -> None:
+        if job.attempts >= job.max_attempts:
+            self._give_up(job, error)
+        else:
+            with self._pool.connection() as conn:
+                queue.retry_later(conn, job, error)
+
+    def _give_up(self, job: Job, error: str) -> None:
+        with self._pool.connection() as conn:
+            if not queue.give_up(conn, job, error):
+                return
+            if gave_up := self._handlers[job.kind].gave_up:
+                try:
+                    with conn.transaction():
+                        gave_up(conn, job, error)
+                except Exception:
+                    log.exception("%s %s: could not record that it failed", job.kind, job.id)
+
+    def _bury_abandoned(self) -> None:
+        with self._pool.connection() as conn:
+            job = queue.claim_abandoned(conn, self._kinds, self.name, self._lock_seconds)
+        if job:
+            self._give_up(job, f"The worker stopped without finishing it, {job.attempts} times")
+
+    @contextmanager
+    def _keep(self, job: Job) -> Iterator[None]:
+        """Renews the job's lock from another thread while its handler runs."""
+        done = threading.Event()
+
+        def renew() -> None:
+            while not done.wait(self._lock_seconds / 3):
+                try:
+                    with self._pool.connection() as conn:
+                        if not queue.extend(conn, job, self._lock_seconds):
+                            return
+                    self._alive_file.touch()
+                except (psycopg.OperationalError, PoolTimeout) as error:
+                    log.warning("%s %s: could not renew its lock: %s", job.kind, job.id, error)
+
+        thread = threading.Thread(target=renew, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            done.set()
+            thread.join()

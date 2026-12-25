@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design specimen</title>
+<link rel="stylesheet" href="tokens.css">
+<!--
+Icons: Lucide 1.96.0, https://lucide.dev
+
+ISC License. Copyright (c) 2026 Lucide Icons and Contributors.
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby
+granted, provided that the above copyright notice and this permission notice appear in all copies.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+ARROW-UP, CHEVRON-RIGHT, CLOCK, LOCK, SEARCH and TRIANGLE-ALERT derive from Feather, MIT License. Copyright (c) 2013-present Cole Bemis.
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and
+this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-->
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body, h1, h2, h3, h4, p, ul, ol, dl, dd, figure, table { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: var(--space-5); }
+  body { font: var(--type-body); color: var(--color-text); background: var(--color-bg); }
+  a { color: var(--color-accent); }
+  code { font-family: var(--font-mono); font-size: 0.9375em; overflow-wrap: anywhere; }
+  .note code, .types code { white-space: nowrap; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+  .icon { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .secondary { font: var(--type-secondary); color: var(--color-text-secondary); }
+  .time { font-variant-numeric: tabular-nums; }
+
+  /* Components */
+  /* Forced-colors mode drops backgrounds but draws borders, so the clear border keeps a button's shape there. */
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--target); padding: var(--space-2) var(--space-4); border: 1px solid transparent; border-radius: var(--radius-control); font: var(--type-headline); cursor: pointer; background: var(--color-fill); color: var(--color-accent); }
+  .button.primary { background: var(--color-accent); color: var(--color-on-accent); }
+  .button:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+  .card { display: grid; gap: var(--space-3); align-content: start; justify-items: start; padding: var(--space-4); border-radius: var(--radius-card); background: var(--color-surface); }
+  .card > * { max-width: 100%; }
+  .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; font: var(--type-headline); }
+  .card-head .end { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
+  .state { display: flex; align-items: flex-start; gap: var(--space-2); font: var(--type-secondary); }
+  .live { color: var(--color-live); }
+  .danger { color: var(--color-danger); }
+  .muted { color: var(--color-text-secondary); }
+  progress { appearance: none; display: block; width: 100%; height: 0.375rem; border: 0; border-radius: var(--radius-round); overflow: hidden; background: var(--color-fill); }
+  progress::-webkit-progress-bar { background: var(--color-fill); }
+  progress::-webkit-progress-value { background: var(--color-accent); }
+  progress::-moz-progress-bar { background: var(--color-accent); }
+
+  /* Pulled out by the row padding, so row text lines up with the heading while the hover fill has room. */
+  .rows { margin-inline: calc(-1 * var(--space-2)); max-width: calc(var(--measure) + 2 * var(--space-2)); }
+  .day + .rows { margin-top: calc(-1 * var(--space-2)); }
+  .rows + .day { margin-top: var(--space-4); }
+  .rows > li + li { border-top: 1px solid var(--color-line); }
+  .row { display: flex; align-items: center; gap: var(--space-3); min-height: var(--target); padding: var(--space-3) var(--space-2); color: inherit; text-decoration: none; }
+  .row:hover { background: var(--color-surface); }
+  /* Wraps at large text sizes, so the length drops under the time and the chevron stays at the end. */
+  .row .body { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); flex: 1; min-width: 0; }
+  .row .when { display: grid; font: var(--type-headline); margin-inline-end: auto; }
+  .row .icon, .result .icon { width: 1rem; height: 1rem; }
+  .row .mark { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .row .length { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-text-secondary); }
+
+  .player { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .player .buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2) min(var(--space-5), 4vw); }
+  .player button { display: grid; place-items: center; width: var(--target); height: var(--target); padding: 0; border: 0; border-radius: var(--radius-round); background: none; color: var(--color-accent); cursor: pointer; }
+  .player button .icon { width: 2rem; height: 2rem; stroke-width: 1.5; }
+  .player .play { width: 3.5rem; height: 3.5rem; border: 1px solid transparent; background: var(--color-accent); color: var(--color-on-accent); }
+  .player .play .icon { width: 1.5rem; height: 1.5rem; fill: currentColor; }
+  .player .position { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-3); font: var(--type-secondary); color: var(--color-text-secondary); }
+  .player input { grid-column: 1 / -1; width: 100%; height: var(--target); margin: 0; accent-color: var(--color-accent); }
+  @media (min-width: 40rem) {
+    .player { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-5); }
+    .player .buttons { gap: var(--space-3); }
+    .player .position { grid-template-columns: auto 1fr auto; }
+    .player .position input { grid-column: 2; grid-row: 1; }
+  }
+
+  .transcript { display: grid; gap: var(--space-4); max-width: var(--measure); }
+  .transcript li { display: grid; grid-template-columns: 3.5rem 1fr; column-gap: var(--space-2); }
+  .transcript p { font: var(--type-reading); padding-block: 0.375rem; }
+  .transcript button { justify-self: start; align-self: start; min-width: var(--target); min-height: var(--target); padding: 0; border: 0; border-radius: var(--radius-control); background: none; font: var(--type-secondary); font-variant-numeric: tabular-nums; text-align: start; color: var(--color-accent); cursor: pointer; }
+  .transcript button:hover { text-decoration: underline; }
+  .word { border-radius: var(--radius-word); cursor: pointer; }
+  .word:hover { background: var(--color-fill); }
+  .row, .result, .word { transition: background-color var(--duration); }
+  /* The box-shadow widens the wash without moving the words around it. */
+  .spoken, .spoken:hover { border-radius: var(--radius-word); background: var(--color-spoken); box-shadow: 0 0 0 0.125rem var(--color-spoken); text-decoration: underline 0.125rem; text-underline-offset: 0.2em; }
+  mark { color: inherit; font-weight: 600; background: var(--color-match); border-radius: var(--radius-word); }
+  mark.spoken, mark.spoken:hover { background: var(--color-match); box-shadow: 0 0 0 0.125rem var(--color-match); }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font: var(--type-reading); }
+
+  .search { display: grid; gap: var(--space-2); max-width: var(--measure); }
+  .search label { font: var(--type-headline); }
+  .search .field { position: relative; }
+  .search .field .icon { position: absolute; inset-inline-start: var(--space-3); top: 50%; translate: 0 -50%; color: var(--color-text-secondary); pointer-events: none; }
+  .search input { width: 100%; min-height: var(--target); padding: var(--space-2) var(--space-3) var(--space-2) 2.75rem; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-bg); }
+  .result { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-3); padding: var(--space-3) var(--space-2); color: inherit; text-decoration: none; }
+  .result:hover { background: var(--color-surface); }
+  .result > span { display: grid; gap: var(--space-1); }
+  .result .when { font: var(--type-headline); }
+
+  .message { display: grid; gap: var(--space-2); justify-items: start; align-content: start; max-width: 26rem; }
+  .message .icon { width: 1.75rem; height: 1.75rem; color: var(--color-text-secondary); stroke-width: 1.75; }
+  .message h4 { font: var(--type-section); }
+  .message p { color: var(--color-text-secondary); }
+  .message .button { margin-top: var(--space-2); }
+
+  /* The specimen page itself */
+  .page { max-width: 72rem; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-7); }
+  h1 { font: var(--type-title); }
+  h2 { font: var(--type-title); }
+  h3 { font: var(--type-section); }
+  .intro { display: grid; gap: var(--space-4); }
+  .contents { margin-bottom: var(--space-6); }
+  .intro p, .note { max-width: var(--measure); }
+  .note { color: var(--color-text-secondary); }
+  .theme { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); }
+  .theme legend { font: var(--type-headline); padding: 0; }
+  .theme label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); }
+  .theme input { width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--color-accent); }
+  .contents ul { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+  .contents a { display: inline-flex; align-items: center; min-width: var(--target); min-height: var(--target); }
+  main > section { display: grid; gap: var(--space-5); padding-top: var(--space-7); }
+  main > section > div { display: grid; gap: var(--space-4); }
+  main > section, main > section > *, .pair-grid > * { min-width: 0; }
+  .pair-grid { gap: var(--space-5) var(--space-6); align-items: start; }
+  @media (min-width: 64rem) {
+    .page { display: grid; grid-template-columns: 11rem minmax(0, 1fr); column-gap: var(--space-7); padding-inline: var(--space-6); }
+    .contents { position: sticky; top: var(--space-6); align-self: start; }
+    .contents ul { flex-direction: column; }
+    main > section > div.pair-grid { grid-template-columns: 1fr 1fr; }
+  }
+
+  .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: var(--space-4) var(--space-5); }
+  .roles li { display: grid; gap: var(--space-1); align-content: start; }
+  .swatches { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--color-border); border-radius: var(--radius-control); overflow: hidden; }
+  .swatches span { padding: var(--space-5) var(--space-2) var(--space-1); font: var(--type-small); font-family: var(--font-mono); }
+  .on-light { color-scheme: light; }
+  .on-dark { color-scheme: dark; }
+  .pairs { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  .pairs th { text-align: start; font: var(--type-secondary); color: var(--color-text-secondary); padding: var(--space-2) var(--space-2) var(--space-2) 0; }
+  .pairs td { padding: var(--space-2) var(--space-2) var(--space-2) 0; border-top: 1px solid var(--color-line); vertical-align: middle; }
+  .pairs :is(th, td) + :is(th, td) { width: min(6rem, 25vw); padding-inline: var(--space-2) 0; }
+  .ratio { display: block; padding: var(--space-2); border-radius: var(--radius-control); border: 1px solid var(--color-line); font: var(--type-headline); font-variant-numeric: tabular-nums; text-align: center; }
+
+  /* Color samples have to show the token, so forced-colors mode leaves them alone. */
+  .swatches, .ratio, .probe { forced-color-adjust: none; }
+
+  .types li { display: grid; gap: var(--space-1); padding-block: var(--space-3); }
+  .types li + li { border-top: 1px solid var(--color-line); }
+  .spaces li { display: flex; flex-wrap: wrap; align-items: center; min-height: 2rem; }
+  .spaces code { flex: 0 0 8rem; }
+  .spaces span { flex: 0 0 4rem; }
+  .spaces i { display: block; height: 1rem; background: var(--color-text-secondary); }
+  .radii { display: flex; flex-wrap: wrap; gap: var(--space-5); }
+  .radii i { display: block; width: 7rem; height: 4.5rem; margin-bottom: var(--space-2); background: var(--color-surface); border: 1px solid var(--color-border); }
+  .rings { display: flex; flex-wrap: wrap; gap: var(--space-5); }
+  .ring { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+  .box { display: grid; place-items: center; width: var(--target); height: var(--target); border: 1px dashed var(--color-border); font: var(--type-small); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="connected" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+  <symbol id="looking" viewBox="0 0 24 24"><path d="M10.1 2.182a10 10 0 0 1 3.8 0M13.9 21.818a10 10 0 0 1-3.8 0M17.609 3.721a10 10 0 0 1 2.69 2.7M2.182 13.9a10 10 0 0 1 0-3.8M20.279 17.609a10 10 0 0 1-2.7 2.69M21.818 10.1a10 10 0 0 1 0 3.8M3.721 6.391a10 10 0 0 1 2.7-2.69M6.391 20.279a10 10 0 0 1-2.69-2.7"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/><text x="12" y="14.75" font-size="7.5" font-weight="600" text-anchor="middle" fill="currentColor" stroke="none">15</text></symbol>
+  <symbol id="forward" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5"/><text x="12" y="14.75" font-size="7.5" font-weight="600" text-anchor="middle" fill="currentColor" stroke="none">15</text></symbol>
+  <symbol id="audio" viewBox="0 0 24 24"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="battery" viewBox="0 0 24 24"><rect x="2" y="6" width="16" height="12" rx="2"/><path d="M10 14v-4M22 14v-4M6 14v-4"/></symbol>
+  <symbol id="battery-low" viewBox="0 0 24 24"><rect x="2" y="6" width="16" height="12" rx="2"/><path d="M22 14v-4M6 14v-4"/></symbol>
+</svg>
+
+<div class="page">
+  <nav class="contents" aria-label="Contents">
+    <ul>
+      <li><a href="#status">Status card</a></li>
+      <li><a href="#backup">Backup states</a></li>
+      <li><a href="#recordings">Recording rows</a></li>
+      <li><a href="#playback">Player and transcript</a></li>
+      <li><a href="#searching">Search</a></li>
+      <li><a href="#messages">Empty and error</a></li>
+      <li><a href="#color">Color</a></li>
+      <li><a href="#type">Type</a></li>
+      <li><a href="#space">Space and radii</a></li>
+      <li><a href="#focus">Focus and targets</a></li>
+    </ul>
+  </nav>
+
+  <main>
+    <header class="intro">
+      <h1>Design specimen</h1>
+      <p>Every token in <code>tokens.css</code> and every core component, drawn for the web. The rules and their reasons are in <code>DESIGN.md</code>. The controls take focus but don't play, sync or search.</p>
+      <fieldset class="theme">
+        <legend>Theme</legend>
+        <label><input type="radio" name="theme" value="" checked> System</label>
+        <label><input type="radio" name="theme" value="light"> Light</label>
+        <label><input type="radio" name="theme" value="dark"> Dark</label>
+      </fieldset>
+    </header>
+
+    <section id="status">
+      <h2>Status card</h2>
+      <p class="note">One card says how things are, what's happening and what you can do. Status is the only thing that gets a filled card. Green marks a live connection and nothing else. These are the iPhone app's pendant states in the web's style. The web app uses the same card for your server and your phones.</p>
+      <div class="pair-grid">
+        <article class="card">
+          <h3 class="card-head"><svg class="icon live" aria-hidden="true"><use href="#connected"/></svg>Connected <span class="end secondary"><svg class="icon" aria-hidden="true"><use href="#battery"/></svg><span class="visually-hidden">Battery </span>62%</span></h3>
+          <div style="width: 100%" class="secondary"><label for="copying">Copying recordings</label><progress id="copying" value="0.4" style="margin-top: var(--space-2)">40%</progress></div>
+          <p class="secondary">Pendant storage 34% full</p>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon live" aria-hidden="true"><use href="#connected"/></svg>Connected <span class="end secondary"><svg class="icon" aria-hidden="true"><use href="#battery"/></svg><span class="visually-hidden">Battery </span>62%</span></h3>
+          <p class="secondary">Pendant storage 86% full<br><span class="danger">It stops recording when it's full.</span></p>
+          <button class="button primary" type="button">Sync now</button>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon live" aria-hidden="true"><use href="#connected"/></svg>Connected <span class="end secondary danger"><svg class="icon" aria-hidden="true"><use href="#battery-low"/></svg><span class="visually-hidden">Battery </span>12%</span></h3>
+          <p class="state"><svg class="icon" aria-hidden="true"><use href="#alert"/></svg>Some audio didn't arrive. Sync again to retry.</p>
+          <button class="button" type="button">Sync now</button>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon muted" aria-hidden="true"><use href="#looking"/></svg>Looking for your pendant</h3>
+          <p class="secondary">Keep it nearby. Close the Limitless app if it's open.</p>
+          <button class="button" type="button">Stop looking</button>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon muted" aria-hidden="true"><use href="#alert"/></svg>Your pendant didn't pair</h3>
+          <p class="secondary">It may still be paired to another phone. It can only be paired to one at a time.</p>
+          <button class="button primary" type="button">Connect pendant</button>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon muted" aria-hidden="true"><use href="#looking"/></svg>Not connected</h3>
+          <p class="secondary">Connect to move recordings to this iPhone. Once saved here, they're cleared from the pendant.</p>
+          <button class="button primary" type="button">Connect pendant</button>
+        </article>
+      </div>
+    </section>
+
+    <section id="backup">
+      <h2>Backup states</h2>
+      <p class="note">The four labels are fixed. The line under each one carries the time, the count or the reason. None is green, because a backup isn't a live connection, and none is red, because the app keeps trying by itself.</p>
+      <div class="pair-grid">
+        <article class="card">
+          <h3 class="card-head"><svg class="icon muted" aria-hidden="true"><use href="#check"/></svg>Backed up</h3>
+          <p class="secondary">Today at 9:05 AM</p>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon muted" aria-hidden="true"><use href="#up"/></svg>Backing up</h3>
+          <div style="width: 100%" class="secondary"><label for="uploading">3 of 14 recordings</label><progress id="uploading" value="3" max="14" style="margin-top: var(--space-2)">3 of 14</progress></div>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon muted" aria-hidden="true"><use href="#clock"/></svg>Waiting to back up</h3>
+          <p class="secondary">11 recordings are only on your iPhone. They back up when it's online.</p>
+        </article>
+        <article class="card">
+          <h3 class="card-head"><svg class="icon muted" aria-hidden="true"><use href="#alert"/></svg>Server not reachable</h3>
+          <p class="secondary">11 recordings are only on your iPhone. Check that your server is on. The app keeps trying.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="recordings">
+      <h2>Recording rows</h2>
+      <p class="note">Start time and length. A recording that is backed up gets a check. Any other state is spelled out under the time, because it means the only copy is still on your iPhone.</p>
+      <div>
+        <h3 class="day">Today</h3>
+        <ul class="rows">
+          <li><a class="row" href="#recordings"><span class="body"><span class="when">9:05 AM<span class="mark secondary"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>Waiting to back up</span></span><span class="length time">2 min, 56 sec</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a></li>
+          <li><a class="row" href="#recordings"><span class="body"><span class="when">8:12 AM<span class="mark secondary"><svg class="icon" aria-hidden="true"><use href="#up"/></svg>Backing up</span></span><span class="length time">1 hr, 4 min</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a></li>
+        </ul>
+        <h3 class="day">Yesterday</h3>
+        <ul class="rows">
+          <li><a class="row" href="#recordings"><span class="body"><span class="when">6:40 PM</span><span class="length time">12 min, 3 sec</span><svg class="icon muted" aria-hidden="true"><use href="#check"/></svg><span class="visually-hidden">Backed up</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a></li>
+          <li><a class="row" href="#recordings"><span class="body"><span class="when">2:18 PM</span><span class="length"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg>Encrypted</span><svg class="icon muted" aria-hidden="true"><use href="#check"/></svg><span class="visually-hidden">Backed up</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="playback">
+      <h2>Player and transcript</h2>
+      <p class="note">The word being spoken gets a pale blue background and an underline, so it doesn't depend on color. A search match gets a yellow background and heavier type. A word that is both keeps the match and gains the underline. Pressing a word plays from it. With a keyboard, each time on the left plays from its line.</p>
+      <div class="player" role="group" aria-label="Player">
+        <div class="buttons">
+          <button type="button" aria-label="Back 15 seconds"><svg class="icon" aria-hidden="true"><use href="#back"/></svg></button>
+          <button type="button" class="play" aria-label="Pause"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg></button>
+          <button type="button" aria-label="Forward 15 seconds"><svg class="icon" aria-hidden="true"><use href="#forward"/></svg></button>
+        </div>
+        <div class="position">
+          <input type="range" min="0" max="176" value="48" aria-label="Position" aria-valuetext="0:48">
+          <span class="time">0:48</span><span class="time">2:56</span>
+        </div>
+      </div>
+      <ol class="transcript">
+        <li><button type="button" aria-label="Play from 0:31">0:31</button><p>I moved the <mark>dentist</mark> to Thursday, so I can pick you up after school instead.</p></li>
+        <li><button type="button" aria-label="Play from 0:44">0:44</button><p><span class="word">Thursday</span> <span class="word">works.</span> <span class="word">Can</span> <span class="word">we</span> <span class="word">stop</span> <span class="word">at</span> <span class="word">the</span> <span class="word spoken">library</span> <span class="word">on</span> <span class="word">the</span> <span class="word">way</span> <span class="word">home?</span> <span class="word">My</span> <span class="word">books</span> <span class="word">are</span> <span class="word">due.</span></p></li>
+        <li><button type="button" aria-label="Play from 0:53">0:53</button><p>Sure. Put them by the door tonight and we won't forget them.</p></li>
+      </ol>
+      <ul class="legend">
+        <li><span class="spoken">Being spoken</span></li>
+        <li><mark>Search match</mark></li>
+        <li><mark class="spoken">Both at once</mark></li>
+      </ul>
+    </section>
+
+    <section id="searching">
+      <h2>Search</h2>
+      <p class="note">A result is the recording's day and time, then the words around the match. Pressing it opens the recording at that moment.</p>
+      <div>
+        <div class="search" role="search">
+          <label for="q">Search recordings</label>
+          <div class="field"><svg class="icon" aria-hidden="true"><use href="#search"/></svg><input id="q" type="search" value="dentist" autocomplete="off"></div>
+          <p class="secondary" role="status">2 recordings</p>
+        </div>
+        <ul class="rows">
+          <li><a class="result" href="#searching"><span><span class="when">Today, 9:05 AM</span><span>I moved the <mark>dentist</mark> to Thursday, so I can pick you up after school instead.</span><span class="secondary time">At 0:31</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a></li>
+          <li><a class="result" href="#searching"><span><span class="when">Monday, December 21, 2026, 4:27 PM</span><span>The <mark>dentist</mark> said six months, but they can see you sooner if it still hurts.</span><span class="secondary time">At 18:02</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="messages">
+      <h2>Empty and error states</h2>
+      <p class="note">Each says what happened, then what still works or what to do. A button appears only when pressing it can help.</p>
+      <div class="pair-grid">
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#audio"/></svg><h4>No recordings yet</h4><p>Wear your pendant and talk. Recordings appear here after they sync.</p></div>
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#search"/></svg><h4>No results for "dentist"</h4><p>2 recordings don't have a transcript yet, so search can't find words in them.</p></div>
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg><h4>Transcript not ready</h4><p>It appears here when your server finishes it. You can play the recording now.</p></div>
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#alert"/></svg><h4>Could not transcribe</h4><p>Your server couldn't turn this recording into text. You can still play it.</p></div>
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#alert"/></svg><h4>Server not reachable</h4><p>Check that your server is on and that you're on the same private network.</p><button class="button" type="button">Try again</button></div>
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg><h4>Can't play this recording</h4><p>It was encrypted for the Limitless app, and only Limitless had the key.</p></div>
+      </div>
+      <div>
+        <h3>Something you could lose</h3>
+        <p class="state danger" style="font: var(--type-body)"><svg class="icon" aria-hidden="true" style="margin-top: 0.125rem"><use href="#alert"/></svg>Could not save recordings. Free up space on your iPhone, then sync again.</p>
+      </div>
+    </section>
+
+    <section id="color">
+      <h2>Color</h2>
+      <p class="note">Each swatch shows light on the left and dark on the right. Values and ratios are read from <code>tokens.css</code> when the page loads.</p>
+      <ul class="roles" id="roles"></ul>
+      <div>
+        <h3>Contrast</h3>
+        <p class="note">Text needs 4.5:1. Icons, control edges and the focus ring need 3:1.</p>
+        <noscript><p>Turn on JavaScript to compute the ratios, or read them in DESIGN.md.</p></noscript>
+        <table class="pairs"><thead><tr><th scope="col">Color on background</th><th scope="col">Light</th><th scope="col">Dark</th></tr></thead><tbody id="pairs"></tbody></table>
+      </div>
+    </section>
+
+    <section id="type">
+      <h2>Type</h2>
+      <p class="note">The reader's own system font, from <code>--font-sans</code>, with no added letter spacing. Sizes grow with the browser's text size setting.</p>
+      <ul class="types">
+        <li><span style="font: var(--type-title)">Recordings</span><span class="secondary"><code>--type-title</code> 28px, semibold. The page and its main parts.</span></li>
+        <li><span style="font: var(--type-section)">Yesterday</span><span class="secondary"><code>--type-section</code> 20px, semibold. Day headings and messages.</span></li>
+        <li><span style="font: var(--type-headline)">Looking for your pendant</span><span class="secondary"><code>--type-headline</code> 16px, semibold. Card titles, row times and buttons.</span></li>
+        <li><span style="font: var(--type-body)">Keep it nearby. Close the Limitless app if it's open.</span><span class="secondary"><code>--type-body</code> 16px. Everything not listed here.</span></li>
+        <li><span style="font: var(--type-reading); max-width: var(--measure)">Thursday works. Can we stop at the library on the way home? My books are due.</span><span class="secondary"><code>--type-reading</code> 18px with open lines, up to <code>--measure</code> wide. Transcripts only.</span></li>
+        <li><span style="font: var(--type-secondary)">11 recordings are only on your iPhone.</span><span class="secondary"><code>--type-secondary</code> 14px. Details and times.</span></li>
+        <li><span style="font: var(--type-small)">Ends in 4 minutes</span><span class="secondary"><code>--type-small</code> 13px, the smallest size. Notes beside a control.</span></li>
+        <li><span style="font: var(--type-code)">0O 1lI 5S 8B</span><span class="secondary"><code>--type-code</code> 16px, monospaced, from <code>--font-mono</code>. Pairing codes and server addresses, which people compare or type.</span></li>
+      </ul>
+    </section>
+
+    <section id="space">
+      <h2>Space and radii</h2>
+      <ul class="spaces" id="spaces"></ul>
+      <ul class="radii">
+        <li><i style="border-radius: var(--radius-word)"></i><code>--radius-word</code><br><span class="secondary">3px, highlights</span></li>
+        <li><i style="border-radius: var(--radius-control)"></i><code>--radius-control</code><br><span class="secondary">8px, buttons and fields</span></li>
+        <li><i style="border-radius: var(--radius-card)"></i><code>--radius-card</code><br><span class="secondary">12px, the status card</span></li>
+        <li><i style="border-radius: var(--radius-round)"></i><code>--radius-round</code><br><span class="secondary">Player buttons, progress</span></li>
+      </ul>
+    </section>
+
+    <section id="focus">
+      <h2>Focus and targets</h2>
+      <p class="note">The ring is <code>--focus-ring</code>, 3px, with a 2px gap from <code>--focus-offset</code>, so it shows around a filled button too. These are drawn as focused. Press Tab to see the real one.</p>
+      <div class="rings">
+        <button class="button primary ring" type="button">Connect pendant</button>
+        <button class="button ring" type="button">Sync now</button>
+        <a class="ring" href="#focus" style="display: inline-flex; align-items: center; min-height: var(--target); padding-inline: var(--space-2); border-radius: var(--radius-control)">Open the recording</a>
+        <span class="box">44px</span>
+      </div>
+      <p class="note">The dashed box is <code>--target</code>, the smallest a control may be. Words in a transcript are the exception: the time beside each line does the same job at full size.</p>
+      <p class="note">The only motion is the background change under a pointer, which takes <code>--duration</code>, 150ms. It's instant when the system asks for reduced motion.</p>
+    </section>
+  </main>
+</div>
+
+<script>
+  const roles = [
+    ["bg", "The page"], ["surface", "The status card, and a row under the pointer"], ["fill", "Quiet buttons and progress tracks"],
+    ["line", "Between rows"], ["border", "Edges of fields"],
+    ["text", "Words"], ["text-secondary", "Details, and icons that only support words"],
+    ["accent", "Anything you can press, focus and progress"], ["on-accent", "Words on a filled button"],
+    ["spoken", "Behind the word being spoken"], ["match", "Behind a search match"],
+    ["live", "A live connection"], ["danger", "Act now or lose something"],
+  ];
+  const pairs = [
+    ["text", "bg"], ["text", "surface"], ["text", "spoken"], ["text", "match"],
+    ["text-secondary", "bg"], ["text-secondary", "surface"],
+    ["accent", "bg"], ["accent", "surface"], ["accent", "fill"], ["on-accent", "accent"],
+    ["live", "surface"], ["danger", "bg"], ["danger", "surface"], ["border", "bg", "edge"],
+  ];
+
+  // Resolved through a probe element, because a custom property reads back as the text "light-dark(...)".
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.className = "probe";
+  function resolve(role, scheme) {
+    probe.style.colorScheme = scheme;
+    probe.style.color = `var(--color-${role})`;
+    return getComputedStyle(probe).color.match(/\d+/g).slice(0, 3).map(Number);
+  }
+  const hex = (rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
+  function luminance(rgb) {
+    const [r, g, b] = rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrast(a, b) {
+    const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (high + 0.05) / (low + 0.05);
+  }
+  // Rounded down, so a ratio just under a limit never reads as meeting it.
+  const shown = (ratio) => (Math.floor(ratio * 100) / 100).toFixed(2);
+
+  document.getElementById("roles").innerHTML = roles.map(([role, use]) => {
+    const swatch = (scheme) => {
+      const rgb = resolve(role, scheme);
+      const ink = contrast(rgb, [0, 0, 0]) > contrast(rgb, [255, 255, 255]) ? "#000" : "#fff";
+      return `<span style="background: ${hex(rgb)}; color: ${ink}">${hex(rgb)}</span>`;
+    };
+    return `<li><div class="swatches">${swatch("light")}${swatch("dark")}</div><code>--color-${role}</code><span class="secondary">${use}</span></li>`;
+  }).join("");
+
+  document.getElementById("pairs").innerHTML = pairs.map(([front, back, edge]) => {
+    // An edge only has to reach 3:1, too faint for the number itself, so it is drawn as the cell's edge.
+    const ink = edge ? `color: var(--color-text); border-color: var(--color-${front})` : `color: var(--color-${front})`;
+    const cell = (scheme) => `<td><span class="ratio on-${scheme}" style="${ink}; background: var(--color-${back})">${shown(contrast(resolve(front, scheme), resolve(back, scheme)))}</span></td>`;
+    return `<tr><td><code>${front}</code> on <code>${back}</code></td>${cell("light")}${cell("dark")}</tr>`;
+  }).join("");
+
+  const root = getComputedStyle(document.documentElement);
+  document.getElementById("spaces").innerHTML = [1, 2, 3, 4, 5, 6, 7].map((n) =>
+    `<li><code>--space-${n}</code><span class="secondary time">${parseFloat(root.getPropertyValue(`--space-${n}`)) * parseFloat(root.fontSize)}px</span><i style="width: var(--space-${n})"></i></li>`).join("");
+  probe.remove();
+
+  for (const input of document.querySelectorAll("input[name=theme]")) {
+    input.addEventListener("change", () => {
+      if (input.value) document.documentElement.dataset.theme = input.value;
+      else delete document.documentElement.dataset.theme;
+    });
+  }
+</script>
+</body>
+</html>

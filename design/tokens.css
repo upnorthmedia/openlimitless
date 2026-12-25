@@ -1,0 +1,89 @@
+/*
+ * Design tokens for the web. DESIGN.md gives the reason for each one and the
+ * contrast of each color pair; specimen.html draws them all.
+ *
+ * The iPhone app does not read this file. It uses the system's own colors and
+ * text styles, which DESIGN.md maps to these roles.
+ */
+
+:root {
+  /* light-dark() follows color-scheme, so one element can be drawn in the other scheme by setting that alone. */
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --color-bg: light-dark(#ffffff, #121214);
+  --color-surface: light-dark(#f3f3f5, #1d1d20);
+  --color-fill: light-dark(#e6e6ea, #2e2e33);
+
+  /* Lines. --color-line is too faint to be the only edge of a control: use --color-border there. */
+  --color-line: light-dark(#d9d9de, #36363b);
+  --color-border: light-dark(#85858c, #7c7c85);
+
+  /* Text */
+  --color-text: light-dark(#1b1b1e, #f2f2f5);
+  --color-text-secondary: light-dark(#5a5a61, #a9a9b2);
+
+  /* Anything you can press, and the focus ring */
+  --color-accent: light-dark(#0062cc, #6cb2ff);
+  --color-on-accent: light-dark(#ffffff, #0b1b2e);
+
+  /* Text backgrounds: the word being spoken, and a word that matches a search */
+  --color-spoken: light-dark(#d6e8ff, #1d3a5c);
+  --color-match: light-dark(#ffe58a, #5c4a00);
+
+  /* Live connection only, and act-now only */
+  --color-live: light-dark(#1b7a34, #4ccb6c);
+  --color-danger: light-dark(#c2201c, #ff7f76);
+
+  /* Type. Use as `font: var(--type-body)`. Sizes are rem, so the browser's text size setting works. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans",
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "Roboto Mono", "Noto Sans Mono", monospace;
+  --type-title: 600 1.75rem/1.2 var(--font-sans);
+  --type-section: 600 1.25rem/1.3 var(--font-sans);
+  --type-headline: 600 1rem/1.4 var(--font-sans);
+  --type-body: 400 1rem/1.5 var(--font-sans);
+  --type-reading: 400 1.125rem/1.65 var(--font-sans);
+  --type-secondary: 400 0.875rem/1.45 var(--font-sans);
+  --type-small: 400 0.8125rem/1.4 var(--font-sans);
+  --type-code: 400 1rem/1.5 var(--font-mono);
+  --measure: 65ch;
+
+  /* Spacing */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.5rem;
+  --space-7: 4rem;
+
+  /* Radii */
+  --radius-word: 0.1875rem;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-round: 999px;
+
+  /* Focus and touch */
+  --focus-ring: 3px solid var(--color-accent);
+  --focus-offset: 2px;
+  --target: 2.75rem;
+
+  /* Motion */
+  --duration: 150ms;
+}
+
+/* Set data-theme on <html> only when someone picks a theme. Leave it off to follow the system. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration: 0s;
+  }
+}

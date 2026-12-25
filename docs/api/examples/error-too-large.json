@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "too_large",
+    "message": "Send at most 256 pages and 4 MiB at a time."
+  }
+}

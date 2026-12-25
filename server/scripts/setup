@@ -1,0 +1,28 @@
+#!/bin/sh
+# Writes .env beside compose.yaml with generated secrets. Safe to run again: a setting that
+# is already there is left alone, and only missing ones are added.
+#
+# `docker compose up` works without this. Run it first to choose settings.
+set -eu
+cd "$(dirname "$0")/../.."
+umask 077
+
+random() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+
+# add NAME VALUE COMMENT
+add() {
+    if grep -q "^$1=" .env; then return; fi
+    printf '# %s\n%s=%s\n\n' "$3" "$1" "$2" >> .env
+    echo "Added $1"
+}
+
+touch .env
+# An .env made by hand may be readable by others on this computer.
+chmod 600 .env
+if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
+
+add POSTGRES_PASSWORD "$(random)" "Read once, when the database is first made. Changing it later does nothing."
+add OPENLIMITLESS_PORT 8080 "The port on this computer. It is never opened to other computers."
+add OPENLIMITLESS_SERVER_NAME OpenLimitless "What phones call this server."
+
+echo "Settings are in .env. Start the server with: docker compose up --detach --wait"

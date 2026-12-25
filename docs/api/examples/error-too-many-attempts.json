@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "too_many_attempts",
+    "message": "Too many wrong codes. Wait a few minutes and try again."
+  }
+}

@@ -1,0 +1,33 @@
+"""Settings the whole server shares, from its environment. A part keeps its own in its own module."""
+
+import os
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_password: str | None
+    server_name: str
+    data_dir: Path
+    """Where files made from pages are kept. Deleting them loses nothing: pages are in Postgres."""
+    worker_lock_seconds: float
+    """How long a job stays with a worker that has gone silent."""
+    worker_poll_seconds: float
+    worker_alive_file: Path
+    """Touched whenever the worker reaches the queue. compose.yaml reads its age."""
+
+
+@cache
+def settings() -> Settings:
+    env = os.environ
+    password_file = env.get("OPENLIMITLESS_DATABASE_PASSWORD_FILE")
+    return Settings(
+        database_password=Path(password_file).read_text().strip() if password_file else None,
+        server_name=env.get("OPENLIMITLESS_SERVER_NAME") or "OpenLimitless",
+        data_dir=Path(env.get("OPENLIMITLESS_DATA_DIR", "/data")),
+        worker_lock_seconds=float(env.get("OPENLIMITLESS_WORKER_LOCK_SECONDS", "60")),
+        worker_poll_seconds=float(env.get("OPENLIMITLESS_WORKER_POLL_SECONDS", "1")),
+        worker_alive_file=Path(env.get("OPENLIMITLESS_WORKER_ALIVE_FILE", "/tmp/worker-alive")),
+    )

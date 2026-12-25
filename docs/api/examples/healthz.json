@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "server_id": "c2a8f6f0-9d1e-4f3c-b0a7-5be1f8f7d3e2",
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "database": "ok",
+  "last_backup_at": "2026-12-24T09:00:12Z",
+  "last_restore_check_at": "2026-12-24T09:01:40Z"
+}

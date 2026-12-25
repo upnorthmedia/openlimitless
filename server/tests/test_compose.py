@@ -103,6 +103,42 @@ def test_health_follows_the_database_and_recovers(compose: Compose) -> None:
     assert health(compose)[1]["server_id"] == before["server_id"]
 
 
+def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
+    """The commands and the pairing page as README.md gives them, in the image that ships."""
+    server = f"http://{compose('port', 'api', '8080').strip()}"
+
+    def ask(path: str, sent: dict | None = None, token: str = "") -> tuple[int, bytes]:
+        request = urllib.request.Request(
+            server + path,
+            data=json.dumps(sent).encode() if sent else None,
+            headers={"Authorization": f"Bearer {token}"} if token else {},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                return answer.status, answer.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+    printed = compose("exec", "-T", "api", "openlimitless", "pair", "--address", server)
+    link = next(line for line in printed.splitlines() if line.startswith(server))
+    status, page = ask(link.removeprefix(server))
+    assert (status, b"openlimitless://pair?" in page) == (200, True)
+
+    code = link.partition("?code=")[2]
+    asked = {"code": code, "device_name": "iPhone", "platform": "ios", "app_version": "1.0"}
+    status, answer = ask("/v1/pair", asked)
+    assert status == 201
+    paired = json.loads(answer)
+
+    sent = json.loads((ROOT / "docs/api/examples/pages-request.json").read_text())
+    status, answer = ask("/v1/pages", sent, paired["token"])
+    assert (status, json.loads(answer)["results"]) == (200, [{"status": "stored"}] * 2)
+
+    assert paired["device"]["id"] in compose("exec", "-T", "api", "openlimitless", "devices", "list")
+    compose("exec", "-T", "api", "openlimitless", "devices", "revoke", paired["device"]["id"])
+    assert ask("/v1/me", token=paired["token"])[0] == 401
+
+
 def test_setup_writes_private_settings_and_keeps_them(tmp_path: Path) -> None:
     script = tmp_path / "server/scripts/setup"
     script.parent.mkdir(parents=True)

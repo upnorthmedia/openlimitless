@@ -56,7 +56,7 @@ paths:
         The QR code holds `https://<public address>/pair?code=<code>`. The iPhone app's own
         scanner reads the address and code from it. Any other camera opens this page, whose
         button opens the app at
-        `openlimitless://pair?server=<https origin, percent-encoded>&code=<code>`.
+        `openlimitless://pair?server=<https address, percent-encoded>&code=<code>`.
         Opening the page never uses up the code.
       security: []
       parameters:
@@ -67,12 +67,15 @@ paths:
           content:
             text/html:
               schema: { type: string }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
 
   /v1/pair:
     post:
       operationId: pairDevice
       summary: Trade a pairing code for a device token
-      description: The code works once. The token is shown only in this answer.
+      description: |
+        The code works once, within 10 minutes of being made. The token is shown only in this
+        answer.
       security: []
       requestBody:
         required: true
@@ -83,8 +86,18 @@ paths:
               required: [code, device_name, platform, app_version]
               properties:
                 code: { type: string }
-                device_name: { type: string, minLength: 1, maxLength: 200 }
-                platform: { type: string, minLength: 1, maxLength: 50, description: "Such as `ios`." }
+                device_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: &printable "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                  description: Without control characters.
+                platform:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  pattern: *printable
+                  description: "Such as `ios`."
                 app_version: { type: string, maxLength: 50 }
             examples:
               iphone: { externalValue: examples/pair-request.json }
@@ -110,9 +123,16 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
               examples:
                 code_invalid: { externalValue: examples/error-code-invalid.json }
+        "413":
+          description: "`too_large`. A pairing request is at most 16 KiB."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "429":
-          description: "`too_many_attempts`. Wait before trying another code."
+          description: |
+            `too_many_attempts`. After 10 wrong tries the code on the server stops working, even
+            for whoever has it. Make a new one there.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -145,6 +165,7 @@ paths:
     post:
       operationId: checkPages
       summary: Ask which pages the server does not hold
+      description: At most 5,000 pages, in a request of at most 4 MiB.
       requestBody:
         required: true
         content:
@@ -209,6 +230,9 @@ paths:
             - `hash_mismatch`: the bytes do not match `sha256`. Nothing was kept.
             - `invalid`: the page cannot be read, for instance because `body` is not base64.
               Nothing was kept.
+
+            One refused page does not hold back the others. What is inside a page is not judged:
+            one that cannot be decoded is stored like any other.
           content:
             application/json:
               schema:
@@ -489,7 +513,7 @@ components:
         pendant_id: { $ref: "#/components/schemas/UInt64" }
         storage_instance:
           $ref: "#/components/schemas/UInt64"
-        page_index: { type: integer, minimum: 0 }
+        page_index: { type: integer, format: int64, minimum: 0 }
         sha256: { $ref: "#/components/schemas/Sha256" }
     PageUpload:
       allOf:
@@ -501,8 +525,8 @@ components:
               type: string
               contentEncoding: base64
               description: The page exactly as the pendant sent it, in padded base64. It may be empty.
-            session: { type: integer }
-            run: { type: integer }
+            session: { type: integer, format: int64 }
+            run: { type: integer, format: int64 }
 
     Recording:
       type: object

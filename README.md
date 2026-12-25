@@ -47,6 +47,23 @@ To use an NVIDIA GPU, start it with `docker compose --file compose.yaml --file c
 
 A recording that could not be transcribed after 5 tries says why. `docker compose exec worker openlimitless retry-transcripts` tries those again.
 
+### Connect a phone
+
+A phone reaches the server over https, through Tailscale or your own proxy. Put that address in `.env`, such as `OPENLIMITLESS_PUBLIC_URL=https://recorder.example.com`, and run `docker compose up --detach --wait` again. Then make a code:
+
+```sh
+docker compose exec api openlimitless pair
+```
+
+Scan the QR code it prints in the app, under Server, or with the iPhone's camera. The same link, address and code are there as text. A code works once, within 10 minutes. Making another one ends it, and so do 10 wrong tries.
+
+```sh
+docker compose exec api openlimitless devices list
+docker compose exec api openlimitless devices revoke <id>
+```
+
+A revoked phone is refused from its next request on. What it backed up stays on the server.
+
 ## Layout
 
 - `App/Pendant`: the SwiftUI app.

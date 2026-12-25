@@ -1,6 +1,6 @@
 {
   "error": {
     "code": "too_many_attempts",
-    "message": "Too many wrong codes. Wait a few minutes and try again."
+    "message": "Too many wrong codes. Make a new one on the server."
   }
 }

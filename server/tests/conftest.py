@@ -1,3 +1,4 @@
+import os
 import secrets
 import subprocess
 import time
@@ -19,14 +20,22 @@ from openlimitless.worker import Worker, load_handlers
 ROOT = Path(__file__).parents[2]
 
 
+POSTGRES_IMAGE = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["db"]["image"]
+
+
 @pytest.fixture(scope="session")
-def postgres() -> Iterator[dict[str, str]]:
+def postgres_name() -> str:
+    """What the Postgres container is called."""
+    return f"openlimitless-test-{secrets.token_hex(6)}"
+
+
+@pytest.fixture(scope="session")
+def postgres(postgres_name: str) -> Iterator[dict[str, str]]:
     """An empty Postgres of the version compose.yaml runs, on a port Docker picks."""
-    image = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["db"]["image"]
-    name = f"openlimitless-test-{secrets.token_hex(6)}"
+    name = postgres_name
     password = secrets.token_hex(16)
-    docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::5432",
-           "--env", f"POSTGRES_PASSWORD={password}", "--tmpfs", "/var/lib/postgresql", image)  # fmt: skip
+    docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::5432", "--env",
+           f"POSTGRES_PASSWORD={password}", "--tmpfs", "/var/lib/postgresql", POSTGRES_IMAGE)  # fmt: skip
     try:
         port = docker("port", name, "5432/tcp").strip().rpartition(":")[2]
         address = {"PGHOST": "127.0.0.1", "PGPORT": port, "PGUSER": "postgres", "PGPASSWORD": password}
@@ -98,6 +107,32 @@ def until_stopped(conn: Connection, requests: int) -> None:
     while others(conn, "wait_event_type = 'Lock'") < requests:
         assert time.monotonic() < deadline, "the requests never got there"
         time.sleep(0.02)
+
+
+@pytest.fixture
+def backups(empty_database: str, postgres_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty backups folder, with the pg_dump and pg_restore of the Postgres container on PATH.
+
+    They run in that container, because only Docker and uv are needed to test. The file, which is the
+    last argument, goes through a pipe: Docker Desktop loses parts of files written to a shared folder
+    while other containers start and stop. In a trial that was 68 dumps of 900.
+    """
+    folder, programs = tmp_path.resolve() / "backups", tmp_path / "bin"
+    folder.mkdir()
+    programs.mkdir()
+    for name, pipe in (("pg_dump", '> "${file#--file=}"'), ("pg_restore", '< "$file"')):
+        program = programs / name
+        program.write_text(
+            f"""#!/bin/sh
+left=$#
+for file; do shift; [ $((left -= 1)) -eq 0 ] || set -- "$@" "$file"; done
+exec docker exec --interactive --env PGHOST --env PGPORT=5432 --env PGUSER --env PGPASSWORD \\
+    --env PGDATABASE {postgres_name} {name} "$@" {pipe}
+"""
+        )
+        program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(programs), prepend=os.pathsep)
+    return folder
 
 
 def docker(*args: str) -> str:

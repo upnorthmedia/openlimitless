@@ -53,6 +53,23 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  backup:
+    <<: *server
+    command: openlimitless backup
+    # A folder on another disk belongs to someone there, and a backup is readable only by its
+    # owner. server/scripts/setup writes the folder and its owner together.
+    user: ${OPENLIMITLESS_BACKUP_USER:-10001}
+    volumes:
+      - secrets:/secrets:ro
+      - ${OPENLIMITLESS_BACKUP_FOLDER:-backups}:/backups
+    healthcheck:
+      # Whether backups succeed is in /healthz. This says at once that they cannot.
+      test: ["CMD", "test", "-w", "/backups"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
   db:
     image: pgvector/pgvector:pg18
     restart: unless-stopped
@@ -91,3 +108,4 @@ volumes:
   database:
   data:
   models:
+  backups:

@@ -4,6 +4,7 @@
   "server_id": null,
   "restore_id": null,
   "database": "unreachable",
+  "backups": null,
   "last_backup_at": null,
   "last_restore_check_at": null
 }

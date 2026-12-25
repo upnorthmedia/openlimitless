@@ -36,7 +36,11 @@ docker compose up --detach --wait
 curl http://127.0.0.1:8080/healthz
 ```
 
-It listens only on the computer it runs on. `docker compose down` stops it and keeps its data.
+It listens only on the computer it runs on. `docs/private-access.md` says how your iPhone reaches it, over Tailscale or your own HTTPS proxy.
+
+It backs itself up every day and checks that each backup restores. `docs/backups.md` says how to put backups on another disk and how to put one back.
+
+`docker compose down` stops it and keeps its data.
 
 Speech is turned into text on this computer too, with [Whisper](https://github.com/SYSTRAN/faster-whisper). The first recording downloads the model from Hugging Face, about 500 MB. After that nothing leaves the computer. These lines in `.env` change what it uses, after another `docker compose up --detach --wait`:
 
@@ -49,7 +53,7 @@ A recording that could not be transcribed after 5 tries says why. `docker compos
 
 ### Connect a phone
 
-A phone reaches the server over https, through Tailscale or your own proxy. Put that address in `.env`, such as `OPENLIMITLESS_PUBLIC_URL=https://recorder.example.com`, and run `docker compose up --detach --wait` again. Then make a code:
+A phone reaches the server over https, through Tailscale or your own proxy. `docs/private-access.md` says how to set up either one and put its address in `.env`. Then make a code:
 
 ```sh
 docker compose exec api openlimitless pair
@@ -71,7 +75,7 @@ A revoked phone is refused from its next request on. What it backed up stays on 
 - `PendantKit/Sources/ServerKit`: the app's only client for the server. Also builds for macOS.
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
 - `server`: the server, in Python. `compose.yaml` runs it.
-- `docs/api`: the server's API, with examples.
+- `docs`: how to reach the server and back it up. `docs/api` is its API, with examples.
 
 Pages are stored exactly as the pendant sent them, in SQLite. Recordings are worked out from the pages each time.
 

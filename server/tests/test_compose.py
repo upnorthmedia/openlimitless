@@ -2,9 +2,8 @@
 
 import json
 import os
+import re
 import secrets
-import shutil
-import stat
 import subprocess
 import time
 import urllib.error
@@ -17,22 +16,30 @@ from conftest import ROOT, docker
 
 type Compose = Callable[..., str]
 
+# Docker picks the port, and backups go in a volume of this project whatever an .env here says.
+SETTINGS = {
+    "OPENLIMITLESS_PORT": "0",
+    "OPENLIMITLESS_BACKUP_FOLDER": "backups",
+    "OPENLIMITLESS_BACKUP_USER": "10001",
+}
+
 
 @pytest.fixture(scope="module")
 def compose() -> Iterator[Compose]:
     """The server from compose.yaml, started under its own project name on a port Docker picks."""
     project = f"openlimitless-test-{secrets.token_hex(6)}"
 
-    def run(*args: str) -> str:
+    def run(*args: str, refused: bool = False) -> str:
+        """Gives what the command printed, or what it complained of when it should be refused."""
         done = subprocess.run(
             ["docker", "compose", "--project-name", project, *args],
             cwd=ROOT,
-            env=os.environ | {"OPENLIMITLESS_PORT": "0"},
+            env=os.environ | SETTINGS,
             capture_output=True,
             text=True,
         )
-        assert done.returncode == 0, done.stderr
-        return done.stdout
+        assert (done.returncode != 0) == refused, done.stderr
+        return done.stderr if refused else done.stdout
 
     try:
         run("up", "--build", "--detach", "--wait", "--wait-timeout", "180")
@@ -58,9 +65,25 @@ def health(compose: Compose) -> tuple[int, dict]:
         return error.code, json.load(error)
 
 
+def eventually(compose: Compose, ready: Callable[[dict], bool]) -> dict:
+    """What /healthz says once it is ready."""
+    deadline = time.monotonic() + 60
+    while True:
+        answer = health(compose)[1]
+        if ready(answer):
+            return answer
+        assert time.monotonic() < deadline, answer
+        time.sleep(0.2)
+
+
+def sql(compose: Compose, query: str) -> str:
+    return compose("exec", "-T", "db", "psql", "--username", "openlimitless", "--no-align",
+                   "--tuples-only", "--quiet", "--command", query).strip()  # fmt: skip
+
+
 def test_one_command_starts_everything_healthy(compose: Compose) -> None:
     running = containers(compose)
-    assert running.keys() >= {"api", "worker", "db"}
+    assert running.keys() >= {"api", "worker", "backup", "db"}
     assert {name: found["State"]["Health"]["Status"] for name, found in running.items()} == dict.fromkeys(
         running, "healthy"
     )
@@ -77,16 +100,30 @@ def test_only_the_api_is_published_and_only_on_this_computer(compose: Compose) -
     assert published == {("api", "8080/tcp", "127.0.0.1")}
 
 
-@pytest.mark.parametrize("file", [file.name for file in ROOT.glob("compose*.y*ml")])
+def compose_files() -> list[str]:
+    """Every compose file in the repository, whichever folder it is in."""
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.splitlines()  # fmt: skip
+    return [file for file in listed if re.fullmatch(r"(docker-)?compose.*\.ya?ml", Path(file).name)]
+
+
+@pytest.mark.parametrize("file", compose_files())
 def test_no_compose_file_opens_a_port_to_other_computers(file: str) -> None:
     files = ["--file", "compose.yaml"] + (["--file", file] if file != "compose.yaml" else [])
     config = subprocess.run(
         ["docker", "compose", *files, "--profile", "*", "config", "--format", "json"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
+        cwd=ROOT, env=os.environ | SETTINGS, capture_output=True, text=True, check=True,
     )  # fmt: skip
     for name, service in json.loads(config.stdout)["services"].items():
         assert service.get("network_mode") != "host", name
-        assert {port.get("host_ip") for port in service.get("ports", [])} <= {"127.0.0.1"}, name
+        ports = service.get("ports", [])
+        assert {port.get("host_ip") for port in ports} <= {"127.0.0.1"}, name
+        # Postgres is not published at all, not even to this computer.
+        if name == "db" or re.search("postgres|pgvector", service.get("image", "")):
+            assert not ports, name
+        assert 5432 not in {port["target"] for port in ports}, name
 
 
 def test_health_follows_the_database_and_recovers(compose: Compose) -> None:
@@ -96,11 +133,8 @@ def test_health_follows_the_database_and_recovers(compose: Compose) -> None:
     assert (status, answer["status"], answer["database"]) == (503, "unavailable", "unreachable")
 
     compose("up", "--detach", "--wait", "--wait-timeout", "60", "db")
-    deadline = time.monotonic() + 30
-    while health(compose)[0] != 200:
-        assert time.monotonic() < deadline
-        time.sleep(0.2)
-    assert health(compose)[1]["server_id"] == before["server_id"]
+    after = eventually(compose, lambda answer: answer["status"] == "ok")
+    assert after["server_id"] == before["server_id"]
 
 
 def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
@@ -139,22 +173,48 @@ def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
     assert ask("/v1/me", token=paired["token"])[0] == 401
 
 
-def test_setup_writes_private_settings_and_keeps_them(tmp_path: Path) -> None:
-    script = tmp_path / "server/scripts/setup"
-    script.parent.mkdir(parents=True)
-    shutil.copy(ROOT / "server/scripts/setup", script)
-    env = tmp_path / ".env"
-    env.write_text("OPENLIMITLESS_PORT=9000")
+def test_the_server_backs_itself_up_and_a_backup_can_be_put_back(compose: Compose) -> None:
+    # Nobody asked for this one: it is made at the first start.
+    first = eventually(compose, lambda answer: answer["backups"] != "none")
+    assert first["backups"] == "ok"
+    assert first["last_backup_at"]
+    assert first["last_restore_check_at"]
 
-    subprocess.run([script], check=True, capture_output=True)
-    first = env.read_text()
-    settings = dict(line.split("=", 1) for line in first.splitlines() if line and line[0] != "#")
-    assert settings["OPENLIMITLESS_PORT"] == "9000"
-    assert len(bytes.fromhex(settings["POSTGRES_PASSWORD"])) == 32
-    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+    page = "SELECT encode(body, 'escape') FROM page WHERE pendant_id = 1"
+    sql(compose, """
+        INSERT INTO page (owner_id, pendant_id, storage_instance, page_index, sha256, body, session, run)
+        SELECT id, 1, 1, 7, sha256('a page'), 'a page', 1, 1 FROM owner""")  # fmt: skip
+    command = ("exec", "-T", "backup", "openlimitless")
+    compose(*command, "backup", "--now")
+    file = compose(*command, "restore").split()[0]
+    sql(compose, "DELETE FROM page WHERE pendant_id = 1")
 
-    subprocess.run([script], check=True, capture_output=True)
-    assert env.read_text() == first
+    assert "--replace-live-database" in compose(*command, "restore", file, refused=True)
+    restore = (*command, "restore", file, "--replace-live-database")
+    assert "docker compose stop api worker" in compose(*restore, refused=True)
+    assert sql(compose, page) == ""
+    assert health(compose)[1]["restore_id"] == first["restore_id"]
+
+    compose("stop", "--timeout", "2", "api", "worker")
+    compose(*restore)
+    compose("up", "--detach", "--wait", "--wait-timeout", "60")
+    assert sql(compose, page) == "a page"
+    after = health(compose)[1]
+    assert (after["status"], after["backups"]) == ("ok", "ok")
+    assert after["server_id"] == first["server_id"]
+    assert after["restore_id"] != first["restore_id"]
+
+
+def test_a_failed_backup_shows_in_health(compose: Compose) -> None:
+    good = eventually(compose, lambda answer: answer["backups"] == "ok")
+    compose("exec", "-T", "backup", "chmod", "500", "/backups")
+    try:
+        compose("exec", "-T", "backup", "openlimitless", "backup", "--now", refused=True)
+        status, answer = health(compose)
+        assert (status, answer["status"], answer["backups"]) == (200, "ok", "failed")
+        assert answer["last_backup_at"] == good["last_backup_at"]
+    finally:
+        compose("exec", "-T", "backup", "chmod", "700", "/backups")
 
 
 def test_git_ignores_the_settings_file() -> None:

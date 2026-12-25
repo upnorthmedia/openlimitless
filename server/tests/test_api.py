@@ -69,10 +69,11 @@ def test_every_route_served_is_described() -> None:
 def test_health_answers_as_described(client: TestClient, conn: Connection) -> None:
     state = conn.execute("SELECT server_id::text, restore_id::text FROM server_state").fetchone()
     conn.execute("""
-        INSERT INTO backup_run (started_at, finished_at, status, restore_check_status) VALUES
-            ('2026-12-23 09:00Z', '2026-12-23 09:00:12Z', 'ok', 'passed'),
-            ('2026-12-24 09:00Z', '2026-12-24 09:00:14.5Z', 'ok', 'failed'),
-            ('2026-12-25 09:00Z', '2026-12-25 09:00:01Z', 'failed', NULL)""")
+        INSERT INTO backup_run
+            (started_at, finished_at, status, restore_checked_at, restore_check_status) VALUES
+            ('2026-12-23 09:00Z', '2026-12-23 09:00:12Z', 'ok', '2026-12-23 09:01:40Z', 'passed'),
+            ('2026-12-24 09:00Z', '2026-12-24 09:00:14.5Z', 'ok', '2026-12-24 09:01:43Z', 'failed'),
+            ('2026-12-25 09:00Z', '2026-12-25 09:00:01Z', 'failed', NULL, NULL)""")
     answer = client.get("/healthz")
     assert answer.status_code == 200
     check(SPEC["components"]["schemas"]["Health"], answer.json())
@@ -81,9 +82,35 @@ def test_health_answers_as_described(client: TestClient, conn: Connection) -> No
         "version": None,
         "database": "ok",
         **state,
+        "backups": "failed",
         "last_backup_at": "2026-12-24T09:00:14Z",
-        "last_restore_check_at": "2026-12-23T09:00:12Z",
+        "last_restore_check_at": "2026-12-23T09:01:40Z",
     }
+
+
+def test_health_says_how_backups_are_doing(client: TestClient, conn: Connection) -> None:
+    def add(ago: str, status: str, check: str | None) -> str:
+        conn.execute(
+            """
+            INSERT INTO backup_run (started_at, finished_at, status, restore_checked_at, restore_check_status)
+            SELECT at, CASE WHEN %(status)s <> 'running' THEN at END, %(status)s,
+                CASE WHEN %(check)s::text IS NOT NULL THEN at END, %(check)s
+            FROM (SELECT now() - %(ago)s::interval AS at)
+            """,
+            {"ago": ago, "status": status, "check": check},
+        )
+        return client.get("/healthz").json()["backups"]
+
+    assert client.get("/healthz").json()["backups"] == "none"
+    # Backups are made once a day unless settings say otherwise, and one may be a day late.
+    assert add("49 hours", "ok", "passed") == "late"
+    assert add("47 hours", "ok", "passed") == "ok"
+    assert add("5 hours", "ok", "failed") == "failed"
+    assert add("4 hours", "ok", "passed") == "ok"
+    assert add("3 hours", "failed", None) == "failed"
+    # One that is still being made says nothing yet.
+    assert add("2 hours", "running", None) == "failed"
+    assert add("1 hour", "ok", "passed") == "ok"
 
 
 def test_only_a_paired_device_is_let_in(client: TestClient, conn: Connection, owner: str) -> None:

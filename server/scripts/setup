@@ -2,18 +2,73 @@
 # Writes .env beside compose.yaml with generated secrets. Safe to run again: a setting that
 # is already there is left alone, and only missing ones are added.
 #
-# `docker compose up` works without this. Run it first to choose settings.
+# `docker compose up` works without this. Run it first to choose settings. In a terminal it
+# asks for what it cannot find out: the address phones use and a folder for backups.
 set -eu
 cd "$(dirname "$0")/../.."
 umask 077
 
 random() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
+has() { grep -q "^$1=" .env; }
+
 # add NAME VALUE COMMENT
 add() {
-    if grep -q "^$1=" .env; then return; fi
+    if has "$1"; then return; fi
     printf '# %s\n%s=%s\n\n' "$3" "$1" "$2" >> .env
     echo "Added $1"
+}
+
+# The address Tailscale can serve this computer at. It has none until HTTPS is on for the tailnet.
+tailnet_address() {
+    for tailscale in tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
+        if ! command -v "$tailscale" > /dev/null; then continue; fi
+        name=$("$tailscale" status --peers=false --json 2> /dev/null | tr -d ' \n' |
+            sed -n 's/.*"CertDomains":\["\([^"]*\)".*/\1/p')
+        if [ -n "$name" ]; then echo "https://$name"; fi
+        return
+    done
+}
+
+ask_for_address() {
+    echo "Phones need a private https address for this server. docs/private-access.md has two ways."
+    while :; do
+        printf 'Its address, such as https://recorder.example.com (Enter to add it later): '
+        read -r address || return 0
+        address=${address%/}
+        host=${address#https://}
+        case $address in
+            '') return ;;
+            https://?*) case $host in *[!A-Za-z0-9.:-]*) ;; *) return ;; esac ;;
+        esac
+        echo "It has to start with https:// and have nothing after the name."
+    done
+}
+
+# When the disk is not there, Docker on Linux makes the missing folder on the first disk and root
+# owns it. The server cannot write to that one, so it says the backup failed. As root it could.
+owner="$(id -u):$(id -g)"
+if [ "$(id -u)" = 0 ]; then owner=10001:10001; fi
+give_away() { [ "$(id -u)" != 0 ] || chown "$owner" "$1"; }
+
+ask_for_folder() {
+    echo "Backups go in Docker's storage on this disk, unless you name a folder on another one."
+    while :; do
+        printf 'Folder for backups (Enter for Docker): '
+        # Without -r, so that a folder dragged into the terminal works: it arrives with backslashes.
+        # shellcheck disable=SC2162
+        read folder || return 0
+        case $folder in
+            '') return ;;
+            *[:\'\"]*) echo "Its name cannot have a colon or a quote." ;;
+            /*)
+                # Only a new folder is made private. The backups in it are private either way.
+                if mkdir -p "$folder" && [ -w "$folder" ] && give_away "$folder"; then return; fi
+                echo "That folder cannot be written to."
+                ;;
+            *) echo "It has to be a whole path, starting with a slash." ;;
+        esac
+    done
 }
 
 touch .env
@@ -25,4 +80,28 @@ add POSTGRES_PASSWORD "$(random)" "Read once, when the database is first made. C
 add OPENLIMITLESS_PORT 8080 "The port on this computer. It is never opened to other computers."
 add OPENLIMITLESS_SERVER_NAME OpenLimitless "What phones call this server."
 
+if ! has OPENLIMITLESS_PUBLIC_URL; then
+    address=$(tailnet_address)
+    if [ -z "$address" ] && [ -t 0 ]; then ask_for_address; fi
+    if [ -n "$address" ]; then
+        add OPENLIMITLESS_PUBLIC_URL "$address" "Where phones reach this server. docs/private-access.md says how."
+    fi
+fi
+
+if ! has OPENLIMITLESS_BACKUP_FOLDER && [ -t 0 ]; then
+    folder=
+    ask_for_folder
+    if [ -n "$folder" ]; then
+        add OPENLIMITLESS_BACKUP_FOLDER "'$folder'" "Where backups go. The user below has to be able to write there."
+        add OPENLIMITLESS_BACKUP_USER "$owner" "Who owns the backups. Only they can read them."
+    fi
+fi
+add OPENLIMITLESS_BACKUP_EVERY_HOURS 24 "How often the server backs itself up."
+add OPENLIMITLESS_BACKUP_KEEP 7 "How many backups to keep."
+
+if has OPENLIMITLESS_PUBLIC_URL; then
+    echo "Phones will use $(sed -n 's/^OPENLIMITLESS_PUBLIC_URL=//p' .env). docs/private-access.md says how to switch it on."
+else
+    echo "Phones cannot reach this server yet. docs/private-access.md says how to give it a private address."
+fi
 echo "Settings are in .env. Start the server with: docker compose up --detach --wait"

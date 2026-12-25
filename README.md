@@ -55,7 +55,7 @@ A phone reaches the server over https, through Tailscale or your own proxy. Put 
 docker compose exec api openlimitless pair
 ```
 
-It prints a QR code and the same link as text. A code works once, within 10 minutes. Making another one ends it, and so do 10 wrong tries.
+Scan the QR code it prints in the app, under Server, or with the iPhone's camera. The same link, address and code are there as text. A code works once, within 10 minutes. Making another one ends it, and so do 10 wrong tries.
 
 ```sh
 docker compose exec api openlimitless devices list

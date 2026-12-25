@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Connect your iPhone</title>
+<title>Connect your iPhone to your server</title>
 <style>
 /* Values from design/tokens.css, which is not in the server's image. */
 :root {
@@ -31,11 +31,11 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 main { max-width: 28rem; margin: 0 auto; padding: 40px 16px; }
-h1 { margin: 0 0 12px; font: 600 1.75rem/1.2 var(--sans); }
-p { margin: 0 0 24px; }
+h1 { margin: 0 0 1.5rem; font: 600 1.75rem/1.2 var(--sans); }
+p { margin: 0 0 1.5rem; }
 .open {
   display: block;
-  margin-bottom: 40px;
+  margin-bottom: 2.5rem;
   padding: 11px 16px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -46,10 +46,10 @@ p { margin: 0 0 24px; }
   text-decoration: none;
 }
 .open:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-dl { margin: 0 0 24px; padding: 16px; border-radius: 12px; background: var(--surface); }
+dl { margin: 0 0 1.5rem; padding: 16px; border-radius: 12px; background: var(--surface); }
 dt { color: var(--text-secondary); font: 400 0.875rem/1.45 var(--sans); }
 dd {
-  margin: 0 0 12px;
+  margin: 0 0 0.75rem;
   font: 400 1rem/1.5 var(--mono);
   overflow-wrap: anywhere;
   -webkit-user-select: all;
@@ -61,17 +61,16 @@ dd:last-child { margin-bottom: 0; }
 </head>
 <body>
 <main>
-<h1>Connect your iPhone</h1>
-<p>Open the app to connect it to your server.</p>
+<h1>Connect your iPhone to your server</h1>
 <a class="open" href="$link">Open the app</a>
-<p>If it doesn't open, copy these into the app, under Server.</p>
+<p>If nothing opens, check that the app is on your iPhone. Then open it, go to Server and enter these. Touch and hold one to copy it.</p>
 <dl>
 <dt>Address</dt>
 <dd>$address</dd>
 <dt>Code</dt>
 <dd>$code</dd>
 </dl>
-<p class="note">The code works once, within 10 minutes of being made. If the app says it was refused, make a new one on your server.</p>
+<p class="note">The code works once and expires 10 minutes after it's made. If the app refuses it, run the pair command on your server again and scan the new code.</p>
 </main>
 </body>
 </html>

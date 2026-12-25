@@ -12,7 +12,7 @@ The work is split into parts, each one pull request that is useful by itself. A 
 
 - [x] One-command setup: `docker compose up` starts the API, a background worker and Postgres. *Server foundation*
 - [x] Upload API that is safe to retry and checks every page by its hash. *Server sign-in and upload*
-- [ ] Sign-in: scan a QR code from the server to connect a phone. *iPhone pairing; Server sign-in and upload*
+- [x] Sign-in: scan a QR code from the server to connect a phone. *iPhone pairing; Server sign-in and upload*
 - [x] Job queue in Postgres, so there is no Redis to run. *Server foundation*
 
 **Data and search**

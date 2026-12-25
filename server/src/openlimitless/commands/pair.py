@@ -36,9 +36,13 @@ def run(args: argparse.Namespace) -> None:
     link = f"{address}/pair?code={code}"
     minutes = CODE_LIFETIME.seconds // 60
     print(terminal_qr(link))
-    print(f"\n{link}\n")
-    print("Scan this in the app, under Server, or with your iPhone's camera.")
-    print(f"It works once, within {minutes} minutes. Making another code ends this one.")
+    print("\nScan the QR code in the app, under Server, or with your iPhone's camera.")
+    print("It holds this link:")
+    print(link)
+    print("\nTo type it in the app instead:")
+    print(f"Address  {address}")
+    print(f"Code     {code}")
+    print(f"\nThe code works once, within {minutes} minutes. Making another one ends it.")
 
 
 def terminal_qr(text: str) -> str:

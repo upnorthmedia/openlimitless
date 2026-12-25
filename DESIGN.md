@@ -126,14 +126,14 @@ Use semantic system colors, plus five named ones from `App/Pendant/Assets.xcasse
 | Search match | `Color(.match)` behind `Color(.onMatch)` text, semibold |
 | Both at once | the search match, plus an underline in `Color(.onMatch)` |
 
-Measured on iOS 26.5. "Contrast on" is the Increase Contrast setting. The light background is white, and the dark one is a list cell.
+Measured on iOS 26.5. "Contrast on" is the Increase Contrast setting, where iOS makes `AccentColor` stronger by itself. The light background is white, and the dark one is a list cell.
 
 | Color | Light | Dark | Light, contrast on | Dark, contrast on |
 | --- | --- | --- | --- | --- |
 | `.primary` | 21.00 | 17.01 | 21.00 | 15.49 |
 | `.secondary` | 3.44 | 5.95 | 5.97 | 7.10 |
-| `AccentColor` | 15.04 | 14.70 | 15.04 | 13.38 |
-| `OnAccent` on `AccentColor` | 15.04 | 15.64 | 15.04 | 15.64 |
+| `AccentColor` | 15.04 | 14.70 | 18.53 | 15.25 |
+| `OnAccent` on `AccentColor` | 15.04 | 15.64 | 18.53 | 17.81 |
 | `.green` | 2.22 | 8.42 | 4.54 | 8.42 |
 | `.red` | 3.57 | 4.96 | 4.56 | 5.28 |
 | `.primary` on `Spoken` | 15.13 | 9.18 | 15.13 | 9.18 |

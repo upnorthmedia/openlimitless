@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Connect your iPhone</title>
+<style>
+/* Values from design/tokens.css, which is not in the server's image. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #121214);
+  --surface: light-dark(#f3f3f5, #1d1d20);
+  --text: light-dark(#1b1b1e, #f2f2f5);
+  --text-secondary: light-dark(#5a5a61, #a9a9b2);
+  --accent: light-dark(#0062cc, #6cb2ff);
+  --on-accent: light-dark(#ffffff, #0b1b2e);
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans",
+    "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, "Roboto Mono", "Noto Sans Mono", monospace;
+}
+/* Safari on iPhone follows the phone's text size only through this font. */
+@supports (-webkit-touch-callout: none) {
+  html { font: -apple-system-body; }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 1rem/1.5 var(--sans);
+  -webkit-text-size-adjust: 100%;
+}
+main { max-width: 28rem; margin: 0 auto; padding: 40px 16px; }
+h1 { margin: 0 0 12px; font: 600 1.75rem/1.2 var(--sans); }
+p { margin: 0 0 24px; }
+.open {
+  display: block;
+  margin-bottom: 40px;
+  padding: 11px 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 1rem/1.5 var(--sans);
+  text-align: center;
+  text-decoration: none;
+}
+.open:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+dl { margin: 0 0 24px; padding: 16px; border-radius: 12px; background: var(--surface); }
+dt { color: var(--text-secondary); font: 400 0.875rem/1.45 var(--sans); }
+dd {
+  margin: 0 0 12px;
+  font: 400 1rem/1.5 var(--mono);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+dd:last-child { margin-bottom: 0; }
+.note { margin: 0; color: var(--text-secondary); font: 400 0.875rem/1.45 var(--sans); }
+</style>
+</head>
+<body>
+<main>
+<h1>Connect your iPhone</h1>
+<p>Open the app to connect it to your server.</p>
+<a class="open" href="$link">Open the app</a>
+<p>If it doesn't open, copy these into the app, under Server.</p>
+<dl>
+<dt>Address</dt>
+<dd>$address</dd>
+<dt>Code</dt>
+<dd>$code</dd>
+</dl>
+<p class="note">The code works once, within 10 minutes of being made. If the app says it was refused, make a new one on your server.</p>
+</main>
+</body>
+</html>

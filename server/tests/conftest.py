@@ -78,6 +78,28 @@ def owner(conn: Connection) -> str:
     return conn.execute("SELECT id::text FROM owner").fetchone()["id"]
 
 
+@pytest.fixture
+def client(conn: Connection) -> Iterator[TestClient]:
+    """The API on the test's own database."""
+    with TestClient(create_app(), raise_server_exceptions=False) as client:
+        yield client
+
+
+def others(conn: Connection, which: str) -> int:
+    """How many other connections to this database are in some state."""
+    return conn.execute(f"""
+        SELECT count(*) AS found FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid() AND {which}""").fetchone()["found"]
+
+
+def until_stopped(conn: Connection, requests: int) -> None:
+    """Waits until so many other connections wait for a lock, so what they do next happens at once."""
+    deadline = time.monotonic() + 20
+    while others(conn, "wait_event_type = 'Lock'") < requests:
+        assert time.monotonic() < deadline, "the requests never got there"
+        time.sleep(0.02)
+
+
 def docker(*args: str) -> str:
     done = subprocess.run(["docker", *args], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr

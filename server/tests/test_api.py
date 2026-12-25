@@ -8,36 +8,16 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-import yaml
-from conftest import ROOT
-from fastapi import APIRouter
+from description import API, SPEC, check, described, follow
 from fastapi.testclient import TestClient
-from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
 import openlimitless.routes
-from openlimitless.app import create_app
-from openlimitless.auth import SignedIn, token_hash
+from openlimitless.auth import token_hash
 from openlimitless.db import Connection
 from openlimitless.discovery import modules
 
-API = ROOT / "docs" / "api"
-SPEC = yaml.safe_load((API / "openapi.yaml").read_text())
 METHODS = {"get", "post", "put", "patch", "delete"}
-
-
-def follow(node: Any) -> Any:
-    while "$ref" in node:
-        target = SPEC
-        for part in node["$ref"].removeprefix("#/").split("/"):
-            target = target[part]
-        node = target
-    return node
-
-
-def check(schema: dict, value: Any) -> None:
-    root = {**schema, "components": SPEC["components"]}
-    Draft202012Validator(root, format_checker=FormatChecker()).validate(value)
 
 
 def examples() -> Iterator[Any]:
@@ -51,21 +31,6 @@ def examples() -> Iterator[Any]:
                     for example in media.get("examples", {}).values():
                         file = example["externalValue"]
                         yield pytest.param(media["schema"], file, id=f"{method} {path} {status} {file}")
-
-
-@pytest.fixture
-def client(conn: Connection) -> Iterator[TestClient]:
-    app = create_app()
-    # No route needs a device yet, so this one stands in for those that will.
-    router = APIRouter()
-
-    @router.get("/test/who")
-    def who(caller: SignedIn) -> dict[str, str]:
-        return {"device": caller.device_name, "owner": caller.owner_id}
-
-    app.include_router(router)
-    with TestClient(app, raise_server_exceptions=False) as client:
-        yield client
 
 
 def test_the_description_is_valid_openapi() -> None:
@@ -123,16 +88,22 @@ def test_health_answers_as_described(client: TestClient, conn: Connection) -> No
 
 def test_only_a_paired_device_is_let_in(client: TestClient, conn: Connection, owner: str) -> None:
     def ask(authorization: str | None) -> tuple[int, dict]:
-        answer = client.get("/test/who", headers={"Authorization": authorization} if authorization else {})
-        return answer.status_code, answer.json()
+        answer = client.get("/v1/me", headers={"Authorization": authorization} if authorization else {})
+        return answer.status_code, described(answer)
 
     refused = (401, json.loads((API / "examples/error-token-invalid.json").read_text()))
-    conn.execute(
-        "INSERT INTO device (owner_id, name, platform, token_hash) VALUES (%s, 'iPhone', 'ios', %s)",
-        [owner, token_hash("the right token")],
-    )
-    assert ask("Bearer the right token") == (200, {"device": "iPhone", "owner": owner})
-    assert conn.execute("SELECT last_seen_at FROM device").fetchone()["last_seen_at"]
+    right = token_hash("the right token")
+    # Another device whose hash differs in the last byte alone, so a check that stops early lets it in.
+    nearly = right[:-1] + bytes([right[-1] ^ 1])
+    add = "INSERT INTO device (owner_id, name, platform, token_hash) VALUES (%s, %s, 'ios', %s)"
+    conn.execute(add, [owner, "Another iPhone", nearly])
+    assert ask("Bearer the right token") == refused
+
+    conn.execute(add, [owner, "iPhone", right])
+    status, me = ask("Bearer the right token")
+    assert (status, me["device"]["name"], me["owner"]["id"]) == (200, "iPhone", owner)
+    seen = conn.execute("SELECT name FROM device WHERE last_seen_at IS NOT NULL").fetchall()
+    assert [row["name"] for row in seen] == ["iPhone"]
 
     assert ask(None) == refused
     assert ask("Bearer") == refused

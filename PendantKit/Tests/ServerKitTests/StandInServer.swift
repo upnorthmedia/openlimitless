@@ -16,6 +16,7 @@ final class StandInServer: Sendable {
 
     enum Answer: Sendable {
         case json(Int, Data)
+        case reply(@Sendable (Request) -> Answer)
         case redirect(to: String)
         /// Sent once the semaphore is signalled.
         case held(DispatchSemaphore, Int, Data)
@@ -38,10 +39,8 @@ final class StandInServer: Sendable {
         StandInProtocol.servers.withLock { $0[host] = Weak(server: self) }
     }
 
-    deinit {
-        StandInProtocol.servers.withLock { _ = $0.removeValue(forKey: host) }
-        session.invalidateAndCancel()
-    }
+    // The session isn't invalidated: a request the app starts afterwards would crash, not fail.
+    deinit { StandInProtocol.servers.withLock { _ = $0.removeValue(forKey: host) } }
 
     var address: ServerAddress { get throws { try ServerAddress(host) } }
     var requests: [Request] { state.withLock { $0.requests } }
@@ -56,10 +55,12 @@ final class StandInServer: Sendable {
     }
 
     fileprivate func receive(_ request: Request) -> Answer {
-        state.withLock {
+        var answer = state.withLock {
             $0.requests.append(request)
             return $0.answers[request.line] ?? .failure(.cannotConnectToHost)
         }
+        while case .reply(let reply) = answer { answer = reply(request) }
+        return answer
     }
 
     fileprivate struct Weak: @unchecked Sendable { weak var server: StandInServer? }
@@ -102,6 +103,8 @@ private final class StandInProtocol: URLProtocol {
             respond(307, Data())
         case .failure(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
+        case .reply:
+            break
         }
     }
 

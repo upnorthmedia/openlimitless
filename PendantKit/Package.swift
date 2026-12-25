@@ -12,12 +12,12 @@ let package = Package(
     targets: [
         .target(name: "PendantKit"),
         .target(name: "PendantSimulator", dependencies: ["PendantKit"], resources: [.copy("Resources/speech.opuspackets")]),
-        .target(name: "ServerKit"),
+        .target(name: "ServerKit", dependencies: ["PendantKit"]),
         .testTarget(
             name: "PendantKitTests",
             dependencies: ["PendantKit", "PendantSimulator"],
             resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "ServerKitTests", dependencies: ["ServerKit"]),
+        .testTarget(name: "ServerKitTests", dependencies: ["ServerKit", "PendantSimulator"]),
     ]
 )

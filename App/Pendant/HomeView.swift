@@ -11,6 +11,7 @@ struct HomeView: View {
                     Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                 }
                 Section { PendantCard() }
+                Section { ServerRow() }
                 ForEach(days, id: \.title) { day in
                     Section(day.title) {
                         ForEach(day.recordings) { recording in

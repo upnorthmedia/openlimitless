@@ -1,0 +1,201 @@
+import Foundation
+
+public enum ServerError: Error, Equatable {
+    /// No answer, or a proxy answering that nothing is behind it.
+    case notReachable
+    /// The connection was refused because it could not be made secure.
+    case notSecure
+    /// Unknown, used and expired codes are alike.
+    case codeRefused
+    case tooManyAttempts
+    /// The server no longer accepts this iPhone's token.
+    case deviceRefused
+    case notFound
+    case tooLarge
+    case refused(status: Int, code: String, message: String)
+    /// Not the answer of an OpenLimitless server.
+    case unexpectedAnswer(status: Int)
+    case notPaired
+    /// The pairing worked but could not be kept.
+    case notSaved
+}
+
+extension ServerError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .notReachable: "Your server didn't answer. Check that it's running and that this iPhone can reach its network."
+        case .notSecure: "The connection isn't secure. Check your server's https certificate."
+        case .codeRefused: "Your server didn't accept that code. It may be mistyped, already used or expired. Make a new one on the server and try again."
+        case .tooManyAttempts: "Too many wrong codes. Wait a few minutes, then make a new one."
+        case .deviceRefused: "Your server no longer accepts this iPhone. Connect again with a new code."
+        case .notFound: "Your server doesn't have that."
+        case .tooLarge: "That was too much to send at once."
+        case .refused(_, _, let message): "Your server couldn't do that. It said: \(message)"
+        case .unexpectedAnswer(let status) where status >= 500: "Your server had a problem. Check it, then try again."
+        case .unexpectedAnswer: "This address didn't answer like an OpenLimitless server. Check the address."
+        case .notPaired: "This iPhone isn't connected to a server."
+        case .notSaved: "This iPhone couldn't save the connection. Make a new code and try again."
+        }
+    }
+}
+
+/// Talks to one server. Every request the app makes goes through here.
+///
+/// Throws `ServerError`, or `CancellationError` when the task was cancelled.
+public struct ServerClient: Sendable {
+    /// The most the server takes in one request.
+    public static let maximumPagesPerCheck = 5000
+    public static let maximumPagesPerUpload = 256
+    public static let maximumUploadBytes = 4 * 1024 * 1024
+
+    public let address: ServerAddress
+    private let token: String?
+    private let session: URLSession
+
+    public init(address: ServerAddress, token: String? = nil, session: URLSession = .server) {
+        self.address = address
+        self.token = token
+        self.session = session
+    }
+
+    public func pair(_ request: PairRequest) async throws -> PairAnswer {
+        try await send("POST", "v1/pair", body: JSONEncoder.server.encode(request))
+    }
+
+    public func me() async throws -> MeAnswer {
+        try await send("GET", "v1/me")
+    }
+
+    /// Asks which of these pages the server is missing.
+    public func checkPages(_ pages: [PageKey]) async throws -> PagesCheckAnswer {
+        try await send("POST", "v1/pages/check", body: JSONEncoder.server.encode(["pages": pages]))
+    }
+
+    /// Safe to repeat: a page the server already has is answered as stored.
+    public func uploadPages(_ pages: [PageUpload]) async throws -> PagesUploadAnswer {
+        try await send("POST", "v1/pages", body: JSONEncoder.server.encode(["pages": pages]), timeout: 60)
+    }
+
+    public func recordings(before: String? = nil, limit: Int? = nil) async throws -> RecordingsAnswer {
+        try await send("GET", "v1/recordings", query: ["before": before, "limit": limit.map(String.init)])
+    }
+
+    /// Throws `ServerError.notFound` when the server has no transcript for it.
+    public func transcript(pendantId: UInt64, storageInstance: UInt64, firstPage: Int) async throws -> TranscriptAnswer {
+        try await send("GET", "v1/transcript", query: [
+            "pendant_id": String(pendantId), "storage_instance": String(storageInstance), "first_page": String(firstPage),
+        ])
+    }
+
+    /// Throws `ServerError.notFound` when the server has no transcript for it.
+    public func transcript(recordingID: ServerRecording.ID) async throws -> TranscriptAnswer {
+        try await send("GET", "v1/recordings/\(recordingID)/transcript")
+    }
+
+    public func search(_ text: String, limit: Int? = nil) async throws -> SearchAnswer {
+        try await send("GET", "v1/search", query: ["q": text, "limit": limit.map(String.init)])
+    }
+
+    private func send<Answer: Decodable>(
+        _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil, timeout: TimeInterval = 15
+    ) async throws -> Answer {
+        var url = URLComponents(url: address.url.appending(path: path), resolvingAgainstBaseURL: false)!
+        let items = query.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+        if !items.isEmpty {
+            url.queryItems = items.sorted { $0.name < $1.name }
+            // URLComponents leaves "+" alone, and servers read it as a space.
+            url.percentEncodedQuery = url.percentEncodedQuery?.replacing("+", with: "%2B")
+        }
+        var request = URLRequest(url: url.url!, timeoutInterval: timeout)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: request, delegate: RedirectRefuser.shared)
+        } catch let error as URLError {
+            throw try Self.failure(for: error)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard 200..<300 ~= status else { throw failure(status: status, data) }
+        do {
+            return try JSONDecoder.server.decode(Answer.self, from: data)
+        } catch {
+            throw ServerError.unexpectedAnswer(status: status)
+        }
+    }
+
+    private static func failure(for error: URLError) throws -> ServerError {
+        switch error.code {
+        case .cancelled:
+            throw CancellationError()
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .appTransportSecurityRequiresSecureConnection:
+            return .notSecure
+        default:
+            return .notReachable
+        }
+    }
+
+    private func failure(status: Int, _ data: Data) -> ServerError {
+        // Only the server's own error shape is believed. A proxy or a Wi-Fi sign-in page answering
+        // 401 must not cost the phone its pairing.
+        guard let error = try? JSONDecoder.server.decode(ErrorAnswer.self, from: data).error else {
+            return [502, 503, 504].contains(status) ? .notReachable : .unexpectedAnswer(status: status)
+        }
+        return switch status {
+        case 401: token == nil ? .codeRefused : .deviceRefused
+        case 404: .notFound
+        case 413: .tooLarge
+        case 429: .tooManyAttempts
+        default: .refused(status: status, code: error.code, message: error.message)
+        }
+    }
+}
+
+private struct ErrorAnswer: Decodable {
+    struct Detail: Decodable {
+        let code: String
+        let message: String
+    }
+
+    let error: Detail
+}
+
+/// The API never redirects, and following one could hand the token or a recording to another address.
+private final class RedirectRefuser: NSObject, URLSessionTaskDelegate {
+    static let shared = RedirectRefuser()
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
+}
+
+extension URLSession {
+    /// Keeps no cookies and no copy of an answer on disk.
+    public static let server = URLSession(configuration: .ephemeral)
+}
+
+extension JSONEncoder {
+    static var server: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return encoder
+    }
+}
+
+extension JSONDecoder {
+    static var server: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}

@@ -7,14 +7,17 @@ let package = Package(
     products: [
         .library(name: "PendantKit", targets: ["PendantKit"]),
         .library(name: "PendantSimulator", targets: ["PendantSimulator"]),
+        .library(name: "ServerKit", targets: ["ServerKit"]),
     ],
     targets: [
         .target(name: "PendantKit"),
         .target(name: "PendantSimulator", dependencies: ["PendantKit"], resources: [.copy("Resources/speech.opuspackets")]),
+        .target(name: "ServerKit"),
         .testTarget(
             name: "PendantKitTests",
             dependencies: ["PendantKit", "PendantSimulator"],
             resources: [.copy("Fixtures")]
         ),
+        .testTarget(name: "ServerKitTests", dependencies: ["ServerKit"]),
     ]
 )

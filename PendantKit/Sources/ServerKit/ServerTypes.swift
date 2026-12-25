@@ -1,0 +1,233 @@
+import Foundation
+
+// The shapes of the server's API. Property names follow its JSON through snake case conversion.
+
+public struct ServerInfo: Codable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    /// Changes when the server is restored from a backup, which may have lost pages it had confirmed.
+    public let restoreId: String
+    public let version: String
+}
+
+public struct ServerDevice: Codable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+}
+
+public struct ServerOwner: Codable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+}
+
+// MARK: - Pairing
+
+public struct PairRequest: Encodable, Sendable {
+    public let code: String
+    public let deviceName: String
+    public let platform: String
+    public let appVersion: String
+
+    public init(code: String, deviceName: String, platform: String, appVersion: String) {
+        self.code = code
+        self.deviceName = deviceName
+        self.platform = platform
+        self.appVersion = appVersion
+    }
+}
+
+public struct PairAnswer: Decodable, Sendable {
+    public let token: String
+    public let device: ServerDevice
+    public let owner: ServerOwner
+    public let server: ServerInfo
+}
+
+public struct MeAnswer: Decodable, Sendable {
+    public let device: ServerDevice
+    public let owner: ServerOwner
+    public let server: ServerInfo
+}
+
+// MARK: - Pages
+
+/// Which bytes a page holds and where they came from.
+public struct PageKey: Hashable, Sendable {
+    public let pendantId: UInt64
+    public let storageInstance: UInt64
+    public let pageIndex: Int
+    /// 64 lowercase hexadecimal digits.
+    public let sha256: String
+
+    public init(pendantId: UInt64, storageInstance: UInt64, pageIndex: Int, sha256: String) {
+        self.pendantId = pendantId
+        self.storageInstance = storageInstance
+        self.pageIndex = pageIndex
+        self.sha256 = sha256
+    }
+}
+
+public struct PageUpload: Hashable, Sendable {
+    public let key: PageKey
+    /// Exactly as the pendant sent it.
+    public let body: Data
+    public let session: Int
+    public let run: Int
+
+    public init(key: PageKey, body: Data, session: Int, run: Int) {
+        self.key = key
+        self.body = body
+        self.session = session
+        self.run = run
+    }
+}
+
+extension PageKey: Encodable {
+    enum CodingKeys: CodingKey { case pendantId, storageInstance, pageIndex, sha256 }
+
+    // 64-bit ids travel as decimal strings: JSON numbers lose precision past 2^53.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(String(pendantId), forKey: .pendantId)
+        try container.encode(String(storageInstance), forKey: .storageInstance)
+        try container.encode(pageIndex, forKey: .pageIndex)
+        try container.encode(sha256, forKey: .sha256)
+    }
+}
+
+extension PageUpload: Encodable {
+    enum CodingKeys: CodingKey { case body, session, run }
+
+    public func encode(to encoder: any Encoder) throws {
+        try key.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(body, forKey: .body)
+        try container.encode(session, forKey: .session)
+        try container.encode(run, forKey: .run)
+    }
+}
+
+public struct PagesCheckAnswer: Decodable, Sendable {
+    public let restoreId: String
+    /// Positions in the request of the pages the server does not have.
+    public let missing: [Int]
+}
+
+public struct PagesUploadAnswer: Decodable, Sendable {
+    public enum Status: String, Decodable, Sendable {
+        /// These exact bytes are committed under this key, new or already there.
+        case stored
+        case hashMismatch = "hash_mismatch"
+        case invalid
+    }
+
+    public struct Result: Decodable, Sendable {
+        public let status: Status
+    }
+
+    public let restoreId: String
+    /// One for each page, in the order they were sent.
+    public let results: [Result]
+}
+
+// MARK: - Recordings and transcripts
+
+public enum TranscriptStatus: String, Decodable, Sendable {
+    case none, queued, running, ready, failed
+}
+
+/// A recording as the server worked it out. The phone's copy of it has the same pendant,
+/// storage instance and first page.
+public struct ServerRecording: Decodable, Identifiable, Hashable, Sendable {
+    public let id: String
+    public let pendantId: UInt64
+    public let storageInstance: UInt64
+    public let firstPage: Int
+    public let lastPage: Int
+    /// Nil when the pendant did not know the time.
+    public let startedAt: Date?
+    public let durationMs: Int
+    public let hasEncryptedAudio: Bool
+    public let transcriptStatus: TranscriptStatus
+
+    enum CodingKeys: CodingKey {
+        case id, pendantId, storageInstance, firstPage, lastPage, startedAt, durationMs, hasEncryptedAudio, transcriptStatus
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func decimal(_ key: CodingKeys) throws -> UInt64 {
+            guard let value = UInt64(try container.decode(String.self, forKey: key)) else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "Not a decimal 64-bit id")
+            }
+            return value
+        }
+        id = try container.decode(String.self, forKey: .id)
+        pendantId = try decimal(.pendantId)
+        storageInstance = try decimal(.storageInstance)
+        firstPage = try container.decode(Int.self, forKey: .firstPage)
+        lastPage = try container.decode(Int.self, forKey: .lastPage)
+        startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
+        durationMs = try container.decode(Int.self, forKey: .durationMs)
+        hasEncryptedAudio = try container.decode(Bool.self, forKey: .hasEncryptedAudio)
+        transcriptStatus = try container.decode(TranscriptStatus.self, forKey: .transcriptStatus)
+    }
+}
+
+public struct RecordingsAnswer: Decodable, Sendable {
+    public let recordings: [ServerRecording]
+    /// Pass this as `before` for the next page. Nil on the last one.
+    public let nextBefore: String?
+}
+
+/// Times are milliseconds into the recording's audio: its Opus packets in page order, 20 ms each.
+public struct Transcript: Decodable, Hashable, Sendable {
+    public struct Segment: Decodable, Hashable, Sendable {
+        public let startMs: Int
+        public let endMs: Int
+        public let text: String
+        public let words: [Word]
+    }
+
+    public struct Word: Decodable, Hashable, Sendable {
+        public let text: String
+        public let startMs: Int
+        public let endMs: Int
+        /// How sure the engine was, from 0 to 1.
+        public let probability: Double
+
+        enum CodingKeys: String, CodingKey {
+            case text = "w", startMs = "s", endMs = "e", probability = "p"
+        }
+    }
+
+    public let status: TranscriptStatus
+    // Nil until the transcript is ready.
+    public let language: String?
+    public let engine: String?
+    public let model: String?
+    public let text: String?
+    public let segments: [Segment]
+}
+
+public struct TranscriptAnswer: Decodable, Sendable {
+    public let recording: ServerRecording
+    public let transcript: Transcript
+}
+
+public struct SearchAnswer: Decodable, Sendable {
+    public struct Result: Decodable, Hashable, Sendable {
+        public let recording: ServerRecording
+        public let snippet: String
+        public let matches: [Match]
+    }
+
+    public struct Match: Decodable, Hashable, Sendable {
+        public let startMs: Int
+        public let endMs: Int
+        public let text: String
+    }
+
+    public let query: String
+    public let results: [Result]
+}

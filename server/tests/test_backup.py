@@ -138,7 +138,7 @@ def test_a_page_damaged_in_the_database_is_named(folder: Path) -> None:
 def test_a_backup_missing_rows_fails_the_check_and_is_never_restored(folder: Path) -> None:
     # pg_restore can report success after losing rows, so what it says is not enough.
     program = Path(os.environ["PATH"].split(os.pathsep)[0]) / "pg_dump"
-    program.write_text(program.read_text().replace('"$@"', '--exclude-table-data=page "$@"'))
+    program.write_text(program.read_text().replace('pg_dump "$@"', 'pg_dump --exclude-table-data=page "$@"'))
     assert not backup.back_up(folder, keep=7)
     detail = newest()["detail"]
     assert f"page {len(PAGES)}" in detail.partition("Restored:")[0]

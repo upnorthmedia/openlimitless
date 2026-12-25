@@ -178,7 +178,9 @@ final class BackupUITests: XCTestCase {
         scrollThroughHome(named: "Largest text, server error")
         server.stop()
         scrollToStatus()
-        XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 30))
+        // By itself the app waits longer after each failed try, and it has had several here.
+        app.buttons["Try again"].tap()
+        XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 10))
         scrollThroughHome(named: "Largest text, server not reachable")
         pages.fail(always: nil)
         server.hold("POST /v1/pages")

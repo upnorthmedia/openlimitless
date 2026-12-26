@@ -66,6 +66,8 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 
 On search changes and before release, also [measure recording and playback matches](server/tests/search_benchmark/README.md) on three years of invented conversations. The small search regressions run with `server/scripts/test`.
 
+On changes to an engine or the sound it gets, and before release, [check how accurate the transcripts are](docs/accuracy.md) with `server/scripts/accuracy`. It takes 10 to 40 minutes and is not run on GitHub.
+
 ## Change the API
 
 `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes. The server's tests refuse a route it does not describe and an example that does not fit it. Then rebuild the reference and commit it:

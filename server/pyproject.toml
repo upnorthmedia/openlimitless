@@ -35,7 +35,10 @@ dev = [
     "ruff>=0.17",
     "zxing-cpp>=3.2",
     "playwright>=1.66",
+    "whisper-normalizer>=1.1.1",
 ]
+# What server/scripts/accuracy needs to read one of its sets.
+accuracy = ["pyarrow>=22"]
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
@@ -43,6 +46,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 # Browser tests need the web app built and browsers installed. web/scripts/test runs them.
 addopts = "-q --strict-markers -m 'not browser'"
 markers = ["browser: needs the built web app and Playwright's browsers"]

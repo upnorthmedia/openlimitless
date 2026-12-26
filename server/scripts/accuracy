@@ -1,0 +1,12 @@
+#!/bin/sh
+# Checks how accurate the engine in the settings is, on public speech. docs/accuracy.md explains it.
+#
+# It takes 10 to 40 minutes and is run by hand: before a release, and with a change to an engine.
+set -eu
+here="$(pwd)"
+cd "$(dirname "$0")/.."
+uv sync --locked --quiet --group accuracy
+# One thread, as in the server's image, so that the times compare.
+export OMP_NUM_THREADS=1 PYTHONPATH="$PWD"
+cd "$here"
+exec "$OLDPWD/.venv/bin/python" -m accuracy "$@"

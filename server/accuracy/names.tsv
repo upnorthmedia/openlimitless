@@ -1,0 +1,161 @@
+set	name	voice	text	sounds
+people	Hashimoto	af_heart	I told Hashimoto we would be there around six, but the traffic was awful.	ˌI tˈOld hˌɑʃimˈOTO wi wʊd bi ðɛɹ əɹˈWnd sˈɪks, bˌʌt ðə tɹˈæfɪk wʌz ˈɔfᵊl.
+people	Kaitlyn	af_bella	I told Kaitlyn we would be there around six, but the traffic was awful.	ˌI tˈOld kˈItlɪn wi wʊd bi ðɛɹ əɹˈWnd sˈɪks, bˌʌt ðə tɹˈæfɪk wʌz ˈɔfᵊl.
+people	Maren	am_fenrir	I think Maren is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk mˈɑɹən ɪz bɹˈɪŋɪŋ ðə sˈæləd, ænd wi kæn pˈɪk ˌʌp bɹˈɛd.
+people	Theodora	bm_george	Can you remind me to send Theodora the photos from Saturday?	kˌan juː ɹɪmˈInd mˌiː tə sˈɛnd θɪədˈɔːɹə ðə fˈQtQz fɹɒm sˈatədA?
+people	Dunmore	af_heart	We should ask Dunmore before we order the rest of the paint.	wˌi ʃˌʊd ˈæsk dˈʌnmɔɹ bəfˈɔɹ wi ˈɔɹdəɹ ðə ɹˈɛst ʌv ðə pˈAnt.
+people	Abernathy	bm_george	No, that was Abernathy, the one who fixed the fence last summer.	nˈQ, ðat wɒz ˈabənˌaθi, ðə wˈʌn hˌuː fˈɪkst ðə fˈɛns lˈɑːst sˈʌmə.
+people	Janelle	af_bella	So I was talking to Janelle yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tə ʤənˈɛl jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Haverford	bm_george	We should ask Haverford before we order the rest of the paint.	wˌiː ʃˌʊd ˈɑːsk hˈavəfəd bɪfˈɔː wiː ˈɔːdə ðə ɹˈɛst ɒv ðə pˈAnt.
+people	Tamsin	bf_emma	I told Tamsin we would be there around six, but the traffic was awful.	ˌI tˈQld tˈamzɪn wiː wʊd biː ðɛː əɹˈWnd sˈɪks, bˌʌt ðə tɹˈafɪk wɒz ˈɔːfʊl.
+people	Priyanka	bm_george	Can you remind me to send Priyanka the photos from Saturday?	kˌan juː ɹɪmˈInd mˌiː tə sˈɛnd pɹɪjˈaŋkə ðə fˈQtQz fɹɒm sˈatədA?
+people	Petrovic	bm_george	I told Petrovic we would be there around six, but the traffic was awful.	ˌI tˈQld pˈɛtɹəvˌɪʧ wiː wʊd biː ðɛː əɹˈWnd sˈɪks, bˌʌt ðə tɹˈafɪk wɒz ˈɔːfʊl.
+people	Lindqvist	am_michael	Did Lindqvist ever call you back about the garage door?	dˈɪd lˈɪndkvɪst ˈɛvəɹ kˈɔl ju bˈæk əbˈWt ðə ɡəɹˈɑʒ dˈɔɹ?
+people	Zainab	af_sarah	I told Zainab we would be there around six, but the traffic was awful.	ˌI tˈOld zˈAnæb wi wʊd bi ðɛɹ əɹˈWnd sˈɪks, bˌʌt ðə tɹˈæfɪk wʌz ˈɔfᵊl.
+people	Villanueva	af_sarah	We should ask Villanueva before we order the rest of the paint.	wˌi ʃˌʊd ˈæsk vˌiənwˈAvə bəfˈɔɹ wi ˈɔɹdəɹ ðə ɹˈɛst ʌv ðə pˈAnt.
+people	Ingrid	am_michael	Ingrid said the kids were up half the night, so maybe not today.	ˈɪŋɡɹɪd sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Dunmore	af_sarah	Can you remind me to send Dunmore the photos from Saturday?	kˌæn ju ɹəmˈInd mˌi tə sˈɛnd dˈʌnmɔɹ ðə fˈOTOz fɹʌm sˈæTəɹdˌA?
+people	Lindqvist	af_heart	So I was talking to Lindqvist yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tə lˈɪndkvɪst jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Zainab	af_heart	Can you remind me to send Zainab the photos from Saturday?	kˌæn ju ɹəmˈInd mˌi tə sˈɛnd zˈAnæb ðə fˈOTOz fɹʌm sˈæTəɹdˌA?
+people	Svetlana	bm_george	I think Svetlana is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk svɛtlˈɑːnə ɪz bɹˈɪŋɪŋ ðə sˈaləd, and wiː kan pˈɪk ˌʌp bɹˈɛd.
+people	Soren	af_heart	No, that was Soren, the one who fixed the fence last summer.	nˈO, ðˈæt wʌz sˈɔɹən, ðə wˈʌn hˌu fˈɪkst ðə fˈɛns lˈæst sˈʌməɹ.
+people	Keagan	am_michael	No, that was Keagan, the one who fixed the fence last summer.	nˈO, ðæt wʌz kˈiɡən, ðə wˈʌn hˌu fˈɪkst ðə fˈɛns lˈæst sˈʌməɹ.
+people	Okafor	af_bella	No, that was Okafor, the one who fixed the fence last summer.	nˈO, ðˈæt wʌz ˌOkəfˈɔɹ, ðə wˈʌn hˌu fˈɪkst ðə fˈɛns lˈæst sˈʌməɹ.
+people	Cormac	am_michael	Can you remind me to send Cormac the photos from Saturday?	kˌæn ju ɹəmˈInd mˌi tə sˈɛnd kˈɔɹmæk ðə fˈOTOz fɹʌm sˈæTəɹdˌA?
+people	Delphine	am_fenrir	Delphine said the kids were up half the night, so maybe not today.	dɛlfˈin sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Thaddeus	af_sarah	I told Thaddeus we would be there around six, but the traffic was awful.	ˌI tˈOld θˈædiəs wi wʊd bi ðɛɹ əɹˈWnd sˈɪks, bˌʌt ðə tɹˈæfɪk wʌz ˈɔfᵊl.
+people	Geoffrey	am_michael	Geoffrey said the kids were up half the night, so maybe not today.	ʤˈɛfɹi sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Brayden	af_sarah	Brayden said the kids were up half the night, so maybe not today.	bɹˈAdən sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Kirsten	af_bella	So I was talking to Kirsten yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tə kˈɜɹstən jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Abernathy	am_michael	We should ask Abernathy before we order the rest of the paint.	wˌi ʃˌʊd ˈæsk ˈæbəɹnˌæθi bəfˈɔɹ wi ˈɔɹdəɹ ðə ɹˈɛst ʌv ðə pˈAnt.
+people	Rohan	bm_george	Rohan said the kids were up half the night, so maybe not today.	ɹˈQhan sˈɛd ðə kˈɪdz wɜː ˌʌp hˈɑːf ðə nˈIt, sˌQ mˈAbiː nˌɒt tədˈA.
+people	Deepak	bf_emma	We should ask Deepak before we order the rest of the paint.	wˌiː ʃˌʊd ˈɑːsk dˈiːpak bɪfˈɔː wiː ˈɔːdə ðə ɹˈɛst ɒv ðə pˈAnt.
+people	Villanueva	bf_emma	Can you remind me to send Villanueva the photos from Saturday?	kˌan juː ɹɪmˈInd mˌiː tə sˈɛnd vˌiːənwˈAvə ðə fˈQtQz fɹɒm sˈatədA?
+people	Delphine	af_bella	I told Delphine we would be there around six, but the traffic was awful.	ˌI tˈOld dɛlfˈin wi wʊd bi ðɛɹ əɹˈWnd sˈɪks, bˌʌt ðə tɹˈæfɪk wʌz ˈɔfᵊl.
+people	Alessandra	bm_george	Did Alessandra ever call you back about the garage door?	dˈɪd ˌaləsˈandɹə ˈɛvə kˈɔːl juː bˈak əbˈWt ðə ɡˈaɹɑːʤ dˈɔː?
+people	Ferreira	am_michael	I think Ferreira is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk fəɹˈAɹə ɪz bɹˈɪŋɪŋ ðə sˈæləd, ænd wi kæn pˈɪk ˌʌp bɹˈɛd.
+people	Annika	af_heart	Did Annika ever call you back about the garage door?	dˈɪd ˈænɪkə ˈɛvəɹ kˈɔl ju bˈæk əbˈWt ðə ɡəɹˈɑʒ dˈɔɹ?
+people	Haverford	am_fenrir	No, that was Haverford, the one who fixed the fence last summer.	nˈO, ðˈæt wʌz hˈævəɹfəɹd, ðə wˈʌn hˌu fˈɪkst ðə fˈɛns lˈæst sˈʌməɹ.
+people	Tobias	af_sarah	So I was talking to Tobias yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tə təbˈIəs jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Tamsin	af_sarah	Can you remind me to send Tamsin the photos from Saturday?	kˌæn ju ɹəmˈInd mˌi tə sˈɛnd tˈæmzɪn ðə fˈOTOz fɹʌm sˈæTəɹdˌA?
+people	Ingrid	af_heart	I think Ingrid is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk ˈɪŋɡɹɪd ɪz bɹˈɪŋɪŋ ðə sˈæləd, ænd wi kæn pˈɪk ˌʌp bɹˈɛd.
+people	Kristoffer	bf_emma	I think Kristoffer is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk kɹˈɪstəfə ɪz bɹˈɪŋɪŋ ðə sˈaləd, and wiː kan pˈɪk ˌʌp bɹˈɛd.
+people	Castellano	am_fenrir	I think Castellano is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk kˌæstəlˈɑnO ɪz bɹˈɪŋɪŋ ðə sˈæləd, ænd wi kæn pˈɪk ˌʌp bɹˈɛd.
+people	Anjali	af_sarah	I think Anjali is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk ænʤˈɑli ɪz bɹˈɪŋɪŋ ðə sˈæləd, ænd wi kæn pˈɪk ˌʌp bɹˈɛd.
+people	Lorelai	af_sarah	No, that was Lorelai, the one who fixed the fence last summer.	nˈO, ðæt wʌz lˈɔɹəlˌI, ðə wˈʌn hˌu fˈɪkst ðə fˈɛns lˈæst sˈʌməɹ.
+people	Okafor	bf_emma	So I was talking to Okafor yesterday and she still has the ladder.	sˌQ ˌI wɒz tˈɔːkɪŋ tʊ ˌQkəfˈɔː jˈɛstədA and ʃiː stˈɪl haz ðə lˈadə.
+people	Brayden	bf_emma	I think Brayden is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk bɹˈAdən ɪz bɹˈɪŋɪŋ ðə sˈaləd, and wiː kan pˈɪk ˌʌp bɹˈɛd.
+people	Castellano	af_bella	Castellano said the kids were up half the night, so maybe not today.	kˌæstəlˈɑnO sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Yusuf	af_heart	I think Yusuf is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk jˈusəf ɪz bɹˈɪŋɪŋ ðə sˈæləd, ænd wi kæn pˈɪk ˌʌp bɹˈɛd.
+people	Hashimoto	af_sarah	Hashimoto said the kids were up half the night, so maybe not today.	hˌɑʃimˈOTO sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Anjali	af_heart	Anjali said the kids were up half the night, so maybe not today.	ænʤˈɑli sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Rohan	am_fenrir	I told Rohan we would be there around six, but the traffic was awful.	ˌI tˈOld ɹˈOhæn wi wʊd bi ðɛɹ əɹˈWnd sˈɪks, bˌʌt ðə tɹˈæfɪk wʌz ˈɔfᵊl.
+people	Kowalczyk	af_bella	I think Kowalczyk is bringing the salad, and we can pick up bread.	ˌI θˈɪŋk kəvˈɑlʧɪk ɪz bɹˈɪŋɪŋ ðə sˈæləd, ænd wi kæn pˈɪk ˌʌp bɹˈɛd.
+people	Tobias	bf_emma	No, that was Tobias, the one who fixed the fence last summer.	nˈQ, ðat wɒz təbˈIəs, ðə wˈʌn hˌuː fˈɪkst ðə fˈɛns lˈɑːst sˈʌmə.
+people	Elodie	bf_emma	No, that was Elodie, the one who fixed the fence last summer.	nˈQ, ðˈat wɒz ˈɛlədi, ðə wˈʌn hˌuː fˈɪkst ðə fˈɛns lˈɑːst sˈʌmə.
+people	Kaitlyn	bf_emma	Can you remind me to send Kaitlyn the photos from Saturday?	kˌan juː ɹɪmˈInd mˌiː tə sˈɛnd kˈItlɪn ðə fˈQtQz fɹɒm sˈatədA?
+people	Elodie	af_bella	We should ask Elodie before we order the rest of the paint.	wˌi ʃˌʊd ˈæsk ˈɛlədi bəfˈɔɹ wi ˈɔɹdəɹ ðə ɹˈɛst ʌv ðə pˈAnt.
+people	Theodora	am_fenrir	We should ask Theodora before we order the rest of the paint.	wˌi ʃˌʊd ˈæsk θˌiədˈɔɹə bəfˈɔɹ wi ˈɔɹdəɹ ðə ɹˈɛst ʌv ðə pˈAnt.
+people	Alessandra	am_michael	So I was talking to Alessandra yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tʊ ˌæləsˈændɹə jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Nadia	af_bella	Did Nadia ever call you back about the garage door?	dˈɪd nˈɑdiə ˈɛvəɹ kˈɔl ju bˈæk əbˈWt ðə ɡəɹˈɑʒ dˈɔɹ?
+people	Maren	bm_george	Did Maren ever call you back about the garage door?	dˈɪd mˈɑːɹən ˈɛvə kˈɔːl juː bˈak əbˈWt ðə ɡˈaɹɑːʤ dˈɔː?
+people	Keagan	bm_george	So I was talking to Keagan yesterday and she still has the ladder.	sˌQ ˌI wɒz tˈɔːkɪŋ tə kˈiːɡən jˈɛstədA and ʃiː stˈɪl haz ðə lˈadə.
+people	Kristoffer	af_bella	Did Kristoffer ever call you back about the garage door?	dˈɪd kɹˈɪstəfəɹ ˈɛvəɹ kˈɔl ju bˈæk əbˈWt ðə ɡəɹˈɑʒ dˈɔɹ?
+people	Kirsten	am_fenrir	No, that was Kirsten, the one who fixed the fence last summer.	nˈO, ðæt wʌz kˈɜɹstən, ðə wˈʌn hˌu fˈɪkst ðə fˈɛns lˈæst sˈʌməɹ.
+people	Lorelai	bf_emma	We should ask Lorelai before we order the rest of the paint.	wˌiː ʃˌʊd ˈɑːsk lˈɔːɹəlˌI bɪfˈɔː wiː ˈɔːdə ðə ɹˈɛst ɒv ðə pˈAnt.
+people	Priyanka	am_michael	I told Priyanka we would be there around six, but the traffic was awful.	ˌI tˈOld pɹɪjˈæŋkə wi wʊd bi ðɛɹ əɹˈWnd sˈɪks, bˌʌt ðə tɹˈæfɪk wʌz ˈɔfᵊl.
+people	Soren	am_michael	So I was talking to Soren yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tə sˈɔɹən jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Cormac	bm_george	We should ask Cormac before we order the rest of the paint.	wˌiː ʃˌʊd ˈɑːsk kˈɔːmak bɪfˈɔː wiː ˈɔːdə ðə ɹˈɛst ɒv ðə pˈAnt.
+people	Yusuf	af_sarah	Did Yusuf ever call you back about the garage door?	dˈɪd jˈusəf ˈɛvəɹ kˈɔl ju bˈæk əbˈWt ðə ɡəɹˈɑʒ dˈɔɹ?
+people	Annika	af_sarah	So I was talking to Annika yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tʊ ˈænɪkə jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Ferreira	af_heart	Did Ferreira ever call you back about the garage door?	dˈɪd fəɹˈAɹə ˈɛvəɹ kˈɔl ju bˈæk əbˈWt ðə ɡəɹˈɑʒ dˈɔɹ?
+people	Petrovic	am_fenrir	Can you remind me to send Petrovic the photos from Saturday?	kˌæn ju ɹəmˈInd mˌi tə sˈɛnd pˈɛtɹəvˌɪʧ ðə fˈOTOz fɹʌm sˈæTəɹdˌA?
+people	Deepak	af_bella	Can you remind me to send Deepak the photos from Saturday?	kˌæn ju ɹəmˈInd mˌi tə sˈɛnd dˈipæk ðə fˈOTOz fɹʌm sˈæTəɹdˌA?
+people	Marisol	am_michael	No, that was Marisol, the one who fixed the fence last summer.	nˈO, ðæt wʌz mˌæɹɪsˈOl, ðə wˈʌn hˌu fˈɪkst ðə fˈɛns lˈæst sˈʌməɹ.
+people	Nadia	am_fenrir	So I was talking to Nadia yesterday and she still has the ladder.	sˌO ˌI wʌz tˈɔkɪŋ tə nˈɑdiə jˈɛstəɹdˌA ænd ʃi stˈɪl hæz ðə lˈædəɹ.
+people	Janelle	bf_emma	Did Janelle ever call you back about the garage door?	dˈɪd ʤənˈɛl ˈɛvə kˈɔːl juː bˈak əbˈWt ðə ɡˈaɹɑːʤ dˈɔː?
+people	Thaddeus	bf_emma	Thaddeus said the kids were up half the night, so maybe not today.	θˈadɪəs sˈɛd ðə kˈɪdz wɜː ˌʌp hˈɑːf ðə nˈIt, sˌQ mˈAbiː nˌɒt tədˈA.
+people	Marisol	af_heart	We should ask Marisol before we order the rest of the paint.	wˌi ʃˌʊd ˈæsk mˌæɹɪsˈOl bəfˈɔɹ wi ˈɔɹdəɹ ðə ɹˈɛst ʌv ðə pˈAnt.
+people	Svetlana	am_fenrir	Svetlana said the kids were up half the night, so maybe not today.	svɛtlˈɑnə sˈɛd ðə kˈɪdz wɜɹ ˌʌp hˈæf ðə nˈIt, sˌO mˈAbi nˌɑt tədˈA.
+people	Kowalczyk	am_fenrir	Did Kowalczyk ever call you back about the garage door?	dˈɪd kəvˈɑlʧɪk ˈɛvəɹ kˈɔl ju bˈæk əbˈWt ðə ɡəɹˈɑʒ dˈɔɹ?
+people	Geoffrey	bm_george	I told Geoffrey we would be there around six, but the traffic was awful.	ˌI tˈQld ʤˈɛfɹi wiː wʊd biː ðɛː əɹˈWnd sˈɪks, bˌʌt ðə tɹˈafɪk wɒz ˈɔːfʊl.
+held-people	Aleksander	bm_daniel	Has Aleksander seen the new kitchen yet, or is that next weekend?	hˌaz ˌalɪksˈandə sˈiːn ðə njˈuː kˈɪʧɪn jˈɛt, ɔː ɪz ðˈat nˈɛkst wˌiːkˈɛnd?
+held-people	Beatrix	af_nova	Has Beatrix seen the new kitchen yet, or is that next weekend?	hˌæz bˈiətɹɪks sˈin ðə nˈu kˈɪʧᵊn jˈɛt, ɔɹ ɪz ðˈæt nˈɛkst wˈikˌɛnd?
+held-people	Esperanza	am_adam	You can borrow a tent from Esperanza if yours still leaks.	jˌu kæn bˈɑɹO ɐ tˈɛnt fɹʌm ˌɛspəɹˈænzə ɪf jˈɔɹz stˈɪl lˈiks.
+held-people	Henrik	bm_fable	It was Henrik who found the dog behind the school.	ˌɪt wɒz hˈɛnɹɪk hˌuː fˈWnd ðə dˈɒɡ bɪhˈInd ðə skˈuːl.
+held-people	Ramirez	bm_daniel	Ramirez wants to move the meeting to Thursday afternoon.	ɹəmˈiəɹɛz wˈɒnts tə mˈuːv ðə mˈiːtɪŋ tə θˈɜːzdA ˌɑːftənˈuːn.
+held-people	Xavier	bm_fable	Remember to thank Xavier for the soup and the blanket.	ɹɪmˈɛmbə tə θˈaŋk zˈAvɪə fɔː ðə sˈuːp and ðə blˈaŋkɪt.
+held-people	Donatella	af_nova	If Donatella calls, just say that I will be back after lunch.	ˌɪf dˌɑnətˈɛlə kˈɔlz, ʤˈʌst sˈA ðæt ˌI wɪl bi bˈæk ˈæftəɹ lˈʌnʧ.
+held-people	Oyelaran	bm_fable	Oyelaran wants to move the meeting to Thursday afternoon.	ˌQjəlˈɑːɹən wˈɒnts tə mˈuːv ðə mˈiːtɪŋ tə θˈɜːzdA ˌɑːftənˈuːn.
+held-people	Rosalind	bf_isabella	Has Rosalind seen the new kitchen yet, or is that next weekend?	hˌaz ɹˈɒzəlɪnd sˈiːn ðə njˈuː kˈɪʧɪn jˈɛt, ɔː ɪz ðˈat nˈɛkst wˌiːkˈɛnd?
+held-people	Jaroslav	bm_fable	It was Jaroslav who found the dog behind the school.	ˌɪt wɒz jˈaɹəslˌav hˌuː fˈWnd ðə dˈɒɡ bɪhˈInd ðə skˈuːl.
+held-people	Zachary	bm_fable	Has Zachary seen the new kitchen yet, or is that next weekend?	hˌaz zˈakəɹi sˈiːn ðə njˈuː kˈɪʧɪn jˈɛt, ɔː ɪz ðˈat nˈɛkst wˌiːkˈɛnd?
+held-people	Valentina	am_puck	They left the keys with Valentina because nobody else was home.	ðˌA lˈɛft ðə kˈiz wɪð vˌæləntˈinə bəkˈʌz nˈObˌɑdi ˈɛls wʌz hˈOm.
+held-people	Isolde	af_kore	Has Isolde seen the new kitchen yet, or is that next weekend?	hˌæz ɪzˈOldə sˈin ðə nˈu kˈɪʧᵊn jˈɛt, ɔɹ ɪz ðˈæt nˈɛkst wˈikˌɛnd?
+held-people	Yolanda	af_kore	Yolanda wants to move the meeting to Thursday afternoon.	jɑlˈændə wˈɑnts tə mˈuv ðə mˈiTɪŋ tə θˈɜɹzdˌA ˌæftəɹnˈun.
+held-people	Katarina	am_puck	My sister met Katarina at a concert about ten years ago.	mˌI sˈɪstəɹ mˈɛt kˌætəɹˈinə æt ɐ kˈɑnsəɹt əbˈWt tˈɛn jˈɪɹz əɡˈO.
+held-people	Ramirez	af_kore	It was Ramirez who found the dog behind the school.	ˌɪt wʌz ɹəmˈɪɹɛz hˌu fˈWnd ðə dˈɔɡ bəhˈInd ðə skˈul.
+held-people	Valentina	bm_daniel	If Valentina calls, just say that I will be back after lunch.	ˌɪf vˌaləntˈiːnə kˈɔːlz, ʤˈʌst sˈA ðat ˌI wɪl biː bˈak ˈɑːftə lˈʌnʧ.
+held-people	Isolde	bm_daniel	It was Isolde who found the dog behind the school.	ˌɪt wɒz ɪzˈɒldə hˌuː fˈWnd ðə dˈɒɡ bɪhˈInd ðə skˈuːl.
+held-people	Leopold	bm_fable	You can borrow a tent from Leopold if yours still leaks.	jˌuː kan bˈɒɹQ ɐ tˈɛnt fɹɒm lˈiəpQld ɪf jˈɔːz stˈɪl lˈiːks.
+held-people	Octavia	bm_daniel	Remember to thank Octavia for the soup and the blanket.	ɹɪmˈɛmbə tə θˈaŋk ɒktˈAviə fɔː ðə sˈuːp and ðə blˈaŋkɪt.
+held-people	Eszter	am_puck	Remember to thank Eszter for the soup and the blanket.	ɹəmˈɛmbəɹ tə θˈæŋk ˈɛsztəɹ fɔɹ ðə sˈup ænd ðə blˈæŋkət.
+held-people	Winslow	af_nova	Remember to thank Winslow for the soup and the blanket.	ɹəmˈɛmbəɹ tə θˈæŋk wˈɪnslO fɔɹ ðə sˈup ænd ðə blˈæŋkət.
+held-people	Quentin	am_puck	It was Quentin who found the dog behind the school.	ˌɪt wʌz kwˈɛntɪn hˌu fˈWnd ðə dˈɔɡ bəhˈInd ðə skˈul.
+held-people	Jovanovic	am_adam	My sister met Jovanovic at a concert about ten years ago.	mˌI sˈɪstəɹ mˈɛt jəvˈɑnəvɪʧ æt ɐ kˈɑnsəɹt əbˈWt tˈɛn jˈɪɹz əɡˈO.
+held-people	Kavanagh	af_kore	Has Kavanagh seen the new kitchen yet, or is that next weekend?	hˌæz kˈævənˌɑ sˈin ðə nˈu kˈɪʧᵊn jˈɛt, ɔɹ ɪz ðˈæt nˈɛkst wˈikˌɛnd?
+held-people	Callum	am_puck	My sister met Callum at a concert about ten years ago.	mˌI sˈɪstəɹ mˈɛt kˈæləm æt ɐ kˈɑnsəɹt əbˈWt tˈɛn jˈɪɹz əɡˈO.
+held-people	Dmitri	af_kore	My sister met Dmitri at a concert about ten years ago.	mˌI sˈɪstəɹ mˈɛt dəmˈitɹi æt ɐ kˈɑnsəɹt əbˈWt tˈɛn jˈɪɹz əɡˈO.
+held-people	Giovanni	af_nova	If Giovanni calls, just say that I will be back after lunch.	ˌɪf ʤˌiəvˈɑni kˈɔlz, ʤˈʌst sˈA ðæt ˌI wɪl bi bˈæk ˈæftəɹ lˈʌnʧ.
+held-people	Xavier	am_puck	Xavier wants to move the meeting to Thursday afternoon.	zˈAviəɹ wˈɑnts tə mˈuv ðə mˈiTɪŋ tə θˈɜɹzdˌA ˌæftəɹnˈun.
+held-people	Sanjay	bm_fable	My sister met Sanjay at a concert about ten years ago.	mˌI sˈɪstə mˈɛt sˈanʤA at ɐ kˈɒnsət əbˈWt tˈɛn jˈɪəz əɡˈQ.
+held-people	Imogen	bf_isabella	Imogen wants to move the meeting to Thursday afternoon.	ˈɪməʤən wˈɒnts tə mˈuːv ðə mˈiːtɪŋ tə θˈɜːzdA ˌɑːftənˈuːn.
+held-people	Yolanda	bf_isabella	It was Yolanda who found the dog behind the school.	ˌɪt wɒz jɒlˈandə hˌuː fˈWnd ðə dˈɒɡ bɪhˈInd ðə skˈuːl.
+held-people	Jovanovic	af_nova	Has Jovanovic seen the new kitchen yet, or is that next weekend?	hˌæz jəvˈɑnəvɪʧ sˈin ðə nˈu kˈɪʧᵊn jˈɛt, ɔɹ ɪz ðˈæt nˈɛkst wˈikˌɛnd?
+held-people	Montgomery	bm_fable	They left the keys with Montgomery because nobody else was home.	ðˌA lˈɛft ðə kˈiːz wɪð mɒntɡˈʌməɹi bɪkˈɒz nˈQbədi ˈɛls wɒz hˈQm.
+held-people	Cassius	am_puck	You can borrow a tent from Cassius if yours still leaks.	jˌu kæn bˈɑɹO ɐ tˈɛnt fɹʌm kˈæsiəs ɪf jˈɔɹz stˈɪl lˈiks.
+held-people	Fitzgerald	bm_daniel	They left the keys with Fitzgerald because nobody else was home.	ðˌA lˈɛft ðə kˈiːz wɪð fɪtsʤˈɛɹᵊld bɪkˈɒz nˈQbədi ˈɛls wɒz hˈQm.
+held-people	Oyelaran	am_adam	Remember to thank Oyelaran for the soup and the blanket.	ɹəmˈɛmbəɹ tə θˈæŋk ˌOjəlˈɑɹən fɔɹ ðə sˈup ænd ðə blˈæŋkət.
+held-people	Nakamura	af_kore	If Nakamura calls, just say that I will be back after lunch.	ˌɪf nˌɑkəmˈʊɹə kˈɔlz, ʤˈʌst sˈA ðæt ˌI wɪl bi bˈæk ˈæftəɹ lˈʌnʧ.
+held-people	Rosalind	af_kore	It was Rosalind who found the dog behind the school.	ˌɪt wʌz ɹˈɑzələnd hˌu fˈWnd ðə dˈɔɡ bəhˈInd ðə skˈul.
+held-people	Katarina	bm_daniel	You can borrow a tent from Katarina if yours still leaks.	jˌuː kan bˈɒɹQ ɐ tˈɛnt fɹɒm kˌatəɹˈiːnə ɪf jˈɔːz stˈɪl lˈiːks.
+held-people	Lysander	bf_isabella	You can borrow a tent from Lysander if yours still leaks.	jˌuː kan bˈɒɹQ ɐ tˈɛnt fɹɒm lIsˈandə ɪf jˈɔːz stˈɪl lˈiːks.
+held-people	Bronwyn	am_adam	You can borrow a tent from Bronwyn if yours still leaks.	jˌu kæn bˈɑɹO ɐ tˈɛnt fɹʌm bɹˈɑnwɪn ɪf jˈɔɹz stˈɪl lˈiks.
+held-people	Tatiana	af_kore	You can borrow a tent from Tatiana if yours still leaks.	jˌu kæn bˈɑɹO ɐ tˈɛnt fɹʌm tɑtjˈɑnə ɪf jˈɔɹz stˈɪl lˈiks.
+held-people	Gallagher	af_kore	Remember to thank Gallagher for the soup and the blanket.	ɹəmˈɛmbəɹ tə θˈæŋk ɡˈæləɡəɹ fɔɹ ðə sˈup ænd ðə blˈæŋkət.
+held-people	Winslow	bf_isabella	If Winslow calls, just say that I will be back after lunch.	ˌɪf wˈɪnslQ kˈɔːlz, ʤˈʌst sˈA ðat ˌI wɪl biː bˈak ˈɑːftə lˈʌnʧ.
+held-people	Dmitri	bf_isabella	You can borrow a tent from Dmitri if yours still leaks.	jˌuː kan bˈɒɹQ ɐ tˈɛnt fɹɒm dəmˈiːtɹi ɪf jˈɔːz stˈɪl lˈiːks.
+held-people	Bronwyn	af_nova	My sister met Bronwyn at a concert about ten years ago.	mˌI sˈɪstəɹ mˈɛt bɹˈɑnwɪn æt ɐ kˈɑnsəɹt əbˈWt tˈɛn jˈɪɹz əɡˈO.
+held-people	Mireille	bm_daniel	You can borrow a tent from Mireille if yours still leaks.	jˌuː kan bˈɒɹQ ɐ tˈɛnt fɹɒm miɹˈA ɪf jˈɔːz stˈɪl lˈiːks.
+held-people	Aleksander	af_kore	My sister met Aleksander at a concert about ten years ago.	mˌI sˈɪstəɹ mˈɛt ˌælɪksˈændəɹ æt ɐ kˈɑnsəɹt əbˈWt tˈɛn jˈɪɹz əɡˈO.
+held-people	Tatiana	bm_daniel	My sister met Tatiana at a concert about ten years ago.	mˌI sˈɪstə mˈɛt tatjˈɑːnə at ɐ kˈɒnsət əbˈWt tˈɛn jˈɪəz əɡˈQ.
+held-people	Sanjay	am_adam	Has Sanjay seen the new kitchen yet, or is that next weekend?	hˌæz sˈænʤA sˈin ðə nˈu kˈɪʧᵊn jˈɛt, ɔɹ ɪz ðˈæt nˈɛkst wˈikˌɛnd?
+held-people	Ulrich	af_nova	You can borrow a tent from Ulrich if yours still leaks.	jˌu kæn bˈɑɹO ɐ tˈɛnt fɹʌm ˈʊlɹɪk ɪf jˈɔɹz stˈɪl lˈiks.
+held-people	Nakamura	bf_isabella	Remember to thank Nakamura for the soup and the blanket.	ɹɪmˈɛmbə tə θˈaŋk nˌakəmˈʊəɹə fɔː ðə sˈuːp and ðə blˈaŋkɪt.
+held-people	Pemberton	bf_isabella	Remember to thank Pemberton for the soup and the blanket.	ɹɪmˈɛmbə tə θˈaŋk pˈɛmbətən fɔː ðə sˈuːp and ðə blˈaŋkɪt.
+held-people	Beatrix	bf_isabella	It was Beatrix who found the dog behind the school.	ˌɪt wɒz bˈiətɹɪks hˌuː fˈWnd ðə dˈɒɡ bɪhˈInd ðə skˈuːl.
+held-people	Pemberton	af_nova	Pemberton wants to move the meeting to Thursday afternoon.	pˈɛmbəɹtən wˈɑnts tə mˈuv ðə mˈiTɪŋ tə θˈɜɹzdˌA ˌæftəɹnˈun.
+held-people	Henrik	am_adam	Henrik wants to move the meeting to Thursday afternoon.	hˈɛnɹɪk wˈɑnts tə mˈuv ðə mˈiTɪŋ tə θˈɜɹzdˌA ˌæftəɹnˈun.
+held-people	Montgomery	am_puck	If Montgomery calls, just say that I will be back after lunch.	ˌɪf mɑntɡˈʌməɹi kˈɔlz, ʤˈʌst sˈA ðæt ˌI wɪl bi bˈæk ˈæftəɹ lˈʌnʧ.
+held-people	Natalia	af_nova	They left the keys with Natalia because nobody else was home.	ðˌA lˈɛft ðə kˈiz wɪð nətˈɑliə bəkˈʌz nˈObˌɑdi ˈɛls wʌz hˈOm.
+held-people	Esperanza	bm_fable	They left the keys with Esperanza because nobody else was home.	ðˌA lˈɛft ðə kˈiːz wɪð ˌɛspəɹˈanzə bɪkˈɒz nˈQbədi ˈɛls wɒz hˈQm.
+held-people	Eszter	bm_fable	If Eszter calls, just say that I will be back after lunch.	ˌɪf ˈɛsztə kˈɔːlz, ʤˈʌst sˈA ðat ˌI wɪl biː bˈak ˈɑːftə lˈʌnʧ.
+held-people	Lysander	af_nova	They left the keys with Lysander because nobody else was home.	ðˌA lˈɛft ðə kˈiz wɪð lIsˈændəɹ bəkˈʌz nˈObˌɑdi ˈɛls wʌz hˈOm.
+held-people	Giovanni	am_adam	Remember to thank Giovanni for the soup and the blanket.	ɹəmˈɛmbəɹ tə θˈæŋk ʤˌiəvˈɑni fɔɹ ðə sˈup ænd ðə blˈæŋkət.
+held-people	Gallagher	bf_isabella	Gallagher wants to move the meeting to Thursday afternoon.	ɡˈaləɡə wˈɒnts tə mˈuːv ðə mˈiːtɪŋ tə θˈɜːzdA ˌɑːftənˈuːn.
+held-people	Jaroslav	am_puck	Has Jaroslav seen the new kitchen yet, or is that next weekend?	hˌæz jˈɑɹəslˌɑv sˈin ðə nˈu kˈɪʧᵊn jˈɛt, ɔɹ ɪz ðˈæt nˈɛkst wˈikˌɛnd?
+held-people	Octavia	am_puck	If Octavia calls, just say that I will be back after lunch.	ˌɪf ɑktˈAviə kˈɔlz, ʤˈʌst sˈA ðæt ˌI wɪl bi bˈæk ˈæftəɹ lˈʌnʧ.
+held-people	Quentin	bm_fable	Quentin wants to move the meeting to Thursday afternoon.	kwˈɛntɪn wˈɒnts tə mˈuːv ðə mˈiːtɪŋ tə θˈɜːzdA ˌɑːftənˈuːn.
+held-people	Mireille	af_kore	They left the keys with Mireille because nobody else was home.	ðˌA lˈɛft ðə kˈiz wɪð miɹˈA bəkˈʌz nˈObˌɑdi ˈɛls wʌz hˈOm.
+held-people	Fitzgerald	af_kore	If Fitzgerald calls, just say that I will be back after lunch.	ˌɪf fɪtsʤˈɛɹᵊld kˈɔlz, ʤˈʌst sˈA ðæt ˌI wɪl bi bˈæk ˈæftəɹ lˈʌnʧ.
+held-people	Cassius	bm_daniel	They left the keys with Cassius because nobody else was home.	ðˌA lˈɛft ðə kˈiːz wɪð kˈasɪəs bɪkˈɒz nˈQbədi ˈɛls wɒz hˈQm.
+held-people	Zachary	am_adam	It was Zachary who found the dog behind the school.	ˌɪt wʌz zˈækəɹi hˌu fˈWnd ðə dˈɔɡ bəhˈInd ðə skˈul.
+held-people	Imogen	af_nova	It was Imogen who found the dog behind the school.	ˌɪt wʌz ˈɪməʤən hˌu fˈWnd ðə dˈɔɡ bəhˈInd ðə skˈul.
+held-people	Harriet	am_puck	Remember to thank Harriet for the soup and the blanket.	ɹəmˈɛmbəɹ tə θˈæŋk hˈæɹiət fɔɹ ðə sˈup ænd ðə blˈæŋkət.
+held-people	Natalia	am_adam	If Natalia calls, just say that I will be back after lunch.	ˌɪf nətˈɑliə kˈɔlz, ʤˈʌst sˈA ðæt ˌI wɪl bi bˈæk ˈæftəɹ lˈʌnʧ.
+held-people	Donatella	bf_isabella	They left the keys with Donatella because nobody else was home.	ðˌA lˈɛft ðə kˈiːz wɪð dˌɒnətˈɛlə bɪkˈɒz nˈQbədi ˈɛls wɒz hˈQm.
+held-people	Kavanagh	bf_isabella	My sister met Kavanagh at a concert about ten years ago.	mˌI sˈɪstə mˈɛt kˈavənə at ɐ kˈɒnsət əbˈWt tˈɛn jˈɪəz əɡˈQ.
+held-people	Harriet	bm_daniel	Harriet wants to move the meeting to Thursday afternoon.	hˈaɹiət wˈɒnts tə mˈuːv ðə mˈiːtɪŋ tə θˈɜːzdA ˌɑːftənˈuːn.
+held-people	Leopold	am_adam	My sister met Leopold at a concert about ten years ago.	mˌI sˈɪstəɹ mˈɛt lˈiəpOld æt ɐ kˈɑnsəɹt əbˈWt tˈɛn jˈɪɹz əɡˈO.
+held-people	Ulrich	am_adam	They left the keys with Ulrich because nobody else was home.	ðˌA lˈɛft ðə kˈiz wɪð ˈʊlɹɪk bəkˈʌz nˈObˌɑdi ˈɛls wʌz hˈOm.
+held-people	Callum	bm_fable	Has Callum seen the new kitchen yet, or is that next weekend?	hˌaz kˈaləm sˈiːn ðə njˈuː kˈɪʧɪn jˈɛt, ɔː ɪz ðˈat nˈɛkst wˌiːkˈɛnd?

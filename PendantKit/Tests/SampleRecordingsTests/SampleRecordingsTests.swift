@@ -141,7 +141,7 @@ final class SampleRecordingsTests {
         let files = try await sharing.files(for: [recording]) { try await samples.store.opusPackets(in: $0) }
         #expect(files.urls.map(\.lastPathComponent) == ["2026-12-26_10-10-00.m4a", "2026-12-26_10-10-00.txt"])
         #expect((files.encrypted, files.withoutWords) == (0, 0))
-        #expect(try String(contentsOf: files.urls[1], encoding: .utf8).contains("call the dentist"))
+        #expect(try String(contentsOf: #require(files.urls.last), encoding: .utf8).contains("call the dentist"))
 
         samples.close()
         #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty)

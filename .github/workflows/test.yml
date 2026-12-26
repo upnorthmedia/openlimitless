@@ -86,7 +86,7 @@ jobs:
       - run: uv run --directory server playwright install-deps chromium firefox webkit
       # Firefox doesn't play at all on a computer without a sound output. This gives it one that nobody hears.
       - run: sudo apt-get install --yes --no-install-recommends pulseaudio && pulseaudio --start --exit-idle-time=-1
-      # The models that the server's job keeps: these tests use the same ones.
+      # The server's job keeps the models. Of them, these tests load only the one for search by meaning.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface

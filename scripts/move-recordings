@@ -61,7 +61,13 @@ class App:
 
     def _processes(self) -> list[int]:
         running = self._ask("info", "processes")["runningProcesses"]
-        return [one["processIdentifier"] for one in running if one.get("executable", "").startswith(self.url)]
+        # For a simulator, devicectl lists only process numbers. An open app would pass for a closed one.
+        if not all("executable" in one for one in running):
+            raise Stop(
+                f"{self.name} may be open, and its files can then change. devicectl doesn't say which apps "
+                "are running on this device. It does for an iPhone, but not for a simulator."
+            )
+        return [one["processIdentifier"] for one in running if one["executable"].startswith(self.url)]
 
     def close(self) -> None:
         """An open app could write to its files while they are copied."""

@@ -165,10 +165,11 @@ def test_a_page_that_does_not_match_its_hash_stops_the_move(move: Move, phone: P
     assert {each.name for each in tmp_path.iterdir()} == {"bin", "phone"}
 
 
-@pytest.mark.parametrize("fault", ["cuts", "flips", "reopens"])
+@pytest.mark.parametrize("fault", ["cuts", "flips", "reopens", "hides"])
 def test_a_copy_that_may_lack_pages_is_not_kept(move: Move, tmp_path: Path, fault: str) -> None:
     """The ask for the move: any mismatch stops it. SQLite reads a journal that was cut short or damaged
-    without a word, and an app that is open can save a page after its journal was copied."""
+    without a word, and an app that is open can save a page after its journal was copied. The first trial with
+    both apps in a simulator went on although nothing said whether they were open."""
     done = move("save", fault=fault)
     assert done.returncode == 1
     assert done.stderr.startswith("Stopped: Pendant")
@@ -198,6 +199,7 @@ def test_a_saved_copy_that_lost_something_is_not_loaded(
         ("cuts", {"3937": 2}),
         ("flips", {"3937": 2}),
         ("reopens", {}),
+        ("hides", {}),
     ],
 )
 def test_only_a_new_app_that_is_surely_empty_is_written_to(

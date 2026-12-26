@@ -4,6 +4,7 @@ Each app is a folder named after its bundle identifier, laid out like its contai
 `running` lists the apps that are open. FAULT is what goes wrong:
 
 - `reopens`: iOS starts an app again while its files are copied
+- `hides`: the running processes are listed without saying what they are, as for a simulator
 - `cuts`: the end of a journal is lost on its way to the Mac
 - `flips`: a byte near that end changes on its way to the Mac, but only the first time
 - `garbles`: a byte changes in every database on its way to the phone
@@ -68,7 +69,10 @@ def answer(command: str, args: argparse.Namespace) -> dict[str, Any]:
                 {"executable": bundle(app) + NAMES[app], "processIdentifier": 900 + list(NAMES).index(app)}
                 for app in running()
             ]
-            return {"runningProcesses": [system, *apps]}
+            processes = [system, *apps]
+            if FAULT == "hides":
+                processes = [{"processIdentifier": each["processIdentifier"]} for each in processes]
+            return {"runningProcesses": processes}
         case "device process terminate":
             RUNNING.write_text(" ".join(set(running()) - {list(NAMES)[args.pid - 900]}))
             return {}

@@ -74,7 +74,6 @@ final class SampleUITests: XCTestCase {
         app.buttons["Pause"].tap()
         assertSaysTheyAreSamples()
         app.goBack()
-        app.goBack()
 
         app.show("Settings")
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 5))

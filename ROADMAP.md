@@ -29,6 +29,7 @@ The work is split into parts, each one pull request that is useful by itself. A 
 **iPhone app**
 
 - [x] Background sync from the pendant. *Background sync*
+- [x] Syncing that goes on after the app is swiped away. *Force-quit relaunch*
 - [x] Automatic upload, with a clear backed-up status. *iPhone backup*
 - [x] Transcripts and search. *iPhone transcripts and search*
 

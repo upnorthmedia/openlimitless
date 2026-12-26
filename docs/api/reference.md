@@ -1412,6 +1412,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 422
 
 `invalid_request`. The request does not have the described shape.
@@ -1551,6 +1574,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```
@@ -1720,6 +1766,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 404
 
 `not_found`. The server knows no such deletion.
@@ -1855,6 +1924,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```

@@ -433,6 +433,7 @@ paths:
               examples:
                 waiting: { externalValue: examples/deletion.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "409":
           description: "`id_taken`. This id belongs to a deletion of other pages."
           content:
@@ -484,6 +485,7 @@ paths:
               examples:
                 deletions: { externalValue: examples/deletions.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
@@ -505,6 +507,7 @@ paths:
               examples:
                 undone: { externalValue: examples/deletion-undone.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/DeletionNotFound" }
         "409":
           description: "`too_late`. The recording is erased, or is being erased now."
@@ -533,6 +536,7 @@ paths:
               examples:
                 erasing: { externalValue: examples/deletion-erasing.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/DeletionNotFound" }
         "409":
           description: "`undone`. This deletion was undone. Delete the recording again."

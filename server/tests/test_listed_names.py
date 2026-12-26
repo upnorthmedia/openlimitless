@@ -3,7 +3,7 @@
 The plan the owner approved: a second listen spells them, only where Whisper wrote the entry at that
 moment, and it adds, removes and moves nothing. The engine here is Parakeet without the part of it that
 takes a list, and Whisper is its smallest model. How often the server's own is right on public speech
-is in docs/accuracy.md.
+is in docs/transcription.md.
 """
 
 from collections.abc import Callable, Iterator, Sequence

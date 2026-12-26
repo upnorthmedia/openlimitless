@@ -61,6 +61,23 @@ How much it helps, with made-up names said by computer voices:
 
 Parakeet takes a name from the list only when it nearly heard it. It skips an entry with a letter or sign it cannot write, such as `C#` or a name in Chinese. With a list it listens to everything twice, so it takes about two and a half times as long.
 
+### After an engine that cannot read a list
+
+Whisper and Parakeet both read the list themselves. Some engines cannot, and for those the server adds a step of its own: it looks for words that sound like an entry, lets Whisper `small` hear only those moments again with the list, and takes the entry only where Whisper wrote it at that moment. No other word changes, none is added or left out, and word times stay. **No engine you can choose today needs this step.** It is there for the next one.
+
+It was tried with [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), on names and computer voices that nobody had tuned it on:
+
+| | Without the step | With it |
+| --- | --- | --- |
+| Personal names right | 66 of 80 | 79 of 80 |
+| Names of companies, people and products right | 54% | 89% |
+| Listed names written in 1.7 hours of conversation in which nobody said them | 0 | 0 |
+
+- **It adds nothing without a list.** Whisper is loaded only once something sounds like an entry. Then it takes about 1 GB more memory. In conversation, with 40 names on the list, the step added 3 to 4 seconds of processor time for each minute, to the 6 the engine needed.
+- **It goes by English.** How a name sounds and which words are everyday ones are both judged by English, and it has been tried on nothing else.
+- **It skips an entry with fewer than 3 letters from A to Z**, such as `C#` or a name in Chinese. Accents do not count: "Jose" can become "José".
+- **It is careful with everyday words.** With Kofi on the list, "coffee" stays, and so does "garden" with Gard. In return, a name that the engine wrote as an everyday word may stay wrong.
+
 ## Transcribe older recordings again
 
 After changing the engine or the list, ask for the ones you want:
@@ -88,7 +105,7 @@ A recording of only quiet is the worst case without skipping, because Whisper tr
 
 ## Add another engine
 
-An engine is a class with a `name`, a `model` and a `transcribe` that takes samples and the vocabulary and returns segments with word times. `server/src/openlimitless/recordings/engine.py` has the few lines it has to fit and the list of engines, and nothing else in the server changes. `parakeet.py` beside it is an example.
+An engine is a class with a `name`, a `model`, a `reads_vocabulary` and a `transcribe` that takes samples and the vocabulary and returns segments with word times. With `reads_vocabulary = False` it is never given the list, and [the step above](#after-an-engine-that-cannot-read-a-list) sees to the names. `server/src/openlimitless/recordings/engine.py` has the few lines it has to fit and the list of engines, and nothing else in the server changes. `parakeet.py` beside it is an example.
 
 A cloud engine fits the same way, but there is none. It would send your recordings' audio to a company, so it has to stay off until somebody chooses it, and say so.
 

@@ -63,6 +63,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
 | `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
+| `server/src/openlimitless/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
 | `docs/export.md`, `server/src/openlimitless/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |

@@ -69,7 +69,8 @@ The settings are the server's own, such as `OPENLIMITLESS_TRANSCRIBE_MODEL`, tak
 
 - the average of either group is more than 0.5 points worse,
 - any set is more than 2 points worse,
-- any set has more than 3 points fewer names right, with the word list or without it, or
+- any set has more than 3 points fewer names right, with the word list or without it,
+- either group has more than 1 name an hour more that nobody said, or
 - there are more words where nobody spoke.
 
 Word times, speed and memory are shown beside those of the baseline and stop nothing. Speed is processor time, so it says little when it was measured on another computer.
@@ -99,7 +100,8 @@ Each source is fixed to one version, by commit or by hash. `accuracy/sets.py` sa
 - **Words wrong** is the usual word error rate: words changed, missing or added, for every 100 said. Case, punctuation, spelling differences such as "colour" and fillers such as "um" do not count.
 - **The average** gives `worn`, `table`, `room`, `accents` and `terms` the same weight.
 - **The range** says how far the figure could move with other stretches of the same kind of speech. Two engines on the same stretches can be compared more closely than their ranges suggest. The line under the table does that.
-- **`+list`** is the same set again, with a word list that holds its names.
+- **`+list`** is the same set again, with a word list: in `terms` and `people` one that holds their names, and in the conversations the names of 40 people whom nobody there mentions.
+- **Wrong names** are entries of the list that were written and never said. The figure beside each average is how many there were in an hour of conversation, so in `worn`, `table`, `room` and `accents`.
 - **Word start** is how far a rightly heard word's time is from the one a person or an aligner gave it, in the sets that have such times.
 - Whisper draws lots where it is unsure. The check fixes the draw, so the same code on the same computer gives the same words.
 

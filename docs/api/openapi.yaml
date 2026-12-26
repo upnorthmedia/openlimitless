@@ -34,19 +34,23 @@ paths:
       security: []
       responses:
         "200":
-          description: The server can reach its database.
+          description: |
+            The server works, or it is upgrading its database. An upgrade can take long and is no
+            fault, so it is not answered with 503. Until it is done, every other route answers 503.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
               examples:
                 healthy: { externalValue: examples/healthz.json }
+                upgrading: { externalValue: examples/healthz-upgrading.json }
         "503":
-          description: The server cannot reach its database.
+          description: The server cannot reach its database, or has not upgraded it.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
               examples:
                 unavailable: { externalValue: examples/healthz-unavailable.json }
+                not_upgraded: { externalValue: examples/healthz-not-upgraded.json }
 
   /pair:
     get:
@@ -775,18 +779,27 @@ components:
         - last_backup_at
         - last_restore_check_at
       properties:
-        status: { enum: [ok, unavailable] }
+        status:
+          description: "`upgrading` while a new version of the server changes the database for its use."
+          enum: [ok, upgrading, unavailable]
         version: { type: string }
         server_id:
-          description: Null when the database cannot be reached.
+          description: Null unless `database` is `ok`.
           oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
         restore_id:
-          description: Null when the database cannot be reached.
+          description: Null unless `database` is `ok`.
           oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
-        database: { enum: [ok, unreachable] }
+        database:
+          description: |
+            - `ok`: it can be used.
+            - `upgrading`: it is being backed up and upgraded for this version of the server.
+            - `not_upgraded`: an older version ran it last, and no upgrade is running. It has not
+              begun yet, or it failed and changed nothing. The backup service's log says why.
+            - `unreachable`: it does not answer.
+          enum: [ok, upgrading, not_upgraded, unreachable]
         backups:
           description: |
-            How the server's own backups are doing. Null when the database cannot be reached.
+            How the server's own backups are doing. Null unless `database` is `ok`.
 
             - `none`: no backup has finished yet.
             - `ok`: the newest backup was written and proven to restore.

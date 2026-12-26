@@ -17,7 +17,7 @@ scripts/journey
 
 `server/scripts/test` needs [uv](https://docs.astral.sh/uv/) and Docker. It checks lint and format, then runs the tests; arguments go to pytest, such as `server/scripts/test tests/test_queue.py`. `cd server && uv run ruff format .` fixes the format.
 
-CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server also publishes its image as `latest`, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
+CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server also publishes its image as `latest` and under its commit, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
 
 ## Layout
 
@@ -32,6 +32,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `compose.build.yaml` | Builds the server from the checkout instead of using the published image | End-to-end proof |
 | `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
 | `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
+| `server/src/openlimitless/upgrade.py` | Trying an upgrade on a copy of the database first, and going back | Safe upgrades |
 | `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
 | `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
 | `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
@@ -63,7 +64,7 @@ Several parts are built at once, each in its own worktree.
 
 - Add files. Do not edit a file another part owns. If a shared file has to change, keep it to the lines you need.
 - Routes, jobs and commands are found by module name, so adding one edits no list. Each package's `__init__.py` says what a module needs.
-- A new migration takes the next free number when its branch is rebased onto `main`. Never edit a merged migration: databases that have run it will not run it again.
+- A new migration takes the next free number when its branch is rebased onto `main`. Never edit a merged migration: databases that have run it will not run it again. A migration keeps every page and its bytes, or the upgrade refuses it.
 - Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
 - `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes, and `scripts/api-reference` rebuilds `docs/api/reference.md` from it. The server's tests refuse a route it does not describe and an example that does not fit it.
 - Python runs with uv. JavaScript uses pnpm.

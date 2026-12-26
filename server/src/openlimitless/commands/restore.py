@@ -6,7 +6,7 @@ from pathlib import Path
 
 from openlimitless import backup
 from openlimitless.db import connect
-from openlimitless.migrate import migrate
+from openlimitless.migrate import start
 
 
 def arguments(parser: argparse.ArgumentParser) -> None:
@@ -20,8 +20,6 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace) -> None:
-    with connect() as conn:
-        migrate(conn)
     if not args.backup:
         print("\n".join(backup.listing(args.folder)) or "There are no backups yet.")
         return
@@ -30,6 +28,8 @@ def run(args: argparse.Namespace) -> None:
             f"This would replace everything in the live database with {args.backup}. Nothing was changed.\n"
             "To go ahead, stop the API and the worker, then add --replace-live-database."
         )
+    with connect() as conn:
+        start(conn)
     try:
         backup.restore(args.folder, args.backup)
     except backup.BackupError as error:

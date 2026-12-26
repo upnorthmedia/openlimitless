@@ -167,16 +167,17 @@ To move the server to another computer, or for the settings behind all this, see
 
 ## Upgrade
 
-The server runs the image built from `main`. Back up first, then get the new files and the new image together, in the `openlimitless` folder:
+The server runs the image built from `main`. To upgrade it, get the new files and the new image together, in the `openlimitless` folder:
 
 ```sh
-docker compose exec backup openlimitless backup --now
 git pull
 docker compose pull
 docker compose up --detach --wait
 ```
 
-The server changes its database to suit the new version by itself when it starts. There is no supported way back to an older version yet, so keep the backup.
+When the new version has to change the database, the server backs it up first and tries the change on a copy. If anything goes wrong, the database stays as it was. [What an update does first](backups.md#what-an-update-does-first) says how to watch that.
+
+To run the version before again, without losing a recording: [Go back to the version before](backups.md#go-back-to-the-version-before).
 
 A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached.
 
@@ -256,7 +257,10 @@ The phone was revoked, or the server was restored to a backup made before it was
 
 ### `healthz` says `unavailable`
 
-The API cannot reach the database. `docker compose up --detach --wait` starts whatever stopped, and `docker compose logs db` says why it did.
+`"database"` in the same answer says which of these it is:
+
+- `unreachable`: the API cannot reach the database. `docker compose up --detach --wait` starts whatever stopped, and `docker compose logs db` says why it did.
+- `not_upgraded`: a new version has not upgraded the database yet, and nothing in it has changed. `docker compose logs backup` says why. See [What an update does first](backups.md#what-an-update-does-first).
 
 ### No transcript appears
 

@@ -37,7 +37,7 @@ These are in `.env`. Run `docker compose up --detach --wait` after a change.
 | `OPENLIMITLESS_BACKUP_FOLDER` | The folder they go in | Docker's own storage |
 | `OPENLIMITLESS_BACKUP_USER` | Who owns that folder, as `user:group` in numbers | The server's own user |
 
-An hour of recording takes about 12 MB in each backup. During a check, the disk with the database also needs room for a second copy of it.
+An hour of recording takes about 12 MB in each backup. During a check, the disk with the database also needs room for a second copy of it. Without that room the check fails, and nothing is written there.
 
 A backup that failed its check never pushes out one that passed. Its name ends in `.unproven.dump`, and the server never restores it. The server deletes only files that it made itself.
 
@@ -52,7 +52,7 @@ A backup that failed its check never pushes out one that passed. Its name ends i
 
 `last_backup_at` and `last_restore_check_at` say when the last good backup finished and when one last passed its check.
 
-To make a backup now, such as before an update:
+To make a backup now:
 
 ```sh
 docker compose exec backup openlimitless backup --now
@@ -95,6 +95,55 @@ Afterwards:
 - The worker makes any missing audio files again, which takes a while.
 
 If the live database was itself damaged, so that its fresh backup fails the check, the command keeps the old database and says what it is called.
+
+## What an update does first
+
+When a new version has to change the database, the backup service gets it ready before anything else uses it:
+
+1. It makes a backup, restores it into a second database and checks it, as it does every day.
+2. It makes the change in that second database, and checks every page in it again.
+3. Only then does it change the live database.
+
+That takes a little longer than a daily backup and needs the same room. Until it is done, `/healthz` says `upgrading`, and phones keep what they could not send and try again. `docker compose logs --follow backup` shows how far it is.
+
+If a step fails or the computer stops half way, the live database is as it was. `/healthz` says `not_upgraded`, and `docker compose logs backup` says why, such as a full disk. It tries again every hour. To try at once, run `docker compose restart backup`. The version before still runs too: put its name in `.env`, as below.
+
+Once a newer version has changed the database, an older one does not start with it. Its log names the version to use. The first versions, which did not note their name, lack that check and start anyway, so go back as below before you start one of them.
+
+### Go back to the version before
+
+This undoes the last change an update made to the database, and keeps every page that came since. It needs the backup made just before that change, which is kept as long as any other: a week, unless you changed the settings above.
+
+1. See what it would do. This changes nothing. If other versions ran the database as it is now, it lists them first: to run one of those, put its line in `.env` and go on with step 4.
+
+   ```sh
+   docker compose exec backup openlimitless go-back
+   ```
+
+2. Stop everything that uses the database, and go back.
+
+   ```sh
+   docker compose stop api worker backup
+   docker compose run --rm backup openlimitless go-back --replace-live-database
+   ```
+
+3. Put the line it prints in `.env`. It looks like `OPENLIMITLESS_IMAGE=ghcr.io/upnorthmedia/openlimitless:<commit>`.
+4. Start that version.
+
+   ```sh
+   docker compose up --detach --wait
+   ```
+
+It stays on that version until you remove the line and update again. If that version does not fit the newer `compose.yaml`, `git checkout <commit>` gets the files that belong to it.
+
+The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A phone you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
+
+The first versions did not note their name, and neither does one you build yourself. The command says so. Docker keeps the image of such a version until you remove it. Find it by its date, give it a name, and put `OPENLIMITLESS_IMAGE=openlimitless:before` in `.env`:
+
+```sh
+docker image ls --filter dangling=true --format '{{.ID}}  {{.CreatedAt}}'
+docker tag <id> openlimitless:before
+```
 
 ## Move to another computer
 

@@ -35,4 +35,9 @@ RUN useradd --system --uid 10001 --create-home openlimitless \
     && install -d -o openlimitless -g openlimitless -m 700 /backups
 USER openlimitless
 
+# The name this image is published under and keeps, unlike `latest`. The server notes it, to say later
+# which version to go back to. It is last because it changes with every commit.
+ARG OPENLIMITLESS_THIS_IMAGE=""
+ENV OPENLIMITLESS_THIS_IMAGE=$OPENLIMITLESS_THIS_IMAGE
+
 CMD ["openlimitless", "api"]

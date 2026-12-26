@@ -24,24 +24,30 @@ SETTINGS = {
 }
 
 
-@pytest.fixture(scope="module")
-def compose() -> Iterator[Compose]:
-    """The server built from this checkout, under its own project name on a port Docker picks."""
-    files = ("--file", "compose.yaml", "--file", "compose.build.yaml")
-    project = f"openlimitless-test-{secrets.token_hex(6)}"
+def project(settings: dict[str, str], *files: str) -> Compose:
+    """Runs `docker compose` under a project name of its own, with what `settings` hold at the time."""
+    chosen = [part for file in files for part in ("--file", file)]
+    name = f"openlimitless-test-{secrets.token_hex(6)}"
 
     def run(*args: str, refused: bool = False) -> str:
         """Gives what the command printed, or what it complained of when it should be refused."""
         done = subprocess.run(
-            ["docker", "compose", *files, "--project-name", project, *args],
+            ["docker", "compose", *chosen, "--project-name", name, *args],
             cwd=ROOT,
-            env=os.environ | SETTINGS,
+            env=os.environ | settings,
             capture_output=True,
             text=True,
         )
         assert (done.returncode != 0) == refused, done.stderr
         return done.stderr if refused else done.stdout
 
+    return run
+
+
+@pytest.fixture(scope="module")
+def compose() -> Iterator[Compose]:
+    """The server built from this checkout, on a port Docker picks."""
+    run = project(SETTINGS, "compose.yaml", "compose.build.yaml")
     try:
         run("up", "--build", "--detach", "--wait", "--wait-timeout", "180")
         yield run

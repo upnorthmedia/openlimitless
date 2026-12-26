@@ -1,13 +1,33 @@
-"""Applies the numbered SQL files in migrations/ that this database has not had yet."""
+"""Applies the numbered SQL files in migrations/ that this database has not had yet.
 
+Which of them it has had says what this version may do with it:
+
+- None: it is new, and whichever service starts first makes its tables.
+- All of them: it is ready.
+- Some of them: an older version ran it last. upgrade.py brings it up to date, and only in the backup
+  service, because no other one can reach the backups.
+- One that is not here: a newer version changed it, and this one must not touch it.
+"""
+
+import os
 import re
 from importlib.resources import files
 
 from openlimitless.db import Connection
 from openlimitless.settings import settings
 
-# Any constant works, as long as every process that migrates uses the same one.
-_LOCK = 0x4F4C4D47
+# Any constant works, as long as every process that migrates uses the same one. It has to stay below
+# 2**32, because pg_locks shows the rest of a number apart.
+LOCK = 0x4F4C4D47
+
+
+class NewerDatabase(Exception):
+    """Why this version cannot use the database, in words for the person running the server."""
+
+
+def this_image() -> str | None:
+    """What to put in OPENLIMITLESS_IMAGE to run this version, or None when it was built from a checkout."""
+    return os.environ.get("OPENLIMITLESS_THIS_IMAGE") or None
 
 
 def migrations() -> dict[int, str]:
@@ -25,20 +45,65 @@ def migrations() -> dict[int, str]:
     return dict(sorted(found.items()))
 
 
+def start(conn: Connection) -> bool:
+    """What a service does before it uses the database. Returns whether it may, or has to wait.
+
+    While it has to wait, nothing but schema_migration is read: the upgrade may have locked the rest.
+    """
+    done = applied(conn)
+    if done and not _fits(conn, done):
+        return False
+    migrate(conn)
+    return True
+
+
+def is_ready(conn: Connection) -> bool:
+    return _fits(conn, applied(conn))
+
+
+def is_upgrading(conn: Connection) -> bool:
+    """Whether someone is changing the database right now, which takes the lock from beginning to end."""
+    return conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid = 0 AND objid = %s
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        ) AS found
+        """,
+        [LOCK],
+    ).fetchone()["found"]
+
+
+def applied(conn: Connection) -> set[int]:
+    """The numbers of the migrations this database has had."""
+    if not _exists(conn, "schema_migration"):
+        return set()
+    return {row["number"] for row in conn.execute("SELECT number FROM schema_migration")}
+
+
+def last_image(conn: Connection) -> str | None:
+    """The version that ran the database last, unless it was built from a checkout or noted no name yet."""
+    if not _exists(conn, "server_version"):
+        return None
+    last = conn.execute("SELECT image FROM server_version ORDER BY id DESC LIMIT 1").fetchone()
+    return last and last["image"]
+
+
 def migrate(conn: Connection) -> list[int]:
     """Brings the database up to date in one transaction and returns the numbers it applied.
 
-    The API and the worker both call this as they start. The lock makes the second wait for
-    the first, and it is released with the transaction even if the process dies.
+    A service calls start() instead, which leaves a database that holds something to the upgrade. The
+    lock makes everyone else wait, and it is released with the transaction even if the process dies.
     """
     with conn.transaction():
-        conn.execute("SELECT pg_advisory_xact_lock(%s)", [_LOCK])
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
         conn.execute("""
             CREATE TABLE IF NOT EXISTS schema_migration (
                 number integer PRIMARY KEY,
                 applied_at timestamptz NOT NULL DEFAULT now()
             )""")
-        done = {row["number"] for row in conn.execute("SELECT number FROM schema_migration")}
+        done = applied(conn)
+        _fits(conn, done)
         new = {number: sql for number, sql in migrations().items() if number not in done}
         for number, sql in new.items():
             conn.execute(sql)
@@ -47,8 +112,32 @@ def migrate(conn: Connection) -> list[int]:
     return list(new)
 
 
+def _fits(conn: Connection, done: set[int]) -> bool:
+    """Whether the database has had every migration there is. Refuses one that has had others."""
+    known = migrations().keys()
+    if unknown := done - known:
+        image = last_image(conn)
+        needed = (
+            f"It needs {image}. Put OPENLIMITLESS_IMAGE={image} in .env and run: "
+            "docker compose up --detach --wait."
+            if image
+            else "It needs the version that ran last, which was built from a checkout and has no name."
+        )
+        raise NewerDatabase(
+            f"A newer version of the server has changed this database, and this version does not know "
+            f"migration {max(unknown):04}. Nothing was changed. {needed} "
+            "To go back to an older version without losing recordings, see docs/backups.md."
+        )
+    return done == known
+
+
+def _exists(conn: Connection, table: str) -> bool:
+    found = conn.execute("SELECT to_regclass(%s) IS NOT NULL AS found", [f"public.{table}"])
+    return found.fetchone()["found"]
+
+
 def _name_server(conn: Connection) -> None:
-    """Makes the server's identity and its one owner on the first start, and keeps the name current."""
+    """Makes the server's identity and its one owner on the first start, and keeps what can change current."""
     conn.execute(
         """
         INSERT INTO server_state (name) VALUES (%(name)s)
@@ -57,3 +146,14 @@ def _name_server(conn: Connection) -> None:
         {"name": settings().server_name},
     )
     conn.execute("INSERT INTO owner (name) SELECT 'Owner' WHERE NOT EXISTS (SELECT FROM owner)")
+    if not _exists(conn, "server_version"):
+        # Tests make an earlier version's database with the migrations up to some number.
+        return
+    conn.execute(
+        """
+        INSERT INTO server_version (image) SELECT %(image)s::text WHERE NOT EXISTS (
+            SELECT FROM (SELECT image FROM server_version ORDER BY id DESC LIMIT 1) AS last
+            WHERE image IS NOT DISTINCT FROM %(image)s::text)
+        """,
+        {"image": this_image()},
+    )

@@ -21,7 +21,7 @@ from conftest import ROOT, until_stopped
 from openlimitless import backup
 from openlimitless.backup import BackupError
 from openlimitless.db import Connection, connect
-from openlimitless.migrate import migrate
+from openlimitless.migrate import migrate, migrations
 
 DAY = timedelta(days=1)
 PENDANT, STORAGE = "17293822569102707538", "1733774400123"
@@ -451,15 +451,15 @@ def test_a_page_stored_by_a_server_started_too_early_is_not_lost(
 ) -> None:
     assert backup.back_up(folder, keep=7)
     chosen, before = newest()["file"], one("SELECT * FROM server_state")
-    make_current = backup._make_current
+    carry_over = backup.carry_over
     stored: list[Future[None]] = []
 
     def someone_stores(restored: Connection, conn: Connection) -> None:
-        make_current(restored, conn)
+        carry_over(restored, conn)
         stored.append(store())
         until_stopped(conn, 1)
 
-    monkeypatch.setattr(backup, "_make_current", someone_stores)
+    monkeypatch.setattr(backup, "carry_over", someone_stores)
     with pytest.raises(BackupError, match="docker compose stop api worker"):
         backup.restore(folder, chosen)
     stored[0].result(timeout=20)
@@ -494,12 +494,15 @@ def test_nobody_gets_in_while_the_databases_change_places(
 
 
 @pytest.mark.usefixtures("unchanged")
-def test_a_restore_refuses_a_backup_from_a_newer_server(folder: Path) -> None:
-    with live() as conn:
+def test_a_restore_refuses_a_backup_from_a_newer_server(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with live() as conn, monkeypatch.context() as newer:
+        known = migrations()
+        newer.setattr("openlimitless.migrate.migrations", lambda: known | {9000: ""})
         conn.execute("INSERT INTO schema_migration (number) VALUES (9000)")
-    assert backup.back_up(folder, keep=7)
-    chosen = newest()["file"]
-    with live() as conn:
+        assert backup.back_up(folder, keep=7)
+        chosen = newest()["file"]
         conn.execute("DELETE FROM schema_migration WHERE number = 9000")
     with pytest.raises(BackupError, match="Update the server first"):
         backup.restore(folder, chosen)

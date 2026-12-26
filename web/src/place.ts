@@ -26,7 +26,7 @@ function read(): Address {
   const parameters = new URLSearchParams(location.search);
   const at = parameters.get("t");
   return {
-    recording: decodeURIComponent(location.pathname.match(/^\/recordings\/([^/]+)$/)?.[1] ?? "") || null,
+    recording: location.pathname.match(/^\/recordings\/([^/]+)$/)?.[1] ?? null,
     query: parameters.get("q") ?? "",
     at: at !== null && /^\d{1,12}$/.test(at) ? Number(at) : null,
   };

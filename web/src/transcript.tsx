@@ -60,6 +60,7 @@ export function Lines({
 }) {
   const list = useRef<HTMLOListElement>(null);
   const isFollowing = useRef(true);
+  const lastOpened = useRef<number | null>(null);
   const isPlaying = useStore(player.now, (now) => now.isPlaying);
   const place = useCallback(
     ({ isPlaced, milliseconds }: Player["now"]["value"]) =>
@@ -95,11 +96,14 @@ export function Lines({
   useEffect(() => {
     if (isPlaying) isFollowing.current = true;
   }, [isPlaying]);
-  // `visit` is here because somebody can open the same moment again.
+  // Once for each time it is opened: the words of a recording that has grown don't take the page back there.
   useLayoutEffect(() => {
-    const opened = at === null ? null : spokenAt(segments, at);
+    if (at === null || lastOpened.current === visit) return;
+    const opened = spokenAt(segments, at);
     const element = opened && list.current?.children[opened.line];
-    if (element) show(element, "instant");
+    if (!element) return;
+    show(element, "instant");
+    lastOpened.current = visit;
   }, [segments, at, visit]);
   useEffect(() => {
     if (line === null || !isFollowing.current) return;

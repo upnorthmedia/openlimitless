@@ -564,8 +564,9 @@ def test_what_cannot_be_shown_says_why(
 ) -> None:
     """ "empty and error states", in the words of DESIGN.md."""
     expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
-    app.goto(f"{server.address}/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4")
-    expect(app.get_by_role("heading", name="Recording not found")).to_be_visible()
+    for unknown in ("019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4", "%E0%A4"):
+        app.goto(f"{server.address}/recordings/{unknown}")
+        expect(app.get_by_role("heading", name="Recording not found")).to_be_visible()
     app.get_by_role("button", name="Recordings").click()
     expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
 
@@ -803,6 +804,28 @@ def test_the_page_keeps_following_when_the_focus_moves_over_the_player(
     expect(word(app, "Hello", 20 * SPEECH_MS)).to_be_in_viewport()
     slider.fill(str(28 * SPEECH_MS // 1000 + 1))
     expect(word(app, "Hello", 28 * SPEECH_MS)).to_be_in_viewport()
+
+
+def test_a_recording_that_grows_leaves_the_page_where_somebody_put_it(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "Then it stays where you put it until you press play or a word." The rest of a
+    recording can come while somebody reads its beginning."""
+    pages = audio_pages(speech() * 30)
+    store(conn, owner, {index: body for index, body in pages.items() if index < 100 + len(pages) // 2})
+    work()
+    id = conn.execute("SELECT id::text FROM recording").fetchone()["id"]
+    app.goto(f"{server.address}/recordings/{id}?t={10 * SPEECH_MS}")
+    expect(word(app, "Hello", 10 * SPEECH_MS)).to_be_in_viewport()
+    app.mouse.move(800, 600)
+    app.mouse.wheel(0, -20_000)
+    until(app, "scrollY === 0")
+
+    store(conn, owner, pages)
+    work()
+    refresh(app)
+    expect(word(app, "Hello", 29 * SPEECH_MS)).to_be_attached()
+    assert app.evaluate("scrollY") == 0
 
 
 def test_a_line_that_gets_the_focus_is_not_behind_the_player(

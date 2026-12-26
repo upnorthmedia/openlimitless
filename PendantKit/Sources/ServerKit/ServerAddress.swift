@@ -74,12 +74,12 @@ extension ServerAddress.Problem: LocalizedError {
 /// An address with a pairing code, from the server's QR code or from the button on the page it opens.
 ///
 /// - The QR code holds `https://<address>/pair?code=<code>`.
-/// - The page's button opens `openlimitless://pair?server=<address>&code=<code>`, with the whole
+/// - The page's button opens `wordfob://pair?server=<address>&code=<code>`, with the whole
 ///   address percent-encoded. A universal link can't do this: it needs a domain the app was built with.
 public struct PairingLink: Hashable, Sendable {
     public struct NotAPairingLink: LocalizedError, Equatable {
         public init() {}
-        public var errorDescription: String? { "That isn't a pairing code from an OpenLimitless server." }
+        public var errorDescription: String? { "That isn't a pairing code from a Wordfob server." }
     }
 
     public let address: ServerAddress
@@ -100,7 +100,7 @@ public struct PairingLink: Hashable, Sendable {
         guard let code = value("code") else { throw NotAPairingLink() }
 
         switch link.scheme?.lowercased() {
-        case "openlimitless":
+        case "wordfob":
             guard link.host == "pair", let server = value("server") else { throw NotAPairingLink() }
             self.init(address: try ServerAddress(server, allowsLocalHTTP: allowsLocalHTTP), code: code)
         case "https", "http":

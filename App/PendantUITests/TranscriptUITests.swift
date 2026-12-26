@@ -40,8 +40,11 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertLessThanOrEqual(Double(heard), 8.68 + Date.now.timeIntervalSince(tapped))
         app.attachScreenshot(to: self, named: "Playing from a word")
 
-        // The mark moves on to the next line, which starts at 9.8 seconds.
-        await fulfillment(of: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: line("the project notes"))], timeout: 10)
+        // The mark moves on at 9.8 seconds. The next line lasts 1.4 seconds, which a slow computer can spend
+        // between two looks at the screen, so the mark may already be on any line after the tapped one.
+        await fulfillment(of: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: line("when no real device"))], timeout: 10)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "isSelected == true")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(line("Hello from the simulated pendant").isSelected)
         app.buttons["Pause"].tap()
 
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
@@ -70,10 +73,10 @@ final class TranscriptUITests: XCTestCase {
         acceptPairingLink()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertFalse(line("when no real device").exists)
-        // Neither does the recording close when that one stops accepting this iPhone.
+        // Neither does the recording close when that one stops accepting this iPhone. The transcript asks
+        // again every 5 seconds. Leaving the app to hurry it can lose the tap on Back below, which then
+        // lands while the app is still opening.
         other.revoke()
-        XCUIDevice.shared.press(.home)
-        app.activate()
         XCTAssertTrue(app.staticTexts["Can't get the transcript"].waitForExistence(timeout: 15))
         app.goBack()
         XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: 5))
@@ -137,7 +140,7 @@ final class TranscriptUITests: XCTestCase {
 
     private func pairingLink(to server: StandInServer) -> URL {
         let address = server.address.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        return URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!
+        return URL(string: "wordfob://pair?server=\(address)&code=\(StandInServer.code)")!
     }
 
     private func acceptPairingLink() {

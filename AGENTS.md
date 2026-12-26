@@ -112,6 +112,15 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again.
 - With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
 
+## The app's name
+
+- The iPhone app is **Wordfob**. The server and the project are still OpenLimitless. The Xcode project, its targets and the package keep Pendant and PendantKit, "pendant" is the device, and Limitless is its maker.
+- The bundle identifier is `com.upnorthmedia.wordfob`, and `.uitests` after it for the UI tests. It never changes: iOS takes another one for another app, with none of the recordings.
+- The app group is `group.com.upnorthmedia.wordfob`. Nothing uses it yet. The first part that shares data with an extension, such as a widget, adds it.
+- The pairing link starts with `wordfob://`, in the app, the server and the API description together.
+- The build number rises with every upload. Xcode sees to it when it uploads to App Store Connect, unless `manageAppVersionAndBuildNumber` is turned off in the export options. Raise `MARKETING_VERSION` for each release.
+- `App/Pendant/PrivacyInfo.xcprivacy` declares the interfaces that Apple wants a reason for. The app and the package use one, UserDefaults. Add any other there in the change that starts using it.
+
 ## Local config
 
 Neither file is in the repository, and neither is needed to run the tests.

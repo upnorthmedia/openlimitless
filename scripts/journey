@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = "dev.cody.pendant"
+APP = "com.upnorthmedia.wordfob"
 DEVICE = "iPhone 17 Pro"
 NAME = f"openlimitless-journey-{secrets.token_hex(4)}"
 IMAGE = os.environ.get("OPENLIMITLESS_IMAGE")

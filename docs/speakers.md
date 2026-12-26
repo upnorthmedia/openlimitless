@@ -44,7 +44,7 @@ A voice is a list of 256 numbers that says what someone sounds like. It is kept 
 - **A wrong name** is put right by naming that speaker again, which changes that recording only. If a voice was given to the wrong person before, their voice is now a mix of two. Remove the person and name them again.
 - **Removing a person** deletes their name and voice from the database. Their words stay, as "Speaker 1" or whichever number they had. Backups made before then still hold both until they expire, as `docs/backups.md` describes. If a recording is labeled again, or they speak in a new one, they come back as a voice without a name.
 
-If a recording gets more pages after it was labeled, it is transcribed and labeled again, and the numbers can change. Names come back by voice.
+If a recording gets more pages after it was labeled, its new part is transcribed and all of it is labeled again, and the numbers can change. Names come back by voice.
 
 `docker compose exec worker openlimitless retry-transcripts` also tries again to label transcripts where that failed.
 

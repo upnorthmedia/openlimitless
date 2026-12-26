@@ -178,6 +178,8 @@ docker compose up --detach --wait
 
 The server changes its database to suit the new version by itself when it starts. There is no supported way back to an older version yet, so keep the backup.
 
+A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached.
+
 If you transcribe on a GPU, the image is built on your computer, so upgrade as [gpu.md](gpu.md#start-it) says instead of with the last two commands.
 
 For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay.

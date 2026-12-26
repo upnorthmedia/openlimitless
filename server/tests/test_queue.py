@@ -166,6 +166,54 @@ def test_slow_kinds_wait_until_no_other_kind_is_due(conn: Connection, owner: str
     assert queue.claim(conn, kinds, "worker", 60, slow=["transcribe"]).id == transcribe
 
 
+def test_long_work_goes_a_part_at_a_time_and_lets_quicker_kinds_in_between(
+    conn: Connection, owner: str, worker: Callable[..., Worker]
+) -> None:
+    long = queue.enqueue(conn, owner, "transcribe", {"parts": 3})
+    queue.enqueue(conn, owner, "transcribe", {"parts": 1})
+    ran = []
+
+    def part(handler_conn: Connection, job: Job) -> bool:
+        ran.append((job.kind, job.payload["parts"], job.attempts))
+        if len(ran) == 1:
+            queue.enqueue(conn, owner, "derive", {"parts": 1})
+        if len(ran) == 3:
+            raise ValueError("a part that fails is tried again")
+        handler_conn.execute("UPDATE owner SET name = name || '.'")
+        return job.id == long and len(ran) < 5
+
+    works = worker(transcribe=Handler(part, slow=1), derive=Handler(part))
+    while works.run_one():
+        conn.execute("UPDATE job SET run_at = created_at")
+    assert ran == [
+        ("transcribe", 3, 1),
+        ("derive", 1, 1),
+        ("transcribe", 3, 1),
+        ("transcribe", 3, 2),
+        ("transcribe", 3, 1),
+        ("transcribe", 1, 1),
+    ]
+    assert job_row(conn, long)["status"] == "done"
+    assert conn.execute("SELECT name FROM owner").fetchone()["name"] == "Owner....."
+
+
+def test_a_part_is_dropped_and_the_job_left_alone_when_another_worker_has_it(
+    conn: Connection, owner: str, worker: Callable[..., Worker]
+) -> None:
+    job = queue.enqueue(conn, owner, "copy", {})
+
+    def loses_its_lock(handler_conn: Connection, mine: Job) -> bool:
+        handler_conn.execute("UPDATE owner SET name = 'from the first worker'")
+        conn.execute("UPDATE job SET locked_until = now() - interval '1 second'")
+        assert queue.claim(conn, ["copy"], "second", 60)
+        return True
+
+    worker(copy=Handler(loses_its_lock)).run_one()
+    row = job_row(conn, job)
+    assert (row["status"], row["locked_by"], row["attempts"]) == ("running", "second", 2)
+    assert conn.execute("SELECT name FROM owner").fetchone()["name"] == "Owner"
+
+
 def test_a_result_is_dropped_when_another_worker_has_the_job(
     conn: Connection, owner: str, worker: Callable[..., Worker]
 ) -> None:

@@ -12,8 +12,9 @@ _BLOCK = 50 * 60
 # The first byte of the pendant's packets, for 20 ms of mono, with no sound after it.
 _SILENT_PACKET = b"\xb8"
 _LONGEST_WINDOW = 30 * 60 * RATE
-# The decoder and the resampler need the sound before a place to be right at it. This is a second.
-_WARM_UP = 50
+# The decoder and the resampler need the sound before a place to be right at it. This many packets
+# are a second.
+WARM_UP = 50
 
 
 def windows(packets: list[bytes]) -> Iterator[tuple[int, np.ndarray]]:
@@ -36,14 +37,13 @@ def windows(packets: list[bytes]) -> Iterator[tuple[int, np.ndarray]]:
         yield start * 1000 // RATE, np.concatenate(held)
 
 
-def warm_up(start: int) -> int:
-    """How many of the packets before start `stretch` has to be given too."""
-    return min(start, _WARM_UP)
+def stretch(packets: list[bytes], before: int) -> np.ndarray:
+    """The sound of a few minutes from anywhere in a recording.
 
-
-def stretch(packets: list[bytes], warm_up: int) -> np.ndarray:
-    """The sound of a few minutes from anywhere in a recording, without that of the packets before it."""
-    return np.concatenate(list(_blocks(packets)))[warm_up * _SAMPLES_PER_PACKET :]
+    That of the first packets, as many as before says, is left out. They are the WARM_UP packets
+    ahead of the place, or fewer at the start of a recording.
+    """
+    return np.concatenate(list(_blocks(packets)))[before * _SAMPLES_PER_PACKET :]
 
 
 def _blocks(packets: list[bytes]) -> Iterator[np.ndarray]:

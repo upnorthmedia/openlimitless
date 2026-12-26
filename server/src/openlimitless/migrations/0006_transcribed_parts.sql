@@ -10,7 +10,7 @@ CREATE TABLE transcribed_part (
     engine text NOT NULL,
     model text NOT NULL,
     language text,
-    -- [{"text", "start_ms", "end_ms", "words"}] as in segment, before they are fitted together.
+    -- [{"text", "start_ms", "end_ms", "words"}] as in segment, but with times from start_ms on.
     segments jsonb NOT NULL,
     PRIMARY KEY (owner_id, recording_id, start_ms),
     FOREIGN KEY (owner_id, recording_id) REFERENCES recording (owner_id, id) ON DELETE CASCADE

@@ -11,7 +11,7 @@ from openlimitless.queue import Job
 slow = 4
 
 
-def run(conn: Connection, job: Job) -> None:
+def run(conn: Connection, job: Job) -> bool:
     with conn.transaction():
         row = conn.execute(
             """
@@ -25,8 +25,9 @@ def run(conn: Connection, job: Job) -> None:
             """,
             [job.payload["recording_id"], job.owner_id],
         ).fetchone()
-    if row:
-        transcribe(conn, row, {"id": row["transcript_id"], "owner_id": job.owner_id})
+    if not row:
+        return False
+    return transcribe(conn, row, {"id": row["transcript_id"], "owner_id": job.owner_id})
 
 
 def gave_up(conn: Connection, job: Job, error: str) -> None:

@@ -44,6 +44,9 @@ services:
   worker:
     <<: *server
     command: openlimitless worker
+    # A worker that is told to stop hands its job back, but not while it is inside a model. On a
+    # busy computer that can last longer than the 10 seconds Docker gives.
+    stop_grace_period: 1m
     volumes:
       - secrets:/secrets:ro
       - data:/data

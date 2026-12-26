@@ -174,8 +174,8 @@ def _requeue(conn: Connection, job: Job, wait: timedelta | None, error: str | No
                 conn.execute(
                     f"""
                     UPDATE job SET status = 'queued', locked_by = NULL, locked_until = NULL,
-                        run_at = coalesce(now() + %(wait)s, run_at), last_error = coalesce(%(error)s, last_error),
-                        attempts = %(new_attempts)s
+                        run_at = coalesce(now() + %(wait)s, run_at), attempts = %(new_attempts)s,
+                        last_error = coalesce(%(error)s, last_error)
                     WHERE {_STILL_MINE}
                     """,
                     values,

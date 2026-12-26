@@ -137,7 +137,7 @@ This undoes the last change an update made to the database, and keeps every page
 
 It stays on that version until you remove the line and update again. If that version does not fit the newer `compose.yaml`, `git checkout <commit>` gets the files that belong to it.
 
-The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A phone you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
+The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A tool's token made since has to be made again too. A phone or a token you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
 
 The first versions did not note their name, and neither does one you build yourself. The command says so. Docker keeps the image of such a version until you remove it. Find it by its date, give it a name, and put `OPENLIMITLESS_IMAGE=openlimitless:before` in `.env`:
 

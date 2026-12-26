@@ -602,7 +602,11 @@ def carry_over(restored: Connection, live: Connection) -> None:
     restored.execute("TRUNCATE backup_run")
     copy_rows(live, sql.SQL("SELECT {} FROM backup_run").format(columns), restored, "backup_run", columns)
     # A device or a tool revoked since the backup must not be let in again, nor a used code work twice.
-    for table in (sql.Identifier("device"), sql.Identifier("tool_token")):
+    for name in ("device", "tool_token"):
+        if not shared_columns(restored, live, name):
+            # A version from before tool tokens has no table for them, so it lets no tool in at all.
+            continue
+        table = sql.Identifier(name)
         revoked = live.execute(
             sql.SQL("SELECT id, revoked_at FROM {} WHERE revoked_at IS NOT NULL").format(table)
         ).fetchall()

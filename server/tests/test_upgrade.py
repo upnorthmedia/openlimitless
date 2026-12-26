@@ -25,6 +25,7 @@ from openlimitless.app import create_app
 from openlimitless.auth import token_hash
 from openlimitless.commands import worker
 from openlimitless.settings import settings
+from openlimitless.tool_access import make_token
 
 REAL = migrate.migrations()
 # What a later version could bring: it changes a table that holds something.
@@ -454,6 +455,46 @@ def test_going_back_gives_the_older_version_its_database_and_every_page(
     assert after["server_state"][0]["restore_id"] != before["server_state"][0]["restore_id"]
     # The database it replaced is in a backup as well, so going back can be undone.
     assert {row["file"] for row in after["backup_run"]} == {file.name for file in backups.iterdir()}
+
+
+[TOOL_TOKENS] = [number for number, sql in REAL.items() if "CREATE TABLE tool_token" in sql]
+
+
+@pytest.mark.parametrize(
+    "older",
+    [
+        pytest.param(TOOL_TOKENS - 1, id="to a version without tool tokens"),
+        pytest.param(max(REAL), id="to a version with them"),
+    ],
+)
+def test_a_revoked_tool_token_stays_refused_after_going_back_and_updating(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, older: int
+) -> None:
+    """docs/mcp.md: a revoked token is refused from its next request on."""
+
+    def make() -> tuple[str, str]:
+        with live() as conn:
+            return make_token(conn, conn.execute("SELECT id FROM owner").fetchone()["id"], "Claude")
+
+    def answer() -> int:
+        with TestClient(create_app(), headers={"Authorization": f"Bearer {token}"}) as client:
+            return client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code
+
+    make_older(older)
+    # Where it can, the token is in the backup that going back loads, and still works there.
+    before = make() if older >= TOOL_TOKENS else None
+    become(monkeypatch, NEW, NEXT_SQL)
+    upgrade.until_ready(backups, 7, OneTry())
+    token, id = before or make()
+    assert answer() == 200
+    monkeypatch.setattr(sys, "argv", ["openlimitless", "tokens", "revoke", id])
+    main()
+    assert answer() == 401
+
+    assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    assert ("tool_token" in everything()) == (older >= TOOL_TOKENS)
+    upgrade.until_ready(backups, 7, OneTry())
+    assert answer() == 401
 
 
 def test_the_older_version_runs_after_going_back_and_can_be_upgraded_again(

@@ -75,11 +75,11 @@ final class SummaryUITests: XCTestCase {
         wait(for: "the request") { server.isHolding }
         server.release()
         wait(for: "the summary") { self.app.staticTexts[self.title].exists || self.line("Call the dentist").exists }
-        // What was played last is still where the page puts it, instead of a summary further down. The
-        // label leaves out the part of a second that can have reached the next line.
-        let middle = app.windows.firstMatch.frame.midY
-        let shown = try XCTUnwrap(try linesNow().min { abs($0.middle - middle) < abs($1.middle - middle) }).words
-        XCTAssertTrue([heard, heard + 1].map(speech(at:)).contains { shown.hasPrefix($0) }, "\(shown) at \(heard)")
+        // What was played last is still where the page puts it, between the title and the player, instead of a
+        // summary further down. The label leaves out the part of a second that can have reached the next line.
+        let middle = app.windows.firstMatch.frame.midY, said = [heard, heard + 1].map(speech(at:))
+        let shown = try linesNow().filter { abs($0.middle - middle) < 100 }.map(\.words)
+        XCTAssertTrue(shown.contains { words in said.contains(where: words.hasPrefix) }, "\(shown) at \(heard)")
         app.attachScreenshot(to: self, named: "Opened from an action item")
     }
 

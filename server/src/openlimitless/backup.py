@@ -682,14 +682,15 @@ def replace_live(
     folder: Path,
     name: str,
     finish: Callable[[Connection, Connection], None],
-    may: Callable[[Connection], None] = lambda live: None,
+    may: Callable[[Connection], None] | None = None,
 ) -> None:
     """Replaces the live database with a backup, once `finish` has changed in it what has to be.
 
     The backup is loaded and checked beside the live database, and the two change names in one step
     at the end. Until then nothing about the live database changes, whatever goes wrong. `may` raises if
     it should not be replaced. It is asked when nobody can write to it any more, and before anything at all
-    is written, dropped or backed up.
+    is written, dropped or backed up. With it, a database that is in use is not cleared up either, because
+    nobody has said yet that it may be replaced.
     """
     file = folder / Path(name).name
     if not file.is_file():
@@ -705,13 +706,15 @@ def replace_live(
         patience = time.monotonic() + 2
         while not _nobody_else(conn):
             if time.monotonic() > patience:
-                _settle(conn, folder)
+                if not may:
+                    _settle(conn, folder)
                 raise BackupError(_IN_USE)
             time.sleep(0.05)
         with connect() as still:
             # Nothing can be written after the fresh backup, even if the API is started too early.
             lock_out_writers(still, but="backup_run")
-            may(conn)
+            if may:
+                may(conn)
             _settle(conn, folder)
             # Here too, so that a refusal leaves no failed backup in the history.
             backup_lock.key_for_next_backup(conn, key)

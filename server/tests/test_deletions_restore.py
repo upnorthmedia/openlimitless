@@ -6,6 +6,7 @@ for it: the live list is applied before anyone connects, and old backups expire 
 
 import argparse
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -486,9 +487,11 @@ def test_no_version_without_the_list_gets_a_database_with_something_on_it(
         assert status_of(phone, id) == "undone"
 
 
+@pytest.mark.parametrize("api", ["stopped", "still connected"])
 def test_what_is_deleted_right_before_going_back_is_not_brought_back_either(
-    backups: Path, monkeypatch: pytest.MonkeyPatch, worker: Callable[[], None]
+    backups: Path, monkeypatch: pytest.MonkeyPatch, worker: Callable[[], None], api: str
 ) -> None:
+    """It was decided that going back is refused before anything changes, and that includes clearing up."""
     make_server(BEFORE_THE_LIST)
     become(monkeypatch, NEW)
     upgrade.until_ready(backups, 7, OneTry())
@@ -502,11 +505,16 @@ def test_what_is_deleted_right_before_going_back_is_not_brought_back_either(
         with Phone() as phone:
             delete(phone, *MIDDLE)
         before.append(all_there_is(backups))
-        return goes_back(folder, way)
+        with connect() if api == "still connected" else nullcontext():
+            return goes_back(folder, way)
 
     monkeypatch.setattr(upgrade, "go_back", after_one_more)
     refused = go_back(backups, monkeypatch, "--replace-live-database")
-    assert refused and refused.startswith("Nothing was changed. Recordings were deleted")
+    assert refused and refused.startswith(
+        "The live database is in use, so nothing was changed."
+        if api == "still connected"
+        else "Nothing was changed. Recordings were deleted"
+    )
     assert before == [all_there_is(backups)]
 
 

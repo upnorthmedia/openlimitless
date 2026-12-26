@@ -331,7 +331,7 @@ The recording's title, a few sentences and "Action items", above the transcript.
 - The sentences are in the body style, because the larger reading style means words somebody said.
 - An action item looks and works like a line of the transcript: pressing its time or its words plays the moment it was said.
 - With no summary there's no heading and no message, because most people haven't chosen a model and nothing is missing. When the model gave up, one line says so and what to check.
-- A summary that arrives while you read doesn't move the words you're reading.
+- Someone who has scrolled down to read keeps their place when a summary arrives above it.
 - Titles, summaries and recaps are kept on this iPhone like transcripts, so they can be read while the server is away, and leave with them.
 
 ### Transcript

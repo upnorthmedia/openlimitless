@@ -156,14 +156,17 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
         XCTAssertEqual(pages.stored, [])
 
-        // No page arrives before iOS has suspended the app.
+        // A foreground retry can reach the server before the Home press. Leaving it on hold
+        // blocks the handoff to iOS, so fail that request and hold only the uploads that follow.
         server.hold("POST /v1/pages")
-        pages.fail(always: nil)
+        wait(for: "the foreground retry") { server.isHolding }
         XCUIDevice.shared.press(.home)
+        server.release(andHoldMore: true)
         guard app.wait(for: .runningBackgroundSuspended, timeout: 60) else {
             return XCTFail("iOS did not suspend the app within 60 seconds after Home. Upload on hold: \(server.isHolding).")
         }
         XCTAssertEqual(pages.stored, [])
+        pages.fail(always: nil)
         server.release()
         wait(for: "every page to arrive after suspension and before reopening the app") {
             Set(pages.uploads.joined()) == pages.stored && pages.stored.count > 256

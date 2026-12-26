@@ -19,7 +19,7 @@ Before a pull request:
 web/scripts/test
 ```
 
-It checks format, lint, types and the unit tests, builds the app, and then uses it in Chromium, Firefox and WebKit against a real server. It also needs [uv](https://docs.astral.sh/uv/) and Docker, and downloads the three browsers the first time, about 500 MB. Firefox needs a sound output to play, so a Linux server without one needs PulseAudio running. Arguments go to pytest, such as `web/scripts/test -k "search and firefox"`. `pnpm format` fixes the format.
+It checks format, lint, types and the unit tests, builds the app, and then uses it in Chromium, Firefox and WebKit against a real server. It also needs [uv](https://docs.astral.sh/uv/) and Docker, and downloads the three browsers the first time, about 500 MB. Firefox needs a sound output to play, so a Linux server without one needs PulseAudio running. On macOS the browser run uses a fresh application-data home so Firefox starts without using your installed profile. The gate removes that home when it exits. Arguments go to pytest, such as `web/scripts/test -k "search and firefox"`. `pnpm format` fixes the format.
 
 The browser tests are in `server/tests/test_web_app.py`, beside the server's own, because they share its database and its simulated pendant.
 

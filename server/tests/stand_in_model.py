@@ -9,7 +9,8 @@ from itertools import islice, repeat
 from pathlib import Path
 from typing import Any
 
-type Reply = dict[str, Any] | tuple[int, dict[str, Any]]
+type Reply = dict[str, Any] | tuple[int, dict[str, Any]] | bytes
+"""What the model writes, or a status with the whole answer, or what it sends in place of HTTP."""
 
 
 class StandInModel:
@@ -52,6 +53,9 @@ class StandInModel:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 model.requests.append({"path": self.path, "key": self.headers["Authorization"], "body": body})
                 reply = model.reply_to(body)
+                if isinstance(reply, bytes):
+                    self.wfile.write(reply)
+                    return
                 status, answer = reply if isinstance(reply, tuple) else (200, said(reply))
                 self.send_response(status)
                 for name, value in answer.pop("headers", {}).items():

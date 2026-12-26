@@ -193,6 +193,33 @@ def test_an_answer_says_nothing_of_a_recording_that_was_deleted_while_the_model_
     assert [citation["recording"]["first_page"] for citation in claim["citations"]] == [118]
 
 
+@pytest.mark.parametrize("answers", ["with a refusal", "with something else than HTTP"])
+def test_a_question_that_gets_no_answer_does_not_quote_a_recording_deleted_meanwhile(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: AskedModel,
+    caplog: pytest.LogCaptureFixture, answers: str,
+) -> None:  # fmt: skip
+    """A service can repeat what it was sent, and what went wrong is logged and told to who asked."""
+    three_recordings(conn, owner, work, ears)
+    model.requests.clear()
+
+    def reply(text: str) -> Reply:
+        delete(api, *MIDDLE)
+        quoted = " ".join(text.split())
+        if answers == "with a refusal":
+            return 400, {"error": {"message": f"Too long: {quoted}", "code": "context_length_exceeded"}}
+        return quoted.encode()
+
+    model.reply = reply
+    error = ask(api, "POST", "ask", 424, question="What about the dentist?")["error"]
+    assert "unicorn" in model.texts[0]
+    assert "unicorn" not in (error["message"] + caplog.text).lower()
+    # It still says what helps.
+    if answers == "with a refusal":
+        assert "(status 400): context_length_exceeded" in error["message"]
+    else:
+        assert error["code"] == "model_away" and "BadStatusLine" in caplog.text
+
+
 def delete_for_good(api: httpx2.Client, work: Work, first_page: int, last_page: int) -> None:
     id = delete(api, first_page, last_page)["id"]
     ask(api, "POST", f"deletions/{id}/erase")

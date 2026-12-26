@@ -47,9 +47,8 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
         store.try_recap(conn, job.owner_id, job.payload["day"], store.AWAY)
         return
     mine = {"owner_id": job.owner_id, "day": job.payload["day"], "zone": store.time_zone(conn)}
-    # The error can quote the recordings. Once one of them is deleted this job has no row, and the worker
-    # does not get here. The owner is not locked: this job's row is by now, and a deletion takes the two
-    # the other way around. What is saved beside one is out of date, so it is not shown and goes with it.
+    # The owner is not locked: this job's row is by now, and a deletion takes the two the other way around.
+    # What is saved beside one is out of date, so it is not shown and goes with it.
     if told := _told(conn, mine):
         _save(conn, mine, told, status="failed", error=error.partition(": ")[2])
 

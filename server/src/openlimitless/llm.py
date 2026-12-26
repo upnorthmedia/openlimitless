@@ -28,6 +28,13 @@ _ANSWER_SECONDS = 15 * 60
 _LOCAL_SECONDS = 120
 _LOCAL_TOKENS = 600
 _LONGEST_ANSWER = 4 * 1024 * 1024
+# The only words of a service's that are passed on. What it says beside them can quote what it was sent, and
+# errors are logged and kept, also when the recording they are about is deleted meanwhile.
+_REASONS = {
+    "billing_hard_limit_reached", "content_filter", "content_policy_violation", "context_length_exceeded",
+    "insufficient_quota", "invalid_request_error", "invalid_value", "model_not_found",
+    "unknown_parameter", "unsupported_parameter", "unsupported_value",
+}  # fmt: skip
 
 # What only this computer, its own network or its VPN can reach. 100.64.0.0/10 is Tailscale's.
 _PRIVATE = [
@@ -180,7 +187,8 @@ class _ChatModel:
             except TimeoutError:
                 raise ModelError(f"{self.name} did not answer within {within / 60:.2g} minutes.") from None
             except (OSError, http.client.HTTPException) as error:
-                raise ModelAway(f"{self._host} stopped answering: {error!r}") from None
+                # By its name only: http.client puts an answer that it does not understand in the error.
+                raise ModelAway(f"{self._host} stopped answering: {type(error).__name__}") from None
         finally:
             connection.close()
 
@@ -195,10 +203,14 @@ class _ChatModel:
                 f"{self._host} has no model called {self.name} at the address in OPENLIMITLESS_AI_URL."
             )
         try:
-            reason = str(json.loads(reply)["error"]["message"])[:300]
-        except (ValueError, LookupError, TypeError):
-            reason = "it did not say why"
-        return ModelError(f"{self._host} refused the request (status {status}): {reason}")
+            said = json.loads(reply)["error"]
+            reason = next(said[key] for key in ("code", "type") if said.get(key) in _REASONS)
+        except (ValueError, LookupError, TypeError, AttributeError, StopIteration):
+            return ModelError(
+                f"{self._host} refused the request (status {status}). What it said is left out, because that"
+                " can quote a recording."
+            )
+        return ModelError(f"{self._host} refused the request (status {status}): {reason}.")
 
 
 class LocalModel(_ChatModel):

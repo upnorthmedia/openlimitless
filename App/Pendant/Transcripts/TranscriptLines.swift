@@ -100,7 +100,7 @@ private struct TranscriptLine: View {
             Button { play(from: segment.startMs) } label: {
                 // As wide as the last time in the recording, so every line starts at the same place.
                 Text(RecordingPlayer.text(for: Int(player.duration * 1000), in: player)).hidden()
-                    .overlay(alignment: .leading) { Text(start).fixedSize() }
+                    .overlay(alignment: .leading) { Text(start).underline().fixedSize() }
                     .font(.subheadline)
                     .monospacedDigit()
                     .frame(minWidth: 44, minHeight: 44, alignment: .leading)
@@ -148,11 +148,12 @@ private struct TranscriptLine: View {
             var word = AttributedString(segment.text[range])
             word.link = URL(string: "\(Self.scheme)\(index)")
             word.foregroundColor = .primary
+            let isMatch = isMatch(segment.words[index])
             if index == spoken {
-                word.backgroundColor = .accentColor.opacity(0.2)
-                word.underlineStyle = Text.LineStyle(pattern: .solid, color: .primary)
+                word.backgroundColor = Color(.spoken)
+                word.underlineStyle = Text.LineStyle(pattern: .solid, color: isMatch ? Color(.onMatch) : .primary)
             }
-            if isMatch(segment.words[index]) { word.markAsMatch() }
+            if isMatch { word.markAsMatch() }
             line += word
             end = range.upperBound
         }
@@ -166,7 +167,9 @@ private struct TranscriptLine: View {
 
 extension AttributedStringProtocol {
     mutating func markAsMatch() {
-        self.backgroundColor = Color.yellow.opacity(0.35)
+        self.backgroundColor = Color(.match)
+        // Not .primary, which is white in dark mode and can't be read on amber.
+        self.foregroundColor = Color(.onMatch)
         self.font = Font.body.weight(.semibold)
     }
 }

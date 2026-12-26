@@ -67,7 +67,7 @@ struct PairingScanner: View {
             } description: {
                 Text("Allow the camera for Pendant in Settings, or type the address and code.")
             } actions: {
-                Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+                Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!).fontWeight(.semibold)
             }
         case .unsupported:
             ContentUnavailableView(

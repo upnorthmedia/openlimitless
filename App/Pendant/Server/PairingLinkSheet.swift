@@ -83,7 +83,7 @@ struct ConnectLabel: View {
 
     var body: some View {
         HStack {
-            Text(isRunning ? "Connecting" : "Connect to server")
+            Text(isRunning ? "Connecting" : "Connect to server").fontWeight(.semibold)
             if isRunning {
                 Spacer()
                 ProgressView()

@@ -82,7 +82,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Setup, contributor and API docs. *Docs*
 - [ ] Export, delete and retention rules across phone and server. *Data rules plan*
 - [ ] Encrypted storage and safe upgrades. *Data rules plan*
-- [ ] Original name, logo and icon before an App Store launch. *Launch plan*
+- [ ] Original name before an App Store launch. *Launch plan*
 - [ ] Privacy policy and recording-consent guidance. *Launch plan*
 - [ ] Apple Developer account, then TestFlight and the App Store. *Launch plan*
 

@@ -41,7 +41,7 @@ struct ServerView: View {
                 PairedSections(pairing: pairing)
             case .unreadable:
                 ProblemLabel(text: "The saved connection can't be read right now.")
-                Button("Try again") { Task { await server.check() } }
+                Button("Try again") { Task { await server.check() } }.fontWeight(.semibold)
             }
         }
         .navigationTitle("Server")
@@ -74,7 +74,7 @@ private struct PairedSections: View {
                 } else {
                     ProblemLabel(text: error.localizedDescription)
                 }
-                Button("Try again") { Task { await server.check() } }
+                Button("Try again") { Task { await server.check() } }.fontWeight(.semibold)
             }
         }
         Section { DisconnectButton(title: "Disconnect from server") }
@@ -90,6 +90,7 @@ private struct DisconnectButton: View {
 
     var body: some View {
         Button(title, role: .destructive) { isConfirming = true }
+            .fontWeight(.semibold)
             .confirmationDialog("\(title)?", isPresented: $isConfirming, titleVisibility: .visible) {
                 Button(title, role: .destructive, action: disconnect)
             } message: {
@@ -122,7 +123,7 @@ private struct ConnectSections<Introduction: View>: View {
         Section {
             introduction
             Button("Scan QR code") { isScanning = true }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .disabled(attempt.isRunning)
                 .sheet(isPresented: $isScanning) {
                     PairingScanner { link in connect { link } }

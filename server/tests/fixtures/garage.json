@@ -1,0 +1,26 @@
+[
+  {
+    "voice": "Adam",
+    "start_ms": 300,
+    "end_ms": 5244,
+    "text": "Hello, this is about the car. The engine light came on yesterday when I was driving home from work."
+  },
+  {
+    "voice": "Bella",
+    "start_ms": 5694,
+    "end_ms": 9841,
+    "text": "Okay, no problem. Bring it in tomorrow at nine and we will take a look at it for you."
+  },
+  {
+    "voice": "Adam",
+    "start_ms": 10291,
+    "end_ms": 13518,
+    "text": "Nine works for me. Do you think it will take the whole day to repair?"
+  },
+  {
+    "voice": "Bella",
+    "start_ms": 13968,
+    "end_ms": 18432,
+    "text": "It depends on the part, honestly. If we have it here, you can pick the car up after lunch."
+  }
+]

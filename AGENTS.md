@@ -45,6 +45,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `scripts/journey`, `App/PendantUITests/JourneyUITests.swift` | The app and the server tested together | End-to-end proof |
 | `.github/workflows/image.yml` | Publishes the server's image | End-to-end proof |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
+| `docs/speakers.md`, `server/src/openlimitless/people.py` | Who speaks, and whose voice is whose | Speaker labels |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
 | `docs/summaries.md` | Choosing a model for summaries | Summaries and recap |

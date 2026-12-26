@@ -69,7 +69,8 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 
 - [ ] Timeline, playback and search in any browser. *Web app*
 - [ ] Admin page for devices, storage, jobs and backups. *Admin page*
-- [ ] Speaker labels, then named people. *Speaker labels*
+- [x] Speaker labels and named people on the server and in its API. *Speaker labels*
+- [ ] Speakers and their names in the iPhone app. *Speaker labels*
 - [ ] Custom vocabulary, and swappable engines, local or cloud. *Vocabulary and engines*
 - [ ] Titles, summaries and action items. *Summaries and recap*
 - [ ] Daily recap. *Summaries and recap*

@@ -1,0 +1,62 @@
+# Speakers
+
+A transcript appears first. Then the worker works out who said each line, and cuts a line where the speaker changes. Until somebody says who they are, speakers are "Speaker 1", "Speaker 2" and so on, in the order they first speak.
+
+Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. `docs/api/openapi.yaml` describes the calls. The iPhone app does not show speakers yet.
+
+All of it runs on your server's processor, without a GPU, a key or an account. The first recording downloads two models from Hugging Face, 33 MB together. After that this part sends nothing to anyone.
+
+## What to expect
+
+It gets most of a clear conversation right, and it makes mistakes. Read a label as a good guess.
+
+This was measured on six recordings of public meetings from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/), 14 to 39 minutes long, with four people each. They came from microphones worn on the chest or standing on the table, and were first squeezed into the kind of audio the pendant sends.
+
+| Recording | Right speaker, while one person speaks | Diarization error rate | Speakers found, of 4 |
+| --- | --- | --- | --- |
+| IS1009a, chest | 81% | 36% | 3 |
+| ES2004a, chest | 93% | 30% | 5 |
+| ES2004b, chest | 96% | 20% | 6 |
+| ES2004b, table | 98% | 17% | 5 |
+| IS1009b, chest | 98% | 14% | 4 |
+| IS1009c, chest | 98% | 11% | 4 |
+
+The first number covers the speech the server noticed. The error rate is the stricter one that research uses, with no allowance at the edges of a turn. It also counts speech that was missed, and people talking at once, where a line can have only one speaker.
+
+What goes wrong:
+
+- One person can come out as two speakers. Give both the same name.
+- Two people who sound alike can come out as one.
+- Somebody who says only a few words is given to the speaker they resemble most, or to nobody.
+- When people talk over each other, the line goes to one of them.
+- Labels differ most from the truth in short recordings with many people, as in the first row.
+
+**Nobody has tried this on a real pendant's recordings.** They are private, and were not used. Expect worse than the table in a car, a street or a loud room, and for somebody far from the pendant. Languages other than English were not tried either.
+
+It takes 6 to 9 minutes for an hour of recording on a busy Mac, after the words. Labels wait until every recording has its words.
+
+## Names and voices
+
+A voice is a list of 256 numbers that says what someone sounds like. It is kept in Postgres, in the person's own row, and nowhere else. Nobody can turn it back into speech, but it can recognize that person in other audio, so treat it as private.
+
+- **Voices without a name** are kept too, because naming one is what makes it a person. Each belongs to one transcript and goes when that does.
+- **A name** makes the voice a person's. Naming more speakers with the same name teaches the server more about how that person sounds.
+- **A wrong name** is put right by naming that speaker again, which changes that recording only. If a voice was given to the wrong person before, their voice is now a mix of two. Remove the person and name them again.
+- **Removing a person** deletes their name and voice from the database. Their words stay, as "Speaker 1" or whichever number they had. Backups made before then still hold both until they expire, as `docs/backups.md` describes. If a recording is labeled again, or they speak in a new one, they come back as a voice without a name.
+
+If a recording gets more pages after it was labeled, it is transcribed and labeled again, and the numbers can change. Names come back by voice.
+
+`docker compose exec worker openlimitless retry-transcripts` also tries again to label transcripts where that failed.
+
+## Why these models
+
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0) runs both:
+
+- [pyannote segmentation 3.0](https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0) (MIT, 6 MB) hears when somebody speaks and when the speaker changes.
+- [WeSpeaker ResNet34-LM](https://huggingface.co/csukuangfj/speaker-embedding-models), trained on VoxCeleb ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), 27 MB), tells voices apart.
+
+Both download without an account or terms to accept. They are fixed to one version, because voices from different models cannot be compared.
+
+NVIDIA's TitaNet was the first choice and did worse. TitaNet small found different people 0.73 to 0.83 alike across the meetings, and heard everyone in one of them as a single person. Both sizes stopped with an error on more than about two minutes of speech. With WeSpeaker, one person's recordings were mostly 0.62 to 0.93 alike and two people's at most 0.39, so the server counts voices as one person's from 0.5.
+
+On its own, sherpa-onnx split four people into 9 to 26 speakers. A second pass in `server/src/openlimitless/recordings/speakers.py` joins the ones that sound alike.

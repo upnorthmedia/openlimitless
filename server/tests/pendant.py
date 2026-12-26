@@ -1,6 +1,9 @@
 """Pages as a pendant sends them, and their way into the database."""
 
 import hashlib
+import json
+from pathlib import Path
+from typing import Any
 
 from conftest import ROOT
 
@@ -8,6 +11,7 @@ from openlimitless.db import Connection
 from openlimitless.queue import enqueue
 
 PACKAGE = ROOT / "PendantKit"
+FIXTURES = Path(__file__).parent / "fixtures"
 PENDANT, STORAGE = "17293822569102707538", "1733774400123"
 # 2026-12-24T15:04:05Z
 STARTED = 1_798_124_645_000
@@ -16,11 +20,21 @@ _PACKETS_PER_PAGE = 72
 
 def speech() -> list[bytes]:
     """The simulated pendant's 11.74 seconds of computer-generated speech, as Opus packets."""
-    file = (PACKAGE / "Sources/PendantSimulator/Resources/speech.opuspackets").read_bytes()
+    return _packets(PACKAGE / "Sources/PendantSimulator/Resources/speech.opuspackets")
+
+
+def conversation(name: str) -> tuple[list[bytes], list[dict[str, Any]]]:
+    """Two computer-generated voices taking turns, and who says what when. fixtures/README.md has more."""
+    turns = json.loads((FIXTURES / f"{name}.json").read_text())
+    return _packets(FIXTURES / f"{name}.opuspackets"), turns
+
+
+def _packets(file: Path) -> list[bytes]:
+    data = file.read_bytes()
     packets, at = [], 0
-    while at < len(file):
-        length = int.from_bytes(file[at : at + 2], "little")
-        packets.append(file[at + 2 : at + 2 + length])
+    while at < len(data):
+        length = int.from_bytes(data[at : at + 2], "little")
+        packets.append(data[at + 2 : at + 2 + length])
         at += 2 + length
     return packets
 

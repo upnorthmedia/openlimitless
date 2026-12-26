@@ -1,0 +1,38 @@
+[
+  {
+    "voice": "Emma",
+    "start_ms": 300,
+    "end_ms": 4085,
+    "text": "Good morning. Did you sleep well after the long drive back from the lake?"
+  },
+  {
+    "voice": "Adam",
+    "start_ms": 4535,
+    "end_ms": 8096,
+    "text": "I did, thank you. The new bed is much better than the old one we had."
+  },
+  {
+    "voice": "Emma",
+    "start_ms": 8546,
+    "end_ms": 12286,
+    "text": "That is good to hear. I am making coffee now, and there is bread on the table."
+  },
+  {
+    "voice": "Adam",
+    "start_ms": 12736,
+    "end_ms": 17617,
+    "text": "Coffee sounds great. I have to call the plumber today, because the kitchen sink is leaking again."
+  },
+  {
+    "voice": "Emma",
+    "start_ms": 18067,
+    "end_ms": 22080,
+    "text": "Ask him about the garden tap as well. It has been dripping since last week."
+  },
+  {
+    "voice": "Adam",
+    "start_ms": 22530,
+    "end_ms": 26029,
+    "text": "Good idea. I will write both of them down so that I do not forget."
+  }
+]

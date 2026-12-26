@@ -1,0 +1,652 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recording": {
+    "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a5",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 118,
+    "started_at": "2026-12-24T15:04:05Z",
+    "duration_ms": 26500,
+    "has_encrypted_audio": false,
+    "transcript_status": "ready",
+    "title": null
+  },
+  "transcript": {
+    "status": "ready",
+    "language": "en",
+    "engine": "faster-whisper",
+    "model": "small",
+    "text": "Good morning. Did you sleep well after the long drive back from the lake? I did thank you. The new bed is much better than the old one we had. That is good to hear. I am making coffee now and there is bread on the table. Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again. Ask him about the garden tap as well. It has been dripping since last week. Good idea. I will write both of them down so that I do not forget.",
+    "error": null,
+    "segments": [
+      {
+        "start_ms": 0,
+        "end_ms": 3940,
+        "speaker": 1,
+        "text": "Good morning. Did you sleep well after the long drive back from the lake?",
+        "words": [
+          {
+            "w": "Good",
+            "s": 0,
+            "e": 420,
+            "p": 0.93
+          },
+          {
+            "w": "morning.",
+            "s": 420,
+            "e": 760,
+            "p": 0.91
+          },
+          {
+            "w": "Did",
+            "s": 1220,
+            "e": 1320,
+            "p": 0.99
+          },
+          {
+            "w": "you",
+            "s": 1320,
+            "e": 1460,
+            "p": 1.0
+          },
+          {
+            "w": "sleep",
+            "s": 1460,
+            "e": 1640,
+            "p": 1.0
+          },
+          {
+            "w": "well",
+            "s": 1640,
+            "e": 1960,
+            "p": 1.0
+          },
+          {
+            "w": "after",
+            "s": 1960,
+            "e": 2300,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 2300,
+            "e": 2460,
+            "p": 0.99
+          },
+          {
+            "w": "long",
+            "s": 2460,
+            "e": 2680,
+            "p": 1.0
+          },
+          {
+            "w": "drive",
+            "s": 2680,
+            "e": 3000,
+            "p": 1.0
+          },
+          {
+            "w": "back",
+            "s": 3000,
+            "e": 3360,
+            "p": 0.99
+          },
+          {
+            "w": "from",
+            "s": 3360,
+            "e": 3600,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 3600,
+            "e": 3720,
+            "p": 1.0
+          },
+          {
+            "w": "lake?",
+            "s": 3720,
+            "e": 3940,
+            "p": 0.98
+          }
+        ]
+      },
+      {
+        "start_ms": 4440,
+        "end_ms": 8040,
+        "speaker": 2,
+        "text": "I did thank you. The new bed is much better than the old one we had.",
+        "words": [
+          {
+            "w": "I",
+            "s": 4440,
+            "e": 4640,
+            "p": 0.99
+          },
+          {
+            "w": "did",
+            "s": 4640,
+            "e": 4860,
+            "p": 1.0
+          },
+          {
+            "w": "thank",
+            "s": 4860,
+            "e": 5160,
+            "p": 0.39
+          },
+          {
+            "w": "you.",
+            "s": 5160,
+            "e": 5460,
+            "p": 1.0
+          },
+          {
+            "w": "The",
+            "s": 5740,
+            "e": 5820,
+            "p": 0.99
+          },
+          {
+            "w": "new",
+            "s": 5820,
+            "e": 5940,
+            "p": 1.0
+          },
+          {
+            "w": "bed",
+            "s": 5940,
+            "e": 6180,
+            "p": 1.0
+          },
+          {
+            "w": "is",
+            "s": 6180,
+            "e": 6360,
+            "p": 1.0
+          },
+          {
+            "w": "much",
+            "s": 6360,
+            "e": 6560,
+            "p": 1.0
+          },
+          {
+            "w": "better",
+            "s": 6560,
+            "e": 6860,
+            "p": 1.0
+          },
+          {
+            "w": "than",
+            "s": 6860,
+            "e": 7080,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 7080,
+            "e": 7200,
+            "p": 1.0
+          },
+          {
+            "w": "old",
+            "s": 7200,
+            "e": 7380,
+            "p": 1.0
+          },
+          {
+            "w": "one",
+            "s": 7380,
+            "e": 7560,
+            "p": 1.0
+          },
+          {
+            "w": "we",
+            "s": 7560,
+            "e": 7720,
+            "p": 0.99
+          },
+          {
+            "w": "had.",
+            "s": 7720,
+            "e": 8040,
+            "p": 1.0
+          }
+        ]
+      },
+      {
+        "start_ms": 8580,
+        "end_ms": 12160,
+        "speaker": 1,
+        "text": "That is good to hear. I am making coffee now and there is bread on the table.",
+        "words": [
+          {
+            "w": "That",
+            "s": 8580,
+            "e": 8720,
+            "p": 0.99
+          },
+          {
+            "w": "is",
+            "s": 8720,
+            "e": 8860,
+            "p": 0.99
+          },
+          {
+            "w": "good",
+            "s": 8860,
+            "e": 9060,
+            "p": 1.0
+          },
+          {
+            "w": "to",
+            "s": 9060,
+            "e": 9220,
+            "p": 1.0
+          },
+          {
+            "w": "hear.",
+            "s": 9220,
+            "e": 9420,
+            "p": 1.0
+          },
+          {
+            "w": "I",
+            "s": 9820,
+            "e": 9920,
+            "p": 1.0
+          },
+          {
+            "w": "am",
+            "s": 9920,
+            "e": 10020,
+            "p": 0.96
+          },
+          {
+            "w": "making",
+            "s": 10020,
+            "e": 10240,
+            "p": 1.0
+          },
+          {
+            "w": "coffee",
+            "s": 10240,
+            "e": 10580,
+            "p": 1.0
+          },
+          {
+            "w": "now",
+            "s": 10580,
+            "e": 10900,
+            "p": 1.0
+          },
+          {
+            "w": "and",
+            "s": 10900,
+            "e": 11140,
+            "p": 0.52
+          },
+          {
+            "w": "there",
+            "s": 11140,
+            "e": 11280,
+            "p": 1.0
+          },
+          {
+            "w": "is",
+            "s": 11280,
+            "e": 11400,
+            "p": 0.98
+          },
+          {
+            "w": "bread",
+            "s": 11400,
+            "e": 11600,
+            "p": 1.0
+          },
+          {
+            "w": "on",
+            "s": 11600,
+            "e": 11760,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 11760,
+            "e": 11880,
+            "p": 1.0
+          },
+          {
+            "w": "table.",
+            "s": 11880,
+            "e": 12160,
+            "p": 1.0
+          }
+        ]
+      },
+      {
+        "start_ms": 12600,
+        "end_ms": 17460,
+        "speaker": 2,
+        "text": "Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.",
+        "words": [
+          {
+            "w": "Coffee",
+            "s": 12600,
+            "e": 12980,
+            "p": 0.99
+          },
+          {
+            "w": "sounds",
+            "s": 12980,
+            "e": 13300,
+            "p": 1.0
+          },
+          {
+            "w": "great.",
+            "s": 13300,
+            "e": 13660,
+            "p": 1.0
+          },
+          {
+            "w": "I",
+            "s": 14000,
+            "e": 14120,
+            "p": 1.0
+          },
+          {
+            "w": "have",
+            "s": 14120,
+            "e": 14260,
+            "p": 1.0
+          },
+          {
+            "w": "to",
+            "s": 14260,
+            "e": 14360,
+            "p": 1.0
+          },
+          {
+            "w": "call",
+            "s": 14360,
+            "e": 14540,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 14540,
+            "e": 14680,
+            "p": 1.0
+          },
+          {
+            "w": "plumber",
+            "s": 14680,
+            "e": 14920,
+            "p": 0.99
+          },
+          {
+            "w": "today",
+            "s": 14920,
+            "e": 15300,
+            "p": 1.0
+          },
+          {
+            "w": "because",
+            "s": 15300,
+            "e": 15740,
+            "p": 0.63
+          },
+          {
+            "w": "the",
+            "s": 15740,
+            "e": 15980,
+            "p": 1.0
+          },
+          {
+            "w": "kitchen",
+            "s": 15980,
+            "e": 16240,
+            "p": 0.98
+          },
+          {
+            "w": "sink",
+            "s": 16240,
+            "e": 16580,
+            "p": 1.0
+          },
+          {
+            "w": "is",
+            "s": 16580,
+            "e": 16840,
+            "p": 1.0
+          },
+          {
+            "w": "leaking",
+            "s": 16840,
+            "e": 17060,
+            "p": 1.0
+          },
+          {
+            "w": "again.",
+            "s": 17060,
+            "e": 17460,
+            "p": 1.0
+          }
+        ]
+      },
+      {
+        "start_ms": 18040,
+        "end_ms": 21900,
+        "speaker": 1,
+        "text": "Ask him about the garden tap as well. It has been dripping since last week.",
+        "words": [
+          {
+            "w": "Ask",
+            "s": 18040,
+            "e": 18340,
+            "p": 0.99
+          },
+          {
+            "w": "him",
+            "s": 18340,
+            "e": 18480,
+            "p": 1.0
+          },
+          {
+            "w": "about",
+            "s": 18480,
+            "e": 18660,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 18660,
+            "e": 18820,
+            "p": 0.99
+          },
+          {
+            "w": "garden",
+            "s": 18820,
+            "e": 19100,
+            "p": 0.95
+          },
+          {
+            "w": "tap",
+            "s": 19100,
+            "e": 19440,
+            "p": 0.99
+          },
+          {
+            "w": "as",
+            "s": 19440,
+            "e": 19680,
+            "p": 0.96
+          },
+          {
+            "w": "well.",
+            "s": 19680,
+            "e": 19940,
+            "p": 1.0
+          },
+          {
+            "w": "It",
+            "s": 20240,
+            "e": 20340,
+            "p": 0.99
+          },
+          {
+            "w": "has",
+            "s": 20340,
+            "e": 20480,
+            "p": 1.0
+          },
+          {
+            "w": "been",
+            "s": 20480,
+            "e": 20640,
+            "p": 1.0
+          },
+          {
+            "w": "dripping",
+            "s": 20640,
+            "e": 20880,
+            "p": 0.99
+          },
+          {
+            "w": "since",
+            "s": 20880,
+            "e": 21240,
+            "p": 1.0
+          },
+          {
+            "w": "last",
+            "s": 21240,
+            "e": 21560,
+            "p": 1.0
+          },
+          {
+            "w": "week.",
+            "s": 21560,
+            "e": 21900,
+            "p": 1.0
+          }
+        ]
+      },
+      {
+        "start_ms": 22440,
+        "end_ms": 25820,
+        "speaker": 2,
+        "text": "Good idea. I will write both of them down so that I do not forget.",
+        "words": [
+          {
+            "w": "Good",
+            "s": 22440,
+            "e": 22700,
+            "p": 1.0
+          },
+          {
+            "w": "idea.",
+            "s": 22700,
+            "e": 23040,
+            "p": 0.99
+          },
+          {
+            "w": "I",
+            "s": 23480,
+            "e": 23560,
+            "p": 1.0
+          },
+          {
+            "w": "will",
+            "s": 23560,
+            "e": 23700,
+            "p": 1.0
+          },
+          {
+            "w": "write",
+            "s": 23700,
+            "e": 23900,
+            "p": 0.98
+          },
+          {
+            "w": "both",
+            "s": 23900,
+            "e": 24160,
+            "p": 1.0
+          },
+          {
+            "w": "of",
+            "s": 24160,
+            "e": 24280,
+            "p": 1.0
+          },
+          {
+            "w": "them",
+            "s": 24280,
+            "e": 24440,
+            "p": 1.0
+          },
+          {
+            "w": "down",
+            "s": 24440,
+            "e": 24700,
+            "p": 1.0
+          },
+          {
+            "w": "so",
+            "s": 24700,
+            "e": 24920,
+            "p": 0.97
+          },
+          {
+            "w": "that",
+            "s": 24920,
+            "e": 25080,
+            "p": 0.99
+          },
+          {
+            "w": "I",
+            "s": 25080,
+            "e": 25180,
+            "p": 1.0
+          },
+          {
+            "w": "do",
+            "s": 25180,
+            "e": 25320,
+            "p": 1.0
+          },
+          {
+            "w": "not",
+            "s": 25320,
+            "e": 25480,
+            "p": 1.0
+          },
+          {
+            "w": "forget.",
+            "s": 25480,
+            "e": 25820,
+            "p": 1.0
+          }
+        ]
+      }
+    ],
+    "speakers_status": "ready",
+    "speakers": [
+      {
+        "number": 1,
+        "person": null
+      },
+      {
+        "number": 2,
+        "person": {
+          "id": "019b56b4-7c1e-7a50-9d3b-52f1c0a9e677",
+          "name": "Anna"
+        }
+      }
+    ]
+  },
+  "summary": null
+}

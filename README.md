@@ -95,9 +95,11 @@ Speech is turned into text on this computer too, with [Whisper](https://github.c
 
 To use an NVIDIA GPU, start it with `docker compose --file compose.yaml --file compose.gpu.yaml up --build --detach --wait`, which builds the image on that computer. `docs/gpu.md` says what it needs and how fast it is.
 
+The server then works out who said what, on the same computer, and learns the voice of anyone you name. That needs two more models, 33 MB together. Names go through the server's API for now: the iPhone app does not show them yet. `docs/speakers.md` says how well it works and what is kept about a voice.
+
 A model you choose can also give each recording a title, a summary and action items, and each day a recap. It is off until you set it up, and `docs/summaries.md` says how. **Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts.** A local model, such as one in [Ollama](https://ollama.com), keeps them on your own computer.
 
-A recording that could not be transcribed after 5 tries says why. `docker compose exec worker openlimitless retry-transcripts` tries those again.
+A recording that could not be transcribed after 5 tries says why. `docker compose exec worker openlimitless retry-transcripts` tries those again, and the speaker labels that failed.
 
 Search goes by meaning as well as by words, so "that talk about the teeth appointment" finds the recording where someone says to call the dentist. Recordings with every word you typed come first. A small model in the server's image does this on the CPU, in the API and in the worker, and takes about 0.4 GB of memory in each once it is used. After an update, the server goes through older recordings by itself.
 
@@ -128,7 +130,7 @@ A connected phone uploads after each sync, when the app opens and when the netwo
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
 - `server`: the server, in Python.
 - `compose.yaml`: runs the server from the published image. `compose.build.yaml` builds it from this checkout instead, and `compose.gpu.yaml` builds it for an NVIDIA GPU.
-- `docs`: how to reach the server, back it up, encrypt its disks, run it on a GPU and have it write summaries. `docs/api` is its API, with examples.
+- `docs`: how to reach the server, back it up, encrypt its disks, run it on a GPU, have it write summaries and tell speakers apart. `docs/api` is its API, with examples.
 - `scripts/journey`: the app and the server tested together.
 - `DESIGN.md`, `design`: how the app looks and why.
 

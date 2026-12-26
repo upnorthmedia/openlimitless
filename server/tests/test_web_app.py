@@ -709,11 +709,17 @@ def test_a_question_gets_an_answer_whose_moments_play(app: Page, asked: AskedMod
     and "coming back doesn't ask it again"."""
     asked.reply = says(DENTIST, "call the dentist")
     app.set_viewport_size({"width": width, "height": 844})
-    app.get_by_role("searchbox", name="Search recordings").fill(TEETH)
-    expect(app.get_by_role("link", name=f'Ask "{TEETH}"')).to_be_visible()
+    # The search field can be replaced as the recording list moves between layouts.
+    listing = app.get_by_role("main" if width == 390 else "navigation")
+    expect(listing.get_by_role("link", name="9:04 AM")).to_be_visible()
+    listing.get_by_role("searchbox", name="Search recordings").fill(TEETH)
+    ask_link = app.get_by_role("link", name=f'Ask "{TEETH}"')
+    expect(ask_link).to_be_visible()
     assert asked.requests == []
-    ask(app, TEETH)
-    expect(app.get_by_role("heading", level=1)).to_be_focused()
+    ask_link.click()
+    question = app.get_by_role("heading", level=1)
+    expect(question).to_have_text(TEETH)
+    expect(question).to_be_focused()
     expect(app.get_by_text(DENTIST)).to_be_visible()
     expect(app.get_by_role("status").filter(has_text="Answer ready")).to_be_attached()
     expect(app.get_by_text("A language model wrote this, and it can be wrong.")).to_be_visible()
@@ -723,8 +729,17 @@ def test_a_question_gets_an_answer_whose_moments_play(app: Page, asked: AskedMod
 
     moment.click()
     expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?q=.*&t=8280$"))
-    until(app, "!playing.paused && playing.currentTime > 8.28")
-    assert heard_at(app) < 8280 + 1500
+    # Played ranges survive the end of the clip. WebKit can log a fraction of a millisecond before seeking.
+    played_from = """(() => {
+        const played = playing.played;
+        for (let i = 0; i < played.length; i++) {
+            const start = played.start(i);
+            if (played.end(i) - start >= 0.05) return start;
+        }
+        return null;
+    })()"""
+    until(app, f"{played_from} !== null")
+    assert app.evaluate(played_from) == pytest.approx(8.28, abs=0.05)
     expect(app.get_by_role("main").locator("mark")).to_have_text(["call", "the", "dentist,"])
 
     app.get_by_role("button", name="Answer").click()

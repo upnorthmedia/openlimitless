@@ -495,10 +495,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [restore_id, query, results]
+                required: [restore_id, query, can_ask, results]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
                   query: { type: string }
+                  can_ask:
+                    type: boolean
+                    description: Whether a language model is set up, so that `/v1/ask` can answer.
                   results:
                     type: array
                     items: { $ref: "#/components/schemas/SearchResult" }
@@ -507,6 +510,69 @@ paths:
                 by_meaning: { externalValue: examples/search-by-meaning.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/ask:
+    post:
+      operationId: ask
+      summary: Answer a question from what was said
+      description: |
+        Finds what was said about the question by meaning and by words, and has the language model
+        the person chose answer from that alone. Each claim comes with the words it is based on.
+        A claim whose words nobody said is left out.
+
+        `claims` is empty when nothing that was said answers the question.
+
+        The answer comes at once when nothing is found, and otherwise when the model is done,
+        which can take minutes. The server gives the model 4 minutes, so wait for 5. Nothing is
+        kept, and asking again asks the model again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 500 }
+            examples:
+              dentist: { externalValue: examples/ask-request.json }
+      responses:
+        "200":
+          description: The answer, or none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, question, claims, provider, model]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  question: { type: string }
+                  claims:
+                    type: array
+                    description: The answer, a sentence at a time. Written by a model, so it can be wrong.
+                    items: { $ref: "#/components/schemas/Claim" }
+                  provider: { type: string, enum: [local, hosted] }
+                  model: { type: string }
+              examples:
+                answered: { externalValue: examples/ask.json }
+                nothing_found: { externalValue: examples/ask-nothing-found.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "424":
+          description: |
+            The language model gave no answer. The message says why, for people.
+
+            - `no_model`: nobody has set one up.
+            - `model_away`: it is off or too busy. Asking again later can work.
+            - `model_failed`: its settings need a look, or it gave nothing that can be used.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                no_model: { externalValue: examples/error-no-model.json }
+                model_away: { externalValue: examples/error-model-away.json }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/recaps:
@@ -888,10 +954,29 @@ components:
             The best place comes first: open the recording there. Then every other word of `q`
             that was said in it, earliest first. At most 100 in all. A place found by its
             meaning is a whole segment of the transcript.
+          items: { $ref: "#/components/schemas/Match" }
+
+    Match:
+      type: object
+      required: [start_ms, end_ms, text]
+      properties:
+        start_ms: { type: integer, minimum: 0 }
+        end_ms: { type: integer, minimum: 0 }
+        text: { type: string }
+
+    Claim:
+      type: object
+      required: [text, citations]
+      properties:
+        text: { type: string }
+        citations:
+          type: array
+          description: Where it was said. Never empty.
           items:
             type: object
-            required: [start_ms, end_ms, text]
+            required: [recording, match]
             properties:
-              start_ms: { type: integer, minimum: 0 }
-              end_ms: { type: integer, minimum: 0 }
-              text: { type: string }
+              recording: { $ref: "#/components/schemas/Recording" }
+              match:
+                $ref: "#/components/schemas/Match"
+                description: The time is that of the words the claim is based on. The text is the whole line.

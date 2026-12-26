@@ -57,7 +57,11 @@ class Model(Protocol):
     context_tokens: int
     """How much it reads and writes at once. Ollama drops what does not fit and says nothing."""
 
-    def write[Answer: Shape](self, instructions: str, text: str, answer: type[Answer]) -> Answer: ...
+    def write[Answer: Shape](
+        self, instructions: str, text: str, answer: type[Answer], within: float = _ANSWER_SECONDS
+    ) -> Answer:
+        """Gives up after so many seconds."""
+        ...
 
 
 def is_on() -> bool:
@@ -97,7 +101,9 @@ class _ChatModel:
         if not self._host or self._url.scheme not in ("http", "https"):
             raise ModelError("OPENLIMITLESS_AI_URL has to start with http:// or https:// and name a server.")
 
-    def write[Answer: Shape](self, instructions: str, text: str, answer: type[Answer]) -> Answer:
+    def write[Answer: Shape](
+        self, instructions: str, text: str, answer: type[Answer], within: float = _ANSWER_SECONDS
+    ) -> Answer:
         body = {
             "model": self.name,
             "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": text}],
@@ -106,7 +112,7 @@ class _ChatModel:
                 "json_schema": {"name": "answer", "strict": True, "schema": answer.model_json_schema()},
             },
         }
-        status, reply = self._post(json.dumps(body | self._more()).encode())
+        status, reply = self._post(json.dumps(body | self._more()).encode(), within)
         if status != 200:
             raise self._refusal(status, reply)
         try:
@@ -134,7 +140,7 @@ class _ChatModel:
     def _more(self) -> dict[str, Any]:
         return {}
 
-    def _post(self, body: bytes) -> tuple[int, bytes]:
+    def _post(self, body: bytes, within: float) -> tuple[int, bytes]:
         """One request to the one address in the settings: a redirect is not followed, nor a proxy used."""
         connection = self._connection()
         try:
@@ -142,15 +148,14 @@ class _ChatModel:
                 connection.connect()
             except OSError as error:
                 raise ModelAway(f"{self._host} cannot be reached: {error}") from None
-            connection.sock.settimeout(_ANSWER_SECONDS)
+            connection.sock.settimeout(within)
             headers = {"Content-Type": "application/json"} | self._headers()
             try:
                 connection.request("POST", f"{self._url.path}/chat/completions", body, headers)
                 answer = connection.getresponse()
                 return answer.status, answer.read(_LONGEST_ANSWER)
             except TimeoutError:
-                minutes = _ANSWER_SECONDS // 60
-                raise ModelError(f"{self.name} did not answer within {minutes} minutes.") from None
+                raise ModelError(f"{self.name} did not answer within {within / 60:g} minutes.") from None
             except (OSError, http.client.HTTPException) as error:
                 raise ModelAway(f"{self._host} stopped answering: {error!r}") from None
         finally:

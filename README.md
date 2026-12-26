@@ -5,7 +5,7 @@ Keep using a Limitless Pendant without Limitless.
 - An iPhone app moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It works on its own.
 - A server you run yourself backs the recordings up, turns the speech into text and lets you search it from the app. It is optional.
 
-Neither needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries. `ROADMAP.md` says what works and what comes next.
+Neither needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions. `ROADMAP.md` says what works and what comes next.
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 

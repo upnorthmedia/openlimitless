@@ -1,10 +1,10 @@
-# Titles, summaries and a daily recap
+# Titles, summaries, a daily recap and answers
 
-A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. Once a day's recordings have summaries, it writes a recap of the day.
+A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
 
 This is off until you choose a model. **Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts.** Audio is never sent to either kind.
 
-A model can be wrong. Use the link on an action item to hear what was said.
+A model can be wrong. Use the link on an action item or an answer to hear what was said.
 
 ## A model on your own computer
 
@@ -43,7 +43,7 @@ OPENLIMITLESS_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. When you ask something, it gets the question too, with the lines that may answer it. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
 
 ## The day
 
@@ -55,9 +55,22 @@ OPENLIMITLESS_TIME_ZONE=America/Chicago
 
 Without it, days are in UTC. A recap is written again when another recording of that day gets a summary.
 
+## Questions
+
+`POST /v1/ask` answers a question such as "What did the mechanic say about my car?". `docs/api/openapi.yaml` describes it.
+
+- The server finds the lines that may answer it, the same way search does, by meaning and by words. The model sees those lines, with the day and time of each recording, and nothing else.
+- The model has to quote the words behind each sentence of its answer. The server looks those words up in the transcript to link to their second, and leaves out a sentence whose words nobody said.
+- When nothing was said about it, there is no answer. The server does not keep questions or answers.
+
+It does not pick recordings by date. "What did I do yesterday?" is a question for the day's recap.
+
+An answer takes a few seconds with a fast model and can take minutes with a slow one. With `OPENLIMITLESS_AI_CONTEXT_TOKENS` higher, the model sees more lines.
+
 ## When something goes wrong
 
 - **The model is off or busy.** Transcripts and search keep working. The server tries again for a few minutes, and then every hour until the model is back.
+- **You asked something meanwhile.** The answer says that the model is off or busy, or why it gave none. Ask again once that is settled.
 - **The model refuses, or its answer cannot be used.** After 5 tries the summary says why. Mend the settings and start the server again, which tries every failed one again.
 - **You chose another model.** Summaries that are already written stay as they are.
 

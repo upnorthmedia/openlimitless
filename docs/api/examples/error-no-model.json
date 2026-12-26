@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "no_model",
+    "message": "The server has no language model to answer with. docs/summaries.md says how to set one up."
+  }
+}

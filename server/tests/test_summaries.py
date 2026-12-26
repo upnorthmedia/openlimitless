@@ -35,23 +35,6 @@ HOUR = 3_600_000
 DENTIST = {"title": "Reminders", "summary": "Three reminders.", "action_items": []}
 
 
-@pytest.fixture(autouse=True)
-def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("PROVIDER", "URL", "MODEL", "KEY", "CONTEXT_TOKENS"):
-        monkeypatch.delenv(f"OPENLIMITLESS_AI_{name}", raising=False)
-
-
-@pytest.fixture
-def choose(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    """Sets what a person puts in .env."""
-
-    def choose(**settings: str) -> None:
-        for name, value in settings.items():
-            monkeypatch.setenv(f"OPENLIMITLESS_AI_{name.upper()}", value)
-
-    return choose
-
-
 @pytest.fixture
 def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
     """A local model that has been chosen. It writes about reminders until a test says otherwise."""

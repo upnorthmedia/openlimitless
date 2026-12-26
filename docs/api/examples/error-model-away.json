@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "model_away",
+    "message": "The language model is off or too busy. Check that it is running, then ask again."
+  }
+}

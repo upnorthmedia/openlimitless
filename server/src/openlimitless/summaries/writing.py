@@ -103,11 +103,16 @@ def _shorten(model: Model, instructions: str, notes: list[str]) -> str:
     return parts[0]
 
 
-def _fit(model: Model, lines: list[str]) -> list[str]:
-    """The lines in as few texts as leave the model room for its instructions and its answer."""
+def most_bytes(model: Model) -> int:
+    """How long a text can be and leave the model room for its instructions and its answer."""
     # Three bytes for each token is on the safe side: English has about four, and a Chinese
     # character is three bytes and about one token.
-    most = (model.context_tokens * 5 // 8 - 500) * 3
+    return (model.context_tokens * 5 // 8 - 500) * 3
+
+
+def _fit(model: Model, lines: list[str]) -> list[str]:
+    """The lines in as few texts as the model can read."""
+    most = most_bytes(model)
     texts: list[list[str]] = [[]]
     size = 0
     for line in lines:

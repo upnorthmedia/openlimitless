@@ -20,8 +20,10 @@ from concurrent import futures
 from pathlib import Path
 
 import psycopg
+import pyrage
 import pytest
 from psycopg import sql
+from pyrage import x25519
 from test_backup import (
     PAGES,
     PENDANT,
@@ -231,6 +233,8 @@ def test_a_new_server_gets_every_row_from_the_file_and_the_key(
     assert ("it makes no more backups" in caplog.text) == (has != "a key of its own")
     if has != "a key of its own":
         assert not backup.back_up(folder, keep=7)
+        # Nobody can tell whether a key that is typed now is the newest, so it has to have one first.
+        assert "Type the newest key you kept" in restore(monkeypatch, file, key)
         assert run(monkeypatch, "recovery-key", "enter", typed=key) is None
     assert back_up(folder).name.endswith(".age")
 
@@ -344,6 +348,41 @@ def test_a_key_lost_before_the_first_locked_backup_leaves_none_that_is_readable(
     assert back_up(folder).name.endswith(".age")
 
 
+@pytest.mark.parametrize("own", ["the newest key", "a new key"])
+def test_an_older_key_never_locks_what_is_live_now(
+    folder: Path, key: str, key_file: Path, monkeypatch: pytest.MonkeyPatch, own: str
+) -> None:
+    """The answer to "Which key should lock the safety backup?": "Require the current key or a new one".
+
+    A key is changed when someone may have seen it, and must not open what was recorded since.
+    """
+    older = made_on("20261201", back_up(folder))
+    newest_key = RecoveryKey.new().secret
+    assert run(monkeypatch, "recovery-key", "enter", typed=newest_key) is None
+    back_up(folder)
+    key_file.unlink()
+    before, files = everything(), set(folder.iterdir())
+    assert "Type the newest key you kept" in restore(monkeypatch, older, key)
+    assert "not the key this server used last" in run(monkeypatch, "recovery-key", "enter", typed=key)
+    assert not key_file.exists()
+    assert (everything(), set(folder.iterdir())) == (before, files)
+
+    if own == "a new key":
+        newest_key = new_key()
+    else:
+        assert run(monkeypatch, "recovery-key", "enter", typed=newest_key) is None
+    assert restore(monkeypatch, older, key) is None
+    opens = [secret for secret in (key, newest_key) if opened_by(folder / newest()["file"], secret)]
+    assert opens == [newest_key]
+
+
+def opened_by(file: Path, secret: str) -> bool:
+    try:
+        return pyrage.decrypt(file.read_bytes(), [x25519.Identity.from_str(secret)]).startswith(b"PGDMP")
+    except pyrage.DecryptError:
+        return False
+
+
 def test_a_backup_of_someone_else_hides_no_other(
     folder: Path, key: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -402,6 +441,7 @@ def test_older_backups_open_with_older_keys_until_they_expire(
     # A key that is entered takes the place of the one before, as one that is changed does.
     second_key = RecoveryKey.new().secret
     assert run(monkeypatch, "recovery-key", "enter", typed=second_key) is None
+    assert run(monkeypatch, "recovery-key", "enter", typed=first_key) is None
     assert [known.secret for known in read_keys()] == [second_key, first_key]
     second = made_on("20261203", back_up(folder))
     assert [line.partition("restore checked")[2] for line in backup.listing(folder)] == [

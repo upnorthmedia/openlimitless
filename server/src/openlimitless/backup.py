@@ -587,6 +587,8 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
         )
     key = _key_to(file) if is_locked(file) else None
     with _alone(folder) as conn:
+        # Here too, so that a refusal leaves no failed backup in the history.
+        backup_lock.key_for_next_backup(conn, key)
         if not _nobody_else(conn):
             raise BackupError(_IN_USE)
         with connect() as still:

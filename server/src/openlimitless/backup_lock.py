@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO, Protocol
+from typing import BinaryIO, Protocol, TextIO
 
 import pyrage
 from pyrage import x25519
@@ -70,6 +70,11 @@ class RecoveryKey:
             ) from None
         return RecoveryKey(secret, _now())
 
+    @property
+    def public(self) -> str:
+        """What a backup is locked with. It opens none, so it does not have to be kept secret."""
+        return str(x25519.Identity.from_str(self.secret).to_public())
+
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(microsecond=0)
@@ -80,8 +85,18 @@ def key_file() -> Path:
 
 
 def _locking_file() -> Path:
-    """Is there from the first key on, whatever becomes of the key."""
+    """Is there from the first key on, whatever becomes of the key, and has the newest one's public half."""
     return key_file().with_name("backups-are-locked")
+
+
+def locked_last_with() -> str | None:
+    """The public half of the newest key this server has had. None if it never had one, "" if unknown."""
+    try:
+        return _locking_file().read_text(errors="replace").strip()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return ""
 
 
 def read_keys(typed: RecoveryKey | None = None) -> list[RecoveryKey]:
@@ -133,7 +148,7 @@ def as_text(keys: Iterable[RecoveryKey]) -> str:
 def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
     """Replaces the keys the server had when the person was asked, in one step."""
     file = key_file()
-    with _only_writer():
+    with _only_writer() as locking:
         damaged = False
         try:
             now = read_keys()
@@ -141,6 +156,12 @@ def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
             now, damaged = [], True
         if now != instead_of:
             raise BackupError("Someone else changed the recovery key just now. Nothing was changed.")
+        # Before the key itself, because after a crash in between the server only asks for the newer key
+        # when it did not have to. The other way round it would lock new recordings with a retired one.
+        locking.truncate(0)
+        locking.write(f"{keys[0].public}\n")
+        locking.flush()
+        os.fsync(locking.fileno())
         new = file.with_name(f"{file.name}.new")
         new.unlink(missing_ok=True)
         # Whoever owns the backups folder makes the backups, so the key cannot belong to one user. The
@@ -162,7 +183,7 @@ def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
 
 
 @contextmanager
-def _only_writer() -> Iterator[None]:
+def _only_writer() -> Iterator[TextIO]:
     """Makes other commands that change the keys wait.
 
     The file for it is made before the first key is saved and is never deleted. So a server that loses
@@ -170,25 +191,36 @@ def _only_writer() -> Iterator[None]:
     """
     with _locking_file().open("a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        yield
+        yield held
 
 
 def key_for_next_backup(conn: Connection, typed: RecoveryKey | None = None) -> RecoveryKey | None:
     """The key to lock a backup with, or None as long as nobody has kept one.
 
     A server that has had a key, or whose history has a locked backup, never makes a readable one again,
-    whatever became of the key. The key that a person typed for a restore stands in for a lost one, or the
-    restore could not begin.
+    whatever became of the key. The key that a person typed for a restore stands in for a missing one, or
+    the restore could not begin, but not when it may be an older one: a key is changed when someone else
+    may have seen it, and the backup has what was recorded since.
     """
-    if keys := read_keys(typed):
+    if keys := keys_at_hand() if typed else read_keys():
         return keys[0]
+    last = locked_last_with()
     history = "SELECT FROM backup_run WHERE file LIKE %s LIMIT 1"
-    if _locking_file().exists() or conn.execute(history, [f"%{SUFFIX}"]).fetchall():
+    if last is None and not conn.execute(history, [f"%{SUFFIX}"]).fetchall():
+        return typed
+    if not typed:
         raise BackupError(
             "This server locks its backups and does not have its recovery key, so it makes none. "
             f"{_GIVE_IT_BACK}"
         )
-    return None
+    if typed.public != last:
+        raise BackupError(
+            "That key opens the backup. But the server first backs up what is live now, and locks that only "
+            "with its newest key, which it does not have. Nothing was changed. "
+            "Type the newest key you kept: docker compose run --rm recovery-key enter. "
+            "If you do not have it: docker compose run --rm recovery-key make. Then try again."
+        )
+    return typed
 
 
 def is_locked(file: Path) -> bool:

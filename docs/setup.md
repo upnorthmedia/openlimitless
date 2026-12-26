@@ -296,7 +296,7 @@ A recording made while the pendant was set to encrypt audio for another app cann
 
 `docker compose logs backup` says why. If they go to another disk, connect it, then run `docker compose restart backup`. On a Mac, quit Docker Desktop before you eject that disk.
 
-If the server has lost its recovery key, it makes no backups until it has one again. Type the one you kept with `docker compose run --rm recovery-key enter`. See [What a lost key costs](backups.md#what-a-lost-key-costs).
+If the server has lost its recovery key, it makes no backups until it has one again. Type the newest one you kept with `docker compose run --rm recovery-key enter`. See [What a lost key costs](backups.md#what-a-lost-key-costs).
 
 ### The pendant didn't pair
 

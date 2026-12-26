@@ -21,14 +21,14 @@ docker compose run --rm recovery-key
 ### What a lost key costs
 
 - **You lose your copy.** Nothing is lost as long as the server runs: the command above shows the key again.
-- **The server loses its copy**, or the copy is damaged. The server goes on recording and transcribing, but makes no more backups, and `/healthz` says `failed`. It does not go back to backups that anyone can read. Give it the key you kept, then make a backup:
+- **The server loses its copy**, or the copy is damaged. The server goes on recording and transcribing, but makes no more backups, and `/healthz` says `failed`. It does not go back to backups that anyone can read. Give it the newest key you kept, then make a backup:
 
   ```sh
   docker compose run --rm recovery-key enter
   docker compose exec backup openlimitless backup --now
   ```
 
-- **Both are gone.** Nobody can open the backups that were locked with that key, and this project has no copy of it. If the server's database is still there, make a new key with `docker compose run --rm recovery-key make`, and the next backup holds everything again. If the database is gone too, what is left is what your iPhone holds and any backup that was not locked.
+- **Both are gone.** Nobody can open the backups that were locked with that key, and this project has no copy of it. If the server's database is still there, make a new key with `docker compose run --rm recovery-key make`, and the next backup holds everything again. If you only have an older key, do the same: it still opens the backups that were locked with it, but the server no longer takes it for new ones. If the database is gone too, what is left is what your iPhone holds and any backup that was not locked.
 
 ### Check your copy before you erase a server
 
@@ -154,7 +154,9 @@ This replaces everything in the live database with what is in the backup.
    docker compose exec backup openlimitless restore <file> --replace-live-database
    ```
 
-   If it is locked with a recovery key that this server does not have, the command asks for that key. A wrong one is refused, and nothing changes. If the server has no key at all, give it that one afterwards with `docker compose run --rm recovery-key enter`: it makes no more backups before that.
+   If it is locked with a recovery key that this server does not have, the command asks for that key. A wrong one is refused, and nothing changes.
+
+   A server that never had a key locks the backup it makes first with the one you type. Give it that key afterwards with `docker compose run --rm recovery-key enter`: it makes no more backups before that. A server that lost its key needs [its newest one, or a new one](#what-a-lost-key-costs), before it restores. Someone may have seen an older key, so that one must not open what was recorded since.
 
 4. Start them again.
 

@@ -6,7 +6,15 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from openlimitless.backup_lock import BackupError, DamagedKeys, RecoveryKey, as_text, read_keys, save_keys
+from openlimitless.backup_lock import (
+    BackupError,
+    DamagedKeys,
+    RecoveryKey,
+    as_text,
+    locked_last_with,
+    read_keys,
+    save_keys,
+)
 
 _SHOW = "docker compose run --rm recovery-key"
 _LAST = 8
@@ -95,8 +103,16 @@ def _enter() -> None:
     else:
         typed = sys.stdin.readline()
     key = RecoveryKey.typed(typed)
-    older = [known for known in keys if known.secret != key.secret]
-    save_keys([key, *older], instead_of=keys)
+    if key.secret in [known.secret for known in keys]:
+        print("The server has that key already. Nothing was changed.")
+        return
+    if not keys and locked_last_with() not in (None, "", key.public):
+        raise BackupError(
+            "That is not the key this server used last, so new backups must not be locked with it. "
+            "Type the one it used last. If you do not have it: docker compose run --rm recovery-key make. "
+            "Nothing was changed."
+        )
+    save_keys([key, *keys], instead_of=keys)
     print("From now on the server locks its backups with that key.")
 
 

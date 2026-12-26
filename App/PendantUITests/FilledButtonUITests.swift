@@ -53,8 +53,8 @@ final class FilledButtonUITests: XCTestCase {
             else { return nil }
             return min(first - start, end - last)
         }
-        // 8 points at 3 pixels each.
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(gaps.min()), 24, "\(button.label)")
+        // 16 points at 3 pixels each. The round ends of iOS 26's own shape come to within 9.
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(gaps.min()), 48, "\(button.label)")
     }
 
     /// Dark enough to be part of a letter on the light fill, and not only its soft edge.

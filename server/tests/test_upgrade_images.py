@@ -59,10 +59,11 @@ def test_an_update_can_be_undone_without_losing_a_page(versions: tuple[str, str]
         assert sql(compose, "SELECT seen_by FROM page") == "the newer version"
         store(2, "since")
 
-        # The older version alone does not start with it, and says what does.
         start(older, refused=True)
+        # Compose can return after the first service refuses, before the others print anything.
         for service in ("api", "worker", "backup"):
-            assert f"OPENLIMITLESS_IMAGE={newer}" in compose("logs", "--tail", "5", service)
+            refused = compose("run", "--rm", "--no-TTY", "--no-deps", service, refused=True, timeout=180)
+            assert f"OPENLIMITLESS_IMAGE={newer}" in refused
         assert sql(compose, PAGES) == "before, since"
 
         # As docs/backups.md has it.

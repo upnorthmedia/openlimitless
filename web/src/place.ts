@@ -16,11 +16,20 @@ export interface Place extends Address {
   scrolled: number;
   /** The recording they came from. */
   from: string | null;
+  /** Whether it starts to play at `at`. Not in the address, so that a page loaded again stays quiet. */
+  plays: boolean;
   /** Counts the moves, because somebody can open the same thing twice. Typing a search is no move. */
   visit: number;
 }
 
-export const place = new Store<Place>({ ...read(), by: "address", scrolled: 0, from: null, visit: 0 });
+export const place = new Store<Place>({
+  ...read(),
+  by: "address",
+  scrolled: 0,
+  from: null,
+  plays: false,
+  visit: 0,
+});
 
 function read(): Address {
   const parameters = new URLSearchParams(location.search);
@@ -40,10 +49,10 @@ export function address({ recording = null, query = "", at = null }: Partial<Add
   return `${recording ? `/recordings/${encodeURIComponent(recording)}` : "/"}${search}`;
 }
 
-export function open(to: Partial<Address>): void {
+export function open(to: Partial<Address>, plays = false): void {
   history.replaceState({ ...history.state, scrolled: scrollY }, "");
   history.pushState({ before: address(place.value) }, "", address(to));
-  move("press", 0);
+  move("press", 0, plays);
 }
 
 /** Changes the search in the address without a step for the back button at every letter. */
@@ -63,9 +72,9 @@ export function leaveRecording(): void {
   else open({ query });
 }
 
-function move(by: Place["by"], scrolled: number): void {
+function move(by: Place["by"], scrolled: number, plays = false): void {
   const { recording, visit } = place.value;
-  place.set({ ...read(), by, scrolled, from: recording, visit: visit + 1 });
+  place.set({ ...read(), by, scrolled, from: recording, plays, visit: visit + 1 });
 }
 
 // The browser would scroll before the page it scrolls has been drawn.

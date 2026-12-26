@@ -3,6 +3,7 @@ import { Icon } from "./icon.tsx";
 import { Link } from "./link.tsx";
 import { ServerProblem, Waiting } from "./message.tsx";
 import { type Page, withNewest } from "./page.ts";
+import { DayRecap, type Recaps } from "./recaps.tsx";
 import { ask, type Recording, Refused, useAnswer, useEvery } from "./server.ts";
 import { day, length, nameOf } from "./text.ts";
 
@@ -89,13 +90,22 @@ function Row({ recording, isCurrent }: { recording: Recording; isCurrent: boolea
             </>
           )}
         </span>
+        {recording.title && <span class="about">{recording.title}</span>}
       </span>
       <Icon name="right" />
     </Link>
   );
 }
 
-export function Recordings({ timeline, current }: { timeline: Timeline; current: string | null }) {
+export function Recordings({
+  timeline,
+  recaps,
+  current,
+}: {
+  timeline: Timeline;
+  recaps: Recaps;
+  current: string | null;
+}) {
   const { recordings, older } = timeline;
   if (!recordings) {
     if (timeline.problem)
@@ -110,6 +120,9 @@ export function Recordings({ timeline, current }: { timeline: Timeline; current:
       {[...days].map(([name, recordings]) => (
         <section key={name}>
           <h2 class="day">{name}</h2>
+          {recordings.flatMap(({ id }) =>
+            (recaps.get(id) ?? []).map((recap) => <DayRecap key={recap.day} recap={recap} />),
+          )}
           <ul class="rows">
             {recordings.map((recording) => (
               <li key={recording.id}>

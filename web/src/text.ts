@@ -82,6 +82,10 @@ export function fullNameOf(recording: { started_at: string | null; first_page: n
 }
 
 /** A count and its word, such as 1 recording or 2,140 recordings. */
+export function counted(count: number, word: string): string {
+  return count === 1 ? `1 ${word}` : `${count.toLocaleString()} ${word}s`;
+}
+
 export function recordings(count: number): string {
-  return count === 1 ? "1 recording" : `${count.toLocaleString()} recordings`;
+  return counted(count, "recording");
 }

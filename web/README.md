@@ -1,6 +1,6 @@
 # Web app
 
-Recordings by day, playback with the transcript, and search, in any current browser. The server serves it at its own https address, so `docker compose up` is all it takes. `docs/setup.md` says how to sign in.
+Recordings by day, playback with the transcript, summaries and search, in any current browser. The server serves it at its own https address, so `docker compose up` is all it takes. `docs/setup.md` says how to sign in.
 
 ## Work on it
 

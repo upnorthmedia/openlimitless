@@ -25,6 +25,7 @@ body {
 
 h1,
 h2,
+h3,
 p,
 ul,
 ol {
@@ -434,6 +435,12 @@ input:not([type="range"]) {
   font: var(--type-headline);
 }
 
+/* What it is about gets a line of its own, so the times and lengths stay in line. */
+.row .about {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
 .row .icon,
 .result .icon {
   width: 1rem;
@@ -621,6 +628,98 @@ input:not([type="range"]) {
   }
 }
 
+/* What was written about a day, between its name and its recordings */
+
+.recap {
+  display: grid;
+  max-width: var(--measure);
+  margin-block: var(--space-1) var(--space-2);
+  overflow-wrap: break-word;
+}
+
+.recap + .recap {
+  margin-top: var(--space-4);
+}
+
+.recap summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: fit-content;
+  min-height: var(--target);
+  font: var(--type-headline);
+  color: var(--color-accent);
+  list-style: none;
+  cursor: pointer;
+}
+
+/* The browser's own marker looks like a play button. Safari draws it with this and not as a list's. */
+.recap summary::-webkit-details-marker {
+  display: none;
+}
+
+.recap summary .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.recap [open] > summary .icon {
+  transform: scaleY(-1);
+}
+
+/* What was written about a recording, and the heading that its words get then */
+
+.summary {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--measure);
+  overflow-wrap: break-word;
+}
+
+.summary h2,
+.words {
+  font: var(--type-section);
+}
+
+.summary h3 {
+  margin-top: var(--space-5);
+  font: var(--type-headline);
+}
+
+/* Each line starts with the room around what can be pressed, so a heading comes closer to be as near as it looks. */
+.summary .items {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.words {
+  margin-block: var(--space-4) calc(-1 * var(--space-4));
+}
+
+/* Things to do. Each has its time at the left, as a line of the transcript does. */
+
+.items {
+  container-type: inline-size;
+}
+
+.items p,
+.items a {
+  padding-block: 0.625rem;
+}
+
+.items a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.items .time {
+  font: var(--type-secondary);
+  font-variant-numeric: tabular-nums;
+  line-height: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  color: var(--color-accent);
+}
+
 /* The transcript */
 
 .transcript {
@@ -630,15 +729,25 @@ input:not([type="range"]) {
   max-width: var(--measure);
 }
 
-.transcript li {
+.transcript li,
+.items li:has(button),
+.items a {
   display: grid;
   grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr);
   column-gap: var(--space-2);
 }
 
+/* Wide enough for every time of day, so that what to do starts at one line. */
+.items a {
+  grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr);
+  align-items: baseline;
+}
+
 /* With large text the words get the whole width, and the time goes above them. */
 @container (max-width: 16em) {
-  .transcript li {
+  .transcript li,
+  .items li:has(button),
+  .items a {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -649,7 +758,8 @@ input:not([type="range"]) {
   overflow-wrap: break-word;
 }
 
-.transcript button {
+.transcript button,
+.items button {
   align-self: start;
   justify-self: start;
   min-width: var(--target);
@@ -743,7 +853,14 @@ mark {
     background: var(--color-surface);
   }
 
-  .transcript button:hover {
+  .recap summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .transcript button:hover,
+  .items button:hover,
+  .items a:hover .time {
     text-decoration-thickness: 0.125rem;
   }
 

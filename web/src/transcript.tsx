@@ -6,6 +6,14 @@ import { useStore } from "./store.ts";
 import { clock } from "./text.ts";
 import { isPartOf, pieces, spokenAt } from "./words.ts";
 
+/** For a list whose times and words each say in `data-from` where they are. */
+export function playPressed(event: MouseEvent, player: Player): void {
+  const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-from]") : null;
+  // Letting go after selecting words to copy is also a click on one.
+  if (!pressed || (pressed.matches(".word") && !getSelection()?.isCollapsed)) return;
+  player.playFrom(Number(pressed.dataset.from));
+}
+
 interface LineProperties {
   segment: Segment;
   lengthMs: number;
@@ -62,6 +70,7 @@ export function Lines({
   const isFollowing = useRef(true);
   const lastOpened = useRef<number | null>(null);
   const isPlaying = useStore(player.now, (now) => now.isPlaying);
+  const asked = useStore(player.now, (now) => now.asked);
   const place = useCallback(
     ({ isPlaced, milliseconds }: Player["now"]["value"]) =>
       isPlaced ? spokenAt(segments, milliseconds) : null,
@@ -96,6 +105,9 @@ export function Lines({
   useEffect(() => {
     if (isPlaying) isFollowing.current = true;
   }, [isPlaying]);
+  useEffect(() => {
+    if (asked) isFollowing.current = true;
+  }, [asked]);
   // Once for each time it is opened: the words of a recording that has grown don't take the page back there.
   useLayoutEffect(() => {
     if (at === null || lastOpened.current === visit) return;
@@ -108,19 +120,11 @@ export function Lines({
     if (line === null || !isFollowing.current) return;
     const element = list.current?.children[line];
     if (element) show(element.querySelector(".spoken") ?? element, "smooth");
-  }, [line, word]);
-
-  function press(event: MouseEvent): void {
-    const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-from]") : null;
-    // Letting go after selecting words to copy is also a click on one.
-    if (!pressed || (pressed.matches(".word") && !getSelection()?.isCollapsed)) return;
-    isFollowing.current = true;
-    player.playFrom(Number(pressed.dataset.from));
-  }
+  }, [line, word, asked]);
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: with a keyboard, the time beside each line does this.
-    <ol class="transcript" ref={list} onClick={press}>
+    <ol class="transcript" ref={list} onClick={(event) => playPressed(event, player)}>
       {drawn.map((element, index) =>
         index === line && word !== null ? (
           <Line {...element.props} key={element.key} spoken={word} />

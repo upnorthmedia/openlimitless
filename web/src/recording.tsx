@@ -10,11 +10,13 @@ import {
   type Match,
   openSession,
   type Recording,
+  type Summary,
   type Transcript,
   useAnswer,
   useEvery,
 } from "./server.ts";
 import { useStore } from "./store.ts";
+import { Summarized } from "./summary.tsx";
 import { day, fullNameOf, nameOf } from "./text.ts";
 import { Lines } from "./transcript.tsx";
 
@@ -108,24 +110,31 @@ function Playable({
   heading,
   notice,
 }: Omit<OpenedProperties, "back"> & { heading: ComponentChildren }) {
-  const { id, duration_ms, last_page, has_encrypted_audio, transcript_status } = recording;
+  const { id, duration_ms, last_page, has_encrypted_audio, transcript_status, title } = recording;
   const [player] = useState(() => new Player(id, duration_ms));
   useEffect(() => () => player.close(), [player]);
   useEffect(() => player.grow(duration_ms), [player, duration_ms]);
   useLayoutEffect(() => {
-    if (here.recording && here.at !== null) player.seek(here.at);
+    if (!here.recording || here.at === null) return;
+    if (here.plays) player.playFrom(here.at);
+    else player.seek(here.at);
   }, [player, here.visit]);
 
   // The words so far stay while the server hears the rest of a recording that has grown.
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const path = `/v1/recordings/${encodeURIComponent(id)}/transcript`;
-  const [answer, askAgain] = useAnswer<{ transcript: Transcript }>(
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [answer, askAgain] = useAnswer<{ transcript: Transcript; summary: Summary | null }>(
     transcript_status === "ready" ? path : null,
-    last_page,
+    // The summary is written after the transcript, and the recording gets its title then.
+    `${last_page} ${title}`,
   );
   useEffect(() => {
-    if (answer.state === "ready" && answer.value.transcript.status === "ready")
-      setTranscript(answer.value.transcript);
+    if (answer.state !== "ready" || answer.value.transcript.status !== "ready") return;
+    const { transcript, summary } = answer.value;
+    const isWaiting = summary?.status === "queued" || summary?.status === "running";
+    setTranscript(transcript);
+    setSummary((old) => (isWaiting && old ? old : summary));
   }, [answer]);
 
   return (
@@ -141,6 +150,14 @@ function Playable({
           <Icon name="lock" />
           Part of this recording is encrypted and left out.
         </p>
+      )}
+      {summary && (
+        <Summarized
+          summary={summary}
+          language={transcript?.language ?? undefined}
+          lengthMs={duration_ms}
+          player={player}
+        />
       )}
       {transcript && transcript.segments.length > 0 && (
         <Lines

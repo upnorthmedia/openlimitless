@@ -284,7 +284,7 @@ Lines with a start time at the left. Pressing a word plays from it. Pressing a t
 
 A field labeled "Search recordings", the number of recordings found, then results. On iPhone, use `.searchable`.
 
-- A result is the recording's day and time, the words around the match, and where in the recording it is. Pressing it opens the recording at that moment.
+- A result is the recording's day and time, the words around the match, and where in the recording it is. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.
 
 ### Empty and error states

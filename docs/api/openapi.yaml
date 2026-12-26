@@ -357,12 +357,22 @@ paths:
   /v1/search:
     get:
       operationId: search
-      summary: Find words in transcripts
+      summary: Find recordings by their words and by what they mean
       description: |
-        Finds recordings that contain every word of `q`, in any order and anywhere in them.
-        Capitals and punctuation make no difference. Only whole words match.
+        Recordings that contain every word of `q` come first, in any order and anywhere in them.
+        Capitals and punctuation make no difference. Only whole words match. Then come
+        recordings where something was said that means about the same as `q`.
+
+        A new recording is found by its words as soon as it has a transcript, and by its
+        meaning shortly after.
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 500 } }
+        - name: mode
+          in: query
+          description: |
+            `words` finds only recordings that contain every word. `meaning` goes by meaning
+            alone. `combined` does both and gives one list.
+          schema: { type: string, enum: [combined, words, meaning], default: combined }
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -380,6 +390,7 @@ paths:
                     items: { $ref: "#/components/schemas/SearchResult" }
               examples:
                 dentist: { externalValue: examples/search.json }
+                by_meaning: { externalValue: examples/search-by-meaning.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -722,7 +733,10 @@ components:
         snippet: { type: string, description: Plain text around the first match. }
         matches:
           type: array
-          description: Where the words were said, earliest first. At most the first 100.
+          description: |
+            The best place comes first: open the recording there. Then every other word of `q`
+            that was said in it, earliest first. At most 100 in all. A place found by its
+            meaning is a whole segment of the transcript.
           items:
             type: object
             required: [start_ms, end_ms, text]

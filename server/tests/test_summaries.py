@@ -502,6 +502,8 @@ def test_new_transcripts_do_not_wait_for_older_summaries(
     for hour in range(2):
         store(conn, owner, audio_pages(speech(), 100 * (hour + 1), STARTED + hour * HOUR))
     work()
-    jobs = conn.execute("SELECT kind FROM job WHERE kind <> 'recap' ORDER BY finished_at").fetchall()
+    jobs = conn.execute(
+        "SELECT kind FROM job WHERE kind NOT IN ('embed_segments', 'recap') ORDER BY finished_at"
+    ).fetchall()
     assert [job["kind"] for job in jobs][-4:] == ["derive_recordings", "transcribe", "summarize", "summarize"]
     assert order == ["summary", "summary", "summary", "recap"]

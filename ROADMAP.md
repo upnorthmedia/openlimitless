@@ -74,7 +74,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Titles, summaries and action items. *Summaries and recap*
 - [ ] Daily recap. *Summaries and recap*
 - [x] Choice of model: local for privacy, or your own API key. *Summaries and recap*
-- [ ] Search by meaning with pgvector, combined with keywords. *Search by meaning*
+- [x] Search by meaning with pgvector, combined with keywords. *Search by meaning*
 - [ ] Ask your recordings, with links to the exact moment. *Ask recordings*
 - [ ] MCP server, so Claude and other tools can search them. *MCP server*
 - [ ] More workers, plus optional S3-compatible audio storage. *Workers and S3*

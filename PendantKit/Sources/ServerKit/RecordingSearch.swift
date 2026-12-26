@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Finds words across the server's transcripts while someone types.
+/// Finds recordings by what was said in them while someone types.
 @MainActor @Observable
 public final class RecordingSearch {
     public enum State {

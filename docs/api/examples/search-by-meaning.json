@@ -1,0 +1,28 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "query": "that talk about the teeth appointment",
+  "results": [
+    {
+      "recording": {
+        "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+        "pendant_id": "17293822569102707538",
+        "storage_instance": "1733774400123",
+        "first_page": 100,
+        "last_page": 108,
+        "started_at": "2026-12-24T15:04:05Z",
+        "duration_ms": 11740,
+        "has_encrypted_audio": false,
+        "transcript_status": "ready",
+        "title": "Test recording and three reminders"
+      },
+      "snippet": "when no real device is connected, remember to buy coffee, call the dentist, and send",
+      "matches": [
+        {
+          "start_ms": 4680,
+          "end_ms": 9800,
+          "text": "when no real device is connected, remember to buy coffee, call the dentist, and send"
+        }
+      ]
+    }
+  ]
+}

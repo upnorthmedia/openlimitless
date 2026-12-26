@@ -162,7 +162,7 @@ def test_search_needs_every_word_whole_and_nothing_else(
     ))  # fmt: skip
     store(conn, owner, audio_pages(speech()))
     work()
-    results = ask(api, "/v1/search", q=query)["results"]
+    results = ask(api, "/v1/search", q=query, mode="words")["results"]
     assert [match["text"].strip(",.") for result in results for match in result["matches"]] == matches
 
 
@@ -310,7 +310,7 @@ def test_a_transcript_of_audio_that_has_changed_is_dropped(
     store(conn, owner, pages)
     work()
     assert transcript_of(api, only_recording(api))["text"] == "whole"
-    assert ask(api, "/v1/search", q="early")["results"] == []
+    assert ask(api, "/v1/search", q="early", mode="words")["results"] == []
 
 
 def test_a_transcript_that_keeps_failing_says_why_and_can_be_tried_again(

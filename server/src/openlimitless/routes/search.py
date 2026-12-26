@@ -1,20 +1,23 @@
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 
 from openlimitless.auth import SignedIn
+from openlimitless.db import Connection
 from openlimitless.deps import Database
+from openlimitless.recordings.embedding import load_embedder
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
 
 router = APIRouter()
 
 _MOST_MATCHES = 100
+_MOST_NEAR = 1000
+"""How many segments a search by meaning considers. One long recording can hold many of them."""
 _SNIPPET_BEFORE, _SNIPPET_AFTER = 80, 120
 
-# Every word asked for has to be somewhere in the recording, not all in one sentence. Something
-# without letters or digits in it, such as a dash, asks for nothing.
+# Something without letters or digits in it, such as a dash, asks for nothing.
 _ASKED = """
-    WITH asked AS MATERIALIZED (
+    asked AS MATERIALIZED (
         SELECT DISTINCT query FROM unnest(%(words)s::text[]) AS word, plainto_tsquery('simple', word) AS query
         WHERE numnode(query) > 0)
 """
@@ -25,56 +28,148 @@ def search(
     caller: SignedIn,
     conn: Database,
     q: Annotated[str, Query(min_length=1, max_length=500)],
+    mode: Literal["combined", "words", "meaning"] = "combined",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, Any]:
     # Postgres text cannot hold a zero byte.
-    asked = {"owner": caller.owner_id, "words": q.replace("\0", " ").split(), "limit": limit}
-    recordings = conn.execute(
+    text = q.replace("\0", " ")
+    near = _near(conn, caller.owner_id, text) if mode != "words" else []
+    asked = {
+        "owner": caller.owner_id,
+        "words": text.split() if mode != "meaning" else [],
+        "near": [segment["segment_id"] for segment in near],
+        "distances": [segment["distance"] for segment in near],
+        "limit": limit,
+    }
+    # Every word asked for has to be somewhere in a recording, not all in one sentence, and such
+    # recordings come before those that only mean something alike. Each way of searching ranks its
+    # own, and as their scores cannot be compared, what counts is 1 / (60 + place in the ranking),
+    # which is reciprocal rank fusion with its usual constant.
+    best = conn.execute(
         f"""
-        {_ASKED}, hit AS (
+        WITH {_ASKED}, hit AS (
             SELECT transcript_id, query, sum(ts_rank(tsv, query)) AS rank
             FROM asked JOIN segment ON tsv @@ query AND segment.owner_id = %(owner)s
             GROUP BY transcript_id, query
-        ), best AS (
-            SELECT transcript_id, sum(rank) AS rank FROM hit
+        ), by_words AS (
+            SELECT transcript_id, rank() OVER (ORDER BY sum(rank) DESC) AS place FROM hit
             GROUP BY transcript_id HAVING count(*) = (SELECT count(*) FROM asked)
+        ), by_meaning AS (
+            SELECT transcript_id, rank() OVER (ORDER BY min(distance)) AS place,
+                (array_agg(segment_id ORDER BY distance))[1] AS nearest
+            FROM unnest(%(near)s::uuid[], %(distances)s::float8[]) AS near(segment_id, distance)
+            JOIN segment ON segment.id = near.segment_id AND segment.owner_id = %(owner)s
+            GROUP BY transcript_id
+        ), best AS (
+            SELECT transcript_id, by_words.place IS NOT NULL AS has_words, nearest,
+                coalesce(1.0 / (60 + by_words.place), 0) + coalesce(1.0 / (60 + by_meaning.place), 0) AS score
+            FROM by_words FULL JOIN by_meaning USING (transcript_id)
         )
-        {RECORDING} JOIN best ON best.transcript_id = transcript.id
-        WHERE recording.owner_id = %(owner)s
-        ORDER BY best.rank DESC, recording.started_at DESC NULLS LAST, recording.id DESC LIMIT %(limit)s
+        SELECT transcript_id, has_words, nearest FROM best
+        JOIN transcript ON transcript.id = transcript_id AND transcript.owner_id = %(owner)s
+        JOIN recording ON recording.id = recording_id AND recording.owner_id = %(owner)s
+            AND recording.content_sha256 = transcript.content_sha256
+        ORDER BY has_words DESC, score DESC, recording.started_at DESC NULLS LAST, recording.id DESC
+        LIMIT %(limit)s
         """,
         asked,
     ).fetchall()
+    recordings = conn.execute(
+        f"{RECORDING} WHERE recording.owner_id = %s AND transcript.id = ANY(%s)",
+        [caller.owner_id, [row["transcript_id"] for row in best]],
+    ).fetchall()
+    recording_of = {row["transcript_id"]: wire_recording(row) for row in recordings}
+    matches = _matches(conn, asked, best)
     return {
         "restore_id": restore_id(conn),
         "query": q,
         "results": [
-            {"recording": wire_recording(row), **_matches(conn, asked, row["transcript_id"])}
-            for row in recordings
+            {"recording": recording_of[row["transcript_id"]], **_wire_matches(matches[row["transcript_id"]])}
+            for row in best
+            # A transcript can be replaced between these queries, when its recording grows.
+            if row["transcript_id"] in recording_of and matches[row["transcript_id"]]
         ],
     }
 
 
-def _matches(conn: Database, asked: dict[str, Any], transcript_id: Any) -> dict[str, Any]:
+def _near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
+    """The segments that mean something like the text, nearest first."""
+    if not any(letter.isalnum() for letter in text):
+        return []
+    embedder = load_embedder()
+    [vector] = embedder.embed([text])
+    # Every vector is compared, without an index: nothing is missed, and it is fast enough.
+    nearest = conn.execute(
+        """
+        SELECT segment_id::text, embedding <=> %(vector)s::halfvec AS distance FROM segment_embedding
+        WHERE owner_id = %(owner)s AND model = %(model)s
+        ORDER BY distance LIMIT %(most)s
+        """,
+        {
+            "vector": str(vector.tolist()),
+            "owner": owner_id,
+            "model": embedder.name,
+            "most": _MOST_NEAR,
+        },
+    ).fetchall()
+    return [segment for segment in nearest if segment["distance"] <= embedder.furthest]
+
+
+def _matches(
+    conn: Connection, asked: dict[str, Any], best: list[dict[str, Any]]
+) -> dict[Any, list[dict[str, Any]]]:
+    """Where to listen in each transcript: the best place first, then the others in order.
+
+    In a transcript found by its meaning alone, a word that happens to be in it, such as "the", is
+    no match.
+    """
     rows = conn.execute(
         f"""
-        {_ASKED}
-        SELECT segment.text, segment.words, place::integer - 1 AS place,
-            coalesce((word->>'s')::bigint, segment.start_ms) AS start_ms,
-            coalesce((word->>'e')::bigint, segment.end_ms) AS end_ms,
-            coalesce(word->>'w', segment.text) AS match
-        FROM segment
-        -- A segment can match where none of its words does alone. It is then a match as a whole.
-        LEFT JOIN LATERAL (
-            SELECT word, place FROM jsonb_array_elements(segment.words) WITH ORDINALITY AS spoken(word, place)
-            WHERE EXISTS (SELECT FROM asked WHERE to_tsvector('simple', word->>'w') @@ query)
-        ) AS spoken ON true
-        WHERE segment.owner_id = %(owner)s AND segment.transcript_id = %(transcript)s
-            AND EXISTS (SELECT FROM asked WHERE tsv @@ query)
-        ORDER BY idx, place LIMIT {_MOST_MATCHES}
+        WITH {_ASKED}
+        SELECT result.transcript_id, match.*
+        FROM unnest(%(transcripts)s::uuid[], %(has_words)s::boolean[], %(nearest)s::uuid[])
+            AS result(transcript_id, has_words, nearest)
+        CROSS JOIN LATERAL (
+            SELECT segment.text, segment.words, place::integer - 1 AS place,
+                coalesce((word->>'s')::bigint, start_ms) AS start_ms,
+                coalesce((word->>'e')::bigint, end_ms) AS end_ms,
+                coalesce(word->>'w', segment.text) AS match
+            FROM (
+                -- The best place is where all of the words are said together, or else where the
+                -- meaning is nearest, or else where the most of the words are.
+                SELECT segment.*, words_said, row_number() OVER (
+                    ORDER BY words_said > 0 AND words_said = (SELECT count(*) FROM asked) DESC,
+                        id IS NOT DISTINCT FROM nearest DESC, words_said DESC, idx) = 1 AS is_best
+                FROM segment CROSS JOIN LATERAL (
+                    SELECT count(*) AS words_said FROM asked WHERE has_words AND tsv @@ query) AS said
+                WHERE owner_id = %(owner)s AND segment.transcript_id = result.transcript_id
+                    AND (words_said > 0 OR id = nearest)
+                ORDER BY is_best DESC, idx LIMIT {_MOST_MATCHES}
+            ) AS segment
+            -- A segment can match where none of its words does alone. It is then a match as a whole.
+            LEFT JOIN LATERAL (
+                SELECT word, place FROM jsonb_array_elements(words) WITH ORDINALITY AS spoken(word, place)
+                WHERE to_tsvector('simple', word->>'w')
+                    @@ (SELECT string_agg(query::text, ' | ')::tsquery FROM asked)
+            ) AS spoken ON words_said > 0
+            WHERE is_best OR words_said > 0
+            ORDER BY is_best DESC, idx, place LIMIT {_MOST_MATCHES}
+        ) AS match
         """,
-        asked | {"transcript": transcript_id},
+        asked
+        | {
+            "transcripts": [row["transcript_id"] for row in best],
+            "has_words": [row["has_words"] for row in best],
+            "nearest": [row["nearest"] for row in best],
+        },
     ).fetchall()
+    found: dict[Any, list[dict[str, Any]]] = {row["transcript_id"]: [] for row in best}
+    for row in rows:
+        found[row["transcript_id"]].append(row)
+    return found
+
+
+def _wire_matches(rows: list[dict[str, Any]]) -> dict[str, Any]:
     first = rows[0]
     return {
         "snippet": _snippet(first["text"], [word["w"] for word in first["words"]], first["place"] or 0),

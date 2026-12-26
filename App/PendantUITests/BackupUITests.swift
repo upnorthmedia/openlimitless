@@ -65,6 +65,9 @@ final class BackupUITests: XCTestCase {
         server.stop()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts.matching(identifier: "Server not reachable").count, 1)
+        // A list only knows the rows near the screen, and the oldest recording can start below it.
+        let oldest = app.staticTexts["1 min, 46 sec"]
+        for _ in 1...4 where !oldest.exists { app.swipeUp(velocity: .slow) }
         XCTAssertGreaterThanOrEqual(app.staticTexts.matching(identifier: "Waiting to back up").count, 3)
         app.attachScreenshot(to: self, named: "Server not reachable")
 

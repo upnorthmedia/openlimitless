@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 
 from openlimitless import people
 from openlimitless.db import Connection
+from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job
 from openlimitless.recordings.speakers import Heard, load_listener, voices_of, who_spoke
 from openlimitless.recordings.store import find_recording, read_packets
@@ -106,6 +107,8 @@ def _label(conn: Connection, owner_id: str, transcript_id: str, heard: Heard, mo
         "UPDATE transcript SET speakers = 'ready' WHERE owner_id = %(owner_id)s AND id = %(transcript_id)s",
         mine,
     )
+    if cut:
+        queue_embedding(conn, owner_id)
 
 
 _UPDATE = """

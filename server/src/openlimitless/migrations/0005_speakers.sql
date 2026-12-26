@@ -1,5 +1,3 @@
-CREATE EXTENSION IF NOT EXISTS vector;
-
 -- A person is someone who was named, or a voice nobody has named yet. A voice without a name
 -- belongs to the one transcript it was heard in and goes when that does. A name stays.
 ALTER TABLE person

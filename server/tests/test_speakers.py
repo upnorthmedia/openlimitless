@@ -130,7 +130,9 @@ def test_every_recording_has_its_words_before_any_gets_its_speakers(
     store_kitchen(conn, owner)
     store_garage(conn, owner)
     work()
-    kinds = conn.execute("SELECT kind FROM job WHERE kind <> 'derive_recordings' ORDER BY finished_at")
+    kinds = conn.execute(
+        "SELECT kind FROM job WHERE kind IN ('transcribe', 'label_speakers') ORDER BY finished_at"
+    )
     assert [row["kind"] for row in kinds] == ["transcribe"] * 2 + ["label_speakers"] * 2
 
 
@@ -384,6 +386,21 @@ def test_a_line_is_cut_where_the_speaker_changes(
         (2, 5000, 6500, "Yes, please."),
         (None, 7000, 8500, "Mm, okay."),
     ]
+
+
+def test_a_line_that_was_cut_is_still_found_by_its_meaning(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = "Where is the car? The mechanic has it."
+    monkeypatch.setattr(transcribe, "load_engine", lambda: StandInEngine(said))
+    turns = [Turn(0, 3700, 0), Turn(3900, 7700, 1)]
+    monkeypatch.setattr(label_speakers, "load_listener", lambda: StandInListener(turns))
+    store(conn, owner, audio_pages(speech()))
+    work()
+    assert [segment["speaker"] for segment in transcript_at(api, 100)["segments"]] == [1, 2]
+    answer = api.get("/v1/search", params={"q": "who is repairing the vehicle", "mode": "meaning"})
+    [found] = answer.json()["results"]
+    assert {match["text"] for match in found["matches"]} <= {"Where is the car?", "The mechanic has it."}
 
 
 def test_words_stay_when_labels_fail_and_can_be_tried_again(

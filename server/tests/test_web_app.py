@@ -1168,9 +1168,9 @@ def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
     work("derive_recordings")
     app.set_viewport_size({"width": 390, "height": 844})
     refresh(app)
-    row = app.get_by_role("link").nth(25)
+    row = app.get_by_role("main").get_by_role("link").nth(25)
     if scrolled:
-        row.scroll_into_view_if_needed()
+        row.evaluate("(link) => link.scrollIntoView({ block: 'center', behavior: 'instant' })")
         row.focus()
         expect(row).to_be_in_viewport(ratio=1)
     else:

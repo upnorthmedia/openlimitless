@@ -48,6 +48,13 @@ class AudioStorage(Protocol):
         """
         ...
 
+    def everything(self, folder: str) -> set[str]:
+        """The names of the files in a folder, and of those that a bucket keeps old versions of.
+
+        Raises Unavailable when the bucket does not say, because then some could be left.
+        """
+        ...
+
     def write(self, name: str, data: bytes) -> None:
         """The whole file or none of it, so nobody is ever sent half of one."""
         ...
@@ -60,7 +67,7 @@ class AudioStorage(Protocol):
 
     def erase(self, folder: str, keep: Container[str]) -> None:
         """Removes every file in a folder but those to keep, with what stopped writes left there and the
-        old versions a bucket keeps of deleted files."""
+        old versions a bucket keeps of deleted files. Raises Unavailable as everything() does."""
         ...
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
@@ -143,6 +150,9 @@ class LocalStorage:
                 except OSError as error:
                     refuse(error)
         return found
+
+    def everything(self, folder: str) -> set[str]:
+        return set(self.files(folder))
 
     def write(self, name: str, data: bytes) -> None:
         target = self._root / name
@@ -250,6 +260,10 @@ class S3Storage:
             for page in pages:
                 yield page.get("Contents", [])
 
+    def everything(self, folder: str) -> set[str]:
+        with _reaching():
+            return {*self.files(folder), *(name for name, _ in self._versions(folder))}
+
     def write(self, name: str, data: bytes) -> None:
         with _reaching():
             self._client.put_object(Bucket=self._bucket, Key=name, Body=data, ContentType=_MEDIA_TYPE)
@@ -268,29 +282,38 @@ class S3Storage:
         for name in others(self.files(folder), keep):
             self.delete(name)
         with _reaching():
-            try:
-                old = self._old_versions(folder)
-            except ClientError:
-                # Many stores have no old versions to list, and a key may lack the right to. Deleting a
-                # file that was never there leaves a marker only in a bucket that keeps old versions.
-                marker = self._client.delete_object(Bucket=self._bucket, Key=f"{folder}/none")
-                if marker.get("DeleteMarker"):
-                    raise
-                return
-            for name, version in old:
+            for name, version in self._versions(folder):
                 if name not in keep:
                     self._client.delete_object(Bucket=self._bucket, Key=name, VersionId=version)
 
-    def _old_versions(self, folder: str) -> list[tuple[str, str]]:
-        """All that a bucket which keeps old versions has in a folder, and the marks of deleted files."""
+    def _versions(self, folder: str) -> list[tuple[str, str]]:
+        """Every version of every file in a folder, and the marks that a bucket keeps of deleted ones.
+
+        A store that cannot list them has none only if it says so itself. A key without the right to ask,
+        or a store that is away, says nothing about what is there.
+        """
         pages = self._client.get_paginator("list_object_versions").paginate(
             Bucket=self._bucket, Prefix=f"{folder}/"
         )
-        return [
-            (item["Key"], item["VersionId"])
-            for page in pages
-            for item in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]
-        ]
+        try:
+            return [
+                (item["Key"], item["VersionId"])
+                for page in pages
+                for item in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]
+            ]
+        except ClientError as error:
+            if not _has_no_such_call(error) or self._keeps_versions():
+                raise
+            return []
+
+    def _keeps_versions(self) -> bool:
+        """Whether the bucket ever kept old versions. One that no longer does still has those it kept."""
+        try:
+            return "Status" in self._client.get_bucket_versioning(Bucket=self._bucket)
+        except ClientError as error:
+            if not _has_no_such_call(error):
+                raise
+            return False
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
         # A name changes with its content, so it serves to tell one version from another.
@@ -330,6 +353,11 @@ class S3Storage:
                 if error.response["Error"]["Code"] == "404":
                     return None
                 raise
+
+
+def _has_no_such_call(error: ClientError) -> bool:
+    """Whether a store says that it does not have what was asked for at all."""
+    return error.response["ResponseMetadata"].get("HTTPStatusCode") == 501
 
 
 def _chunks(body: Any) -> Iterator[bytes]:

@@ -1,5 +1,5 @@
--- Going back to a version from before this makes these tables too, so that what was deleted is still
--- known after the next update. That is why each one may be here already.
+-- Going back to a version from before this makes these tables too, so that who was removed is still known
+-- after the next update. That is why each one may be here already, and people may not be.
 
 -- What someone deleted. It names pages and not a recording, whose id changes when pages regroup, and it
 -- holds nothing that was said. A row is kept for good: any phone or backup may still have its pages.
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS removed_person (
 -- The pages a person's voice was learned from, as a list of {pendant_id, storage_instance, first_page,
 -- last_page}. Lines can be given to someone else and transcripts made again, so neither says it later.
 -- Null when nobody knows, as for a voice from before this.
-ALTER TABLE person ADD COLUMN IF NOT EXISTS voice_from jsonb;
+ALTER TABLE IF EXISTS person ADD COLUMN IF NOT EXISTS voice_from jsonb;
 
--- When the backup service last looked and found no file of this backup in its folder.
+-- When the backup service first saw that no file of this backup is in its folder any more.
 ALTER TABLE backup_run ADD COLUMN IF NOT EXISTS removed_at timestamptz;

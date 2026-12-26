@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx2
+import psycopg
 import pytest
 from conftest import Ears, until_stopped
 from description import described
@@ -175,6 +176,74 @@ def test_a_recording_deleted_before_it_was_transcribed_goes_on_once_that_is_undo
     assert (recording["transcript_status"], recording["title"]) == ("ready", "About a unicorn")
 
 
+def test_an_answer_says_nothing_of_a_recording_that_was_deleted_while_the_model_wrote(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel
+) -> None:
+    """A sentence can be from two recordings, and only one of them has to go for it to say too much."""
+    three_recordings(conn, owner, work, ears)
+    model.requests.clear()
+
+    def reply(text: str) -> Reply:
+        lines = text.splitlines()
+        sources = [
+            {"line": int(line[1 : line.index("]")]), "quote": word}
+            for word in ("unicorn", "bill")
+            for line in lines
+            if line.startswith("[") and word in line
+        ]
+        if len(model.requests) == 1:
+            delete(api, *MIDDLE)
+        words = " and ".join(source["quote"] for source in sources)
+        return {"claims": [{"text": f"It was about a {words}.", "sources": sources}]}
+
+    model.reply = reply
+    [claim] = ask(api, "POST", "ask", question="What about the dentist?")["claims"]
+    assert "unicorn" in model.texts[0]
+    assert claim["text"] == "It was about a bill."
+    assert [citation["recording"]["first_page"] for citation in claim["citations"]] == [118]
+
+
+def delete_for_good(api: httpx2.Client, work: Work, first_page: int, last_page: int) -> None:
+    id = delete(api, first_page, last_page)["id"]
+    ask(api, "POST", f"deletions/{id}/erase")
+    work("erase_deleted")
+    [status] = [one["status"] for one in ask(api, "GET", "deletions")["deletions"] if one["id"] == id]
+    assert status == "erased"
+
+
+def in_the_middle(monkeypatch: pytest.MonkeyPatch, of: str, happens: Callable[[], object]) -> None:
+    """Has something happen right after the next query with these words in it, before its caller goes on."""
+    execute = psycopg.Connection.execute
+    left = [happens]
+
+    def then_it_happens(conn: Connection, query: Any, *args: Any, **more: Any) -> Any:
+        found = execute(conn, query, *args, **more)
+        if left and of in str(query):
+            left.pop()()
+        return found
+
+    monkeypatch.setattr(psycopg.Connection, "execute", then_it_happens)
+
+
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [("recaps", "recap.summary_ids"), ("transcript", "AS transcript_id"), ("transcript", "AS segments")],
+    ids=["recaps", "transcript", "its summary"],
+)
+def test_an_answer_is_from_before_a_recording_was_erased_or_from_after(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch, path: str, query: str,
+) -> None:  # fmt: skip
+    """An answer takes several queries, and a phone would keep one that is half of each."""
+    three_recordings(conn, owner, work, ears)
+    if path == "transcript":
+        path += f"?pendant_id={PENDANT}&storage_instance={STORAGE}&first_page={MIDDLE[0]}"
+    before = ask(api, "GET", path)
+    in_the_middle(monkeypatch, query, lambda: delete_for_good(api, work, *MIDDLE))
+    assert ask(api, "GET", path) == before
+    assert conn.execute("SELECT FROM recording WHERE first_page = %s", [MIDDLE[0]]).rowcount == 0
+
+
 @pytest.fixture
 def second_phone(api: TestClient, conn: Connection, owner: str) -> Iterator[httpx2.Client]:
     """Another device of the same owner. `api` is the first."""
@@ -218,6 +287,17 @@ def test_a_deleted_page_is_neither_asked_for_nor_taken_from_any_phone(
     assert sent(second_phone, [*pages, unfinished]) == ["stored"] * 10
 
 
+def test_a_page_that_is_erased_while_a_phone_asks_about_it_is_not_asked_for(
+    api: TestClient, conn: Connection, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pages = [page(index, body, **SOURCE) for index, body in audio_pages(speech(), MIDDLE[0]).items()]
+    assert sent(api, pages) == ["stored"] * 9
+    # Whichever the server reads first: what it has, or what was deleted.
+    in_the_middle(monkeypatch, "WITH ORDINALITY AS asked", lambda: delete_for_good(api, work, *MIDDLE))
+    assert checked(api, pages) == ([], [one["page_index"] for one in pages])
+    assert conn.execute("SELECT FROM page").rowcount == 0
+
+
 def test_a_page_that_arrives_while_its_recording_is_being_deleted_is_not_taken(
     api: TestClient, conn: Connection, owner: str
 ) -> None:
@@ -257,6 +337,7 @@ def test_the_list_brings_a_phone_up_to_date_with_what_changed(
     ask(api, "POST", f"deletions/{second['id']}/erase")
     heard, after = news(after)
     assert heard == [(first["id"], "undone"), (fourth["id"], "waiting"), (second["id"], "erasing")]
+    assert news(after) == ([], after)
     assert news(None)[0] == [(third["id"], "waiting"), *heard]
 
     [listed] = [
@@ -265,6 +346,21 @@ def test_the_list_brings_a_phone_up_to_date_with_what_changed(
     assert listed == fourth
     phone = conn.execute("SELECT id::text FROM device WHERE name = 'iPhone'").fetchone()["id"]
     assert fourth["asked_by"] == phone
+
+
+def test_a_phone_hears_once_that_the_time_to_undo_is_over(api: TestClient, conn: Connection) -> None:
+    """Erasing can wait for days on a bucket, and until it is done nothing else changes the deletion."""
+    waiting, due = delete(api, *MIDDLE), delete(api, 200, 204)
+    after = ask(api, "GET", "deletions")["next_after"]
+    conn.execute("UPDATE deletion SET erase_after = now() WHERE id = %s", [due["id"]])
+    news = ask(api, "GET", f"deletions?after={after}")
+    assert [(one["id"], one["status"]) for one in news["deletions"]] == [(due["id"], "erasing")]
+    assert ask(api, "GET", f"deletions?after={news['next_after']}")["deletions"] == []
+    everything = ask(api, "GET", "deletions")["deletions"]
+    assert [(one["id"], one["status"]) for one in everything] == [
+        (waiting["id"], "waiting"),
+        (due["id"], "erasing"),
+    ]
 
 
 def test_it_can_be_undone_for_30_days_and_then_never(api: TestClient, conn: Connection) -> None:

@@ -69,8 +69,7 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     """Removes these pages, in every copy, and all that was made from them. Returns how many rows went.
 
     A recording that reaches past them goes too. derive_recordings, which is queued when a deletion is
-    asked for and after every restore, makes another of the pages it has left. A restored database can be
-    an older version's, without some of the tables.
+    asked for and after every restore, makes another of the pages it has left.
     """
     pages = vars(source) | {"first_page": first_page, "last_page": last_page}
     # Transcripts and what was made from them go with their recording. It comes first, because that is
@@ -93,10 +92,8 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
         """,
         pages,
     )
-    if _has(conn, "recap"):
-        leave_out_of_recaps(conn, source.owner_id)
-    if _has(conn, "person", "voice"):
-        _learn_voices_again(conn, pages)
+    leave_out_of_recaps(conn, source.owner_id)
+    _learn_voices_again(conn, pages)
     return gone
 
 
@@ -150,13 +147,13 @@ def erase_audio(conn: Connection, source: Source) -> None:
     keep = {audio_path(source, row["first_page"], row["content_sha256"]) for row in rows}
     for storage in every_storage():
         storage.erase(source.folder, keep)
-        if others(storage.files(source.folder), keep):
+        if others(storage.everything(source.folder), keep):
             raise RuntimeError("Some of the audio that was deleted is still there")
 
 
-def note_erased(conn: Connection, source: Source, first_page: int, last_page: int, came_back: bool) -> None:
+def note_erased(conn: Connection, source: Source, first_page: int, last_page: int) -> None:
     """Records that nothing of these pages is left, after looking. Raises if something is."""
-    pages = vars(source) | {"first_page": first_page, "last_page": last_page, "came_back": came_back}
+    pages = vars(source) | {"first_page": first_page, "last_page": last_page}
     left = conn.execute(
         f"""
         SELECT EXISTS (SELECT FROM recording WHERE {SAME_SOURCE} AND {OVERLAPS}) OR EXISTS (
@@ -170,9 +167,8 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
     # Another phone can have deleted the same recording. Nothing of that is left either.
     done = conn.execute(
         f"""
-        SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND scope = 'all'
-            AND first_page >= %(first_page)s AND last_page <= %(last_page)s
-            AND (erased_at IS NULL OR %(came_back)s)
+        SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL
+            AND scope = 'all' AND first_page >= %(first_page)s AND last_page <= %(last_page)s
         """,
         pages,
     ).fetchall()
@@ -188,15 +184,11 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
 
 
 def catch_up(conn: Connection) -> None:
-    """Queues the erasing of all that is waiting for it, and of what an older version let back in."""
+    """Queues the erasing of all that is waiting for it."""
     rows = conn.execute(
         """
         SELECT owner_id::text, id, greatest(erase_after - now(), interval '0') AS wait FROM deletion
-        WHERE undone_at IS NULL AND scope = 'all' AND (erased_at IS NULL OR EXISTS (
-            SELECT FROM page WHERE page.owner_id = deletion.owner_id
-                AND page.pendant_id = deletion.pendant_id
-                AND page.storage_instance = deletion.storage_instance
-                AND page_index BETWEEN first_page AND last_page))
+        WHERE undone_at IS NULL AND erased_at IS NULL AND scope = 'all'
         """
     ).fetchall()
     for row in rows:
@@ -206,17 +198,17 @@ def catch_up(conn: Connection) -> None:
 def carry_over(restored: Connection, live: Connection) -> None:
     """Applies to a restored database what was deleted, and who was removed, since its backup was made.
 
-    What can still be undone stays in it, hidden. A version from before the list cannot hide it, so there
-    it goes at once. That version keeps the list all the same, for the next update.
+    What can still be undone stays in it, hidden. A version from before the list could not hide it, and
+    upgrade.go_back gives it no database while anything is on the list. It can still be given who was
+    removed, and keeps that for the next update.
     """
-    if not _has(live, "deletion"):
+    if not _columns(live, "deletion"):
         return
     listed = live.execute("SELECT * FROM deletion ORDER BY owner_id, change").fetchall()
     removed = live.execute("SELECT * FROM removed_person").fetchall()
     if not listed and not removed:
         return
-    knows_the_list = _knows_the_list(restored)
-    if not knows_the_list:
+    if not (known := knows_the_list(restored)):
         restored.execute(migrations()[_MIGRATION])
     # On a new computer the live database has an owner of its own, whose list says nothing about these.
     owners = {row["id"] for row in restored.execute("SELECT id FROM owner")}
@@ -228,22 +220,26 @@ def carry_over(restored: Connection, live: Connection) -> None:
     ]
     _put(restored, "deletion", listed)
     _put(restored, "removed_person", [row for row in removed if row["owner_id"] in owners])
-    restored.execute(
-        """
-        DELETE FROM person USING removed_person
-        WHERE person.owner_id = removed_person.owner_id AND person.id = person_id
-        """
-    )
+    if _columns(restored, "person"):
+        forgotten = restored.execute(
+            """
+            DELETE FROM person USING removed_person
+            WHERE person.owner_id = removed_person.owner_id AND person.id = person_id
+            RETURNING person.owner_id
+            """
+        ).fetchall()
+        if forgotten and _columns(restored, "labeled_part"):
+            # As people.remove does: a voice is in these too, and nothing there says whose it is.
+            restored.execute(
+                "DELETE FROM labeled_part WHERE owner_id = ANY(%s)", [[row["owner_id"] for row in forgotten]]
+            )
     gone = restored.execute(
-        """
-        SELECT * FROM deletion WHERE undone_at IS NULL AND scope = 'all' AND (erase_after <= now() OR NOT %s)
-        """,
-        [knows_the_list],
+        "SELECT * FROM deletion WHERE undone_at IS NULL AND scope = 'all' AND erase_after <= now()"
     ).fetchall()
     for row in gone:
         erase_rows(restored, source_of(row), row["first_page"], row["last_page"])
-    if knows_the_list:
-        for owner_id in owners:
+    if known:
+        for owner_id in {row["owner_id"] for row in listed}:
             leave_out_of_recaps(restored, owner_id)
 
 
@@ -267,32 +263,51 @@ def _put(conn: Connection, table: str, rows: list[dict[str, Any]]) -> None:
     )
 
 
-def undoing_ends(conn: Connection) -> int:
-    """How many deletions can be undone now, but not after the last upgrade is: the version before it had
-    no list, so it gets a database without those recordings."""
+def keeps_from_going_back(conn: Connection) -> str | None:
+    """Why no version from before the list can have this database's recordings, or None if one can.
+
+    It would show what waits to be erased, take what is erased from any phone that still has it, and put
+    both in its backups.
+    """
+    listed = conn.execute(
+        """
+        SELECT count(*) FILTER (WHERE erase_after > now()) AS waiting,
+            count(*) FILTER (WHERE erase_after <= now()) AS gone
+        FROM deletion WHERE undone_at IS NULL
+        """
+    ).fetchone()
+    if not listed["waiting"] and not listed["gone"]:
+        return None
+    way_out = (
+        "The time to undo that is over for some, so the server has to stay on a version that knows them."
+        if listed["gone"]
+        else "Undo that for every one of them first, or stay on a version that knows them."
+    )
+    return (
+        "Recordings were deleted since the last upgrade, and the version before it does not know which "
+        f"({listed['waiting'] + listed['gone']:,}). It would bring them back. {way_out}"
+    )
+
+
+def list_is_new(conn: Connection) -> bool:
+    """Whether the last upgrade brought the list, so that the version before it has none."""
+    # One upgrade applies all it brings in one transaction, so at one time.
     return conn.execute(
         """
-        SELECT count(*) AS found FROM deletion
-        WHERE undone_at IS NULL AND scope = 'all' AND erase_after > now()
-            -- One upgrade applies all it brings in one transaction, so at one time.
-            AND (SELECT applied_at FROM schema_migration WHERE number = %s)
-                = (SELECT max(applied_at) FROM schema_migration)
+        SELECT coalesce((SELECT applied_at FROM schema_migration WHERE number = %s)
+            = (SELECT max(applied_at) FROM schema_migration), false) AS new
         """,
         [_MIGRATION],
-    ).fetchone()["found"]
+    ).fetchone()["new"]
 
 
-def _knows_the_list(conn: Connection) -> bool:
+def knows_the_list(conn: Connection) -> bool:
     # The tables alone say nothing: going back leaves them with a version that does not use them.
     return _MIGRATION in applied(conn)
 
 
-def _has(conn: Connection, table: str, column: str | None = None) -> bool:
-    columns = _columns(conn, table)
-    return column in columns if column else bool(columns)
-
-
 def _columns(conn: Connection, table: str) -> set[str]:
+    """Empty for a table that is not there. A restored database can be an older version's."""
     rows = conn.execute(
         """
         SELECT column_name AS name FROM information_schema.columns

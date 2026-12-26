@@ -618,7 +618,31 @@ def prune(conn: Connection, folder: Path, keep: int) -> None:
     for file in _files(folder):
         if file.name in known - kept:
             log.info("deleting %s, because %d newer ones are kept", file.name, keep)
-            file.unlink(missing_ok=True)
+            try:
+                file.unlink(missing_ok=True)
+            except OSError as error:
+                log.warning("%s is still there, and the next backup tries again: %s", file.name, error)
+    _note_removed(conn, folder)
+
+
+def _note_removed(conn: Connection, folder: Path) -> None:
+    """Records which backups have no file in the folder any more, finished or not.
+
+    The list of deletions says from this when the last backup with a recording is gone.
+    """
+    names = [file.name for file in folder.iterdir()]
+    runs = conn.execute("SELECT id, started_at, file FROM backup_run").fetchall()
+    # Up to its first dot a file keeps its name, whatever becomes of its check. One that was cut off has no
+    # name on record, only a beginning that another of the same second would have too.
+    begins = {run["id"]: (run["file"] or _stem(run["started_at"])).partition(".")[0] for run in runs}
+    there = [id for id, begin in begins.items() if any(name.startswith(begin) for name in names)]
+    conn.execute(
+        """
+        UPDATE backup_run SET removed_at = CASE WHEN id = ANY(%(there)s) THEN NULL ELSE clock_timestamp() END
+        WHERE (removed_at IS NULL) <> (id = ANY(%(there)s))
+        """,
+        {"there": there},
+    )
 
 
 def _files(folder: Path) -> list[Path]:

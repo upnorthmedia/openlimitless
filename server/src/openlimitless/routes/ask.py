@@ -61,17 +61,27 @@ def ask(
                 [caller.owner_id, zone],
             ).fetchone()
             people, self_id = named_people(conn, caller.owner_id)
-        claims = []
+        claims, recordings = [], {}
         notice = None
         if now["something_said"]:
             scope = read_scope(model, asked.question, now["day"], people, self_id)
             if scope.own_words and self_id is None:
                 notice = "You haven't marked a speaker as yourself, so I searched everyone's lines."
-            with pool.connection() as conn:
-                passages = find_passages(conn, caller.owner_id, asked.question, scope, zone, room)
-            if passages:
-                left = _MOST_SECONDS - (time.monotonic() - asked_at)
+            while True:
+                with pool.connection() as conn:
+                    passages = find_passages(conn, caller.owner_id, asked.question, scope, zone, room)
+                if not passages:
+                    claims = []
+                    break
+                left = max(_MOST_SECONDS - (time.monotonic() - asked_at), 1)
                 claims = answer(model, asked.question, now["written"], passages, left, scope)
+                read = {passage.recording_id for passage in passages}
+                with pool.connection() as conn:
+                    recordings = _recordings(conn, caller.owner_id, read)
+                # A recording can go while the model writes, and any sentence can say something of it,
+                # whatever the model says it is from. So the question is asked again, of what is left.
+                if recordings.keys() == read:
+                    break
     except llm.ModelAway as error:
         log.warning("the model is away: %s", error)
         raise ApiError(
@@ -82,27 +92,26 @@ def ask(
     except llm.ModelError as error:
         log.warning("the model did not answer: %s", error)
         raise ApiError(424, "model_failed", f"The language model gave no answer. {error}") from None
-    with pool.connection() as conn:
-        return {
-            "restore_id": caller.restore_id,
-            "question": asked.question,
-            "notice": notice,
-            "claims": _wire_claims(conn, caller.owner_id, claims),
-            "provider": model.provider,
-            "model": model.name,
-        }
-
-
-def _wire_claims(conn: Connection, owner_id: str, claims: list[Claim]) -> list[dict[str, Any]]:
-    cited = {citation.recording_id for claim in claims for citation in claim.citations}
-    recordings = {
-        row["id"]: row
-        for row in conn.execute(
-            f"{RECORDING} WHERE recording.owner_id = %s AND recording.id = ANY(%s::uuid[])",
-            [owner_id, list(cited)],
-        )
+    return {
+        "restore_id": caller.restore_id,
+        "question": asked.question,
+        "notice": notice,
+        "claims": _wire_claims(claims, recordings),
+        "provider": model.provider,
+        "model": model.name,
     }
-    wired = [
+
+
+def _recordings(conn: Connection, owner_id: str, ids: set[str]) -> dict[str, dict[str, Any]]:
+    """Those of the recordings that are still there to be seen."""
+    rows = conn.execute(
+        f"{RECORDING} WHERE recording.owner_id = %s AND recording.id = ANY(%s::uuid[])", [owner_id, list(ids)]
+    )
+    return {row["id"]: row for row in rows}
+
+
+def _wire_claims(claims: list[Claim], recordings: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
         {
             "text": claim.text,
             "citations": [
@@ -114,10 +123,7 @@ def _wire_claims(conn: Connection, owner_id: str, claims: list[Claim]) -> list[d
                     ),
                 }
                 for citation in claim.citations
-                # A recording can go while the model writes.
-                if citation.recording_id in recordings
             ],
         }
         for claim in claims
     ]
-    return [claim for claim in wired if claim["citations"]]

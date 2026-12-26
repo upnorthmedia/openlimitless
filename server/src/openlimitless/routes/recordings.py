@@ -1,6 +1,9 @@
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache, partial
+from threading import BoundedSemaphore
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -10,7 +13,7 @@ from starlette.datastructures import Headers
 
 from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
-from openlimitless.deps import Database
+from openlimitless.deps import Database, Snapshot
 from openlimitless.errors import ApiError
 from openlimitless.ranges import head_and_rest
 from openlimitless.recordings.again import transcribe_again
@@ -30,6 +33,11 @@ from openlimitless.summaries.store import wire_summary
 
 router = APIRouter()
 log = logging.getLogger("openlimitless.recordings")
+
+# Each holds a database connection for as long as the storage takes, and it can stall. The others of the
+# pool are for the other routes.
+_MAKING_AUDIO = BoundedSemaphore(2)
+_LONGEST_TURN = 10
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -91,7 +99,7 @@ def get_recording(caller: SignedIn, conn: Database, id: str) -> dict[str, Any]:
 @router.get("/v1/transcript")
 def find_transcript(
     caller: SignedIn,
-    conn: Database,
+    conn: Snapshot,
     pendant_id: UInt64,
     storage_instance: UInt64,
     first_page: Annotated[int, Query(ge=0, lt=2**63)],
@@ -110,7 +118,7 @@ def find_transcript(
 
 
 @router.get("/v1/recordings/{id}/transcript")
-def get_transcript(caller: SignedIn, conn: Database, id: str) -> dict[str, Any]:
+def get_transcript(caller: SignedIn, conn: Snapshot, id: str) -> dict[str, Any]:
     return transcript_answer(conn, caller.owner_id, current_transcript(conn, caller.owner_id, id))
 
 
@@ -192,9 +200,9 @@ def get_audio(caller: SignedIn, request: Request, id: str, format: Literal["ogg"
         answer = _send(name, format, request.headers)
         if not answer:
             # Backups hold pages and no audio files, so after a restore one is made when it is asked for.
-            # Erasing a recording waits for the lock on it, so it finds and removes a file made here. The
-            # storage has just answered, so writing does not keep the connection for long.
-            with database() as conn:
+            # Erasing a recording waits for the lock on it, so it finds and removes a file made here.
+            made = False
+            with _taking_turns(), database() as conn:
                 unchanged = conn.execute(
                     """
                     SELECT FROM recording WHERE owner_id = %s AND id = %s AND content_sha256 = %s FOR SHARE
@@ -203,7 +211,9 @@ def get_audio(caller: SignedIn, request: Request, id: str, format: Literal["ogg"
                 ).rowcount
                 if unchanged and (found := find_recording(conn, row)):
                     write_audio(name, found[1], read_packets(conn, *found))
-                    answer = _send(name, format, request.headers)
+                    made = True
+            if made:
+                answer = _send(name, format, request.headers)
     except DamagedCopies:
         raise _not_found() from None
     except Unavailable as error:
@@ -244,6 +254,16 @@ def _mp4_header(name: str) -> tuple[bytes, int]:
     """What goes in front of the file, and the file's own size."""
     ogg = b"".join(audio_storage().read(name))
     return mp4_header(ogg), len(ogg)
+
+
+@contextmanager
+def _taking_turns() -> Iterator[None]:
+    if not _MAKING_AUDIO.acquire(timeout=_LONGEST_TURN):
+        raise Unavailable("The audio storage is too slow for all the files that are being made")
+    try:
+        yield
+    finally:
+        _MAKING_AUDIO.release()
 
 
 def _known(id: str) -> UUID:

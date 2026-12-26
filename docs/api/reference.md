@@ -932,7 +932,8 @@ Sent as `application/json`.
 Positions, counted from 0 in the request. A page in neither list is held.
 
 A page in `deleted` belongs to a recording that was deleted. Do not send it, and do not
-call it backed up: it is gone from the server, or will be.
+call it backed up: it is gone from the server, or will be. Ask about it again now and
+then, because that can be undone.
 
 Sent as `application/json`.
 

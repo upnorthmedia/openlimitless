@@ -13,10 +13,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
-from test_backup import live, newest, one, stored_pages
+from test_backup import databases, live, newest, one, stored_pages
 from test_deletions import HOUR, MIDDLE, ask, delete
 from test_erasing import erase, status_of
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
+from test_upgrade import everything as rows_of_every_table
 
 from openlimitless import backup, migrate, upgrade
 from openlimitless.app import create_app
@@ -194,14 +195,30 @@ def test_a_new_server_goes_on_with_the_deletions_in_the_backup(
         assert (status_of(phone, due), status_of(phone, waiting)) == ("erased", "waiting")
 
 
-@pytest.mark.parametrize("way", ["restore", "go back"])
+@pytest.mark.parametrize("way", ["restore", "go back", "go back to before the list"])
 def test_a_removed_person_and_their_voice_do_not_come_back(
     backups: Path, monkeypatch: pytest.MonkeyPatch, way: str
 ) -> None:
-    make_server()
-    become(monkeypatch, OLD)
-    upgrade.until_ready(backups, 7, OneTry())
+    if way == "go back to before the list":
+        make_server(BEFORE_THE_LIST)
+    else:
+        make_server()
+        become(monkeypatch, OLD)
+        upgrade.until_ready(backups, 7, OneTry())
     with live() as conn:
+        # A part of a long recording that is being listened to, which holds the voices heard in it.
+        conn.execute("""
+            WITH heard AS (
+                INSERT INTO recording (owner_id, pendant_id, storage_instance, first_page, last_page,
+                    duration_ms, has_encrypted_audio, content_sha256)
+                SELECT owner_id, pendant_id, storage_instance, 100, 108, 11740, false, sha256
+                FROM page WHERE page_index = 100 RETURNING *)
+            INSERT INTO labeled_part (owner_id, recording_id, start_ms, end_ms, content_sha256, voice_model,
+                turns, voices)
+            SELECT owner_id, id, 0, 11740, content_sha256, 'stand-in', '[[0, 11740, 0]]',
+                '\\x0000803f00000000'
+            FROM heard
+        """)
         conn.execute(
             """
             INSERT INTO person (owner_id, name, voice, voice_model)
@@ -215,6 +232,7 @@ def test_a_removed_person_and_their_voice_do_not_come_back(
         become(monkeypatch, NEW, NEXT_SQL)
         upgrade.until_ready(backups, 7, OneTry())
     before = newest()["file"]
+    assert one("SELECT count(*) AS found FROM labeled_part")["found"] == 1
     adam = one("SELECT id::text FROM person WHERE name = 'Adam'")["id"]
     with Phone() as phone:
         ask(phone, "PATCH", f"people/{adam}", name="Adam B.")
@@ -227,6 +245,8 @@ def test_a_removed_person_and_their_voice_do_not_come_back(
     with live() as conn:
         left = conn.execute("SELECT name, voice::text FROM person").fetchall()
     assert left == [{"name": "Emma", "voice": "[1,0]"}]
+    # Nothing in it says whose voice it is, so it is listened to again.
+    assert one("SELECT count(*) AS found FROM labeled_part")["found"] == 0
 
 
 def test_going_back_to_a_version_with_the_list_hides_and_erases_as_before(
@@ -263,56 +283,125 @@ def test_going_back_to_a_version_with_the_list_hides_and_erases_as_before(
 BEFORE_THE_LIST = min(number for number, sql in REAL.items() if "removed_person" in sql) - 1
 
 
-def test_an_older_version_without_the_list_never_gets_what_was_deleted(
+@pytest.mark.parametrize("state", ["waiting", "erased"])
+def test_no_version_without_the_list_gets_a_database_with_something_on_it(
     backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    worker: Callable[[], None],
+    worker: Callable[[], None], state: str,
 ) -> None:  # fmt: skip
+    """That version would show the recording again, or take its pages from a phone, and back them up. It was
+    decided that going back is refused then, before anything changes."""
     make_server(BEFORE_THE_LIST)
     become(monkeypatch, NEW)
     upgrade.until_ready(backups, 7, OneTry())
     worker()
     with Phone() as phone:
-        waiting = delete(phone, *MIDDLE)["id"]
-    # It says what will be lost before anything is, and which ones.
-    assert go_back(backups, monkeypatch) == "Nothing was changed."
-    warning = "Recordings deleted in the last 30 days (1)"
-    assert f"{warning} would be gone for good" in capsys.readouterr().out
-    assert stored_pages() == KEPT | DELETED
+        id = erase(phone, *MIDDLE) if state == "erased" else delete(phone, *MIDDLE)["id"]
+    worker()
+    before = rows_of_every_table(), databases(), sorted(backups.iterdir())
+    for option in ([], ["--replace-live-database"]):
+        assert go_back(backups, monkeypatch, *option) == "Nothing was changed."
+        said = capsys.readouterr().out
+        assert "the version before it does not know which (1)" in said
+        assert ("Undo that for every one of them first" in said) == (state == "waiting")
+        assert ("the server has to stay on a version that knows them" in said) == (state == "erased")
+    assert (rows_of_every_table(), databases(), sorted(backups.iterdir())) == before
+    if state == "erased":
+        return
+
+    with Phone() as phone:
+        ask(phone, "POST", f"deletions/{id}/undo")
     assert go_back(backups, monkeypatch, "--replace-live-database") is None
-    assert f"{warning} are not in it" in capsys.readouterr().out
-    assert stored_pages() == KEPT
+    assert stored_pages() == KEPT | DELETED
     with live() as conn:
         assert BEFORE_THE_LIST + 1 not in migrate.applied(conn)
-        # That version has no list to refuse a page by, so a phone sends what it still has.
-        owner = conn.execute("SELECT id::text FROM owner").fetchone()["id"]
-        store(conn, owner, DELETED)
-
     upgrade.until_ready(backups, 7, OneTry())
     worker()
+    assert first_pages() == [109, 100]
+    with Phone() as phone:
+        assert status_of(phone, id) == "undone"
+
+
+def test_what_is_deleted_right_before_going_back_is_not_brought_back_either(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, worker: Callable[[], None]
+) -> None:
+    make_server(BEFORE_THE_LIST)
+    become(monkeypatch, NEW)
+    upgrade.until_ready(backups, 7, OneTry())
+    worker()
+    goes_back = upgrade.go_back
+
+    def after_one_more(folder: Path, way: upgrade.WayBack) -> upgrade.Added:
+        with Phone() as phone:
+            delete(phone, *MIDDLE)
+        return goes_back(folder, way)
+
+    monkeypatch.setattr(upgrade, "go_back", after_one_more)
+    refused = go_back(backups, monkeypatch, "--replace-live-database")
+    assert refused and refused.startswith("Nothing was changed. Recordings were deleted")
+    with live() as conn:
+        assert BEFORE_THE_LIST + 1 in migrate.applied(conn)
+    assert stored_pages() == KEPT | DELETED
     assert first_pages() == [100]
+
+
+def test_what_was_deleted_before_a_restore_is_erased_after_it(
+    backups: Path, worker: Callable[[], None]
+) -> None:
+    """The backup is from before that, so it has no job that would do it."""
+    make_server()
+    worker()
+    assert backup.back_up(backups, keep=7)
+    before = newest()["file"]
+    with Phone() as phone:
+        id = delete(phone, *MIDDLE)["id"]
+    backup.restore(backups, before)
     with live() as conn:
         conn.execute("UPDATE deletion SET erase_after = now()")
     worker()
     assert stored_pages() == KEPT
     with Phone() as phone:
-        assert status_of(phone, waiting) == "erased"
-
-
-def test_what_an_older_version_let_back_in_is_erased_again(backups: Path, worker: Callable[[], None]) -> None:
-    make_server()
-    worker()
-    with Phone() as phone:
-        id = erase(phone, *MIDDLE)
-    worker()
-    first = one("SELECT erased_at FROM deletion")["erased_at"]
-    with live() as conn:
-        store(conn, conn.execute("SELECT id::text FROM owner").fetchone()["id"], DELETED)
-    worker()
-    assert stored_pages() == KEPT
-    with Phone() as phone:
         assert status_of(phone, id) == "erased"
-    # Backups made in between held it, so the date they are gone by counts from the second time.
-    assert one("SELECT erased_at FROM deletion")["erased_at"] > first
+
+
+@pytest.fixture
+def one_backup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("OPENLIMITLESS_BACKUP_KEEP", "1")
+    backup.schedule.cache_clear()
+    yield
+    backup.schedule.cache_clear()
+
+
+@pytest.mark.parametrize("kept_by", ["a restore", "a disk that refuses"])
+def test_no_backup_is_called_gone_whose_file_is_still_there(
+    backups: Path, worker: Callable[[], None], one_backup: None, monkeypatch: pytest.MonkeyPatch, kept_by: str
+) -> None:
+    """The list promises a date for the last copy. Newer backups are proven by then, and only one is kept."""
+    make_server()
+    assert backup.back_up(backups, keep=1)
+    [old] = backups.iterdir()
+    with Phone() as phone:
+        erase(phone, *MIDDLE)
+    worker()
+    if kept_by == "a restore":
+        backup.restore(backups, old.name)
+    else:
+        unlink = Path.unlink
+
+        def refuses(file: Path, missing_ok: bool = False) -> None:
+            if file == old:
+                raise PermissionError("Operation not permitted")
+            unlink(file, missing_ok)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "unlink", refuses)
+            assert backup.back_up(backups, keep=1)
+    assert old.exists() and len(list(backups.iterdir())) == 2
+    with Phone() as phone:
+        assert last_copy(phone) > datetime.now(UTC)
+    assert backup.back_up(backups, keep=1)
+    assert not old.exists()
+    with Phone() as phone:
+        assert last_copy(phone) is None
 
 
 @pytest.fixture

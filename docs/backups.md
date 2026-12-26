@@ -188,7 +188,7 @@ A deleted recording is hidden at once: from lists, search, transcripts, summarie
 
 **Backups made before then still hold it, until newer ones replace them.** With the settings above, that is 7 days after it was erased, so 37 days after you deleted it. If backups stop working, the old ones stay longer. `GET /v1/deletions` gives the date for each deletion, and says how backups are doing.
 
-Putting a backup back does not bring back what you deleted since. The server keeps a list of deletions, and applies it to the backup before anything can connect to it. The same goes for a person you removed, and their voice.
+Putting a backup back does not bring back what you deleted since. The server keeps a list of deletions, and applies it to the backup before anything can connect to it. The same goes for a person you removed, and their voice. Going back to the version before an update [keeps to the list too](#go-back-to-the-version-before).
 
 The server knows nothing of copies made outside it, such as backups in a folder you used before, one you copied or a snapshot of the disk. Delete those yourself.
 
@@ -234,7 +234,7 @@ It stays on that version until you remove the line and update again. If that ver
 
 The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A tool's token made since has to be made again too. A phone or a token you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
 
-What you deleted stays deleted. A version from before deleting was possible cannot hide a recording, though, so it gets a database without those you deleted in the last 30 days, and that can no longer be undone. The command says how many there are before it changes anything. While that version runs, a phone can send it such a recording again. The next update erases it.
+What you deleted stays deleted, and a person you removed stays removed. But a version from before deleting was possible has no list of what you deleted. It would show those recordings again, or take them back from a phone. So while anything is on that list, the command refuses to go back to such a version. It says so in step 1, with how many recordings there are, and changes nothing. Undo each of those deletions first, or stay on the version you have. Once the 30 days of one are over it cannot be undone, and then there is no way back to such a version.
 
 A version from before there were recovery keys makes backups that are not locked, and leaves the locked ones alone.
 

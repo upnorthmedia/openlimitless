@@ -111,8 +111,9 @@ def _wire(conn: Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     now = conn.execute("SELECT now() AS now").fetchone()["now"]
     runs = conn.execute(
         """
-        SELECT started_at, restore_check_status = 'passed' AS proven FROM backup_run
-        WHERE status = 'ok' ORDER BY started_at DESC
+        SELECT started_at, status = 'ok' AS finished, removed_at IS NULL AS there,
+            restore_check_status IS NOT DISTINCT FROM 'passed' AS proven
+        FROM backup_run ORDER BY started_at DESC
         """
     ).fetchall()
     return [
@@ -147,21 +148,22 @@ def _status(row: dict[str, Any], now: datetime) -> str:
 def _in_backups_until(row: dict[str, Any], now: datetime, runs: list[dict[str, Any]]) -> datetime | None:
     """When the last backup with these pages makes room for a newer one, if backups go as they should.
 
-    It follows backup.prune: the newest backups that are proven to restore are kept, as many as the server
-    is set to, and the newest of all.
+    None only once backup.prune has seen that no file is left of any that was begun before the pages were
+    gone. Until then it expects what prune does: the newest backups that are proven to restore are kept, as
+    many as the server is set to, and the newest of all.
     """
     schedule = backup.schedule()
     if row["undone_at"]:
         return None
     if not row["erased_at"]:
         return max(row["erase_after"], now) + schedule.keep * schedule.every
-    proven = [run for run in runs if run["proven"]]
-    kept = [*runs[:1], *proven[: schedule.keep]]
-    if all(run["started_at"] > row["erased_at"] for run in kept):
+    left = [run for run in runs if run["there"] and run["started_at"] <= row["erased_at"]]
+    if not left:
         return None
     # Counted from now when the next one is late, so while backups fail this moves on day by day.
-    following = max(runs[0]["started_at"] + schedule.every, now)
-    if all(run["started_at"] > row["erased_at"] for run in proven):
+    newest = next((run["started_at"] for run in runs if run["finished"]), now - schedule.every)
+    following = max(newest + schedule.every, now)
+    if not any(run["proven"] for run in left):
         return following
-    newer = sum(run["started_at"] > row["erased_at"] for run in proven)
-    return following + (schedule.keep - newer - 1) * schedule.every
+    newer = sum(run["proven"] and run["started_at"] > row["erased_at"] for run in runs)
+    return following + max(schedule.keep - newer - 1, 0) * schedule.every

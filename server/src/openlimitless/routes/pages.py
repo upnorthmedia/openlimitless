@@ -85,9 +85,12 @@ def check(
     if len(asked.pages) > MOST_CHECKED:
         raise ApiError(413, "too_large", _CHECK_REFUSED)
     keys = [page.key() for page in asked.pages]
+    held = _held(conn, caller.owner_id, keys)
+    # A deleted page is not missing, whether or not it is still here: nobody wants it sent again. The list
+    # is read last, because each query sees what is committed by then. One that is deleted and erased in
+    # between was here, and read first, the list would say nothing of one that is gone.
     deleted = deleted_among(conn, caller.owner_id, [key[:3] for key in keys])
-    # A deleted page is not missing, whether or not it is still here: nobody wants it sent again.
-    known = _held(conn, caller.owner_id, keys) | deleted
+    known = held | deleted
     return {
         "restore_id": caller.restore_id,
         "missing": [position for position in range(len(keys)) if position not in known],

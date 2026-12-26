@@ -43,7 +43,9 @@ from test_speakers import (
 
 from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, label_speakers, transcribe
+from openlimitless.recordings import parts
 from openlimitless.recordings.audio_storage import LocalStorage
+from openlimitless.recordings.engine import Transcription
 from openlimitless.recordings.speakers import Turn
 from openlimitless.routes import recordings as routes
 
@@ -61,7 +63,10 @@ def until_stopped_or_done(conn: Connection, job: Future) -> None:
 
 # What erasing does to each table that has an owner. A new table goes into one of them, and if it can
 # hold anything made from pages, into the first or the second.
-ERASED = {"page", "recording", "transcript", "transcribed_part", "segment", "segment_embedding", "summary"}
+ERASED = {
+    "page", "recording", "transcript", "transcribed_part", "labeled_part", "said_by", "segment",
+    "segment_embedding", "summary",
+}  # fmt: skip
 REMADE = {"recap", "person", "job"}
 KEPT = {"device", "pairing_code", "tool_token", "vocabulary", "deletion", "removed_person"}
 
@@ -123,9 +128,11 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
     # Only a recording longer than one part has its finished parts noted.
-    monkeypatch.setattr(transcribe, "_PART", 5 * 50)
-    monkeypatch.setattr(transcribe, "_SHORTEST_END", 50)
+    monkeypatch.setattr(parts, "_PART", 5 * 50)
+    monkeypatch.setattr(parts, "_SHORTEST_END", 50)
     three_recordings(conn, owner, work, ears)
+    for first_page in (100, 109):
+        name(api, first_page, 1, "Emma")
     # The pendant can send a page twice, unfinished the first time. Erasing takes every copy.
     store(conn, owner, {109: b"unfinished", 100: b"also unfinished"})
     work()
@@ -141,7 +148,7 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
     # What a job says when it fails can quote what it was given.
     failed = conn.execute(
         """
-        UPDATE job SET last_error = 'ValueError: unicorn'
+        UPDATE job SET status = 'failed', last_error = 'ValueError: unicorn'
         WHERE payload->>'recording_id' = %(id)s OR kind = 'recap' RETURNING kind
         """,
         middle,
@@ -217,6 +224,46 @@ def test_a_recording_that_was_undone_is_not_erased_by_its_old_job(
     conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted'")
     work()
     assert everything(api) == before
+
+
+def test_no_recap_says_what_was_deleted_once_no_model_writes_another(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """A summary written again has another id than the one the recap was made from."""
+    three_recordings(conn, owner, work, ears)
+    [recap] = ask(api, "GET", "recaps")["recaps"]
+    assert "unicorn" in recap["text"]
+    [middle] = [one for one in ask(api, "GET", "recordings")["recordings"] if one["first_page"] == 109]
+    ask(api, "POST", f"recordings/{middle['id']}/transcript", 202)
+    ears.words = SAID[109]
+    work("transcribe_again", "summarize")
+    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+
+    erase(api, *MIDDLE)
+    work()
+    assert tables_that_say(conn, "unicorn") == set()
+
+
+def test_a_recap_that_fails_over_a_deleted_recording_leaves_no_word_of_it(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel
+) -> None:
+    """What a service says when it refuses a request can quote it, and is kept with the job."""
+    refused = []
+
+    def reply(text: str) -> Reply:
+        if "[1] " in text or refused:
+            return repeats(text)
+        refused.append(erase(api, *MIDDLE))
+        work("erase_deleted")
+        return 400, {"error": {"message": f"Cannot write about: {text}"}}
+
+    model.reply = reply
+    three_recordings(conn, owner, work, ears)
+    assert status_of(api, refused[0]) == "erased"
+    assert tables_that_say(conn, "unicorn") == set()
+    [recap] = ask(api, "GET", "recaps")["recaps"]
+    assert (recap["status"], len(recap["recordings"])) == ("ready", 2)
 
 
 @pytest.mark.parametrize("busy", ["transcribe", "label_speakers", "summarize", "recap"])
@@ -402,52 +449,125 @@ def test_erasing_that_is_killed_halfway_is_finished_by_the_next_worker(
     assert nothing_left(conn, data_dir)
 
 
+def voice_of(conn: Connection, called: str) -> str | None:
+    return conn.execute("SELECT voice::text FROM person WHERE name = %s", [called]).fetchone()["voice"]
+
+
+def pages_of(api: TestClient, first_page: int) -> tuple[int, int]:
+    recordings = ask(api, "GET", "recordings")["recordings"]
+    [found] = [one for one in recordings if one["first_page"] == first_page]
+    return found["first_page"], found["last_page"]
+
+
 def test_a_voice_learned_from_an_erased_recording_is_learned_again_from_the_others(
     api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def adam() -> tuple[str, str | None]:
-        row = conn.execute("SELECT name, voice::text FROM person WHERE name IS NOT NULL").fetchone()
-        return row["name"], row["voice"]
-
     monkeypatch.setattr(transcribe, "load_engine", ScriptEngine)
     store_kitchen(conn, owner)
     store_garage(conn, owner)
     work()
     name(api, 100, 2, "Adam")
-    _, from_kitchen = adam()
-    kitchen, garage = (
-        (one["first_page"], one["last_page"]) for one in reversed(ask(api, "GET", "recordings")["recordings"])
-    )
+    from_kitchen = voice_of(conn, "Adam")
+    garage = pages_of(api, 200)
 
-    erase(api, *kitchen)
+    erase(api, *pages_of(api, 100))
     work()
-    named, from_garage = adam()
-    assert (named, from_garage is None, from_garage == from_kitchen) == ("Adam", False, False)
+    from_garage = voice_of(conn, "Adam")
+    assert (from_garage is None, from_garage == from_kitchen) == (False, False)
     assert names(transcript_at(api, 200)) == ["Adam", None]
     erase(api, *garage)
     work()
     # A name is what someone typed, and stays until they remove it.
-    assert adam() == ("Adam", None)
+    assert voice_of(conn, "Adam") is None
 
 
-def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_them(
-    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, data_dir: Path
+@pytest.mark.parametrize("since", ["named someone else", "from before that was noted"])
+def test_a_voice_goes_with_its_recording_when_its_lines_no_longer_say_whose_it_is(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch, since: str
 ) -> None:
-    """A phone that had not received the last pages yet deletes a shorter recording than the server's."""
+    monkeypatch.setattr(transcribe, "load_engine", ScriptEngine)
+    store_kitchen(conn, owner)
+    work()
+    name(api, 100, 2, "Adam")
+    assert voice_of(conn, "Adam")
+    if since == "named someone else":
+        name(api, 100, 2, "Ben")
+        work()
+        assert voice_of(conn, "Adam")
+    else:
+        conn.execute("UPDATE person SET voice_from = NULL WHERE name = 'Adam'")
+        conn.execute("UPDATE segment SET person_id = NULL")
+    erase(api, *pages_of(api, 100))
+    work()
+    people = conn.execute("SELECT voice FROM person WHERE name IS NOT NULL").fetchall()
+    assert people and [one["voice"] for one in people] == [None] * len(people)
+
+
+def test_a_voice_that_never_came_from_the_erased_recording_stays_as_it_is(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transcribe, "load_engine", ScriptEngine)
+    store_kitchen(conn, owner)
+    store_garage(conn, owner)
+    work()
+    name(api, 100, 2, "Adam")
+    before = voice_of(conn, "Adam")
+    erase(api, *pages_of(api, 200))
+    work()
+    assert voice_of(conn, "Adam") == before
+
+
+@pytest.mark.parametrize("regrouped", ["before", "after"])
+@pytest.mark.parametrize(
+    ("deleted", "left"),
+    [((109, 113), [(114, 117)]), ((114, 117), [(109, 113)]), ((112, 114), [(109, 111), (115, 117)])],
+    ids=["its beginning", "its end", "its middle"],
+)
+def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_them(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, data_dir: Path,
+    deleted: tuple[int, int], left: list[tuple[int, int]], regrouped: str,
+) -> None:  # fmt: skip
+    """A phone that had not received every page yet deletes a shorter recording than the server's. Whichever
+    job runs first, no word that was heard in the deleted pages is left."""
     ears.words = SAID[109]
     pages = audio_pages(speech(), 109)
     store(conn, owner, pages)
     work()
-    erase(api, 109, 113)
+    erase(api, *deleted)
     ears.words = SAID[118]
+    work("derive_recordings" if regrouped == "before" else "erase_deleted")
     work()
-    [recording] = ask(api, "GET", "recordings")["recordings"]
-    assert (recording["first_page"], recording["last_page"]) == (114, 117)
+    recordings = ask(api, "GET", "recordings")["recordings"]
+    assert [(one["first_page"], one["last_page"]) for one in reversed(recordings)] == left
+    assert {one["transcript_status"] for one in recordings} == {"ready"}
     kept = conn.execute("SELECT page_index, body FROM page ORDER BY page_index").fetchall()
     assert {one["page_index"]: one["body"] for one in kept} == {
-        index: body for index, body in pages.items() if index > 113
+        index: body for index, body in pages.items() if not deleted[0] <= index <= deleted[1]
     }
-    assert len(audio_files(data_dir)) == 1
+    assert len(audio_files(data_dir)) == len(left)
+    assert tables_that_say(conn, "unicorn") == set()
+
+
+def test_a_transcript_in_the_making_says_nothing_of_the_end_that_was_deleted(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The beginning is left, on the same first page, while a worker has heard all of it."""
+    deleted = []
+
+    class Interrupted(Ears):
+        def transcribe(self, *args: Any) -> Transcription:
+            self.words = SAID[118] if deleted else SAID[109]
+            heard = super().transcribe(*args)
+            if not deleted:
+                deleted.append(erase(api, 114, 117))
+                work("derive_recordings", "erase_deleted")
+            return heard
+
+    monkeypatch.setattr(transcribe, "load_engine", Interrupted)
+    store(conn, owner, audio_pages(speech(), 109))
+    work()
+    [recording] = ask(api, "GET", "recordings")["recordings"]
+    assert (recording["last_page"], recording["transcript_status"]) == (113, "ready")
     assert tables_that_say(conn, "unicorn") == set()
 
 

@@ -32,10 +32,10 @@ def run(conn: Connection, job: Job) -> None:
             if wait["wait"].total_seconds() > 0:
                 deletions.queue_erasing(conn, job.owner_id, deletion["id"], wait["wait"])
                 return
-            found = erasing.erase_rows(conn, source, *pages)
+            erasing.erase_rows(conn, source, *pages)
         erasing.erase_audio(conn, source)
         people.lock(conn, job.owner_id)
-        erasing.note_erased(conn, source, *pages, came_back=found > 0)
+        erasing.note_erased(conn, source, *pages)
 
 
 def gave_up(conn: Connection, job: Job, error: str) -> None:

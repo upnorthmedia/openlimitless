@@ -17,7 +17,6 @@ from openlimitless import llm, people
 from openlimitless.db import Connection
 from openlimitless.derive_queue import queue_derive
 from openlimitless.queue import enqueue
-from openlimitless.recordings.shown import DELETED
 from openlimitless.recordings.store import Source, source_of
 from openlimitless.summaries.store import TOLD, queue_recaps, queue_summary, time_zone, try_summary
 
@@ -149,7 +148,7 @@ def erase_now(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | Non
         raise Refused("This deletion was undone.")
     conn.execute(
         f"""
-        UPDATE deletion SET erase_after = now(), change = {NEXT_CHANGE}
+        UPDATE deletion SET erase_after = now(), erasing_since = now(), change = {NEXT_CHANGE}
         WHERE owner_id = %(owner_id)s AND id = %(id)s AND erase_after > now()
         """,
         {"owner_id": owner_id, "id": id},
@@ -159,10 +158,34 @@ def erase_now(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | Non
 
 
 def changed_since(conn: Connection, owner_id: str, change: int, most: int) -> list[dict[str, Any]]:
+    _note_what_is_due(conn, owner_id)
     return conn.execute(
         "SELECT * FROM deletion WHERE owner_id = %s AND change > %s ORDER BY change LIMIT %s",
         [owner_id, change, most],
     ).fetchall()
+
+
+def _note_what_is_due(conn: Connection, owner_id: str) -> None:
+    """Makes a change of every deletion whose time to undo has run out.
+
+    Nothing writes to the row at that moment, and erasing can take days when a bucket is away. A phone that
+    asks for what is new would go on offering to undo it.
+    """
+    due = """
+        SELECT id FROM deletion WHERE owner_id = %s AND undone_at IS NULL AND erased_at IS NULL
+            AND erasing_since IS NULL AND erase_after <= now()
+        """
+    if not conn.execute(due, [owner_id]).fetchall():
+        return
+    people.lock(conn, owner_id)
+    for row in conn.execute(due, [owner_id]).fetchall():
+        conn.execute(
+            f"""
+            UPDATE deletion SET erasing_since = now(), change = {NEXT_CHANGE}
+            WHERE owner_id = %(owner_id)s AND id = %(id)s
+            """,
+            {"owner_id": owner_id, "id": row["id"]},
+        )
 
 
 def queue_erasing(conn: Connection, owner_id: str, id: UUID | str, wait: timedelta = timedelta()) -> None:

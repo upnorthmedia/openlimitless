@@ -15,7 +15,7 @@ from threading import Event
 import psycopg
 from psycopg import errors, sql
 
-from openlimitless import backup
+from openlimitless import backup, erasing
 from openlimitless.backup import BackupError, Busy
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.migrate import LOCK, applied, is_ready, last_image, migrate, start, this_image
@@ -190,6 +190,9 @@ def go_back(folder: Path, way: WayBack) -> Added:
     added = Added()
 
     def finish(restored: Connection, live: Connection) -> None:
+        # Asked before too, but only now can nothing more be deleted.
+        if not erasing.knows_the_list(restored) and (refusal := erasing.keeps_from_going_back(live)):
+            raise BackupError(f"Nothing was changed. {refusal}")
         added.pages, added.damaged = _add_new_pages(restored, live)
         backup.carry_over(restored, live)
 

@@ -4,7 +4,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query
 
 from openlimitless.auth import SignedIn
-from openlimitless.deps import Database
+from openlimitless.deps import Snapshot
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording, with_times
 from openlimitless.summaries.store import TOLD, time_zone
 
@@ -14,7 +14,7 @@ router = APIRouter()
 @router.get("/v1/recaps")
 def list_recaps(
     caller: SignedIn,
-    conn: Database,
+    conn: Snapshot,
     before: date | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, Any]:

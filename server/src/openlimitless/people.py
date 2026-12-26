@@ -96,7 +96,9 @@ def name_speaker(
             _merge(conn, owner_id, [unnamed], known["id"])
         else:
             conn.execute(
-                "UPDATE person SET name = %s, heard_in = NULL, voice_from = %s WHERE owner_id = %s AND id = %s",
+                """
+                UPDATE person SET name = %s, heard_in = NULL, voice_from = %s WHERE owner_id = %s AND id = %s
+                """,
                 [name, Jsonb([_pages(recording)]), owner_id, unnamed],
             )
         person_id = known["id"] if known else unnamed

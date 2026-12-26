@@ -762,6 +762,27 @@ def test_the_page_follows_the_words_until_somebody_scrolls(
     expect(app.locator(".spoken")).to_be_in_viewport()
 
 
+def test_the_page_still_follows_after_it_went_a_long_way(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "The page follows playback until you scroll." Chrome takes longer than a second
+    to go far, and the end of that isn't somebody scrolling."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    slider = app.get_by_role("slider", name="Position")
+    app.get_by_role("button", name="Play", exact=True).click()
+    # Slowly, because the next word would send the page off again, for a shorter time.
+    app.evaluate("playing.playbackRate = 0.1")
+    app.evaluate("addEventListener('scrollend', () => { window.arrived = true })")
+    slider.fill(str(28 * SPEECH_MS // 1000 + 1))
+    until(app, "window.arrived")
+    expect(word(app, "Hello", 28 * SPEECH_MS)).to_be_in_viewport()
+
+    slider.fill(str(5 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 5 * SPEECH_MS)).to_be_in_viewport()
+
+
 def test_the_page_keeps_following_when_the_focus_moves_over_the_player(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:

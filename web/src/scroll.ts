@@ -30,6 +30,12 @@ export function onScroll(act: () => void): () => void {
   addEventListener("wheel", act, rules);
   addEventListener("touchmove", act, rules);
   // Keys, the scroll bar and moving the focus have no event of their own.
-  addEventListener("scroll", () => performance.now() > movingUntil && act(), rules);
+  const scrolled = () => {
+    const now = performance.now();
+    if (now > movingUntil) act();
+    // How long the page takes depends on the browser and on how far it goes: Chrome can need 1.3 seconds.
+    else movingUntil = Math.max(movingUntil, now + 250);
+  };
+  addEventListener("scroll", scrolled, rules);
   return () => leaving.abort();
 }

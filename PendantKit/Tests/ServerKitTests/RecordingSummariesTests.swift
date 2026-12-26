@@ -76,6 +76,22 @@ final class RecordingSummariesTests {
         #expect(recaps[page(5)]?.first?.newestFirst.map(\.item.text) == ["First of 7", "Then of 7", "First of 5", "Then of 5", "First of 3", "Then of 3"])
     }
 
+    /// DESIGN.md: "A day without a recap has nothing in its place."
+    @Test func leavesOutADayUntilThereIsSomethingToShow() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/recordings", example: "recordings")
+        try answerOneRecap { $0["status"] = "queued"; $0["text"] = NSNull(); $0["action_items"] = [Any]() }
+        let summaries = summaries()
+        async let _ = summaries.follow(connection)
+        try await wait { summaries.title(of: key) != nil }
+        #expect(summaries.recaps(for: [key]).isEmpty)
+
+        try answerOneRecap { $0["status"] = "queued"; $0["text"] = NSNull() }
+        try await wait { summaries.recaps(for: [key])[key]?.first?.newestFirst.count == 3 }
+        try answerOneRecap { $0["status"] = "failed"; $0["text"] = NSNull(); $0["action_items"] = [Any]() }
+        try await wait { summaries.recaps(for: [key])[key]?.first?.status == .failed }
+    }
+
     /// One server's words must not be shown as another's.
     @Test func forgetsWhatTheServerItLeftHadWritten() async throws {
         let connection = try await pairedConnection(to: server)
@@ -134,6 +150,15 @@ final class RecordingSummariesTests {
             }
             return .json(200, Self.data(["restore_id": "r", "time_zone": "UTC", "recaps": recaps, "next_before": next ?? NSNull()]))
         })
+    }
+
+    /// - Parameter change: what is unlike the example.
+    private func answerOneRecap(_ change: (inout [String: Any]) -> Void) throws {
+        var answer = try JSONSerialization.jsonObject(with: example("recaps")) as! [String: Any]
+        var recap = (answer["recaps"] as! [[String: Any]])[0]
+        change(&recap)
+        answer["recaps"] = [recap]
+        server.answer("GET /v1/recaps", .json(200, Self.data(answer)))
     }
 
     nonisolated private static func data(_ answer: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: answer) }

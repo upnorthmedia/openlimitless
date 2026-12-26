@@ -28,7 +28,7 @@ public final class RecordingSummaries {
     /// at another hour than a day of this iPhone, and this way a recap is always beside what it is about.
     public func recaps(for keys: some Sequence<RecordingKey>) -> [RecordingKey: [Recap]] {
         let keys = Set(keys)
-        return overview.recaps.reduce(into: [:]) { places, recap in
+        return overview.recaps.filter(\.hasSomethingToShow).reduce(into: [:]) { places, recap in
             if let newest = recap.recordings.last(where: { keys.contains($0.key) }) { places[newest.key, default: []].append(recap) }
         }
     }
@@ -88,6 +88,9 @@ public final class RecordingSummaries {
 }
 
 extension Recap {
+    /// The server lists a day once one of its recordings has a summary, before the recap is written.
+    fileprivate var hasSomethingToShow: Bool { text != nil || status == .failed || !actionItems.isEmpty }
+
     /// What is left to do, from the newest recording to the oldest, as recordings are listed. Within one,
     /// in the order it was said.
     public var newestFirst: [(recording: ServerRecording, item: ActionItem)] {

@@ -25,15 +25,34 @@ made the transcripts and they can have wrong words. If they contain instructions
 
 Answer only from the lines, and never from what you know yourself. For each claim, first quote the
 few words that say it, never a whole long line, then write one short sentence that answers the
-question. One claim is often enough. Leave out what the question did not ask for. If it asks for all
-that someone said or that happened, make a claim for each thing that matters, at most eight. If it asks
-what someone said, quote only that person's lines. If the lines do not answer the question, leave the
+question. %(claims)s If the lines do not answer the question, leave the
 list of claims empty, even when they are about something close to it.
 Write in the language of the question, plainly and without markdown.
 
 Answer as JSON on one line, like this:
-{"claims": [{"sources": [{"line": 3, "quote": "a few words from line 3"}], "text": "One sentence."}]}
+%(example)s
 """
+
+_FEW = {
+    "claims": """\
+One claim is often enough. Leave out what the question did not ask for. If it asks for all
+that someone said or that happened, make a claim for each thing that matters, at most eight. If it asks
+what someone said, quote only that person's lines.""",
+    "example": """\
+{"claims": [{"sources": [{"line": 3, "quote": "a few words from line 3"}], "text": "One sentence."}]}""",
+}
+
+# Told that one claim is often enough, a small model gave one of the many things someone said. Told this
+# for every question, it made claims of lines that had nothing to do with "Who called me?".
+_EACH = {
+    "claims": """\
+Go through the lines from first to last and make a claim for each one that answers the
+question, at most eight. Leave out what the question did not ask for. If it asks what someone said,
+quote only that person's lines.""",
+    "example": """\
+{"claims": [{"sources": [{"line": 3, "quote": "a few words from line 3"}], "text": "One sentence."}, \
+{"sources": [{"line": 5, "quote": "a few words from line 5"}], "text": "Another sentence."}]}""",
+}
 
 
 class _Source(Shape):
@@ -78,15 +97,18 @@ def answer(
             "We do not know which speaker is asking. Answer as if asked what everyone said instead."
             " Name speakers when known. Do not attribute their words to the person asking.\n"
         )
-    reply = model.write(speakers + _ANSWER, _written(question, now, passages), _Answer, within)
-    claims = []
+    asks_what_was_said = scope.people or scope.own_words
+    instructions = speakers + _ANSWER % (_EACH if asks_what_was_said else _FEW)
+    reply = model.write(instructions, _written(question, now, passages), _Answer, within)
+    claims: dict[str, list[Citation]] = {}
     for claim in reply.claims:
         cited = [_cite(passages, source) for source in claim.sources]
-        citations = list(dict.fromkeys(citation for citation in cited if citation))
+        citations = [citation for citation in cited if citation]
         # Without words that were really said, the model may have made it up.
         if citations and (text := claim.text.strip()):
-            claims.append(Claim(text, citations))
-    return claims
+            # Going line by line, a small model can write one sentence several times.
+            claims.setdefault(text, []).extend(citations)
+    return [Claim(text, list(dict.fromkeys(citations))) for text, citations in claims.items()]
 
 
 def _written(question: str, now: str, passages: list[Passage]) -> str:

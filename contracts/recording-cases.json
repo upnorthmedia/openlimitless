@@ -1,21 +1,23 @@
 {
   "about": [
     "What the phone (PendantKit) and the server both have to make of the same pages. The phone asks for a transcript by pendant, storage instance and first page, so if they group pages differently it cannot find it.",
-    "pages: `fixture` names a page captured from a real pendant, in PendantKit/Tests/PendantKitTests/Fixtures. `body` is a page in hex. `packets_sha256` covers the Opus packets joined together, where there are any. A page with `damaged` cannot be read.",
-    "recordings: each page is made with that many Opus packets and encrypted chunks. Its pendant and storage instance are the ones below unless it names others. The recordings are listed newest first, with those without a time at the end."
+    "pages: `fixture` names a page captured from a real pendant, in PendantKit/Tests/PendantKitTests/Fixtures. `body` is a page in hex. `audio_from_ms` and `audio_to_ms` are how far into the page its first sound starts and its last one ends, 0 without any. `packets_sha256` covers the Opus packets joined together, where there are any. A page with `damaged` cannot be read.",
+    "recordings: each page is made with that many Opus packets and encrypted chunks. Its pendant and storage instance are the ones below unless it names others. `audio_at_ms` lists how far into its page each packet, and then each encrypted chunk, was recorded. Without it they follow each other from the start of the page. The recordings are listed newest first, with those without a time at the end."
   ],
   "pendant_id": "17293822569102707538",
   "storage_instance": "1733774400123",
   "pages": [
-    { "name": "a full page of audio", "fixture": "3937", "started_at_ms": 1790911718910, "packets": 72, "packets_sha256": "543791aceaf3c892f8127c410061a7471285fc7b416c6dfbe8abd4e0b9dc1e9c", "encrypted": 0 },
-    { "name": "one packet among log records", "fixture": "3936", "started_at_ms": 1790911682750, "packets": 1, "packets_sha256": "180da45e57d8539685f973a987b4037fee671b4fbd8f87312122877b2d6d3e33", "encrypted": 0 },
-    { "name": "log records and no audio", "fixture": "3935", "started_at_ms": 1790911682750, "packets": 0, "encrypted": 0 },
-    { "name": "battery and motion and no audio", "fixture": "61432", "started_at_ms": 1791306003828, "packets": 0, "encrypted": 0 },
-    { "name": "a page the pendant could not read back", "fixture": "49052", "started_at_ms": 0, "packets": 0, "encrypted": 0 },
-    { "name": "two encrypted chunks beside one packet", "body": "08051a0d120b6a0210076a021007220178", "started_at_ms": 5, "packets": 1, "packets_sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "encrypted": 2 },
-    { "name": "an empty packet, which does not count", "body": "08011a0712052200220178", "started_at_ms": 1, "packets": 1, "packets_sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "encrypted": 0 },
-    { "name": "a time before 1970", "body": "08f5ffffffffffffffff01", "started_at_ms": -11, "packets": 0, "encrypted": 0 },
-    { "name": "fields of fixed size, which are passed over", "body": "09010203040506070808051501020304", "started_at_ms": 5, "packets": 0, "encrypted": 0 },
+    { "name": "a full page of audio", "fixture": "3937", "started_at_ms": 1790911718910, "packets": 72, "packets_sha256": "543791aceaf3c892f8127c410061a7471285fc7b416c6dfbe8abd4e0b9dc1e9c", "encrypted": 0, "audio_from_ms": 22, "audio_to_ms": 1458 },
+    { "name": "one packet among log records", "fixture": "3936", "started_at_ms": 1790911682750, "packets": 1, "packets_sha256": "180da45e57d8539685f973a987b4037fee671b4fbd8f87312122877b2d6d3e33", "encrypted": 0, "audio_from_ms": 36158, "audio_to_ms": 36178 },
+    { "name": "log records and no audio", "fixture": "3935", "started_at_ms": 1790911682750, "packets": 0, "encrypted": 0, "audio_from_ms": 0, "audio_to_ms": 0 },
+    { "name": "battery and motion and no audio", "fixture": "61432", "started_at_ms": 1791306003828, "packets": 0, "encrypted": 0, "audio_from_ms": 0, "audio_to_ms": 0 },
+    { "name": "a page the pendant could not read back", "fixture": "49052", "started_at_ms": 0, "packets": 0, "encrypted": 0, "audio_from_ms": 0, "audio_to_ms": 0 },
+    { "name": "two encrypted chunks beside one packet", "body": "08051a0d120b6a0210076a021007220178", "started_at_ms": 5, "packets": 1, "packets_sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "encrypted": 2, "audio_from_ms": 0, "audio_to_ms": 20 },
+    { "name": "an empty packet, which does not count", "body": "08011a0712052200220178", "started_at_ms": 1, "packets": 1, "packets_sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "encrypted": 0, "audio_from_ms": 0, "audio_to_ms": 20 },
+    { "name": "a time before 1970", "body": "08f5ffffffffffffffff01", "started_at_ms": -11, "packets": 0, "encrypted": 0, "audio_from_ms": 0, "audio_to_ms": 0 },
+    { "name": "fields of fixed size, which are passed over", "body": "09010203040506070808051501020304", "started_at_ms": 5, "packets": 0, "encrypted": 0, "audio_from_ms": 0, "audio_to_ms": 0 },
+    { "name": "sound after minutes of quiet, and an encrypted chunk just before the page's own time", "body": "08051a0908f0d91312032201781a090884da1312032201781a1008f9ffffffffffffffff0112036a0107", "started_at_ms": 5, "packets": 2, "packets_sha256": "5dde896887f6754c9b15bfe3a441ae4806df2fde94001311e08bf110622e0bbe", "encrypted": 1, "audio_from_ms": -7, "audio_to_ms": 322840 },
+    { "name": "times into the page that no page can have, which are passed over", "body": "08051a07082812032201781a0a0881dddb0112032201781a1008808080808080808080011203220178", "started_at_ms": 5, "packets": 3, "packets_sha256": "cd2eb0837c9b4c962c22d2ff8b5441b7b45805887f051d39bf133b583baf6860", "encrypted": 0, "audio_from_ms": 40, "audio_to_ms": 60 },
     { "name": "a page that ends inside a field", "body": "08011a0512", "damaged": true },
     { "name": "a page that ends inside a number", "body": "0880", "damaged": true },
     { "name": "a number that never ends", "body": "08ffffffffffffffffffffff01", "damaged": true },
@@ -64,6 +66,40 @@
       "recordings": [
         { "first_page": 101, "last_page": 101, "started_at": "2026-12-23T04:31:41Z", "duration_ms": 1440, "has_encrypted_audio": false },
         { "first_page": 100, "last_page": 100, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 1440, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "sound at the end of a quiet page belongs to what follows it, and dates the recording",
+      "pages": [
+        { "page_index": 100, "started_at_ms": 1798000000000, "packets": 1, "audio_at_ms": [322800] },
+        { "page_index": 101, "started_at_ms": 1798000322821, "packets": 72 }
+      ],
+      "recordings": [
+        { "first_page": 100, "last_page": 101, "started_at": "2026-12-23T04:32:02Z", "duration_ms": 1460, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "a quiet page right after a recording does not join it when its first sound comes over 5 minutes later",
+      "pages": [
+        { "page_index": 100, "started_at_ms": 1798000000000, "packets": 72 },
+        { "page_index": 101, "started_at_ms": 1798000001440, "packets": 1, "audio_at_ms": [312800] },
+        { "page_index": 102, "started_at_ms": 1798000314261, "packets": 72 }
+      ],
+      "recordings": [
+        { "first_page": 101, "last_page": 102, "started_at": "2026-12-23T04:31:54Z", "duration_ms": 1460, "has_encrypted_audio": false },
+        { "first_page": 100, "last_page": 100, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 1440, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "a pause runs from the last sound of one page to the first of the next, and may last exactly 5 minutes",
+      "pages": [
+        { "page_index": 100, "started_at_ms": 1798000000000, "packets": 2, "audio_at_ms": [0, 200000] },
+        { "page_index": 101, "started_at_ms": 1798000400000, "packets": 0, "encrypted": 1, "audio_at_ms": [100020] },
+        { "page_index": 102, "started_at_ms": 1798000500040, "packets": 1, "audio_at_ms": [300001] }
+      ],
+      "recordings": [
+        { "first_page": 102, "last_page": 102, "started_at": "2026-12-23T04:40:00Z", "duration_ms": 20, "has_encrypted_audio": false },
+        { "first_page": 100, "last_page": 101, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 40, "has_encrypted_audio": true }
       ]
     },
     {

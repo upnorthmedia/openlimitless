@@ -16,6 +16,8 @@ struct RecordingCases: Decodable {
         let packets: Int?
         let packetsSha256: String?
         let encrypted: Int?
+        let audioFromMs: Int64?
+        let audioToMs: Int64?
 
         var testDescription: String { name }
     }
@@ -26,6 +28,7 @@ struct RecordingCases: Decodable {
             let startedAtMs: UInt64
             let packets: Int
             let encrypted: Int?
+            let audioAtMs: [UInt64]?
             let pendantId: String?
             let storageInstance: String?
         }
@@ -77,6 +80,8 @@ struct RecordingCasesTests {
         #expect(read.startedAt == page.startedAtMs)
         #expect(read.opusPackets.count == page.packets)
         #expect(read.encryptedChunks == page.encrypted)
+        #expect(read.audio.lowerBound == page.audioFromMs)
+        #expect(read.audio.upperBound == page.audioToMs)
         guard let expected = page.packetsSha256 else { return }
         let hash = SHA256.hash(data: Data(read.opusPackets.joined()))
         #expect(hash.map { String(format: "%02x", $0) }.joined() == expected)
@@ -89,11 +94,18 @@ struct RecordingCasesTests {
         for page in grouping.pages {
             var writer = ProtobufWriter()
             writer.varint(1, page.startedAtMs)
-            for _ in 0..<page.packets {
-                writer.message(3) { $0.message(2) { $0.bytes(4, Data([0xb8])) } }
-            }
-            for _ in 0..<(page.encrypted ?? 0) {
-                writer.message(3) { $0.message(2) { $0.message(13) { $0.bytes(2, Data([7])) } } }
+            let count = page.packets + (page.encrypted ?? 0)
+            for (position, time) in (page.audioAtMs ?? (0..<count).map { UInt64($0 * 20) }).enumerated() {
+                writer.message(3) {
+                    $0.varint(1, time)
+                    $0.message(2) {
+                        if position < page.packets {
+                            $0.bytes(4, Data([0xb8]))
+                        } else {
+                            $0.message(13) { $0.bytes(2, Data([7])) }
+                        }
+                    }
+                }
             }
             let copy = StoredPage(session: 1, run: 1, index: page.pageIndex, body: writer.data)
             try await store.save([copy], from: cases.source(page.pendantId, page.storageInstance))

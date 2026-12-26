@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import zip_longest
 
-PACKET_MS = 20
+from openlimitless.recordings.flash_page import PACKET_MS
+
 # The pendant stops storing audio when nobody is speaking. A longer pause starts a new recording.
 _MAXIMUM_PAUSE_MS = 5 * 60 * 1000
 # 2020-01-01. Earlier values are time since the pendant started, not dates.
@@ -29,14 +30,20 @@ class PageCopy:
     started_at_ms: int
     packet_count: int
     encrypted_count: int
+    audio_from_ms: int
+    audio_to_ms: int
 
     @property
     def fullness(self) -> int:
         return self.packet_count + self.encrypted_count
 
     @property
-    def ends_at_ms(self) -> int:
-        return self.started_at_ms + self.packet_count * PACKET_MS
+    def audio_starts_at_ms(self) -> int:
+        return self.started_at_ms + self.audio_from_ms
+
+    @property
+    def audio_ends_at_ms(self) -> int:
+        return self.started_at_ms + self.audio_to_ms
 
 
 @dataclass(frozen=True)
@@ -56,8 +63,8 @@ class Recording:
 
     @property
     def started_at(self) -> datetime | None:
-        """None when the pendant did not know the time."""
-        started = self.pages[0].started_at_ms
+        """When its first sound was recorded. None when the pendant did not know the time."""
+        started = self.pages[0].audio_starts_at_ms
         if self.unset_clock or started < _EARLIEST_DATE_MS:
             return None
         try:
@@ -92,7 +99,7 @@ def group(copies: Iterable[PageCopy]) -> list[Recording]:
     """The recordings in the pages of one pendant and storage instance, in page order."""
     groups: list[list[PageCopy]] = []
     for page in fullest(copies):
-        if groups and abs(page.started_at_ms - groups[-1][-1].ends_at_ms) <= _MAXIMUM_PAUSE_MS:
+        if groups and abs(page.audio_starts_at_ms - groups[-1][-1].audio_ends_at_ms) <= _MAXIMUM_PAUSE_MS:
             groups[-1].append(page)
         else:
             groups.append([page])

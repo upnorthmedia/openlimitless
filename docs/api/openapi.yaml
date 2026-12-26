@@ -866,7 +866,7 @@ components:
         first_page: { type: integer, minimum: 0 }
         last_page: { type: integer, minimum: 0 }
         started_at:
-          description: Null when the pendant did not know the time.
+          description: When its first sound was recorded. Null when the pendant did not know the time.
           oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
         duration_ms: { type: integer, minimum: 0 }
         has_encrypted_audio:

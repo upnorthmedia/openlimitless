@@ -161,7 +161,8 @@ def _store(conn: Connection, caller: Caller, pages: dict[Key, Page]) -> None:
                 position)
         ORDER BY position
         ON CONFLICT (owner_id, pendant_id, storage_instance, page_index, sha256) DO UPDATE
-            SET body = excluded.body, started_at_ms = NULL, packet_count = NULL, encrypted_count = NULL
+            SET body = excluded.body, started_at_ms = NULL, packet_count = NULL, encrypted_count = NULL,
+                audio_from_ms = NULL, audio_to_ms = NULL
             WHERE page.body <> excluded.body
         RETURNING pendant_id::text, storage_instance::text
         """,

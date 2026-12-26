@@ -7,6 +7,10 @@ holds what both have to make of them.
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+PACKET_MS = 20
+# A page covers a few minutes. A time further into it than this is damage.
+_LONGEST_PAGE_MS = 60 * 60 * 1000
+
 
 class DamagedPage(ValueError):
     pass
@@ -18,26 +22,48 @@ class FlashPage:
     """On the pendant's clock. Time since boot, not a date, if it had not been told the time."""
     packets: list[bytes]
     encrypted_count: int
+    audio_from_ms: int
+    """How far into the page its first sound starts. The pendant can start a page and store minutes of
+    quiet in it before anyone speaks. It can be just below 0. 0 without any audio."""
+    audio_to_ms: int
+    """How far into the page its last sound ends."""
 
 
 def read_page(body: bytes) -> FlashPage:
     page = list(_fields(body))
-    started_at = next((value for number, value in page if number == 1 and isinstance(value, int)), 0)
+    started_at = _signed(page, 1)
     packets: list[bytes] = []
     encrypted = 0
-    for chunk in _messages(page, 3):
-        for audio in _messages(_fields(chunk), 2):
+    times: list[int] = []
+    for message in _messages(page, 3):
+        chunk = list(_fields(message))
+        before = len(packets) + encrypted
+        for audio in _messages(chunk, 2):
             for number, value in _fields(audio):
                 if isinstance(value, bytes):
                     if number == 4 and value:
                         packets.append(value)
                     elif number == 13:
                         encrypted += 1
-    # Protobuf writes a negative int64 as its unsigned 64-bit pattern.
-    return FlashPage(started_at - (1 << 64) if started_at >> 63 else started_at, packets, encrypted)
+        at = _signed(chunk, 1)
+        if len(packets) + encrypted > before and abs(at) <= _LONGEST_PAGE_MS:
+            times.append(at)
+    return FlashPage(
+        started_at,
+        packets,
+        encrypted,
+        audio_from_ms=min(times, default=0),
+        audio_to_ms=max(times) + PACKET_MS if times else 0,
+    )
 
 
 type _Field = tuple[int, int | bytes]
+
+
+def _signed(fields: list[_Field], wanted: int) -> int:
+    """An int64 field, 0 if it is missing. Protobuf writes a negative one as its unsigned 64-bit pattern."""
+    value = next((value for number, value in fields if number == wanted and isinstance(value, int)), 0)
+    return value - (1 << 64) if value >> 63 else value
 
 
 def _messages(fields: Iterator[_Field] | list[_Field], wanted: int) -> list[bytes]:

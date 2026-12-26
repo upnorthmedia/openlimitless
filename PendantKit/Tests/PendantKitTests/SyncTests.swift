@@ -314,6 +314,58 @@ struct StorageTests {
         #expect(try await store.provenPageIndexes(from: source) == IndexSet(0...22))
     }
 
+    /// Speech split over a page that is quiet until its last packet and the pages after it.
+    private static let lateSpeech: [StoredPage] = {
+        let speech = SimulatedPendant.speech, quiet = 322_800
+        var page = ProtobufWriter()
+        page.varint(1, UInt64(start.timeIntervalSince1970 * 1000) - UInt64(quiet))
+        page.message(3) {
+            $0.varint(1, UInt64(quiet))
+            $0.message(2) { $0.bytes(4, speech[0]) }
+        }
+        let rest = SimulatedPendant.audioPages(
+            Array(speech.dropFirst()), firstIndex: 1, startingAt: start.addingTimeInterval(0.021)
+        )
+        return [StoredPage(session: 1, run: 1, index: 0, body: page.data)] + rest.map(stored)
+    }()
+
+    @Test func pagesSavedBeforeTheirSoundWasNotedAreReadOnceAndStayAsTheyWere() async throws {
+        let folder = Folder()
+        let pages = Self.lateSpeech
+        try await PageStore(url: folder.database).save(pages, from: source, finishedBefore: pages.count)
+        let database = Database(folder.database)
+        #expect(database.execute("DROP TABLE page_sound; CREATE TABLE saved AS SELECT rowid AS row, * FROM page"))
+
+        for _ in 0..<2 {
+            let store = try PageStore(url: folder.database)
+            let recording = try #require(try await store.recordings().first)
+            #expect(try await store.recordings() == [recording])
+            #expect(recording.pages == 0...pages.count - 1)
+            #expect(recording.startedAt == start)
+            #expect(try await store.opusPackets(in: recording) == SimulatedPendant.speech)
+            #expect(try await store.provenPageIndexes(from: source) == IndexSet(0..<pages.count))
+            #expect(database.count("SELECT count(*) FROM page_sound") == pages.count)
+        }
+        #expect(database.count("SELECT count(*) FROM (SELECT rowid, * FROM page INTERSECT SELECT * FROM saved)") == pages.count)
+
+        // The second list came from the notes, not from reading every page again.
+        #expect(database.execute("UPDATE page_sound SET from_ms = from_ms + 5000, to_ms = to_ms + 5000"))
+        #expect(try await PageStore(url: folder.database).recordings().first?.startedAt == start.addingTimeInterval(5))
+    }
+
+    @Test func aPhoneThatCannotNoteTheSoundStillListsRecordings() async throws {
+        let folder = Folder()
+        let store = try PageStore(url: folder.database)
+        try await store.save(Self.lateSpeech, from: source)
+        let database = Database(folder.database)
+        #expect(database.execute("CREATE TRIGGER full BEFORE INSERT ON page_sound BEGIN SELECT RAISE(ABORT, 'full'); END"))
+        for _ in 0..<2 { #expect(try await store.recordings().map(\.startedAt) == [start]) }
+        #expect(database.count("SELECT count(*) FROM page_sound") == 0)
+        // Nor does it get in the way of saving the next pages.
+        try await store.save(Self.lateSpeech, from: source, finishedBefore: 100)
+        #expect(!(try await store.provenPageIndexes(from: source).isEmpty))
+    }
+
     @Test func flagsEncryptedAudio() async throws {
         let store = try PageStore(url: nil)
         try await store.save([stored(SimulatedPendant.encryptedPage(1, at: start))], from: source)

@@ -26,10 +26,14 @@ def test_reads_the_page_as_the_phone_does(case: dict[str, Any]) -> None:
             read_page(body)
         return
     read = read_page(body)
-    assert (read.started_at_ms, len(read.packets), read.encrypted_count) == (
-        case["started_at_ms"],
-        case["packets"],
-        case["encrypted"],
+    assert (
+        read.started_at_ms,
+        len(read.packets),
+        read.encrypted_count,
+        read.audio_from_ms,
+        read.audio_to_ms,
+    ) == tuple(
+        case[field] for field in ["started_at_ms", "packets", "encrypted", "audio_from_ms", "audio_to_ms"]
     )
     if "packets_sha256" in case:
         assert hashlib.sha256(b"".join(read.packets)).hexdigest() == case["packets_sha256"]
@@ -45,7 +49,8 @@ def test_makes_the_recordings_the_phone_makes(
         )
 
     for item in case["pages"]:
-        body = page(item["started_at_ms"], [b"\xb8"] * item["packets"], item.get("encrypted", 0))
+        packets = [b"\xb8"] * item["packets"]
+        body = page(item["started_at_ms"], packets, item.get("encrypted", 0), item.get("audio_at_ms"))
         store(conn, owner, {item["page_index"]: body}, *source(item))
     work("derive_recordings")
 

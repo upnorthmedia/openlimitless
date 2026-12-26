@@ -59,9 +59,14 @@ def captured_page(number: str) -> bytes:
     return b""
 
 
-def page(started_at_ms: int, packets: list[bytes], encrypted: int = 0) -> bytes:
+def page(
+    started_at_ms: int, packets: list[bytes], encrypted: int = 0, audio_at_ms: list[int] | None = None
+) -> bytes:
+    """A page with this audio. Without audio_at_ms its packets follow each other from the page's start."""
     audio = [_field(4, packet) for packet in packets] + [_field(13, _field(2, b"\x07"))] * encrypted
-    return _varint(1 << 3) + _varint(started_at_ms) + b"".join(_field(3, _field(2, part)) for part in audio)
+    times = range(0, len(audio) * 20, 20) if audio_at_ms is None else audio_at_ms
+    chunks = [_varint(1 << 3) + _varint(at) + _field(2, part) for at, part in zip(times, audio, strict=True)]
+    return _varint(1 << 3) + _varint(started_at_ms) + b"".join(_field(3, chunk) for chunk in chunks)
 
 
 def audio_pages(packets: list[bytes], first: int = 100, started_at_ms: int = STARTED) -> dict[int, bytes]:

@@ -319,15 +319,17 @@ struct BackupTests {
         if wasBackedUp { await phone.finishBackup() }
         server.delete(deleted.map(onServer))
         if wasBackedUp { server.restore(losing: []) }
+        // A phone that sends them again and again would go on until the memory is full.
+        server.fail { upload, _ in upload > 20 ? .serverError : nil }
         phone.backup.isInForeground = true
         phone.backup.start()
         await phone.backup.run?.value
 
+        try #require(server.uploads.count { $0.contains(onServer(deleted[0])) } == 1)
         #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .waiting, .backedUp])
         #expect(!isBackedUp(phone.status))
         #expect(server.pages == onServer(others))
         #expect(phone.backup.retry == nil)
-        #expect(server.uploads.count { $0.contains(onServer(deleted[0])) } == 1)
 
         // Each time the app is opened it only asks, and what is new goes up as always.
         let (uploads, checks) = (server.uploads.count, server.checks.count)

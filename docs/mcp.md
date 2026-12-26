@@ -6,7 +6,7 @@ A tool you let in can:
 
 - search all recordings, by words and by meaning
 - list them by date
-- read a transcript, from any moment on
+- read a transcript, from any moment on, with [who spoke](speakers.md)
 - read a summary and its action items, if you had them [written](summaries.md)
 
 It can change nothing.
@@ -15,7 +15,7 @@ Every moment comes with a link such as `https://recorder.example.com/recordings/
 
 ## What leaves your server
 
-The server sends nothing to a tool by itself. **A tool is given the words it asks for, and passes them on to the company that runs its model.** With Claude that is Anthropic. Only a tool whose model runs on your own computer keeps them there. Audio is never given out.
+The server sends nothing to a tool by itself. **A tool is given the words it asks for, and passes them on to the company that runs its model.** With Claude that is Anthropic. Only a tool whose model runs on your own computer keeps them there. The names you gave speakers go with the words. Audio is never given out, and neither is what the server keeps about how somebody sounds.
 
 A tool can read every recording, old and new, until you [take its token back](#take-a-token-back).
 

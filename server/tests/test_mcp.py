@@ -13,6 +13,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterator
+from itertools import groupby
 from typing import Any
 
 import httpx2
@@ -28,6 +29,8 @@ from pendant import audio_pages, speech, store
 from stand_in_model import StandInModel
 from test_api import METHODS
 from test_search_by_meaning import CAR, GARDEN, add
+from test_speakers import ScriptEngine, store_kitchen
+from test_speakers import name as name_speaker
 from test_summaries import reminders
 from test_transcripts import ask
 
@@ -35,6 +38,7 @@ from openlimitless import tools
 from openlimitless.app import create_app
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection
+from openlimitless.jobs import transcribe
 from openlimitless.tool_access import make_token
 
 type Work = Callable[..., None]
@@ -173,6 +177,26 @@ def test_a_long_transcript_comes_in_parts_that_join(
     whole = ask(api, f"/v1/recordings/{recording}/transcript")["transcript"]["segments"]
     read = [(line["start_ms"], line["text"]) for part in parts for line in part["lines"]]
     assert read == [(segment["start_ms"], segment["text"]) for segment in whole]
+
+
+def test_a_transcript_says_who_spoke_once_the_server_knows(
+    served: str, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transcribe, "load_engine", ScriptEngine)
+    store_kitchen(conn, owner)
+    claude = Tool(served, make_token(conn, owner, "Claude")[0])
+
+    def turns() -> list[str | None]:
+        [recording] = claude.ask("list_recordings")["recordings"]
+        lines = claude.ask("get_transcript", recording_id=recording["id"])["lines"]
+        return [speaker for speaker, _ in groupby(line["speaker"] for line in lines)]
+
+    work("derive_recordings", "transcribe")
+    assert turns() == [None]
+    work()
+    assert turns() == ["Speaker 1", "Speaker 2"] * 3
+    name_speaker(api, 100, 2, "Adam")
+    assert turns() == ["Speaker 1", "Adam"] * 3
 
 
 def test_the_list_goes_on_where_it_ended_and_can_begin_before_a_time(

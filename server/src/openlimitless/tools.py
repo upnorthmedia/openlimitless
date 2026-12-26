@@ -27,8 +27,8 @@ from openlimitless.tool_access import Reader
 
 # Claude Code puts aside an answer of more than 50,000 characters, and warns above 10,000 tokens.
 _MOST_CHARACTERS = 30_000
-_LINE_AROUND = 60
-"""About what a line's times and names add to its words."""
+_LINE_AROUND = 75
+"""About what a line's times and the names of its fields add to its words and speaker."""
 _MOST_MOMENTS = 5
 
 _INSTRUCTIONS = """\
@@ -80,6 +80,7 @@ class RecordingList(TypedDict):
 class Line(TypedDict):
     start_ms: int
     at: str
+    speaker: str | None
     text: str
 
 
@@ -116,7 +117,7 @@ def search_recordings(
 
     Recordings with every word of the query come first, then those that mean something alike. Each has
     up to 5 moments, the best one first, and more_moments says whether there are others. To read what
-    was said around one, call get_transcript with a start_ms a little before it.
+    was said around one, and by whom, call get_transcript with a start_ms a little before it.
     """
     with _reading(context) as (reader, conn, address):
         return {
@@ -161,19 +162,36 @@ def get_transcript(
     The link to a line is line_link with the line's start_ms in place of {start_ms}. A long recording
     comes in parts: call again with next_start_ms as start_ms until it is null. There are no lines
     until transcript_status is ready.
+
+    speaker is the name the owner gave that voice, or "Speaker 1" and so on until they give one. It is
+    a guess from the sound of the voice and can be wrong. It is null if there is none, or none yet.
     """
     with _reading(context) as (reader, conn, address):
         found = recordings.get_transcript(reader, conn, recording_id)
-        lines, next_start_ms = _part(found["transcript"]["segments"], start_ms)
+        speakers = {
+            speaker["number"]: speaker["person"]["name"]
+            if speaker["person"]
+            else f"Speaker {speaker['number']}"
+            for speaker in found["transcript"]["speakers"]
+        }
+        lines, next_start_ms = _part(
+            [
+                {
+                    "start_ms": segment["start_ms"],
+                    "at": _clock(segment["start_ms"]),
+                    "speaker": speakers.get(segment["speaker"]),
+                    "text": segment["text"],
+                }
+                for segment in found["transcript"]["segments"]
+            ],
+            start_ms,
+        )
         recording = _recording(address, found["recording"])
         return {
             "recording": recording,
             "error": found["transcript"]["error"],
             "line_link": f"{recording['link']}?t={{start_ms}}",
-            "lines": [
-                {"start_ms": line["start_ms"], "at": _clock(line["start_ms"]), "text": line["text"]}
-                for line in lines
-            ],
+            "lines": lines,
             "next_start_ms": next_start_ms,
             "time_zone": time_zone(conn),
         }
@@ -284,18 +302,18 @@ def _cursor(before: str) -> str:
     return f"{round(time.timestamp() * 1000)}~{UUID(int=0)}"
 
 
-def _part(segments: list[dict[str, Any]], start_ms: int) -> tuple[list[dict[str, Any]], int | None]:
+def _part(lines: list[Line], start_ms: int) -> tuple[list[Line], int | None]:
     """The lines from the one being said at a moment, as many as one answer holds, and where the
     next part begins.
     """
-    first = max((at for at, line in enumerate(segments) if line["start_ms"] <= start_ms), default=0)
+    first = max((at for at, line in enumerate(lines) if line["start_ms"] <= start_ms), default=0)
     # Lines that start together stay together, because the next part is asked for by its start.
-    while first and segments[first - 1]["start_ms"] == segments[first]["start_ms"]:
+    while first and lines[first - 1]["start_ms"] == lines[first]["start_ms"]:
         first -= 1
     characters, end = 0, first
-    while end < len(segments) and (
-        characters < _MOST_CHARACTERS or segments[end]["start_ms"] == segments[end - 1]["start_ms"]
+    while end < len(lines) and (
+        characters < _MOST_CHARACTERS or lines[end]["start_ms"] == lines[end - 1]["start_ms"]
     ):
-        characters += len(segments[end]["text"]) + _LINE_AROUND
+        characters += len(lines[end]["text"]) + len(lines[end]["speaker"] or "") + _LINE_AROUND
         end += 1
-    return segments[first:end], segments[end]["start_ms"] if end < len(segments) else None
+    return lines[first:end], lines[end]["start_ms"] if end < len(lines) else None

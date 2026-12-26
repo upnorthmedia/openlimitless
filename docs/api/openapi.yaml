@@ -333,6 +333,70 @@ paths:
       operationId: getTranscript
       summary: The transcript of a recording
       responses: *transcript
+    post:
+      operationId: makeTranscriptAgain
+      summary: Transcribe a recording once more, with the engine and the vocabulary of now
+      description: |
+        A finished transcript stays as it is until the new one replaces it, and `again` says how
+        that goes. One that failed is tried again. One that is still `queued` or `running` is left
+        alone. New recordings come first, so this can take a while.
+
+        The new transcript has other segments, and its speakers and summary are worked out again.
+        People who were named are recognized by their voice.
+      responses:
+        "202":
+          description: The recording and the transcript it has for now.
+          content:
+            application/json:
+              schema: *transcript_answer
+              examples:
+                again: { externalValue: examples/transcript-again.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/vocabulary:
+    get:
+      operationId: getVocabulary
+      summary: The words the server should know, such as names
+      responses:
+        "200": &vocabulary
+          description: The list, most important first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, words]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  words: { $ref: "#/components/schemas/Vocabulary" }
+              examples:
+                vocabulary: { externalValue: examples/vocabulary.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      operationId: putVocabulary
+      summary: Replace the list
+      description: |
+        Counts for recordings transcribed from now on. To use it on an older one, ask for its
+        transcript again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [words]
+              properties:
+                words: { $ref: "#/components/schemas/Vocabulary" }
+            examples:
+              vocabulary: { externalValue: examples/vocabulary-request.json }
+      responses:
+        "200": *vocabulary
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/recordings/{id}/speakers/{number}:
     parameters:
@@ -876,16 +940,24 @@ components:
 
     Transcript:
       type: object
-      required: [status, language, engine, model, text, segments, error, speakers_status, speakers]
+      required: [status, language, engine, model, text, segments, error, again, speakers_status, speakers]
       properties:
         status: { enum: [queued, running, ready, failed] }
-        language: { type: [string, "null"], description: "Such as `en`. Null until ready." }
+        language: { type: [string, "null"], description: "Such as `en`. Null until ready, and from an engine that does not say." }
         engine: { type: [string, "null"] }
         model: { type: [string, "null"] }
         text: { type: string }
         error:
           type: [string, "null"]
-          description: Why it failed, for people. Null unless `status` is `failed`.
+          description: Why it failed, for people. Null unless `status` or `again` is `failed`.
+        again:
+          description: |
+            What became of asking for this transcript once more. Null when nobody did, or when this
+            is the new one.
+
+            - `queued` or `running`: a new one is on its way, and this one stays until then.
+            - `failed`: this one stays, and `error` says why there is no new one.
+          enum: [queued, running, failed, null]
         segments:
           type: array
           items: { $ref: "#/components/schemas/Segment" }
@@ -900,6 +972,18 @@ components:
           type: array
           description: In the order they first speak. Empty until `speakers_status` is `ready`.
           items: { $ref: "#/components/schemas/Speaker" }
+    Vocabulary:
+      type: array
+      maxItems: 40
+      description: |
+        Most important first. The server drops spaces around a word and words that are there twice.
+        Whisper reads about 220 tokens of it, which is 40 names of one word. A name that sounds like
+        an everyday word can appear in its place.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 50
+        description: A word or a few, spelled as it should appear. On one line.
     Speaker:
       type: object
       required: [number, person]

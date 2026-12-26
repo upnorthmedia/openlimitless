@@ -1,7 +1,12 @@
-"""What turns audio into words. Another engine needs only the few lines of Engine."""
+"""What turns audio into words.
+
+Another engine needs the few lines of Engine and its name in ENGINES. One that runs on somebody
+else's computers would send them audio, which README.md promises does not happen unasked.
+"""
 
 import logging
 import os
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from typing import Protocol
@@ -32,6 +37,7 @@ class Segment:
 @dataclass(frozen=True)
 class Transcription:
     language: str | None
+    """Such as "en". None from an engine that does not say."""
     segments: list[Segment]
 
 
@@ -39,8 +45,12 @@ class Engine(Protocol):
     name: str
     model: str
 
-    def transcribe(self, samples: np.ndarray) -> Transcription:
-        """Takes 16 kHz mono float samples. Times count from the first one."""
+    def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
+        """Takes 16 kHz mono float samples. Times count from the first one.
+
+        The vocabulary is what the owner wants spelled their way, most important first. An engine
+        does what it can with it.
+        """
         ...
 
 
@@ -60,7 +70,7 @@ class FasterWhisper:
             log.info("Downloading the %s model, because it is not complete on disk: %s", model, error)
             self._whisper = WhisperModel(model, **options)
 
-    def transcribe(self, samples: np.ndarray) -> Transcription:
+    def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
         segments, info = self._whisper.transcribe(
             samples,
             word_timestamps=True,
@@ -68,6 +78,7 @@ class FasterWhisper:
             # When each stretch follows from the text before it, one mistake can repeat for
             # minutes, and sentences run on across long silences.
             condition_on_previous_text=False,
+            hotwords=self._sentence(vocabulary),
         )
         return Transcription(
             info.language,
@@ -86,6 +97,21 @@ class FasterWhisper:
                 for segment in segments
             ],
         )
+
+    def _sentence(self, vocabulary: Sequence[str]) -> str | None:
+        """The vocabulary as Whisper gets it: text that came before what it is about to hear.
+
+        It has to end in a full stop. After a list that breaks off, Whisper skipped up to 30 seconds
+        of speech at a time in a real meeting. faster-whisper cuts it at 223 tokens, full stop and
+        all, so words that would not fit stay out.
+        """
+        sentence = None
+        for count in range(1, len(vocabulary) + 1):
+            longer = ", ".join(vocabulary[:count]) + "."
+            if len(self._whisper.hf_tokenizer.encode(f" {longer}", add_special_tokens=False)) > 223:
+                break
+            sentence = longer
+        return sentence
 
 
 def whole_words(pieces: list[Word]) -> list[Word]:
@@ -110,9 +136,11 @@ def _ms(seconds: float) -> int:
     return round(float(seconds) * 1000)
 
 
-@cache
-def load_engine() -> Engine:
-    """The engine the settings name. It stays loaded, because loading takes longer than most recordings."""
+class EngineUnavailable(Exception):
+    """Why there is no engine, in words for the person running the server."""
+
+
+def _faster_whisper() -> Engine:
     device = os.environ.get("OPENLIMITLESS_TRANSCRIBE_DEVICE") or "cpu"
     return FasterWhisper(
         model=os.environ.get("OPENLIMITLESS_TRANSCRIBE_MODEL") or "small",
@@ -120,3 +148,27 @@ def load_engine() -> Engine:
         compute_type=os.environ.get("OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE")
         or ("int8" if device == "cpu" else "float16"),
     )
+
+
+def _parakeet() -> Engine:
+    from openlimitless.recordings.parakeet import Parakeet
+
+    # The setting that says how many threads Whisper uses, and what it uses without one.
+    return Parakeet(threads=int(os.environ.get("OMP_NUM_THREADS") or 4))
+
+
+ENGINES: dict[str, Callable[[], Engine]] = {"faster-whisper": _faster_whisper, "parakeet": _parakeet}
+
+
+@cache
+def load_engine() -> Engine:
+    """The engine the settings name. It stays loaded, because loading takes longer than most recordings."""
+    name = os.environ.get("OPENLIMITLESS_TRANSCRIBE_ENGINE") or "faster-whisper"
+    if name not in ENGINES:
+        raise EngineUnavailable(
+            f"OPENLIMITLESS_TRANSCRIBE_ENGINE is {name!r}, and this server has {' and '.join(ENGINES)}"
+        )
+    try:
+        return ENGINES[name]()
+    except Exception as error:
+        raise EngineUnavailable(f"The {name} engine did not load. {type(error).__name__}: {error}") from error

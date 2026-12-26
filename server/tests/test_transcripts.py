@@ -72,7 +72,7 @@ class StandIn:
     def __init__(self, hears: Callable[[], Segment]) -> None:
         self.hears = hears
 
-    def transcribe(self, samples: np.ndarray) -> Transcription:
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         return Transcription("en", [self.hears()])
 
 
@@ -85,9 +85,15 @@ def said(text: str) -> Segment:
     return Segment(f" {text}", 0, 500, [Word(text, 0, 500, 0.9)])
 
 
+@pytest.mark.parametrize(
+    ("engine", "model", "language"),
+    [("faster-whisper", "tiny", "en"), ("parakeet", "parakeet-tdt-0.6b-v3", None)],
+)
 def test_speech_becomes_a_transcript_that_search_finds(
-    api: TestClient, conn: Connection, owner: str, work: Work
-) -> None:
+    api: TestClient, conn: Connection, owner: str, work: Work, choose_engine: Callable,
+    engine: str, model: str, language: str | None,
+) -> None:  # fmt: skip
+    choose_engine(engine)
     store(conn, owner, audio_pages(speech()))
     work("derive_recordings")
     recording = only_recording(api)
@@ -111,11 +117,7 @@ def test_speech_becomes_a_transcript_that_search_finds(
     }
     transcript = found["transcript"]
     assert transcript == transcript_of(api, recording)
-    assert (transcript["engine"], transcript["model"], transcript["language"]) == (
-        "faster-whisper",
-        "tiny",
-        "en",
-    )
+    assert (transcript["engine"], transcript["model"], transcript["language"]) == (engine, model, language)
     for word in ("coffee", "dentist", "Friday"):
         assert word in transcript["text"]
     times = [time for word in words_of(transcript) for time in (word["s"], word["e"])]

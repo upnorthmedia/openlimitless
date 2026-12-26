@@ -11,6 +11,7 @@ from typing import NamedTuple, Protocol
 
 import numpy as np
 
+from openlimitless.recordings.models import model_file
 from openlimitless.recordings.samples import RATE, windows
 
 SAME_VOICE = 0.5
@@ -65,12 +66,12 @@ class SherpaListener:
         # Imported here for the reason in engine.py: only a worker with audio needs them.
         import sherpa_onnx
 
-        turns = _model(
+        turns = model_file(
             "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0",
             "model.onnx",
             "9403a6902bb58e3d5ae8c7e77c3422de279db2e0",
         )
-        voices = _model(
+        voices = model_file(
             "csukuangfj/speaker-embedding-models",
             f"{self.voice_model}.onnx",
             "7829dca2f727a909e19d85983779c16db91a8f98",
@@ -100,17 +101,6 @@ class SherpaListener:
         stream.accept_waveform(RATE, np.concatenate(parts))
         stream.input_finished()
         return _unit(np.array(self._extractor.compute(stream), np.float32))
-
-
-def _model(repository: str, file: str, revision: str) -> str:
-    from huggingface_hub import hf_hub_download
-    from huggingface_hub.errors import LocalEntryNotFoundError
-
-    try:
-        # Asking only for what is on disk keeps a server that has its models from calling out.
-        return hf_hub_download(repository, file, revision=revision, local_files_only=True)
-    except LocalEntryNotFoundError:
-        return hf_hub_download(repository, file, revision=revision)
 
 
 @cache

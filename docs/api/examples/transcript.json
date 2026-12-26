@@ -19,6 +19,7 @@
     "model": "small.en",
     "text": "Hello from the simulated pendant, this is a made up recording, used to test the app when no real device is connected, remember to buy coffee, call the dentist, and send the project notes on Friday.",
     "error": null,
+    "again": null,
     "segments": [
       {
         "start_ms": 0,

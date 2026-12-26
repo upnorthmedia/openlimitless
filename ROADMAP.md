@@ -71,7 +71,8 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Admin page for devices, storage, jobs and backups. *Admin page*
 - [x] Speaker labels and named people on the server and in its API. *Speaker labels*
 - [ ] Speakers and their names in the iPhone app. *Speaker labels*
-- [ ] Custom vocabulary, and swappable engines, local or cloud. *Vocabulary and engines*
+- [x] Custom vocabulary, and a choice of two local engines. *Vocabulary and engines*
+- [ ] A cloud engine, for whoever wants one. The server can take it, but none is built.
 - [ ] Titles, summaries and action items. *Summaries and recap*
 - [ ] Daily recap. *Summaries and recap*
 - [x] Choice of model: local for privacy, or your own API key. *Summaries and recap*

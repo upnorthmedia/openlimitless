@@ -1,5 +1,6 @@
 """docs/api/openapi.yaml, for tests that hold the server's answers against it."""
 
+import re
 from typing import Any
 
 import yaml
@@ -27,7 +28,13 @@ def check(schema: dict, value: Any) -> None:
 
 def described(answer: Response) -> Any:
     """The answer's JSON, once it fits what the description says of this route and status."""
-    operation = SPEC["paths"][answer.request.url.path][answer.request.method.lower()]
+    path = answer.request.url.path
+    # A path without a parameter comes before one that could stand for it, as OpenAPI has it.
+    [template, *_] = sorted(
+        (known for known in SPEC["paths"] if re.fullmatch(re.sub(r"{\w+}", "[^/]+", known), path)),
+        key=lambda known: known.count("{"),
+    )
+    operation = SPEC["paths"][template][answer.request.method.lower()]
     responses = operation["responses"]
     assert str(answer.status_code) in responses, f"{answer.status_code} is not described: {answer.text}"
     check(follow(responses[str(answer.status_code)])["content"]["application/json"]["schema"], answer.json())

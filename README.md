@@ -67,6 +67,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 
 - [Set up OpenLimitless](docs/setup.md): the app, the server, private access, pairing, backups, upgrading and troubleshooting.
 - [The server's API](docs/api/README.md), with its [reference](docs/api/reference.md).
+- [Engines and vocabulary](docs/transcription.md): what turns speech into text, and the names it should know.
 - [Speakers](docs/speakers.md): who said what, and the names you give them.
 - [More workers, or audio in a bucket](docs/scaling.md): two optional ways to grow the server.
 - [Contributing](CONTRIBUTING.md): the layout, the tests and the rules a change has to keep.

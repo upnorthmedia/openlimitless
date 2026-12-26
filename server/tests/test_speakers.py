@@ -77,7 +77,7 @@ class ScriptEngine:
 
     name, model = "script", "none"
 
-    def transcribe(self, samples: np.ndarray) -> Transcription:
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         packets, garage = conversation("garage")
         turns = garage if len(samples) == len(packets) * 320 else conversation("kitchen")[1]
         lines = []
@@ -349,7 +349,7 @@ class StandInEngine:
         words = [Word(word, at * 1000, at * 1000 + 500, 0.9) for at, word in enumerate(text.split())]
         self.line = Segment(f" {text}", 0, words[-1].end_ms, words)
 
-    def transcribe(self, samples: np.ndarray) -> Transcription:
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         return Transcription("en", [self.line])
 
 

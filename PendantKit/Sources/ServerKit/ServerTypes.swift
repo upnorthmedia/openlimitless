@@ -138,7 +138,7 @@ public enum TranscriptStatus: String, Codable, Sendable {
 
 /// A recording as the server worked it out. The phone's copy of it has the same pendant,
 /// storage instance and first page.
-public struct ServerRecording: Decodable, Identifiable, Hashable, Sendable {
+public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let pendantId: UInt64
     public let storageInstance: UInt64
@@ -149,9 +149,11 @@ public struct ServerRecording: Decodable, Identifiable, Hashable, Sendable {
     public let durationMs: Int
     public let hasEncryptedAudio: Bool
     public let transcriptStatus: TranscriptStatus
+    /// What it is about, in a few words. Nil until its summary is ready.
+    public let title: String?
 
     enum CodingKeys: CodingKey {
-        case id, pendantId, storageInstance, firstPage, lastPage, startedAt, durationMs, hasEncryptedAudio, transcriptStatus
+        case id, pendantId, storageInstance, firstPage, lastPage, startedAt, durationMs, hasEncryptedAudio, transcriptStatus, title
     }
 
     public init(from decoder: any Decoder) throws {
@@ -171,6 +173,21 @@ public struct ServerRecording: Decodable, Identifiable, Hashable, Sendable {
         durationMs = try container.decode(Int.self, forKey: .durationMs)
         hasEncryptedAudio = try container.decode(Bool.self, forKey: .hasEncryptedAudio)
         transcriptStatus = try container.decode(TranscriptStatus.self, forKey: .transcriptStatus)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(String(pendantId), forKey: .pendantId)
+        try container.encode(String(storageInstance), forKey: .storageInstance)
+        try container.encode(firstPage, forKey: .firstPage)
+        try container.encode(lastPage, forKey: .lastPage)
+        try container.encode(startedAt, forKey: .startedAt)
+        try container.encode(durationMs, forKey: .durationMs)
+        try container.encode(hasEncryptedAudio, forKey: .hasEncryptedAudio)
+        try container.encode(transcriptStatus, forKey: .transcriptStatus)
+        try container.encode(title, forKey: .title)
     }
 }
 
@@ -213,6 +230,56 @@ public struct Transcript: Codable, Hashable, Sendable {
 public struct TranscriptAnswer: Decodable, Sendable {
     public let recording: ServerRecording
     public let transcript: Transcript
+    /// Nil until the transcript is ready, and while nobody has chosen a model to write it.
+    public let summary: Summary?
+}
+
+/// What the model the server's owner chose wrote about a recording. It can be wrong.
+public struct Summary: Codable, Hashable, Sendable {
+    public enum Status: String, Codable, Sendable { case queued, running, ready, failed }
+
+    public struct ActionItem: Codable, Hashable, Sendable {
+        public let text: String
+        /// Where it was said, as in a word's times.
+        public let startMs: Int
+        public let endMs: Int
+    }
+
+    public let status: Status
+    /// Nil until ready, and when nothing was said.
+    public let title: String?
+    public let summary: String?
+    /// In the order they were said.
+    public let actionItems: [ActionItem]
+}
+
+/// What happened on one of the server's days.
+public struct Recap: Codable, Hashable, Sendable {
+    public enum Status: String, Codable, Sendable { case queued, ready, failed }
+
+    public struct ActionItem: Codable, Hashable, Sendable {
+        public let recordingId: ServerRecording.ID
+        public let text: String
+        public let startMs: Int
+        public let endMs: Int
+    }
+
+    /// Such as "2026-12-24", so days sort as their names do.
+    public let day: String
+    /// Queued once the day's recordings have changed. The older text is still given then.
+    public let status: Status
+    public let text: String?
+    /// Those that have a summary, earliest first.
+    public let recordings: [ServerRecording]
+    /// In the order they were said.
+    public let actionItems: [ActionItem]
+}
+
+public struct RecapsAnswer: Decodable, Sendable {
+    /// Newest first.
+    public let recaps: [Recap]
+    /// Pass this as `before` for older days. Nil at the end.
+    public let nextBefore: String?
 }
 
 public struct SearchAnswer: Decodable, Sendable {

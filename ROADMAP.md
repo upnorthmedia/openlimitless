@@ -74,8 +74,8 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Speakers and their names in the iPhone app. *Speaker labels*
 - [x] Custom vocabulary, and a choice of two local engines. *Vocabulary and engines*
 - [ ] A cloud engine, for whoever wants one. The server can take it, but none is built.
-- [ ] Titles, summaries and action items. *Summaries and recap*
-- [ ] Daily recap. *Summaries and recap*
+- [x] Titles, summaries, action items and a daily recap on the server and in the iPhone app. *Summaries and recap*
+- [ ] Titles, summaries, action items and the daily recap in the web app. *Summaries and recap*
 - [x] Choice of model: local for privacy, or your own API key. *Summaries and recap*
 - [x] Search by meaning with pgvector, combined with keywords. *Search by meaning*
 - [ ] Ask your recordings, with links to the exact moment. *Ask recordings*

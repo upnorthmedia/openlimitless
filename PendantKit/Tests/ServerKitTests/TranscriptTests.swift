@@ -10,7 +10,7 @@ private let key = RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance
 private let lastPage = 108
 
 @MainActor @discardableResult
-private func pairedConnection(to server: StandInServer, storage: StandInStorage = StandInStorage()) async throws -> ServerConnection {
+func pairedConnection(to server: StandInServer, storage: StandInStorage = StandInStorage()) async throws -> ServerConnection {
     try server.answer("POST /v1/pair", 201, example: "pair-response")
     let connection = ServerConnection(storage: storage, deviceName: "iPhone", appVersion: "0.1", session: server.session)
     try await connection.pair(with: PairingLink(address: server.address, code: "Kx_7-Qw"))
@@ -18,7 +18,7 @@ private func pairedConnection(to server: StandInServer, storage: StandInStorage 
 }
 
 @MainActor
-private func wait(until condition: () -> Bool) async throws {
+func wait(until condition: () -> Bool) async throws {
     for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
     #expect(condition())
 }
@@ -32,7 +32,8 @@ final class RecordingTranscriptTests {
 
     private func transcript(on connection: ServerConnection, lastPage: Int = lastPage) -> RecordingTranscript {
         RecordingTranscript(
-            of: key, lastPage: lastPage, connection: connection, cache: TranscriptCache(folder: folder), retryDelay: .milliseconds(10)
+            of: key, lastPage: lastPage, connection: connection, cache: TranscriptCache(folder: folder),
+            retryDelay: .milliseconds(10), summaryDelay: .milliseconds(10)
         )
     }
 
@@ -53,7 +54,55 @@ final class RecordingTranscriptTests {
         async let _ = later.follow()
         try await wait { connection.reach == .failed(.notReachable) }
         #expect(text(later)?.contains("call the dentist") == true)
+        #expect(later.summary?.title == "Test recording and three reminders")
+        #expect(later.summary?.actionItems.map(\.startMs) == [7320, 8280, 9600])
         #expect(!later.isMissingTheEnd)
+    }
+
+    /// The transcript example, with something else as its summary.
+    private func transcript(with summary: String) throws -> StandInServer.Answer {
+        var answer = try #require(JSONSerialization.jsonObject(with: example("transcript")) as? [String: Any])
+        answer["summary"] = try JSONSerialization.jsonObject(with: Data(summary.utf8), options: .fragmentsAllowed)
+        return try .json(200, JSONSerialization.data(withJSONObject: answer))
+    }
+
+    private let queued = #"{"status":"queued","title":null,"summary":null,"action_items":[],"provider":null,"model":null,"error":null}"#
+
+    /// The words come first, and the model writes about them minutes later.
+    @Test func picksUpASummaryThatIsWrittenLater() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", transcript(with: queued))
+        let transcript = transcript(on: connection)
+        let following = Task { await transcript.follow() }
+        try await wait { text(transcript) != nil }
+        #expect(transcript.summary?.title == nil)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        await following.value
+        #expect(transcript.summary?.title == "Test recording and three reminders")
+    }
+
+    /// A summary is written again whenever its transcript changes.
+    @Test func keepsTheSummaryItHasWhileANewOneIsWritten() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        await transcript(on: connection).follow()
+
+        try server.answer("GET /v1/transcript", transcript(with: queued))
+        let asked = server.requests.count
+        let transcript = transcript(on: connection)
+        async let _ = transcript.follow()
+        try await wait { server.requests.count > asked + 1 }
+        #expect(transcript.summary?.title == "Test recording and three reminders")
+    }
+
+    @Test func asksOnceWhenNobodyChoseAModel() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", transcript(with: "null"))
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        #expect(text(transcript)?.contains("call the dentist") == true)
+        #expect(transcript.summary == nil)
+        #expect(server.requests.filter { $0.line == "GET /v1/transcript" }.count == 1)
     }
 
     @Test func waitsForATranscriptTheServerDoesNotHaveYet() async throws {

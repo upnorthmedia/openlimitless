@@ -5,8 +5,12 @@ import SwiftUI
 /// Every recording by day, and above them what the pendant needs from you, if anything.
 struct RecordingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(RecordingSummaries.self) private var summaries
+    /// The recaps whose action items are unfolded.
+    @State private var openRecaps: Set<String> = []
 
     var body: some View {
+        let recaps = summaries.recaps(for: model.recordings.map(\.key))
         NavigationStack {
             List {
                 if let problem = model.storageProblem {
@@ -17,6 +21,9 @@ struct RecordingsView: View {
                 }
                 ForEach(days, id: \.title) { day in
                     Section {
+                        ForEach(day.recordings.flatMap { recaps[$0.key] ?? [] }, id: \.day) { recap in
+                            DayRecap(recap: recap, recordings: model.recordings, isOpen: isOpen(recap))
+                        }
                         ForEach(day.recordings) { recording in
                             NavigationLink(value: recording) { RecordingRow(recording: recording) }
                         }
@@ -29,6 +36,13 @@ struct RecordingsView: View {
             .refreshable { await model.syncUntilDone() }
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
+            .navigationDestination(for: RecordingMoment.self) { RecordingView(recording: $0.recording, start: $0.milliseconds) }
+        }
+    }
+
+    private func isOpen(_ recap: Recap) -> Binding<Bool> {
+        Binding { openRecaps.contains(recap.day) } set: { isOpen in
+            if isOpen { openRecaps.insert(recap.day) } else { openRecaps.remove(recap.day) }
         }
     }
 
@@ -95,27 +109,31 @@ private struct RecordingRow: View {
     let recording: Recording
 
     @Environment(AppModel.self) private var model
+    @Environment(RecordingSummaries.self) private var summaries
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let backup = model.backup?.state(of: recording)
-        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-        layout {
-            VStack(alignment: .leading, spacing: 4) {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        VStack(alignment: .leading, spacing: 4) {
+            layout {
                 Text(recording.title).font(.headline)
-                if let backup, backup != .backedUp { BackupLabel(state: backup) }
-            }
-            if !textSize.isAccessibilitySize { Spacer() }
-            HStack(alignment: .lastTextBaseline) {
-                if recording.duration > 0 {
-                    Text(recording.durationText).foregroundStyle(.secondary).monospacedDigit()
-                } else {
-                    Label("Encrypted", systemImage: "lock").foregroundStyle(.secondary)
+                if !textSize.isAccessibilitySize { Spacer() }
+                HStack(alignment: .lastTextBaseline) {
+                    if recording.duration > 0 {
+                        Text(recording.durationText).foregroundStyle(.secondary).monospacedDigit()
+                    } else {
+                        Label("Encrypted", systemImage: "lock").foregroundStyle(.secondary)
+                    }
+                    if backup == .backedUp {
+                        Image(systemName: "checkmark").imageScale(.small).foregroundStyle(.secondary).accessibilityLabel("Backed up")
+                    }
                 }
-                if backup == .backedUp {
-                    Image(systemName: "checkmark").imageScale(.small).foregroundStyle(.secondary).accessibilityLabel("Backed up")
-                }
             }
+            if let title = summaries.title(of: recording.key) { Text(title) }
+            if let backup, backup != .backedUp { BackupLabel(state: backup) }
         }
     }
 }

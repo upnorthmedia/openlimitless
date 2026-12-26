@@ -1,0 +1,190 @@
+import XCTest
+
+/// The intent is the plan's "Titles, summaries and action items" and "Daily recap" on the iPhone, where
+/// DESIGN.md puts them. The simulated pendant's recordings repeat the speech the API's examples were made
+/// from, so what the action items are about is really said there.
+@MainActor
+final class SummaryUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let long = "2 min, 56 sec"
+    private let title = "Test recording and three reminders"
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        app.launch()
+        app.forgetServer()
+        app.goBack()
+        app.show("Recordings")
+        if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
+            app.syncPendant()
+            app.show("Recordings")
+        }
+    }
+
+    func testReadsNormallyUntilTheServerHasWrittenSomething() async throws {
+        let server = try await StandInServer()
+        let asked = try readWithoutASummary(on: server)
+        app.goBack()
+        XCTAssertFalse(app.staticTexts[title].exists)
+        XCTAssertFalse(recap.exists)
+        app.attachScreenshot(to: self, named: "Recordings without a model")
+
+        write(about: asked, on: server)
+        comeBack()
+        XCTAssertTrue(recap.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[title].firstMatch.exists)
+        app.attachScreenshot(to: self, named: "Recordings with a recap")
+
+        // It can all be read while the server is away, and leaves with it.
+        server.stop()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(recap.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[title].firstMatch.exists)
+        app.forgetServer()
+        app.goBack()
+        app.show("Recordings")
+        XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts[title].exists)
+        XCTAssertFalse(recap.exists)
+    }
+
+    func testAnActionItemOfADayOpensTheSecondItWasSaid() async throws {
+        let server = try await StandInServer()
+        let asked = try readWithoutASummary(on: server)
+        app.goBack()
+        write(about: asked, on: server)
+        comeBack()
+        XCTAssertTrue(recap.waitForExistence(timeout: 10))
+        let item = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Call the dentist'")).firstMatch
+        XCTAssertFalse(item.exists)
+        app.staticTexts["3 action items"].tap()
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Action items of a day")
+
+        // The words this iPhone kept come first, and what was written about them after.
+        server.hold("GET /v1/transcript")
+        item.tap()
+        // "call the dentist" starts at 8.28 seconds, in the line that starts at 4.68.
+        let said = line("when no real device")
+        XCTAssertTrue(said.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["elapsed"].label, "0:08")
+        XCTAssertTrue(said.isSelected)
+        XCTAssertTrue(said.isHittable)
+        wait(for: "the request") { server.isHolding }
+        server.release()
+        wait(for: "the summary") { self.app.staticTexts[self.title].exists || self.line("Call the dentist").exists }
+        XCTAssertTrue(said.isHittable)
+        app.attachScreenshot(to: self, named: "Opened from an action item")
+    }
+
+    func testASummaryStandsAboveTheTranscriptAndPlays() async throws {
+        let server = try await StandInServer()
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .ready) }
+        app.connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A made-up recording'")).firstMatch.exists)
+        let item = line("Send the project notes on Friday")
+        XCTAssertTrue(item.isHittable)
+        app.attachScreenshot(to: self, named: "Summary")
+
+        // It is said from 9.6 seconds on, and the transcript's line about it starts at 9.8.
+        let tapped = Date.now
+        item.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        let heard = try app.seconds(app.staticTexts["elapsed"].label)
+        XCTAssertGreaterThanOrEqual(heard, 9)
+        XCTAssertLessThanOrEqual(Double(heard), 9.6 + Date.now.timeIntervalSince(tapped))
+        await fulfillment(of: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: line("the project notes"))], timeout: 10)
+        app.attachScreenshot(to: self, named: "Playing an action item")
+    }
+
+    /// Someone can be reading when the model is done.
+    func testASummaryThatArrivesLeavesTheWordsWhereTheyAre() async throws {
+        let server = try await StandInServer()
+        _ = try readWithoutASummary(on: server)
+        app.goBack()
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .ready) }
+        server.hold("GET /v1/transcript")
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.swipeUp(velocity: .slow)
+        let middle = app.windows.firstMatch.frame.midY
+        let read = try XCTUnwrap(lines.first { $0.frame.minY < middle && $0.frame.maxY > middle })
+        // The page slides on after a finger leaves it.
+        var before = read.frame
+        while read.frame != before { before = read.frame }
+        wait(for: "the request") { server.isHolding }
+        server.release()
+        // Nothing on the screen says when the answer has been taken in.
+        _ = app.staticTexts[title].waitForExistence(timeout: 3)
+        XCTAssertEqual(read.frame.minY, before.minY, accuracy: 1)
+        for _ in 1...4 where !app.staticTexts[title].isHittable { app.swipeDown() }
+        XCTAssertTrue(app.staticTexts[title].isHittable)
+    }
+
+    func testSaysWhenTheModelGaveUp() async throws {
+        let server = try await StandInServer()
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .failed) }
+        app.connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(sentence("Your server couldn't write a summary.").waitForExistence(timeout: 5))
+        XCTAssertTrue(line("Hello from the simulated pendant").isHittable)
+        app.attachScreenshot(to: self, named: "No summary could be written")
+        let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+        app.goBack()
+        server.answer("GET /v1/recordings") { (_: [String: String]) in Examples.recordings(asked) }
+        server.answer("GET /v1/recaps") { (_: [String: String]) in Examples.recaps(asked, isWritten: false) }
+        comeBack()
+        XCTAssertTrue(sentence("Your server couldn't write this day's recap.").waitForExistence(timeout: 10))
+        app.attachScreenshot(to: self, named: "No recap could be written")
+    }
+
+    // MARK: - Steps
+
+    /// Ends in the long recording, whose words this iPhone then keeps.
+    /// - Returns: the app's request for them, which says how a server knows the recording.
+    private func readWithoutASummary(on server: StandInServer) throws -> String {
+        server.answer("GET /v1/transcript", Examples.transcript)
+        app.connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        for heading in ["Action items", "Transcript"] { XCTAssertFalse(app.staticTexts[heading].exists, heading) }
+        app.attachScreenshot(to: self, named: "Recording without a summary")
+        return try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+    }
+
+    private func write(about asked: String, on server: StandInServer) {
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .ready) }
+        server.answer("GET /v1/recordings") { (_: [String: String]) in Examples.recordings(asked) }
+        server.answer("GET /v1/recaps") { (_: [String: String]) in Examples.recaps(asked) }
+    }
+
+    /// The app asks for everything again when it comes to the front.
+    private func comeBack() {
+        XCUIDevice.shared.press(.home)
+        app.activate()
+    }
+
+    private var recap: XCUIElement { sentence("You made one short test recording") }
+
+    private func sentence(_ start: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    private var lines: [XCUIElement] {
+        app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS ' '")).allElementsBoundByIndex
+    }
+
+    /// The first line that starts with these words.
+    private func line(_ start: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    private func wait(for what: String, until condition: @escaping () -> Bool) {
+        let expectation = expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)
+        expectation.expectationDescription = what
+        wait(for: [expectation], timeout: 15)
+    }
+}

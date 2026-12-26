@@ -1,0 +1,74 @@
+import PendantKit
+import ServerKit
+import SwiftUI
+
+/// A recording opened at the second something was said.
+struct RecordingMoment: Hashable {
+    let recording: Recording
+    let milliseconds: Int
+}
+
+/// What happened on a day, as rows above its recordings. What's left to do is folded, because a full
+/// day can have dozens and the recordings come after it.
+struct DayRecap: View {
+    let recap: Recap
+    /// Those on this iPhone.
+    let recordings: [Recording]
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        let items = recap.newestFirst
+        Group {
+            if recap.status == .failed {
+                NotWritten(what: "this day's recap")
+            } else if let text = recap.text {
+                Text(text)
+            }
+        }
+        // The two are one thing, and the first recording is another.
+        .listRowSeparator(items.isEmpty ? .automatic : .hidden, edges: .bottom)
+        if !items.isEmpty {
+            let onThisIPhone = Dictionary(recordings.map { ($0.key, $0) }) { first, _ in first }
+            let times = items.map { recording, _ in
+                onThisIPhone[recording.key]?.title ?? recording.startedAt?.formatted(date: .omitted, time: .shortened) ?? ""
+            }
+            let widest = times.max { $0.count < $1.count } ?? ""
+            DisclosureGroup(isExpanded: $isOpen) {
+                ForEach(items.indices, id: \.self) { index in
+                    let row = ActionItemRow(text: items[index].item.text, time: times[index], widestTime: widest)
+                    if let recording = onThisIPhone[items[index].recording.key] {
+                        NavigationLink(value: RecordingMoment(recording: recording, milliseconds: items[index].item.startMs)) { row }
+                    } else {
+                        row
+                    }
+                }
+            } label: {
+                Text("^[\(items.count) action item](inflect: true)")
+            }
+        }
+    }
+}
+
+private struct ActionItemRow: View {
+    let text: String
+    /// Its recording's, as in the list below.
+    let time: String
+    let widestTime: String
+
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            Text(widestTime).hidden()
+                .overlay(alignment: .leading) { Text(time).fixedSize() }
+                .font(.subheadline)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Text(text)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

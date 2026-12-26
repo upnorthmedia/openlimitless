@@ -211,6 +211,28 @@ def test_a_name_given_while_a_part_is_deleted_stays(
     assert lines(api, 100) == with_ben(100, 118)
 
 
+def test_what_is_left_of_a_recording_stays_as_it_is_when_the_rest_is_erased(
+    api: TestClient, conn: Connection, owner: str, work: Work, kitchen: Kitchen, listen: Callable[[], None]
+) -> None:
+    """By then it has been a recording of its own for a month, and someone has corrected a name in it."""
+    store(conn, owner, audio_pages(PACKETS))
+    listen()
+    name_both(api)
+    kitchen.has(100, 114)
+    id = delete(api, 115, 118)["id"]
+    listen()
+    name(api, 100, 2, "Ben")
+    before = transcript_at(api, 100)
+
+    ask(api, "POST", f"deletions/{id}/erase")
+    work("erase_deleted")
+    listen()
+    assert status_of(api, id) == "erased"
+    assert recordings(api) == [(100, 114)]
+    assert transcript_at(api, 100) == before
+    assert lines(api, 100) == with_ben(100, 114)
+
+
 def test_the_latest_names_stay_when_more_of_a_recording_is_erased(
     api: TestClient, conn: Connection, owner: str, work: Work, kitchen: Kitchen, listen: Callable[[], None]
 ) -> None:

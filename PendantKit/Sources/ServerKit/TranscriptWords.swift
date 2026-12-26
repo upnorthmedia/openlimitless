@@ -27,10 +27,15 @@ extension Transcript.Segment {
             return range
         }
     }
+
+    /// A match is one word, or the whole segment when it was found by its meaning.
+    public func isPart(_ word: Transcript.Word, of match: SearchAnswer.Match) -> Bool {
+        (startMs == match.startMs && endMs == match.endMs) || word.isPart(of: match)
+    }
 }
 
 extension Transcript.Word {
-    public func isPart(of match: SearchAnswer.Match) -> Bool {
+    fileprivate func isPart(of match: SearchAnswer.Match) -> Bool {
         // A word without length overlaps nothing, and the next one can start at the same time.
         (startMs == match.startMs && endMs == match.endMs) || (startMs < match.endMs && match.startMs < endMs)
     }

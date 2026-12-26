@@ -161,7 +161,7 @@ private struct TranscriptLine: View {
     }
 
     private func isMatch(_ word: Transcript.Word) -> Bool {
-        matches.contains { word.isPart(of: $0) }
+        matches.contains { segment.isPart(word, of: $0) }
     }
 }
 

@@ -169,13 +169,16 @@ struct TranscriptWordsTests {
     }
 
     /// Whisper can give a short word the same start and end, and search then answers with both. The
-    /// next word can start at that time too.
-    @Test func matchesAWordWithoutLength() throws {
-        let words = #"[{"w":"call","s":400,"e":600,"p":1},{"w":"a","s":600,"e":600,"p":1},{"w":"dentist","s":600,"e":900,"p":1}]"#
-        let match = #"{"start_ms":600,"end_ms":600,"text":"a"}"#
-        let found = try JSONDecoder.server.decode(SearchAnswer.Match.self, from: Data(match.utf8))
-        let read = try JSONDecoder.server.decode([Transcript.Word].self, from: Data(words.utf8))
-        #expect(read.filter { $0.isPart(of: found) }.map(\.text) == ["a"])
+    /// next word can start at that time too. A search by meaning answers with the whole segment.
+    @Test(arguments: [(600, 600, ["call"]), (600, 900, ["dentist"]), (600, 1200, ["call", "dentist", "today"])])
+    func matchesAWordWithoutLength(start: Int, end: Int, expected: [String]) throws {
+        let line = #"""
+            {"start_ms":600,"end_ms":1200,"text":"call dentist today","words":[{"w":"call","s":600,"e":600,"p":1},
+            {"w":"dentist","s":600,"e":900,"p":1},{"w":"today","s":900,"e":1200,"p":1}]}
+            """#
+        let segment = try JSONDecoder.server.decode(Transcript.Segment.self, from: Data(line.utf8))
+        let found = SearchAnswer.Match(startMs: start, endMs: end, text: "")
+        #expect(segment.words.filter { segment.isPart($0, of: found) }.map(\.text) == expected)
     }
 
     @Test(arguments: [

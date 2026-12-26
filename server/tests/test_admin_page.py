@@ -23,19 +23,25 @@ from pendant import STARTED, audio_pages, page, speech, store
 from playwright.sync_api import Browser, Locator, Page, Playwright, Route, expect
 from test_admin import add_device, everything, fail
 from test_web_app import (  # noqa: F401
+    DENTIST,
     HOUR,
+    TEETH,
+    AskedModel,
     Breaks,
     Hears,
     Server,
     app,
+    asked,
     browser,
     certificate,
     engine,
     record,
     refresh,
+    says,
     server,
     still_network,
 )
+from test_web_app import ask as ask_model
 
 from openlimitless import backup, queue
 from openlimitless.db import Connection
@@ -398,7 +404,8 @@ def in_chicago(time: datetime) -> str:
 def test_a_keyboard_goes_to_the_page_and_back(
     app: Page, server: Server, conn: Connection, owner: str
 ) -> None:
-    """DESIGN.md, Accessibility: "Going back returns it to the row or link you came from." """
+    """DESIGN.md, Accessibility: "Going back returns it to the row, the moment or the link you came
+    from." """
     expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
     link = app.get_by_role("link", name="Server")
     link.press("Enter")
@@ -417,8 +424,8 @@ def test_a_keyboard_goes_to_the_page_and_back(
 def test_going_back_returns_to_the_link_that_was_left_by(
     app: Page, server: Server, conn: Connection, owner: str, work: Work
 ) -> None:
-    """DESIGN.md, Accessibility: "Going back returns it to the row or link you came from." And on the page:
-    "the focus goes to that heading when the button is gone." """
+    """DESIGN.md, Accessibility: "Going back returns it to the row, the moment or the link you came
+    from." And on the page: "the focus goes to that heading when the button is gone." """
     # One more than the list holds at first, so the oldest is drawn only once the server has answered.
     for number in range(51):
         store(conn, owner, {number * 10: page(STARTED - number * HOUR, speech()[:72])})
@@ -461,6 +468,22 @@ def test_going_back_returns_to_the_link_that_was_left_by(
     app.go_back()
     expect(failed).to_have_count(6)
     expect(app.get_by_role("link", name=named)).to_be_focused()
+
+
+def test_an_answer_is_still_there_after_a_look_at_the_server_page(app: Page, asked: AskedModel) -> None:
+    """DESIGN.md, Ask: "the question goes on while another screen is open, and coming back doesn't ask it
+    again." And Accessibility: "Going back returns it to the row, the moment or the link you came from." """
+    asked.reply = says(DENTIST, "call the dentist")
+    ask_model(app, TEETH)
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    link = app.get_by_role("link", name="Server")
+    link.press("Enter")
+    expect(app.get_by_role("heading", name="Server", exact=True)).to_be_focused()
+    expect(app.get_by_text(DENTIST)).to_have_count(0)
+    app.get_by_role("button", name="Recordings").press("Enter")
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    expect(link).to_be_focused()
+    assert len(asked.texts) == 1
 
 
 def test_the_page_stays_when_the_server_goes_away(

@@ -5,7 +5,7 @@ Keep using a Limitless Pendant without Limitless.
 - An iPhone app moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It works on its own.
 - A server you run yourself backs the recordings up, turns the speech into text and lets you search it from the app. It is optional.
 
-Neither needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions. `ROADMAP.md` says what works and what comes next.
+Neither needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions, and their audio only if you choose to keep it in a bucket somewhere else. `ROADMAP.md` says what works and what comes next.
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 
@@ -68,6 +68,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 - [Set up OpenLimitless](docs/setup.md): the app, the server, private access, pairing, backups, upgrading and troubleshooting.
 - [The server's API](docs/api/README.md), with its [reference](docs/api/reference.md).
 - [Speakers](docs/speakers.md): who said what, and the names you give them.
+- [More workers, or audio in a bucket](docs/scaling.md): two optional ways to grow the server.
 - [Contributing](CONTRIBUTING.md): the layout, the tests and the rules a change has to keep.
 - [Roadmap](ROADMAP.md) and [design](DESIGN.md).
 

@@ -51,6 +51,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
 | `docs/summaries.md` | Choosing a model for summaries and answers | Summaries and recap |
 | `docs/setup.md`, `CONTRIBUTING.md`, `docs/api/README.md`, `scripts/api-reference` | Setting up, contributing and the API reference | Docs |
+| `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
 | `web/` | The web app | Web app |
 
 A folder in this table may not exist yet.

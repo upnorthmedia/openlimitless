@@ -92,7 +92,7 @@ Afterwards:
 
 - Phones check all their pages again, and send the ones the server no longer has.
 - A phone that was connected after the backup was made has to be connected again. A phone you revoked stays revoked.
-- The worker makes the audio files again, which takes a while.
+- The worker makes any missing audio files again, which takes a while.
 
 If the live database was itself damaged, so that its fresh backup fails the check, the command keeps the old database and says what it is called.
 

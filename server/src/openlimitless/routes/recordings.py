@@ -1,20 +1,29 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import Response
 
 from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
-from openlimitless.recordings.store import DamagedCopies, audio_path, ensure_audio, find_recording, source_of
+from openlimitless.recordings.audio_storage import Unavailable, audio_storage
+from openlimitless.recordings.store import (
+    DamagedCopies,
+    audio_path,
+    find_recording,
+    read_packets,
+    source_of,
+    write_audio,
+)
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
-from openlimitless.settings import settings
 from openlimitless.summaries.store import wire_summary
 
 router = APIRouter()
+log = logging.getLogger("openlimitless.recordings")
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -140,29 +149,47 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
 
 
 @router.get("/v1/recordings/{id}/audio")
-def get_audio(caller: SignedIn, conn: Database, id: str) -> FileResponse:
-    row = conn.execute(
-        "SELECT * FROM recording WHERE owner_id = %s AND id = %s", [caller.owner_id, _known(id)]
-    ).fetchone()
+def get_audio(caller: SignedIn, request: Request, id: str) -> Response:
+    # Not Database, which holds a connection until the route returns: a bucket that does not answer
+    # would have a few requests hold them all, and every other route would fail with them.
+    database = request.app.state.pool.connection
+    with database() as conn:
+        row = conn.execute(
+            "SELECT * FROM recording WHERE owner_id = %s AND id = %s", [caller.owner_id, _known(id)]
+        ).fetchone()
     if not row or not row["duration_ms"]:
         raise _not_found()
-    path = audio_path(source_of(row), row["first_page"], row["content_sha256"])
-    if not (settings().data_dir / path).exists():
-        # Backups hold pages and no audio files, so after a restore one is made when it is asked for.
-        found = find_recording(conn, row)
-        try:
-            if not found or not ensure_audio(conn, *found):
-                raise _not_found()
-        except DamagedCopies:
-            raise _not_found() from None
-    if row["audio_path"] != str(path):
-        conn.execute(
-            """
-            UPDATE recording SET audio_path = %s WHERE owner_id = %s AND id = %s AND content_sha256 = %s
-            """,
-            [str(path), caller.owner_id, row["id"], row["content_sha256"]],
-        )
-    return FileResponse(settings().data_dir / path, media_type="audio/ogg")
+    name = audio_path(source_of(row), row["first_page"], row["content_sha256"])
+    storage = audio_storage()
+    try:
+        answer = storage.response(name, request.headers)
+        if not answer:
+            # Backups hold pages and no audio files, so after a restore one is made when it is asked for.
+            with database() as conn:
+                found = find_recording(conn, row)
+                packets = read_packets(conn, *found) if found else None
+            if found and packets is not None:
+                write_audio(name, found[1], packets)
+                answer = storage.response(name, request.headers)
+    except DamagedCopies:
+        raise _not_found() from None
+    except Unavailable as error:
+        log.warning("%s", error)
+        raise ApiError(
+            503, "unavailable", "The server cannot reach its audio storage. Try again shortly."
+        ) from None
+    if not answer:
+        raise _not_found()
+    if row["audio_path"] != name:
+        with database() as conn:
+            conn.execute(
+                """
+                UPDATE recording SET audio_path = %s
+                WHERE owner_id = %s AND id = %s AND content_sha256 = %s
+                """,
+                [name, caller.owner_id, row["id"], row["content_sha256"]],
+            )
+    return answer
 
 
 def _known(id: str) -> UUID:

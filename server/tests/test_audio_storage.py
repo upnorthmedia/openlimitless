@@ -1,0 +1,321 @@
+"""Derived audio kept in an S3-compatible bucket, chosen by settings.
+
+ROADMAP.md, "optional S3-compatible audio storage". The store is a real S3 gateway in a container,
+which checks each request's signature as a hosted one does.
+"""
+
+import os
+import secrets
+import shutil
+import socket
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import boto3
+import pytest
+from botocore.exceptions import BotoCoreError, ClientError
+from conftest import docker
+from fastapi.testclient import TestClient
+from pendant import STARTED, audio_pages, speech, store
+from test_transcripts import only_recording, packets_in, transcript_of
+
+from openlimitless.app import create_app
+from openlimitless.db import Connection
+from openlimitless.recordings.audio_storage import LocalStorage
+
+S3_IMAGE = "versity/versitygw:v1.12.0"
+
+type Work = Callable[..., None]
+
+
+@dataclass(frozen=True)
+class Gateway:
+    container: str
+    url: str
+    key: str
+    secret: str
+
+
+@dataclass(frozen=True)
+class Bucket:
+    gateway: Gateway
+    name: str
+    client: Any
+
+    def objects(self) -> dict[str, bytes]:
+        listed = self.client.list_objects_v2(Bucket=self.name).get("Contents", [])
+        return {
+            item["Key"]: self.client.get_object(Bucket=self.name, Key=item["Key"])["Body"].read()
+            for item in listed
+        }
+
+    def make_old(self, key: str) -> None:
+        """As if it had been written two hours ago."""
+        docker("exec", self.gateway.container, "touch", "-d", "@" + str(int(time.time()) - 7200),
+               f"/data/{self.name}/{key}")  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def gateway() -> Iterator[Gateway]:
+    """An empty S3-compatible store, on a port Docker picks, with keys made for this run."""
+    name = f"openlimitless-test-{secrets.token_hex(6)}"
+    key, secret = secrets.token_hex(10), secrets.token_hex(20)
+    docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::7070", "--env",
+           f"ROOT_ACCESS_KEY={key}", "--env", f"ROOT_SECRET_KEY={secret}", "--tmpfs", "/data", S3_IMAGE,
+           "--port", ":7070", "posix", "/data")  # fmt: skip
+    try:
+        port = docker("port", name, "7070/tcp").strip().rpartition(":")[2]
+        yield Gateway(name, f"http://127.0.0.1:{port}", key, secret)
+    finally:
+        docker("rm", "--force", "--volumes", name)
+
+
+@pytest.fixture
+def bucket(gateway: Gateway, monkeypatch: pytest.MonkeyPatch) -> Bucket:
+    """A new bucket that the server's own settings point at."""
+    client = boto3.client(
+        "s3",
+        endpoint_url=gateway.url,
+        region_name="us-east-1",
+        aws_access_key_id=gateway.key,
+        aws_secret_access_key=gateway.secret,
+    )
+    name = f"test-{secrets.token_hex(6)}"
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            client.create_bucket(Bucket=name)
+            break
+        except (BotoCoreError, ClientError):
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
+    choose(monkeypatch, gateway.url, name, gateway.key, gateway.secret)
+    return Bucket(gateway, name, client)
+
+
+def choose(monkeypatch: pytest.MonkeyPatch, url: str, bucket: str, key: str, secret: str) -> None:
+    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "s3")
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", url)
+    monkeypatch.setenv("OPENLIMITLESS_S3_BUCKET", bucket)
+    monkeypatch.setenv("OPENLIMITLESS_S3_ACCESS_KEY_ID", key)
+    monkeypatch.setenv("OPENLIMITLESS_S3_SECRET_ACCESS_KEY", secret)
+
+
+def files_in(folder: Path) -> list[Path]:
+    return [path for path in folder.rglob("*") if path.is_file()]
+
+
+def audio_of(api: TestClient) -> str:
+    return f"/v1/recordings/{only_recording(api)['id']}/audio"
+
+
+def test_audio_is_written_to_the_bucket_and_served_from_it_in_ranges(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path
+) -> None:
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    [(key, kept)] = bucket.objects().items()
+    assert key.startswith(f"audio/{owner}/") and key.endswith(".opus")
+    assert packets_in(kept) == (speech(), 11.74)
+    assert files_in(data_dir) == []
+
+    url = audio_of(api)
+    whole = api.get(url)
+    assert (whole.status_code, whole.headers["content-type"], whole.content) == (200, "audio/ogg", kept)
+    assert (whole.headers["accept-ranges"], whole.headers["content-length"]) == ("bytes", str(len(kept)))
+    size = len(kept)
+    for asked, start, end in (("bytes=1000-1999", 1000, 2000), (f"bytes={size - 10}-", size - 10, size),
+                              ("bytes=-10", size - 10, size), ("bytes=0-", 0, size)):  # fmt: skip
+        part = api.get(url, headers={"Range": asked})
+        assert (part.status_code, part.content) == (206, kept[start:end]), asked
+        assert part.headers["content-range"] == f"bytes {start}-{end - 1}/{size}"
+        assert part.headers["content-length"] == str(end - start)
+    past = api.get(url, headers={"Range": f"bytes={size}-"})
+    assert (past.status_code, past.headers["content-range"]) == (416, f"bytes */{size}")
+    # A range of a version the caller no longer has would splice two files together.
+    etag = whole.headers["etag"]
+    same = api.get(url, headers={"Range": "bytes=0-9", "If-Range": etag})
+    other = api.get(url, headers={"Range": "bytes=0-9", "If-Range": '"another"'})
+    assert (same.status_code, same.content) == (206, kept[:10])
+    assert (other.status_code, other.content) == (200, kept)
+    several = api.get(url, headers={"Range": "bytes=0-9,20-29"})
+    assert (several.status_code, several.content) == (200, kept)
+
+
+@pytest.mark.parametrize("made_by", ["worker", "api"])
+def test_audio_deleted_from_the_bucket_is_made_again_from_the_pages(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, made_by: str
+) -> None:
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    [(key, kept)] = bucket.objects().items()
+    bucket.client.delete_object(Bucket=bucket.name, Key=key)
+    if made_by == "worker":
+        store(conn, owner, {})
+        work("derive_recordings")
+        assert bucket.objects() == {key: kept}
+
+    answer = api.get(audio_of(api), headers={"Range": "bytes=0-99"})
+    assert (answer.status_code, answer.content) == (206, kept[:100])
+    assert bucket.objects() == {key: kept}
+
+
+def test_switching_back_to_the_data_folder_copies_nothing_and_serves_the_same_audio(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    [(key, kept)] = bucket.objects().items()
+
+    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "local")
+    assert api.get(audio_of(api)).content == kept
+    assert files_in(data_dir) == [data_dir / key]
+
+
+@pytest.mark.parametrize("fault", ["unreachable", "wrong key"])
+def test_a_bucket_that_is_away_delays_only_the_audio(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work,
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fault: str,
+) -> None:  # fmt: skip
+    """Pages are what is kept: recordings and transcripts come from them, with or without the bucket."""
+    wrong = secrets.token_hex(20)
+    if fault == "unreachable":
+        # Nothing listens on port 1.
+        monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    else:
+        monkeypatch.setenv("OPENLIMITLESS_S3_SECRET_ACCESS_KEY", wrong)
+    store(conn, owner, audio_pages(speech()))
+    work()
+    recording = only_recording(api)
+    assert recording["transcript_status"] == "ready"
+    assert "dentist" in transcript_of(api, recording)["text"]
+    jobs = conn.execute("SELECT status, attempts FROM job").fetchall()
+    assert {(job["status"], job["attempts"]) for job in jobs} == {("done", 1)}
+    answer = api.get(audio_of(api))
+    assert (answer.status_code, answer.json()["error"]["code"]) == (503, "unavailable")
+    assert "bucket" in caplog.text
+    assert wrong not in caplog.text and bucket.gateway.secret not in caplog.text
+
+    choose(monkeypatch, bucket.gateway.url, bucket.name, bucket.gateway.key, bucket.gateway.secret)
+    assert packets_in(api.get(audio_of(api)).content)[0] == speech()
+    assert files_in(data_dir) == []
+
+
+def test_a_bucket_that_stops_answering_holds_no_database_connection(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """docs/scaling.md: recordings still appear while the bucket cannot be reached."""
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    url = audio_of(api)
+    answers: list[int] = []
+    asking = [threading.Thread(target=lambda: answers.append(api.get(url).status_code)) for _ in range(10)]
+    held = []
+    # Takes connections and says nothing, as a store that has stalled does.
+    with socket.create_server(("127.0.0.1", 0), backlog=20) as stalled:
+        stalled.settimeout(30)
+        monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", f"http://127.0.0.1:{stalled.getsockname()[1]}")
+        try:
+            for thread in asking:
+                thread.start()
+            # One for each request the database pool has a connection for, all waiting on the store.
+            held = [stalled.accept()[0] for _ in asking]
+            assert api.get("/v1/recordings").status_code == 200
+        finally:
+            stalled.close()
+            for connection in held:
+                connection.close()
+            for thread in asking:
+                thread.join()
+    assert answers == [503] * 10
+
+
+def test_a_damaged_page_does_not_have_finished_audio_written_again(
+    api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job leaves the damaged page out and starts over, with the files it has already written."""
+    written: list[str] = []
+    write = LocalStorage.write
+
+    def noted(storage: LocalStorage, name: str, data: bytes) -> None:
+        written.append(name)
+        write(storage, name, data)
+
+    monkeypatch.setattr(LocalStorage, "write", noted)
+    later = audio_pages(speech(), first=300, started_at_ms=STARTED + 3_600_000)
+    store(conn, owner, audio_pages(speech()) | later)
+    work("derive_recordings")
+    # Damaged after it was first read, so the job only finds out as it makes the audio again.
+    conn.execute("UPDATE page SET body = %s WHERE page_index = 308", [later[308][:-4] + bytes(4)])
+    shutil.rmtree(data_dir)
+    written.clear()
+    store(conn, owner, {})
+    work("derive_recordings")
+
+    first = conn.execute("SELECT audio_path FROM recording WHERE first_page = 100").fetchone()["audio_path"]
+    assert written.count(first) == 1
+
+
+@pytest.mark.parametrize("storage", ["local", "s3"])
+def test_a_file_no_recording_uses_is_removed_after_an_hour(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work,
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, storage: str,
+) -> None:  # fmt: skip
+    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", storage)
+
+    def names() -> set[str]:
+        if storage == "s3":
+            return set(bucket.objects())
+        return {str(path.relative_to(data_dir)) for path in files_in(data_dir)}
+
+    pages = audio_pages(speech())
+    store(conn, owner, {index: body for index, body in pages.items() if index < 105})
+    work()
+    [shorter] = names()
+    store(conn, owner, pages)
+    work()
+    assert len(names()) == 2, "a file written within the hour was removed"
+    [longer] = names() - {shorter}
+
+    if storage == "s3":
+        bucket.make_old(shorter)
+        bucket.make_old(longer)
+    else:
+        for name in (shorter, longer):
+            os.utime(data_dir / name, (time.time() - 7200,) * 2)
+    store(conn, owner, {})
+    work()
+    assert names() == {longer}
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "complaint"),
+    [
+        ("OPENLIMITLESS_S3_ACCESS_KEY_ID", "", "OPENLIMITLESS_S3_ACCESS_KEY_ID"),
+        ("OPENLIMITLESS_S3_SECRET_ACCESS_KEY", "", "OPENLIMITLESS_S3_SECRET_ACCESS_KEY"),
+        ("OPENLIMITLESS_S3_BUCKET", "", "OPENLIMITLESS_S3_BUCKET"),
+        ("OPENLIMITLESS_AUDIO_STORAGE", "S4", "local or s3"),
+    ],
+)
+def test_the_server_does_not_start_without_the_keys_in_its_environment(
+    gateway: Gateway, conn: Connection, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    setting: str, value: str, complaint: str,
+) -> None:  # fmt: skip
+    choose(monkeypatch, gateway.url, "recordings", gateway.key, gateway.secret)
+    # Keys that boto3 would find by itself, which the server must not.
+    elsewhere = tmp_path / "credentials"
+    elsewhere.write_text(
+        f"[default]\naws_access_key_id = {gateway.key}\naws_secret_access_key = {gateway.secret}\n"
+    )
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(elsewhere))
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", gateway.key)
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", gateway.secret)
+    monkeypatch.setenv(setting, value)
+    with pytest.raises(ValueError, match=complaint), TestClient(create_app()):
+        pass

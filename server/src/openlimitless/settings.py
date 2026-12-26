@@ -11,7 +11,8 @@ class Settings:
     database_password: str | None
     server_name: str
     data_dir: Path
-    """Where files made from pages are kept. Deleting them loses nothing: pages are in Postgres."""
+    """Where files made from pages are kept, unless the audio is in a bucket. Deleting them loses
+    nothing: pages are in Postgres."""
     worker_lock_seconds: float
     """How long a job stays with a worker that has gone silent."""
     worker_poll_seconds: float

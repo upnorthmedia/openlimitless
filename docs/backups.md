@@ -138,7 +138,7 @@ docker compose exec backup openlimitless backup --now
 
 ## Put a backup back
 
-This replaces everything in the live database with what is in the backup. Only the list of who changed what on the Server page keeps its newer entries. It is a command on purpose: the web app does not offer it.
+This replaces everything in the live database with what is in the backup, except for what must not go back in time: the history of the backups, what you revoked, and the list of who changed what on the Server page. It also ends every pairing code. It is a command on purpose: the web app does not offer it.
 
 1. List the backups, newest first, and choose one marked `restore checked`. The time in each name is UTC.
 

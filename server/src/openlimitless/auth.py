@@ -19,6 +19,12 @@ LET_IN = """
 """
 
 
+def not_let_in() -> ApiError:
+    return ApiError(
+        401, "token_invalid", "This device is not paired with the server.", {"WWW-Authenticate": "Bearer"}
+    )
+
+
 def token_hash(token: str) -> bytes:
     """What device.token_hash holds. Tokens are long and random, so a plain hash is enough."""
     return hashlib.sha256(token.encode()).digest()
@@ -86,9 +92,7 @@ def _signed_in(request: Request, response: Response) -> Caller:
                     [row["device_id"]],
                 )
                 return Caller(**row)
-    raise ApiError(
-        401, "token_invalid", "This device is not paired with the server.", {"WWW-Authenticate": "Bearer"}
-    )
+    raise not_let_in()
 
 
 SignedIn = Annotated[Caller, Depends(_signed_in)]

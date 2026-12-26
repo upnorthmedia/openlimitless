@@ -271,6 +271,29 @@ def test_a_backup_asked_for_begins_within_seconds_and_only_once(folder: Path) ->
     assert one("SELECT backup_asked_at FROM server_state")["backup_asked_at"] is None
 
 
+def test_a_request_as_a_backup_begins_is_met_by_that_one(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """backup.ask: a second one "would only take the place of an older backup"."""
+    begin, is_beginning, go_on = backup._begin, Event(), Event()
+
+    def slowly(conn: Connection) -> dict:
+        is_beginning.set()
+        assert go_on.wait(20)
+        return begin(conn)
+
+    monkeypatch.setattr(backup, "_begin", slowly)
+    with ThreadPoolExecutor(2) as hands, live() as conn:
+        scheduled = hands.submit(backup.back_up, folder, 7)
+        assert is_beginning.wait(20)
+        asked = hands.submit(ask_for_one)
+        until_stopped(conn, 1)
+        go_on.set()
+        assert asked.result() is False
+        assert scheduled.result()
+    assert one("SELECT backup_asked_at FROM server_state")["backup_asked_at"] is None
+
+
 def test_a_request_outlasts_a_restart_and_a_backup_that_fails_ends_it(folder: Path) -> None:
     assert backup.back_up(folder, keep=7)
     assert ask_for_one()

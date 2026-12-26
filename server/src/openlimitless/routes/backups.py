@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 
 from openlimitless import backup
 from openlimitless.auth import Caller, SignedIn
-from openlimitless.changes import note
+from openlimitless.changes import Change, note
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
@@ -31,7 +31,7 @@ def get_backups(caller: ServerOwner, conn: Database) -> dict[str, Any]:
 
 
 @router.post("/v1/backups", status_code=202)
-def back_up_now(caller: ServerOwner, conn: Database) -> dict[str, Any]:
+def back_up_now(caller: ServerOwner, conn: Change) -> dict[str, Any]:
     if backup.ask(conn):
         note(conn, caller, "backup_asked")
     return _answer(conn)

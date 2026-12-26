@@ -143,6 +143,9 @@ def ask(conn: Connection) -> bool:
     One that is running, or was asked for already, will do: a second one would only take the place of
     an older backup.
     """
+    # A backup that begins holds this row until it is one that runs. The next statement sees that. This one
+    # would not, however long it waited.
+    conn.execute("SELECT FROM server_state FOR UPDATE")
     asked = conn.execute(
         f"""
         UPDATE server_state SET backup_asked_at = now()

@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 from openlimitless.commands import ready_connection
-from openlimitless.pairing import end_codes, server_owner
+from openlimitless.pairing import end_codes, one_at_a_time, server_owner
 
 
 def arguments(parser: argparse.ArgumentParser) -> None:
@@ -46,6 +46,7 @@ def show(args: argparse.Namespace) -> None:
 def revoke(args: argparse.Namespace) -> None:
     with ready_connection() as conn:
         owner_id = server_owner(conn)
+        one_at_a_time(conn, owner_id)
         device = conn.execute(
             """
             UPDATE device SET revoked_at = coalesce(revoked_at, now()) WHERE owner_id = %s AND id = %s

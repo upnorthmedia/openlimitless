@@ -7,15 +7,16 @@ and "retry requeues exactly one job".
 """
 
 import json
+import time
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import zxingcpp
-from conftest import until_stopped
+from conftest import Command, others, until_stopped
 from description import API, described
 from fastapi.testclient import TestClient
 from pendant import audio_pages, speech, store
@@ -134,6 +135,74 @@ def test_a_revoked_devices_next_request_fails(api: TestClient, conn: Connection,
     assert changes(api) == [("iPhone", "device_revoked", "Lost iPhone"), ("Lost iPhone", "code_made", None)]
 
 
+@pytest.fixture(params=["page", "terminal"])
+def revoke(request: pytest.FixtureRequest, api: TestClient, command: Command) -> Callable[[str], None]:
+    def revoke(device: str) -> None:
+        if request.param == "page":
+            ask(api, "DELETE", f"/v1/devices/{device}", 204)
+        else:
+            command("devices", "revoke", device)
+
+    return revoke
+
+
+@pytest.mark.parametrize("first", ["code", "revoking"])
+def test_a_device_that_is_being_revoked_gets_no_code_that_works(
+    api: TestClient, conn: Connection, owner: str, revoke: Callable[[str], None], first: str
+) -> None:
+    """ "a revoked device's next request fails". Its token was good when it asked, and with the code it
+    would come back as another device."""
+    lost = add_device(conn, owner, "Lost iPhone", "a lost token")
+    thief = {"Authorization": "Bearer a lost token"}
+    ask(api, "GET", "/v1/me", headers=thief)
+
+    def until_it_waits_or_is_done(second: Future) -> None:
+        until = time.monotonic() + 20
+        while not second.done() and others(conn, "wait_event_type = 'Lock'") < 2:
+            assert time.monotonic() < until, "it never got there"
+            time.sleep(0.02)
+
+    with ThreadPoolExecutor(2) as hands, connect() as holding:
+        if first == "code":
+            holding.execute("SELECT FROM owner FOR NO KEY UPDATE")
+            code = hands.submit(api.post, "/v1/pairing-codes", headers=thief)
+            until_stopped(conn, 1)
+            revoking = hands.submit(revoke, lost)
+            until_it_waits_or_is_done(revoking)
+        else:
+            # The revoking stops at the device it is about to change.
+            holding.execute("SELECT FROM device WHERE id = %s FOR UPDATE", [lost])
+            revoking = hands.submit(revoke, lost)
+            until_stopped(conn, 1)
+            code = hands.submit(api.post, "/v1/pairing-codes", headers=thief)
+            until_it_waits_or_is_done(code)
+        holding.commit()
+        revoking.result()
+        answer = code.result()
+    if first == "revoking":
+        assert (answer.status_code, answer.json()) == (401, TOKEN_INVALID)
+    assert everything(conn, "pairing_code") == {"pairing_code": []}
+    assert ask(api, "GET", "/v1/me", 401, headers=thief) == TOKEN_INVALID
+
+
+def test_nothing_is_changed_that_cannot_be_recorded(api: TestClient, conn: Connection, owner: str) -> None:
+    """ "Every action ... is recorded with who did it and when", so one that cannot be is not done."""
+    lost = add_device(conn, owner, "Lost iPhone", "a lost token")
+    job = fail(conn, queue.enqueue(conn, owner, "recap", {"day": "2026-12-24"}, "2026-12-24"))
+    make_code(conn, owner)
+    ask(api, "GET", "/v1/me")
+    before = everything(conn, "device", "job", "pairing_code", "server_state")
+    conn.execute("ALTER TABLE server_change ADD CONSTRAINT nobody CHECK (device_name <> 'iPhone')")
+    for method, path in (
+        ("DELETE", f"/v1/devices/{lost}"),
+        ("POST", f"/v1/jobs/{job}/retry"),
+        ("POST", "/v1/pairing-codes"),
+        ("POST", "/v1/backups"),
+    ):
+        assert api.request(method, path).status_code == 500, path
+        assert everything(conn, "device", "job", "pairing_code", "server_state") == before, path
+
+
 def test_a_browser_that_has_to_sign_in_again_is_not_listed(
     api: TestClient, conn: Connection, owner: str
 ) -> None:
@@ -161,8 +230,11 @@ def test_a_code_made_in_the_browser_pairs_one_device(
     assert [found.text for found in zxingcpp.read_barcodes(picture)] == [made["link"]]
 
     asked = {"code": made["code"], "device_name": "New iPhone", "platform": "ios", "app_version": "1.0"}
-    ask(api, "POST", "/v1/pair", 201, json=asked)
+    new = ask(api, "POST", "/v1/pair", 201, json=asked)["device"]["id"]
     ask(api, "POST", "/v1/pair", 401, json=asked)
+    # How the page tells that this code was used, and not one before it.
+    now = {one["id"] for one in ask(api, "GET", "/v1/devices")["devices"]}
+    assert now - set(made["device_ids"]) == {new}
     kept = json.dumps(everything(conn, "pairing_code", "server_change"), default=str)
     assert made["code"] not in kept
 
@@ -199,6 +271,15 @@ def test_storage_adds_up_what_is_stored(
     size = conn.execute("SELECT pg_database_size(current_database()) AS bytes").fetchone()["bytes"]
     assert found["database_bytes"] == pytest.approx(size, rel=0.05)
 
+    # Less than there is would be taken for all of it.
+    closed = audio[0].parent
+    closed.chmod(0)
+    try:
+        assert ask(api, "GET", "/v1/storage")["audio_bytes"] is None
+    finally:
+        closed.chmod(0o700)
+    assert ask(api, "GET", "/v1/storage")["audio_bytes"] == found["audio_bytes"]
+
 
 def test_a_retry_queues_exactly_the_one_job(api: TestClient, conn: Connection, owner: str) -> None:
     days = ("2026-12-22", "2026-12-23", "2026-12-24")
@@ -229,8 +310,9 @@ def test_a_retry_queues_exactly_the_one_job(api: TestClient, conn: Connection, o
     [(changed, now)] = [(id, row) for id, row in after.items() if row != before[id]]
     assert (str(changed), now["status"], now["attempts"], now["last_error"]) == (chosen, "queued", 0, None)
     assert changes(api) == [("iPhone", "job_retried", "recap")]
-    job = queue.claim(conn, ["recap"], "worker", 60)
-    assert job.attempts == 1
+    # After the one that was waiting before it.
+    taken = [queue.claim(conn, ["recap"], "worker", 60) for _ in range(3)]
+    assert [job and (job.id, job.attempts) for job in taken] == [(made[0], 1), (chosen, 1), None]
 
 
 def test_a_job_whose_work_a_newer_one_does_is_not_offered_or_queued_again(
@@ -264,7 +346,8 @@ def test_a_retry_does_the_work_that_failed(
     use_engine: Callable,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each of these marks the transcript as failed, and its job passes over one that is marked so."""
+    """Each of these says on the transcript that it failed. Labeling its speakers and making it again pass
+    over one that says so. A first transcript would only look failed until the worker gets to it."""
 
     def breaks(*_: Any) -> None:
         raise MemoryError("the model does not fit")
@@ -288,7 +371,7 @@ def test_a_retry_does_the_work_that_failed(
     use_engine(lambda: said("first"))
     give_up("label_speakers")
     assert transcript_of(api, only_recording(api))["speakers_status"] == "queued"
-    monkeypatch.setattr(label_speakers, "who_spoke", lambda *_: Heard([], {}))
+    monkeypatch.setattr(label_speakers, "hear", lambda *_: Heard([], {}))
     monkeypatch.setattr(label_speakers, "load_listener", lambda: SimpleNamespace(voice_model="none"))
     work()
     assert transcript_of(api, only_recording(api))["speakers_status"] == "ready"

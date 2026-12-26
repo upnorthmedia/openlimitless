@@ -1676,7 +1676,7 @@ components:
 
     PairingCode:
       type: object
-      required: [restore_id, code, address, link, qr, expires_in_seconds]
+      required: [restore_id, code, address, link, qr, device_ids, expires_in_seconds]
       properties:
         restore_id: { $ref: "#/components/schemas/Id" }
         code: { type: string, description: To type by hand. }
@@ -1688,6 +1688,12 @@ components:
             The QR code's rows, with `1` for a dark square and the light edge that scanners need. Draw
             it dark on light in dark mode too.
           items: { type: string, pattern: "^[01]+$" }
+        device_ids:
+          type: array
+          description: |
+            Every device there was when the code was made. One in `/v1/devices` that is not among them
+            has used the code.
+          items: { $ref: "#/components/schemas/Id" }
         expires_in_seconds: { type: integer, minimum: 1 }
 
     Storage:
@@ -1702,7 +1708,9 @@ components:
         audio_bytes:
           type: [integer, "null"]
           minimum: 0
-          description: The audio files made from the pages. Null while the bucket they are in is out of reach.
+          description: |
+            The audio files made from the pages. Null when they cannot be added up: the bucket they are in
+            is out of reach or slow, or the server may not read their folder. Its log says which.
         database_bytes:
           type: [integer, "null"]
           minimum: 0

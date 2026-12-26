@@ -48,12 +48,18 @@ def server_owner(conn: Connection) -> str:
     return conn.execute("SELECT id::text FROM owner ORDER BY id LIMIT 1").fetchone()["id"]
 
 
+def one_at_a_time(conn: Connection, owner_id: str) -> None:
+    """Holds the owner until the caller commits. For before a code is made or a device is revoked: a code
+    that is made while its device is being revoked would otherwise outlive the revoking."""
+    conn.execute("SELECT FROM owner WHERE id = %s FOR NO KEY UPDATE", [owner_id])
+
+
 def make_code(conn: Connection, owner_id: str) -> str:
     """A code that replaces the owner's last one. Only its hash is kept, so it is shown once."""
     code = secrets.token_urlsafe(16)
     with conn.transaction():
         # Two codes made at once would each miss the other's row, and both would stay alive.
-        conn.execute("SELECT FROM owner WHERE id = %s FOR NO KEY UPDATE", [owner_id])
+        one_at_a_time(conn, owner_id)
         conn.execute("DELETE FROM pairing_code WHERE owner_id = %s", [owner_id])
         conn.execute(
             "INSERT INTO pairing_code (owner_id, code_hash, expires_at) VALUES (%s, %s, now() + %s)",

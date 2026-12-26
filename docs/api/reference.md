@@ -6085,6 +6085,11 @@ Body: [PairingCode](#pairingcode).
     "00000000000000000000000000000000000000000",
     "00000000000000000000000000000000000000000"
   ],
+  "device_ids": [
+    "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+    "019b57c2-0a11-7d3f-b7a4-9e8d7c6b5a43",
+    "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e"
+  ],
   "expires_in_seconds": 600
 }
 ```
@@ -7186,6 +7191,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `address` | string (uri) | yes | Where the device finds the server. |
 | `link` | string (uri) | yes | The address with the code, which the QR code holds. |
 | `qr` | array of string | yes | The QR code's rows, with `1` for a dark square and the light edge that scanners need. Draw it dark on light in dark mode too. Matches `^[01]+$`. |
+| `device_ids` | array of [Id](#id) | yes | Every device there was when the code was made. One in `/v1/devices` that is not among them has used the code. |
 | `expires_in_seconds` | integer | yes | At least 1. |
 
 ### Storage
@@ -7194,7 +7200,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
 | `page_bytes` | integer | yes | The pages as the pendant sent them. They are in the database. At least 0. |
-| `audio_bytes` | integer or null | yes | The audio files made from the pages. Null while the bucket they are in is out of reach. At least 0. |
+| `audio_bytes` | integer or null | yes | The audio files made from the pages. Null when they cannot be added up: the bucket they are in is out of reach or slow, or the server may not read their folder. Its log says which. At least 0. |
 | `database_bytes` | integer or null | yes | The whole database: everyone's pages, transcripts and search. Null for an owner that is not the server's own. At least 0. |
 
 ### Jobs

@@ -83,7 +83,7 @@ Several parts are built at once, each in its own worktree.
 - Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
 - `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes, and `scripts/api-reference` rebuilds `docs/api/reference.md` from it. The server's tests refuse a route it does not describe and an example that does not fit it.
 - Python runs with uv. JavaScript uses pnpm.
-- A route that changes how the server runs or who may use it calls `changes.note` in the same transaction, so the web app's Server page can say who did it and when.
+- A route that changes how the server runs or who may use it takes `changes.Change` in place of `Database` and calls `changes.note` on it, so the web app's Server page can say who did it and when.
 - What a browser may do is decided in `auth.py`: a route that takes `SignedIn` also refuses a request that another site made the browser send.
 
 ## Rules nobody may weaken

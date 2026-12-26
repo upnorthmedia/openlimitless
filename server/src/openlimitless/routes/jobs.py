@@ -6,7 +6,7 @@ from fastapi import APIRouter
 import openlimitless.jobs
 from openlimitless import queue
 from openlimitless.auth import SignedIn
-from openlimitless.changes import note
+from openlimitless.changes import Change, note
 from openlimitless.deps import Database
 from openlimitless.discovery import modules
 from openlimitless.errors import ApiError
@@ -64,7 +64,7 @@ def _wire(row: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post("/v1/jobs/{id}/retry", status_code=204)
-def retry_job(caller: SignedIn, conn: Database, id: UUID) -> None:
+def retry_job(caller: SignedIn, conn: Change, id: UUID) -> None:
     job = queue.retry_failed(conn, caller.owner_id, str(id))
     if not job:
         known = conn.execute("SELECT FROM job WHERE owner_id = %s AND id = %s", [caller.owner_id, id])

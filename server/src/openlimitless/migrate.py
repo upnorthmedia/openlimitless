@@ -146,6 +146,9 @@ def _name_server(conn: Connection) -> None:
         {"name": settings().server_name},
     )
     conn.execute("INSERT INTO owner (name) SELECT 'Owner' WHERE NOT EXISTS (SELECT FROM owner)")
+    if not _exists(conn, "server_version"):
+        # Tests make an earlier version's database with the migrations up to some number.
+        return
     conn.execute(
         """
         INSERT INTO server_version (image) SELECT %(image)s::text WHERE NOT EXISTS (

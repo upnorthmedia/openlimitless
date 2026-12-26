@@ -114,7 +114,7 @@ function useProgress(runs: Runs | null, isUnderWay: boolean): string | null {
   if (!runs) return null;
   if (runs.running_since) return "Your server is making a backup and checking that it restores.";
   if (isSlow) return "Your server hasn't begun the backup. Check that its backup service is running.";
-  if (isAsked) return "Your server begins the backup in a few seconds.";
+  if (isAsked) return "The backup begins in a few seconds.";
   return wasUnderWay.current && runs.last?.restores ? "The backup is made, and it passed its check." : null;
 }
 

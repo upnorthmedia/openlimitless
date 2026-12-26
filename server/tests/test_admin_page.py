@@ -225,7 +225,7 @@ def test_one_failed_job_is_tried_again_and_its_work_gets_done(
     expect(chosen).to_contain_text("MemoryError: the model does not fit")
 
     chosen.get_by_role("button", name="Try again").click()
-    expect(jobs.get_by_role("status")).to_have_text("Your server tries the transcript again.")
+    expect(jobs.get_by_role("status")).to_have_text("Your server will try the transcript again.")
     expect(jobs.get_by_role("heading", name="2 jobs failed")).to_be_visible()
     expect(jobs.get_by_role("heading", name="Jobs", exact=True)).to_be_focused()
     changed = [row for row in everything(conn, "job")["job"] if row != before[row["id"]]]
@@ -270,7 +270,7 @@ def test_a_backup_is_made_from_the_page_and_a_failed_one_is_said(
 
     now.click()
     # It can be through with a backup this small before the page asks again.
-    expect(said).to_have_text("Your server begins the backup in a few seconds.")
+    expect(said).to_have_text("The backup begins in a few seconds.")
     expect(now).to_have_count(0)
     expect(backups.get_by_role("heading", name="Backups")).to_be_focused()
     expect(said).to_have_text("The backup is made, and it passed its check.")

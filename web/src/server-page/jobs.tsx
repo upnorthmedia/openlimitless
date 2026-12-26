@@ -34,7 +34,7 @@ export function Jobs({ changes, onChange }: Part) {
   async function retry({ id, kind }: Failed): Promise<void> {
     const outcome = await act("POST", `/v1/jobs/${encodeURIComponent(id)}/retry`);
     if (!outcome || outcome.state === "no answer") return;
-    if (outcome.state === "done") setSaid(`Your server tries the ${one(kind)} again.`);
+    if (outcome.state === "done") setSaid(`Your server will try the ${one(kind)} again.`);
     // Somebody else was first, or newer work does the same.
     else if (["not_failed", "not_found"].includes(outcome.code))
       setSaid(`The ${one(kind)} needs no other try.`);

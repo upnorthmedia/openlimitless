@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../icon.tsx";
 import { Waiting } from "../message.tsx";
 import { type Me, useAnswer, useEvery } from "../server.ts";
 import { moment } from "../text.ts";
@@ -98,9 +99,12 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
 
 function NoAddress() {
   return (
-    <p role="alert">
-      Your server doesn't know the address your devices reach it at. Open this page at your server's https
-      address, or set <code>OPENLIMITLESS_PUBLIC_URL</code> on your server.
+    <p role="alert" class="state">
+      <Icon name="alert" />
+      <span>
+        Your server doesn't know the address your devices reach it at. Open this page at your server's https
+        address, or set <code>OPENLIMITLESS_PUBLIC_URL</code> on your server.
+      </span>
     </p>
   );
 }

@@ -65,6 +65,10 @@
   margin-top: var(--space-2);
 }
 
+.server-page .button + .secondary {
+  margin-top: var(--space-2);
+}
+
 /* Under the whole row, because an error is often longer than what the button leaves room for. */
 .item > details {
   flex-basis: 100%;

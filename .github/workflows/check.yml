@@ -1,0 +1,29 @@
+name: Name check
+on:
+  push:
+    branches: [tmp/check-app-name]
+permissions:
+  contents: read
+concurrency:
+  group: name-check
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [filled]
+    name: ${{ matrix.part }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      part: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 3}
+      - run: bash .check/check.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.part }}
+          path: out

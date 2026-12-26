@@ -62,7 +62,8 @@ def compose() -> Iterator[Compose]:
         run("up", "--build", "--detach", "--wait", "--wait-timeout", "180")
         yield run
     finally:
-        run("down", "--volumes", "--rmi", "local", "--timeout", "2")
+        # Without its profile, Compose leaves the image built for recovery-key behind.
+        run("--profile", "recovery-key", "down", "--volumes", "--rmi", "local", "--timeout", "2")
 
 
 def test_the_server_runs_from_the_published_image_unless_told_otherwise() -> None:

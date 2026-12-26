@@ -1,0 +1,50 @@
+skiff 104:585 | literal caulked seams | form caulking seams | extra caulked seams shipyard | missing seams tide | typo caulked seasm | paraphrase waterproofing the joints of a little boat | multilingual calafatear las juntas
+clasps 273:715 | literal loosened rivets | form loosening rivets | extra loosened rivets restoration | missing rivets oil | typo loosend rivets | paraphrase freeing corroded fasteners with lubricant | multilingual desserrer les rivets
+noise 514:876 | literal padded hinges | form padding hinges | extra padded hinges doorway | missing hinges felt | typo padded hignes | paraphrase stopping the doors from rattling during a show | multilingual Türscharniere polstern
+pottery 635:669 | literal burnished clay | form burnishing clay | extra burnished clay ceramic | missing clay stones | typo burnised clay | paraphrase rubbing pottery shiny with pebbles | multilingual pulir la arcilla
+birds 842:394 | literal banded fledglings | form banding fledglings | extra banded fledglings sanctuary | missing fledglings nest | typo banded fledgings | paraphrase tagging baby birds for identification | multilingual baguer les oisillons
+frames 938:156 | literal stretched canvases | form stretching canvases | extra stretched canvases studio | missing canvases cedar | typo streched canvases | paraphrase pulling fabric taut on wooden supports | multilingual Leinwände spannen
+tiles 1178:930 | literal patched mosaics | form patching mosaics | extra patched mosaics courtyard | missing mosaics porcelain | typo patched mosiacs | paraphrase repairing tile art with broken dishes | multilingual reparar mosaicos
+memorial 1294:231 | literal muffled clappers | form muffling clappers | extra muffled clappers steeple | missing clappers memorial | typo muffled clapers | paraphrase quieting the bells as a sign of respect | multilingual étouffer le son des cloches
+pickles 1490:490 | literal fermented radishes | form fermenting radishes | extra fermented radishes brine | missing radishes crocks | typo fermented radihses | paraphrase pickling root vegetables in earthenware
+rigging 1598:474 | literal hoisted trusses | form hoisting trusses | extra hoisted trusses construction | missing trusses tackle | typo hoisted truses | paraphrase lifting roof supports with pulleys
+water 1892:915 | literal traced aquifers | form tracing aquifers | extra traced aquifers underground | missing aquifers dye | typo traced aqufiers | paraphrase mapping the flow of groundwater with color
+canvas 2046:389 | literal waxed tarpaulins | form waxing tarpaulins | extra waxed tarpaulins campsite | missing tarpaulins flatiron | typo waxed tarpualins | paraphrase making rain covers waterproof with a hot iron
+vineyard 2347:405 | literal pruned vines | form pruning vines | extra pruned vines trellis | missing vines air | typo pruned vi nes | paraphrase cutting back the grapes so they can breathe
+light 2466:731 | literal polished prisms | form polishing prisms | extra polished prisms beacon | missing prisms cotton | typo polished prsms | paraphrase cleaning the optical glass for ships at sea
+warmth 2852:686 | literal insulated conduits | form insulating conduits | extra insulated conduits plumbing | missing conduits wool | typo insualted conduits | paraphrase wrapping pipes to prevent freezing
+lamp 3108:264 | literal filtered sediment | form filtering sediment | extra filtered sediment strainer | missing sediment linen | typo filtered sedment | paraphrase removing grit from fuel using cloth
+stairs 316:564 | homophone yarn on the stare
+sail 487:416 | homophone rope for the sale
+armor 1064:990 | homophone night in armor
+cart 1317:886 | homophone hole load on a cart
+drummer 1854:694 | homophone queue for the drummer
+lunch 2157:550 | homophone pair of pairs lunch
+whale 2723:804 | homophone wail beyond the breakwater
+roof 3057:219 | homophone steal brace rafters
+graduation 457:510 455:63 | name Bryndlark
+graduation 457:510 | collision Brindlark graduation | event finishing school and getting a diploma | explicit graduation June 2 2021 | ambiguous graduation last May
+promotion 711:836 704:778 | name Spindelwick
+promotion 711:836 | collision Spindlewick promotion | event moving up at work | explicit promotion August 26 2021 | ambiguous promotion that spring
+adoption 1208:515 1202:378 | name Quilvurn
+adoption 1208:515 | collision Quilvern adoption | event becoming a parent in court | explicit adoption February 7 2022 | ambiguous adoption in the fall
+bakery 1450:414 1447:643 | name Ketlune
+bakery 1450:414 | collision Kettlune bakery | event starting a business selling bread | explicit bakery April 29 2022 | ambiguous bakery on Sunday
+house 1990:450 1988:897 | name Draxmeer
+house 1990:450 | collision Draxmere house | event becoming homeowners | explicit house October 26 2022 | ambiguous house last April
+tuition 2214:376 2208:168 | name Winbroch
+tuition 2214:376 | collision Wynbroch scholarship | event getting financial aid for college | explicit scholarship January 9 2023 | ambiguous scholarship Thursday
+race 2900:1034 2897:333 | name Praxhold
+race 2900:1034 | collision Praxholt marathon | event finishing my first long distance race | explicit marathon August 25 2023 | ambiguous marathon in March
+sailboat 3205:645 3200:103 | name Glintwire
+sailboat 3205:645 | collision Glintwyre sold | event selling our boat | explicit sold December 5 2023 | ambiguous sold last winter
+sundial 900:11437 | timed the copper sundial
+astrolabe 2700:11763 | timed the silver astrolabe
+ladder 609:633 | timed ladder with ivory rungs
+gate 999:984 | timed gate with bronze swallows
+census 1652:777 1652:1033 | timed figures for the census
+coronation 1946:458 | timed north door during the coronation
+pendulum 2582:939 | timed instructions for assembling the pendulum
+harmonium 2999:998 | timed notes for restoring the harmonium
+common  | common table | common morning | common paper | common light | common work | common time | common place | common case
+absent  | absent equinox | absent acupuncture | absent ostrich | absent cappuccino | absent terrarium | absent submarine | absent clarinet | absent parachute | absent ibuprofen | absent semaphore | absent garnet | absent taxidermy | absent survey of lunar craters | absent tuition reimbursement lawsuit | absent vineyard frost insurance | absent scholarship for fencing | absent electric ferry battery | absent avalanche rescue dog | absent violin bow auction | absent wind turbine blades | absent pottery kiln explosion | absent whale oil embargo | absent flood damage inspection | absent theater ticket counterfeit

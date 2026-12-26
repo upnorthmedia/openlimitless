@@ -24,6 +24,10 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable $UV_EXTRAS
 ENV PATH="/app/.venv/bin:$PATH"
 
+# Speech recognition's threads wait for each other, so on a busy computer more than one can bring
+# it close to a stop. .env can ask for more.
+ENV OMP_NUM_THREADS=1
+
 # A new named volume takes the owner of the folder it covers, so these have to exist
 # and belong to the server's user before the first start.
 RUN useradd --system --uid 10001 --create-home openlimitless \

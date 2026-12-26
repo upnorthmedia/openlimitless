@@ -89,6 +89,7 @@ Speech is turned into text on this computer too, with [Whisper](https://github.c
 
 - `OPENLIMITLESS_TRANSCRIBE_MODEL`: `small` unless you say otherwise. `tiny` and `base` are faster, `large-v3-turbo` hears better.
 - `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE`: `int8` on the CPU unless you say otherwise. On a GPU, `float16`, or `float32` where the GPU has no `float16`.
+- `OMP_NUM_THREADS`: how many CPU threads speech recognition uses, `1` unless you say otherwise. On a computer with cores to spare, more can be faster. On a busy one they wait for each other, and transcription can nearly stop.
 
 To use an NVIDIA GPU, start it with `docker compose --file compose.yaml --file compose.gpu.yaml up --build --detach --wait`, which builds the image on that computer. `docs/gpu.md` says what it needs and how fast it is.
 

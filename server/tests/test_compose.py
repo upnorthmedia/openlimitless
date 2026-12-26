@@ -106,6 +106,18 @@ def test_one_command_starts_everything_healthy(compose: Compose) -> None:
     assert health(compose)[0] == 200
 
 
+@pytest.mark.parametrize(("asked", "used"), [((), "1"), (("-e", "OMP_NUM_THREADS=3"), "3")])
+def test_speech_recognition_uses_one_thread_unless_told_otherwise(
+    compose: Compose, asked: tuple[str, ...], used: str
+) -> None:
+    # Asks the speech library's own OpenMP runtime, which prints what it read as it loads.
+    printed = compose(
+        "exec", "-T", "-e", "OMP_DISPLAY_ENV=TRUE", *asked, "worker",
+        "sh", "-c", "python -c 'import ctranslate2' 2>&1",
+    )  # fmt: skip
+    assert f"OMP_NUM_THREADS = '{used}'" in printed
+
+
 def test_only_the_api_is_published_and_only_on_this_computer(compose: Compose) -> None:
     published = {
         (service, port, binding["HostIp"])

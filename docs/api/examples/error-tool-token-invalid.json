@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This token does not open the server's tools. Make one with: openlimitless tokens create"
+  }
+}

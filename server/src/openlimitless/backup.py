@@ -114,9 +114,12 @@ def run_forever(folder: Path, every: timedelta, keep: int, stop: Event) -> None:
 def _until_due(folder: Path, every: timedelta) -> timedelta:
     """How long until the next backup, counted from the last one so that a restart changes nothing."""
     with connect() as conn:
+        # A backup cut off in its check can already be settled as failed, by a restore that was then
+        # refused. _alone records the end of its file as the time of the check, as no real check does.
         last = conn.execute("""
             SELECT status, file, now() - started_at AS age,
-                status = 'running' OR status = 'ok' AND restore_check_status IS NULL AS unfinished
+                status = 'running' OR status = 'ok' AND (restore_check_status IS NULL
+                    OR restore_check_status = 'failed' AND restore_checked_at = finished_at) AS unfinished
             FROM backup_run ORDER BY started_at DESC LIMIT 1""").fetchone()
     if not last or last["unfinished"]:
         return timedelta(0)

@@ -208,23 +208,25 @@ def test_backups_follow_the_schedule(folder: Path) -> None:
     assert all(run["gap"] >= every for run in runs[1:])
 
 
+class Restart(Event):
+    """Ends the service at its first wait, as a restart would, and keeps how many seconds that was for."""
+
+    waited: float
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waited = timeout
+        self.set()
+        return True
+
+
 def test_a_restart_keeps_the_schedule_and_a_failure_is_tried_again_soon(folder: Path) -> None:
-    waits: list[float] = []
-
-    class Restart(Event):
-        """Ends the service at its first wait, as a restart would."""
-
-        def wait(self, timeout: float | None = None) -> bool:
-            waits.append(timeout)
-            self.set()
-            return True
-
     def start_again(ago: timedelta) -> tuple[int, float]:
         with live() as conn:
             conn.execute("UPDATE backup_run SET started_at = started_at - %s", [ago])
         before = one("SELECT count(*) AS made FROM backup_run")["made"]
-        backup.run_forever(folder, DAY, 7, Restart())
-        return one("SELECT count(*) AS made FROM backup_run")["made"] - before, waits[-1] / 3600
+        restart = Restart()
+        backup.run_forever(folder, DAY, 7, restart)
+        return one("SELECT count(*) AS made FROM backup_run")["made"] - before, restart.waited / 3600
 
     assert start_again(timedelta(0)) == (1, pytest.approx(24, abs=0.1))
     assert start_again(timedelta(hours=20)) == (0, pytest.approx(4, abs=0.1))
@@ -301,6 +303,29 @@ def test_a_backup_cut_off_right_after_its_file_got_a_name_is_settled(
     assert (first["status"], first["restore_check_status"]) == recorded
     # A file that no record knows would never make room for newer ones.
     assert [file.name for file in folder.iterdir()] == [second["file"]]
+
+
+def test_a_backup_cut_off_in_its_check_is_made_again_at_once_even_after_a_refused_restore(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It failed no check, so /healthz must not call backups failed until the next day's."""
+    assert backup.back_up(folder, keep=7)
+    good = newest()["file"]
+
+    def then_the_power_goes(*_: object) -> None:
+        raise PowerCut
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backup, "restored", then_the_power_goes)
+        with pytest.raises(PowerCut):
+            backup.back_up(folder, keep=7)
+    # It settles what was cut off before it sees that the server is in use.
+    with connect(), pytest.raises(BackupError, match="docker compose stop api worker"):
+        backup.restore(folder, good)
+    assert newest()["restore_check_status"] == "failed"
+
+    backup.run_forever(folder, DAY, 7, Restart())
+    assert newest()["restore_check_status"] == "passed"
 
 
 def test_the_list_lines_up_and_no_backup_looks_empty(tmp_path: Path) -> None:

@@ -59,15 +59,15 @@ final class AppModel {
                 for await records in history.changes { self?.syncs = records }
             }
             Task { await reloadRecordings() }
-            // iOS can start the app with nobody looking, to hand back its link to the pendant.
-            let inBackground = UIApplication.shared.applicationState == .background
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
             let reconnects = setup?.hasPendant ?? BluetoothTransport.hasKnownPendant()
             setup?.pendantRemoved = { [weak self] in self?.disconnect() }
             // True in a moment. Until then nobody has to connect anything.
             if reconnects { pendant.link = .searching }
             Task {
-                await session.setInBackground(inBackground)
+                // iOS can start the app with nobody looking, to hand back its link to the pendant. This
+                // early `applicationState` says inactive either way, so only `cameToTheFront` tells.
+                await session.setInBackground(!isInFront)
                 guard reconnects else { return }
                 if setup?.isDue == true {
                     // Setting the pendant up comes before connecting, and `cameToTheFront` does it.

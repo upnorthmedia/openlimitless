@@ -2,7 +2,7 @@
 
 ## Omi
 
-The pendant's message numbers, connection sequence and fragment handling follow Omi's Limitless support (https://github.com/BasedHardware/omi).
+The pendant's message numbers, connection sequence and fragment handling follow Omi's Limitless support (https://github.com/BasedHardware/omi). So does what Apple's accessory setup sheet looks for.
 
 ```
 MIT License

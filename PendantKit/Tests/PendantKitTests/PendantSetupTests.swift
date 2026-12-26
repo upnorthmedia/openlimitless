@@ -100,7 +100,9 @@ private final class Phone {
 
     /// Before iOS 26 a set-up pendant is started again for no more than any other.
     @Test func leavesAPairedPendantAloneBeforeIOS26() {
-        let setup = Phone(pairedWith: paired).startApp(SimulatedAccessories(.setsUp), movesKnownPendant: false)
+        let phone = Phone(pairedWith: paired)
+        let setup = phone.startApp(SimulatedAccessories(.setsUp), movesKnownPendant: false)
+        #expect(setup.hasPendant)
         #expect(!setup.isDue)
         #expect(setup.problem == nil)
     }
@@ -168,11 +170,13 @@ private final class Phone {
             transport: link, store: try PageStore(url: folder.database),
             history: SyncHistory(url: folder.url.appending(path: "sync-history.json"))
         )
-        let setup = Phone(pairedWith: paired).startApp(Sheet(link: link))
+        let phone = Phone(pairedWith: paired)
+        let setup = phone.startApp(Sheet(link: link))
         await session.connect()
 
         await session.connect(settingUp: setup)
         #expect(link.log == ["start", "stop", "sheet", "start"])
+        #expect(phone.pendant == paired)
     }
 }
 

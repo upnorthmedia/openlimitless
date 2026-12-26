@@ -33,7 +33,7 @@ cd openlimitless
 
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
 
-Open the app and tap **Connect pendant**. When iPhone asks to pair, tap **Pair**. The pendant pairs with one device at a time, and it may not be discoverable while charging. If it is still paired to another device, see [the pendant didn't pair](#the-pendant-didnt-pair).
+Open the app and tap **Connect pendant**. Pick your pendant in the sheet iPhone shows, and if it asks to pair, tap **Pair**. The pendant pairs with one device at a time, and it may not be discoverable while charging. If it is still paired to another device, see [the pendant didn't pair](#the-pendant-didnt-pair).
 
 Before you do, read [Safety](../README.md#safety): once recordings are saved on the phone, the app frees them from the pendant, and until a server has them the phone holds the only copy.
 
@@ -47,7 +47,15 @@ Once a pendant is connected, recordings keep moving to the phone with the app in
 
 **Sync history**, under the pendant in **Settings**, lists every sync: when it started, what started it, whether the app was in the background, how many pages it copied and freed, and how it ended. A sync that was cut off because iOS ended the app is listed with the pages it had copied by then.
 
-iOS does not start the app again for the pendant after someone swipes it away in the app switcher or turns Bluetooth off in Settings, or after a restart until the phone has been unlocked once. From iOS 26 the same goes for the Bluetooth button in Control Center and for Airplane Mode, unless an app uses AccessorySetupKit, which this one does not. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
+From iOS 26, iOS also starts the app again for the pendant after someone swipes it away in the app switcher, uses the Bluetooth button in Control Center or turns on Airplane Mode, but only if the pendant was set up through Apple's AccessorySetupKit. The app does that:
+
+- A new pendant is set up in Apple's sheet when you tap **Connect pendant**.
+- A pendant that was paired before is moved over the first time you open the app, without pairing it again. iOS may do that without showing anything.
+- If Apple's sheet is closed, refused or never appears, the app connects as it did before and says that syncing stops when you swipe it away. **Finish setup** tries again.
+
+Once the pendant is set up, forgetting it in Settings > Bluetooth also removes it from the app.
+
+iOS does not start the app again after Bluetooth is turned off in Settings, or after a restart until the phone has been unlocked once. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
 
 On a real pendant and iPhone, background sync has run for a quarter of an hour with the phone locked: the pendant's reports started a sync every minute or two. A link that drops and comes back, and iOS starting the app again, have only run against the simulated pendant so far.
 

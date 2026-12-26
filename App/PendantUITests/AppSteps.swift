@@ -3,8 +3,24 @@ import XCTest
 
 /// Steps that several tests take through the app.
 extension XCUIApplication {
+    /// Goes to one of the menu's screens.
+    func show(_ screen: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = tabBars.buttons[screen]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), file: file, line: line)
+        button.tap()
+    }
+
+    /// Ends on Settings, with everything the simulated pendant holds copied.
+    func syncPendant() {
+        show("Settings")
+        if buttons["Connect pendant"].waitForExistence(timeout: 2) { buttons["Connect pendant"].tap() }
+        XCTAssertTrue(staticTexts["Up to date"].waitForExistence(timeout: 40))
+    }
+
     func openServerScreen() {
-        let row = buttons.matching(NSPredicate(format: "label BEGINSWITH 'Server'")).firstMatch
+        if navigationBars["Server"].exists { return }
+        show("Settings")
+        let row = buttons["Server"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
         XCTAssertTrue(navigationBars["Server"].waitForExistence(timeout: 5))

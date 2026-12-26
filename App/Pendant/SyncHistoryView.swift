@@ -10,8 +10,10 @@ struct SyncHistoryView: View {
     var body: some View {
         List {
             ForEach(days, id: \.title) { day in
-                Section(day.title) {
+                Section {
                     ForEach(day.syncs) { SyncRow(sync: $0) }
+                } header: {
+                    SectionTitle(day.title)
                 }
             }
         }
@@ -24,12 +26,13 @@ struct SyncHistoryView: View {
             }
         }
         .navigationTitle("Sync history")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var days: [(title: String, syncs: [SyncRecord])] {
         var days: [(title: String, syncs: [SyncRecord])] = []
         for sync in model.syncs {
-            let title = HomeView.dayTitle(sync.startedAt)
+            let title = sync.startedAt.dayTitle
             if days.last?.title == title {
                 days[days.count - 1].syncs.append(sync)
             } else {

@@ -46,7 +46,7 @@ extension SimulatedPendant {
     }
 
     /// Three conversations today and yesterday, with idle pages between them.
-    public static func demo(now: Date = .now) -> SimulatedPendant {
+    public static func demo(now: Date = .now, totalPages: Int = 95_232) -> SimulatedPendant {
         var pages: [Page] = []
         func add(_ repeats: Int, _ hoursAgo: Double) {
             let start = now.addingTimeInterval(-hoursAgo * 3600)
@@ -60,7 +60,7 @@ extension SimulatedPendant {
         add(3, 5)
         add(15, 1)
         pages.append(telemetryPage(100 + pages.count, at: now))
-        return SimulatedPendant(pages: pages, pageInterval: 0.03)
+        return SimulatedPendant(pages: pages, pageInterval: 0.03, totalPages: totalPages)
     }
 
     private static func page(_ index: Int, startedAt: UInt64, _ build: (inout ProtobufWriter) -> Void) -> Page {

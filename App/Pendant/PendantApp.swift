@@ -19,7 +19,7 @@ struct PendantApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView()
+            MainTabs()
                 .handlesPairingLinks()
                 .forgetsTranscriptsWhenDisconnected()
                 .environment(model)

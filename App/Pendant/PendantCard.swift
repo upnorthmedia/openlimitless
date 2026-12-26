@@ -4,106 +4,57 @@ import SwiftUI
 /// Connection, battery, storage and sync state of the pendant.
 struct PendantCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var pendant: PendantSnapshot { model.pendant }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: icon)
-                    .foregroundStyle(pendant.link == .connected ? .green : .secondary)
-                    .accessibilityHidden(true)
-                Text(title).font(.headline)
-                Spacer()
-                if let battery = pendant.battery, pendant.link == .connected {
-                    Label("\(battery.percent)%", systemImage: battery.symbolName)
-                        .font(.subheadline)
-                        .foregroundStyle(battery.percent <= 15 && !battery.isCharging ? .red : .secondary)
-                        .accessibilityLabel("Battery \(battery.percent) percent\(battery.isCharging ? ", charging" : "")")
+        IconColumn {
+            VStack(alignment: .leading, spacing: 12) {
+                titleLine
+                if let detail = pendant.link.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                if pendant.link == .connected {
+                    if pendant.isListening == false {
+                        Text("Recording is off. Hold the pendant's button to turn it on.").font(.subheadline)
+                    }
+                    syncState
+                    if let storage = pendant.storage { StorageMeter(storage: storage) }
                 }
+                PendantAction()
             }
-            if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
-            if pendant.link == .connected {
-                syncState
-                if let storage = pendant.storage { StorageMeter(storage: storage) }
-            }
-            actions
+        } icon: {
+            Image(systemName: pendant.link.symbolName).foregroundStyle(pendant.link == .connected ? .green : .secondary)
         }
         .padding(.vertical, 4)
     }
 
-    private var icon: String {
-        switch pendant.link {
-        case .connected: "checkmark.circle.fill"
-        case .problem: "exclamationmark.triangle"
-        default: "circle.dotted"
-        }
-    }
-
-    private var title: String {
-        switch pendant.link {
-        case .stopped: "Not connected"
-        case .searching: "Looking for your pendant"
-        case .connecting: "Connecting"
-        case .connected: "Connected"
-        case .problem(.bluetoothOff): "Bluetooth is off"
-        case .problem(.bluetoothNotAllowed): "Bluetooth access is off"
-        case .problem(.bluetoothUnsupported): "Bluetooth isn't available"
-        case .problem(.pairingRefused): "Your pendant didn't pair"
-        case .problem(.pairingForgotten): "Pairing needs a reset"
-        }
-    }
-
-    private var detail: String? {
-        switch pendant.link {
-        case .stopped: "Connect to move recordings to this iPhone. Once saved here, they're cleared from the pendant."
-        case .searching: "Keep it nearby. Close the Limitless app if it's open."
-        case .connecting: "If iPhone asks to pair, tap Pair."
-        case .connected:
-            pendant.isListening == false ? "Recording is off. Hold the pendant's button to turn it on." : nil
-        case .problem(.bluetoothOff): "Turn on Bluetooth to connect."
-        case .problem(.bluetoothNotAllowed): "Allow Bluetooth for Pendant in Settings."
-        case .problem(.bluetoothUnsupported): "This device can't connect to a pendant."
-        case .problem(.pairingRefused): "It may still be paired to another phone. It can only be paired to one at a time."
-        case .problem(.pairingForgotten):
-            "The pendant no longer recognizes this iPhone. In Settings > Bluetooth, forget Pendant, then connect again."
+    private var titleLine: some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
+            Text(pendant.link.title).font(.headline)
+            if !textSize.isAccessibilitySize { Spacer() }
+            if let battery = pendant.battery, pendant.link == .connected {
+                let isLow = battery.percent <= 15 && !battery.isCharging
+                HStack(spacing: 4) {
+                    Image(systemName: battery.symbolName).foregroundStyle(isLow ? .red : .secondary)
+                    Text("\(battery.percent)%").monospacedDigit().foregroundStyle(isLow ? .primary : .secondary)
+                }
+                .font(.subheadline)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Battery \(battery.percent) percent\(battery.isCharging ? ", charging" : "")")
+            }
         }
     }
 
     @ViewBuilder private var syncState: some View {
         switch pendant.sync {
-        case .idle:
-            EmptyView()
-        case .running(let done, let total):
-            ProgressView(value: total > 0 ? Double(done) / Double(total) : 0) {
-                Text(total > 0 ? "Copying recordings" : "Checking for recordings").font(.subheadline)
-            }
+        case .idle: EmptyView()
+        case .running(let done, let total): SyncProgress(done: done, total: total)
         case .finished(let summary) where summary.missingPages > 0:
-            Label("Some audio didn't arrive. Sync again to retry.", systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
-        case .finished:
-            Label("Up to date", systemImage: "checkmark").font(.subheadline).foregroundStyle(.secondary)
-        case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle").font(.subheadline)
-        }
-    }
-
-    @ViewBuilder private var actions: some View {
-        switch pendant.link {
-        case .stopped, .problem(.pairingRefused), .problem(.pairingForgotten):
-            Button("Connect pendant") { model.connect() }.filledButton()
-        case .problem(.bluetoothNotAllowed):
-            Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!).fontWeight(.semibold)
-        case .searching, .connecting:
-            Button("Stop looking") { model.disconnect() }.buttonStyle(.bordered)
-        case .connected:
-            if case .running = pendant.sync {
-                EmptyView()
-            } else {
-                Button("Sync now") { model.syncNow() }.buttonStyle(.bordered)
-            }
-        case .problem:
-            EmptyView()
+            StatusLine("Some audio didn't arrive. Sync again to retry.", systemImage: "exclamationmark.triangle")
+        case .finished: Text("Up to date").font(.subheadline).foregroundStyle(.secondary)
+        case .failed(let message): StatusLine(message, systemImage: "exclamationmark.triangle")
         }
     }
 }
@@ -111,15 +62,15 @@ struct PendantCard: View {
 private struct StorageMeter: View {
     let storage: PendantStatus.Storage
 
-    private var isNearlyFull: Bool { storage.usedFraction > 0.8 }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Pendant storage \(storage.usedFraction.formatted(.percent.precision(.fractionLength(0)))) full")
+            Text(storage.text).font(.footnote).foregroundStyle(.secondary)
+            if storage.isNearlyFull {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.red).accessibilityHidden(true)
+                    Text(PendantStatus.Storage.warning)
+                }
                 .font(.footnote)
-                .foregroundStyle(.secondary)
-            if isNearlyFull {
-                Text("It stops recording when it's full.").font(.footnote).foregroundStyle(.red)
             }
         }
     }

@@ -2,7 +2,7 @@ import PendantKit
 import ServerKit
 import SwiftUI
 
-/// Scrolls the words under the player, and keeps the line being spoken in view until the person
+/// Scrolls the words under the floating player, and keeps the line being spoken in view until the person
 /// scrolls. Playing again, or pressing a word, picks it up again.
 struct TranscriptScroller<Content: View, Controls: View>: View {
     let player: RecordingPlayer
@@ -18,11 +18,9 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
         ScrollViewReader { scroller in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) { content }
-                    .padding([.horizontal, .bottom])
+                    .padding()
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                controls.padding().background(.background)
-            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { controls.floatingPlayer() }
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { isFollowing = false }
             }
@@ -60,6 +58,17 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
         guard isFollowing, let place else { return }
         withAnimation(animated && !reduceMotion ? .default : nil) {
             scroller.scrollTo(TranscriptLines.ID(line: place.line), anchor: UnitPoint(x: 0.5, y: place.depth))
+        }
+    }
+}
+
+private extension View {
+    /// Glass over the words on iOS 26, and the material of the system's bars before it.
+    @ViewBuilder func floatingPlayer() -> some View {
+        if #available(iOS 26, *) {
+            padding(.horizontal, 20).padding(.vertical, 14).glassEffect(.regular, in: .rect(cornerRadius: 32)).padding(.horizontal)
+        } else {
+            padding().background(.bar)
         }
     }
 }

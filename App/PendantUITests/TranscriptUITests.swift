@@ -14,8 +14,10 @@ final class TranscriptUITests: XCTestCase {
         app.launch()
         app.forgetServer()
         app.goBack()
+        app.show("Recordings")
         if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
             app.syncPendant()
+            app.show("Recordings")
         }
     }
 
@@ -45,9 +47,10 @@ final class TranscriptUITests: XCTestCase {
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: asked) }
         app.goBack()
+        app.show("Search")
         let field = app.searchFields["Search recordings"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        app.attachScreenshot(to: self, named: "Home with search")
+        app.attachScreenshot(to: self, named: "Search")
         field.tap()
         field.typeText("dentist")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
@@ -68,12 +71,11 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertFalse(line("when no real device").exists)
         app.goBack()
-        XCTAssertTrue(app.buttons["Connect pendant"].waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(result.exists)
     }
 
     func testSaysWhyThereIsNoTranscriptAndKeepsTheOnesItHas() async throws {
-        XCTAssertFalse(app.searchFields.firstMatch.exists)
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Transcript not ready"].exists)
@@ -82,7 +84,6 @@ final class TranscriptUITests: XCTestCase {
 
         let server = try await StandInServer()
         connect(to: server)
-        XCTAssertTrue(app.searchFields["Search recordings"].waitForExistence(timeout: 5))
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play"].isEnabled)
@@ -106,7 +107,10 @@ final class TranscriptUITests: XCTestCase {
 
         app.forgetServer()
         app.goBack()
+        app.show("Recordings")
         XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        app.show("Search")
+        XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.searchFields.firstMatch.exists)
     }
 
@@ -120,8 +124,10 @@ final class TranscriptUITests: XCTestCase {
     private func connect(to server: StandInServer) {
         app.open(pairingLink(to: server))
         acceptPairingLink()
+        app.show("Settings")
         let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Home recorder'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        app.show("Recordings")
     }
 
     private func pairingLink(to server: StandInServer) -> URL {

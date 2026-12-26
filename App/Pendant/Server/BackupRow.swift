@@ -114,10 +114,12 @@ extension View {
 
 private struct BackupAnnouncer: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(SampleMode.self) private var samples
 
     func body(content: Content) -> some View {
         content.onChange(of: model.backup?.status(of: model.recordings)?.label) { old, label in
-            if old != nil, let label { AccessibilityNotification.Announcement(label).post() }
+            // Among the samples it would sound as if they were backed up.
+            if old != nil, let label, samples.shown == nil { AccessibilityNotification.Announcement(label).post() }
         }
     }
 }

@@ -4001,6 +4001,9 @@ Finds what was said about the question by meaning and by words, and has the lang
 the person chose answer from that alone. Each claim comes with the words it is based on.
 A claim whose words nobody said is left out.
 
+When the question asks what a named person said, or names a day, only that person's lines and
+only those of that day are quoted. Days are in the server's time zone.
+
 `claims` is empty when nothing that was said answers the question.
 
 The answer comes when the model is done, which can take minutes. The server gives the

@@ -43,7 +43,7 @@ OPENLIMITLESS_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. When you ask something, it gets the question too, with the lines that may answer it. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
 
 ## The day
 
@@ -59,11 +59,17 @@ Without it, days are in UTC. A recap is written again when another recording of 
 
 `POST /v1/ask` answers a question such as "What did the mechanic say about my car?". `docs/api/openapi.yaml` describes it.
 
-- The server finds the lines that may answer it, the same way search does, by meaning and by words. The model sees those lines, with the day and time of each recording, and nothing else.
+- The model first reads the question alone, to tell whose words it asks for and of which days. It is given today's date, and of the people you named only those whose name is in the question.
+- The server finds the lines that may answer it, the same way search does, by meaning and by words. The model sees those lines, with the day and time of each recording and the names you gave the speakers, and nothing else.
 - The model has to quote the words behind each sentence of its answer. The server looks those words up in the transcript to link to their second, and leaves out a sentence whose words nobody said.
 - When nothing was said about it, there is no answer. The server does not keep questions or answers.
 
-It does not pick recordings by date. "What did I do yesterday?" is a question for the day's recap.
+**Who and when.** "What did Sam say yesterday?" is answered from the lines Sam said on that day, and links to no others. If there are more than the model can read at once, it gets those that fit the question best.
+
+- Sam has to be a speaker you [gave a name](speakers.md#names-and-voices). A line that was given to the wrong speaker is missed, or answered from by mistake.
+- Without a speaker of that name, the answer comes from what anyone said.
+- The server does not know which speaker is you, so "What did I say yesterday?" looks at what everybody said that day.
+- Days are in the time zone in `.env`, as for [the day](#the-day). What was said after midnight belongs to the next day, and a recording without a time to none.
 
 An answer takes a few seconds with a fast model and can take minutes with a slow one. With `OPENLIMITLESS_AI_CONTEXT_TOKENS` higher, the model sees more lines.
 

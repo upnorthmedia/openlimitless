@@ -2,9 +2,9 @@
 
 A transcript appears first. Then the worker works out who said each line, and cuts a line where the speaker changes. Until somebody says who they are, speakers are "Speaker 1", "Speaker 2" and so on, in the order they first speak.
 
-Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. `docs/api/openapi.yaml` describes the calls. The iPhone app does not show speakers yet.
+Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. A question such as "What did Sam say yesterday?" is then [answered from Sam's lines](summaries.md#questions). `docs/api/openapi.yaml` describes the calls. The iPhone app does not show speakers yet.
 
-All of it runs on your server's processor, without a GPU, a key or an account. The first recording downloads two models from Hugging Face, 33 MB together. After that this part sends nothing to anyone.
+All of it runs on your server's processor, without a GPU, a key or an account. The first recording downloads two models from Hugging Face, 33 MB together. After that this part sends nothing to anyone. If you ask questions with a [hosted model](summaries.md#a-hosted-model-with-your-own-key), it is sent the names of the people whose lines it reads.
 
 ## What to expect
 

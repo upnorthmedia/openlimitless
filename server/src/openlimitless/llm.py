@@ -155,7 +155,7 @@ class _ChatModel:
                 answer = connection.getresponse()
                 return answer.status, answer.read(_LONGEST_ANSWER)
             except TimeoutError:
-                raise ModelError(f"{self.name} did not answer within {within / 60:g} minutes.") from None
+                raise ModelError(f"{self.name} did not answer within {within / 60:.2g} minutes.") from None
             except (OSError, http.client.HTTPException) as error:
                 raise ModelAway(f"{self._host} stopped answering: {error!r}") from None
         finally:

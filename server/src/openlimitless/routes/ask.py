@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -7,6 +8,7 @@ from pydantic import BaseModel, Field
 from openlimitless import llm
 from openlimitless.asking.answering import Claim, answer
 from openlimitless.asking.passages import DAY_AND_TIME, find_passages
+from openlimitless.asking.scope import read_scope
 from openlimitless.auth import SignedIn
 from openlimitless.body import json_body
 from openlimitless.db import Connection
@@ -20,6 +22,8 @@ log = logging.getLogger("openlimitless.ask")
 router = APIRouter()
 
 _MOST_BYTES = 16 * 1024
+_MOST_SECONDS = 4 * 60
+"""Someone is waiting. The app gives up a minute later, so it can still say why there is no answer."""
 
 
 class Question(BaseModel):
@@ -35,6 +39,7 @@ def ask(
     # A model can take minutes. No connection is held meanwhile, or a few questions would leave
     # none for the phones that upload.
     pool = request.app.state.pool
+    asked_at = time.monotonic()
     try:
         model = llm.load_model()
         if not model:
@@ -47,11 +52,28 @@ def ask(
         with pool.connection() as conn:
             zone = time_zone(conn)
             now = conn.execute(
-                f"SELECT to_char(now() AT TIME ZONE %s, {DAY_AND_TIME}) AS now",
-                [zone],
-            ).fetchone()["now"]
-            passages = find_passages(conn, caller.owner_id, asked.question, zone, room)
-        claims = answer(model, asked.question, now, passages) if passages else []
+                f"""
+                SELECT to_char(local, {DAY_AND_TIME}) AS written, local::date AS day,
+                    EXISTS (SELECT FROM segment WHERE owner_id = %s) AS something_said
+                FROM (SELECT now() AT TIME ZONE %s AS local) AS clock
+                """,
+                [caller.owner_id, zone],
+            ).fetchone()
+            people = {
+                row["id"]: row["name"]
+                for row in conn.execute(
+                    "SELECT id::text, name FROM person WHERE owner_id = %s AND name IS NOT NULL",
+                    [caller.owner_id],
+                )
+            }
+        claims = []
+        if now["something_said"]:
+            scope = read_scope(model, asked.question, now["day"], people)
+            with pool.connection() as conn:
+                passages = find_passages(conn, caller.owner_id, asked.question, scope, zone, room)
+            if passages:
+                left = _MOST_SECONDS - (time.monotonic() - asked_at)
+                claims = answer(model, asked.question, now["written"], passages, left)
     except llm.ModelAway as error:
         log.warning("the model is away: %s", error)
         raise ApiError(

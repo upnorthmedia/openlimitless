@@ -38,6 +38,9 @@ class StandInModel:
         """What it was given to write about, one for each request."""
         return [request["body"]["messages"][-1]["content"] for request in self.requests]
 
+    def reply_to(self, body: dict[str, Any]) -> Reply:
+        return self.reply(body["messages"][-1]["content"])
+
     def _handler(self) -> type[BaseHTTPRequestHandler]:
         model = self
 
@@ -45,7 +48,7 @@ class StandInModel:
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 model.requests.append({"path": self.path, "key": self.headers["Authorization"], "body": body})
-                reply = model.reply(model.texts[-1])
+                reply = model.reply_to(body)
                 status, answer = reply if isinstance(reply, tuple) else (200, said(reply))
                 self.send_response(status)
                 for name, value in answer.pop("headers", {}).items():

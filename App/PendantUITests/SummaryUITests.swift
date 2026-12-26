@@ -110,20 +110,18 @@ final class SummaryUITests: XCTestCase {
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
         app.swipeUp(velocity: .slow)
-        let middle = app.windows.firstMatch.frame.midY
-        let read = try XCTUnwrap(lines.first { $0.frame.minY < middle && $0.frame.maxY > middle })
         // The page slides on after a finger leaves it.
-        var before = read.frame
-        while read.frame != before { before = read.frame }
-        let words = read.label
+        var before = try linesNow()
+        while case let now = try linesNow(), now != before { before = now }
+        let middle = app.windows.firstMatch.frame.midY
+        let read = try XCTUnwrap(before.min { abs($0.top - middle) < abs($1.top - middle) })
         wait(for: "the request") { server.isHolding }
         let answered = server.requests.count
         server.release()
         wait(for: "the answer") { server.requests.count > answered }
         // The summary is above the screen, where it may not be drawn, so nothing says when it is there.
         _ = app.staticTexts[title].waitForExistence(timeout: 3)
-        // Found again by its place, because the action items come before it now.
-        XCTAssertTrue(lines.contains { $0.label == words && abs($0.frame.minY - before.minY) < 1 })
+        XCTAssertTrue(try linesNow().contains { $0.words == read.words && abs($0.top - read.top) < 1 })
         for _ in 1...4 where !app.staticTexts[title].isHittable { app.swipeDown() }
         XCTAssertTrue(app.staticTexts[title].isHittable)
     }
@@ -177,8 +175,18 @@ final class SummaryUITests: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
-    private var lines: [XCUIElement] {
-        app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS ' '")).allElementsBoundByIndex
+    private struct Line: Equatable {
+        let words: String
+        let top: CGFloat
+    }
+
+    /// Every line that is drawn, all at the same moment, so a page that moves can't mix two places.
+    private func linesNow() throws -> [Line] {
+        func lines(in element: any XCUIElementSnapshot) -> [Line] {
+            let own = element.elementType == .button && element.label.contains(" ") ? [Line(words: element.label, top: element.frame.minY)] : []
+            return own + element.children.flatMap(lines)
+        }
+        return lines(in: try app.snapshot())
     }
 
     /// The first line that starts with these words.

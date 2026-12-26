@@ -490,6 +490,28 @@ def test_undoing_brings_a_recording_back_that_two_phones_deleted(
     assert everything(api) == before
 
 
+@pytest.mark.parametrize("ended_by", ["Delete now", "30 days"])
+def test_a_deletion_ends_with_another_one_of_all_its_pages(
+    api: TestClient, second_phone: httpx2.Client, conn: Connection, ended_by: str
+) -> None:
+    """Nothing would come back, so nobody is told that it can be undone."""
+    fewer, same, more = (
+        delete(second_phone, first, last)["id"] for first, last in ((110, 112), MIDDLE, (100, 117))
+    )
+    ended = delete(api, *MIDDLE)["id"]
+    if ended_by == "Delete now":
+        ask(api, "POST", f"deletions/{ended}/erase")
+    else:
+        conn.execute("UPDATE deletion SET erase_after = now() WHERE id = %s", [ended])
+    listed = ask(second_phone, "GET", "deletions")["deletions"]
+    assert {one["id"]: one["status"] for one in listed} == {
+        fewer: "erasing", same: "erasing", ended: "erasing", more: "waiting"
+    }  # fmt: skip
+    for id in (fewer, same):
+        error = ask(second_phone, "POST", f"deletions/{id}/undo", 409)["error"]
+        assert error["code"] == "too_late"
+
+
 def test_one_owner_cannot_see_or_touch_what_another_deleted(
     api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears
 ) -> None:

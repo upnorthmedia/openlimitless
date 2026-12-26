@@ -45,7 +45,7 @@ from openlimitless import queue
 from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, label_speakers, transcribe
 from openlimitless.recordings import parts
-from openlimitless.recordings.audio_storage import LocalStorage
+from openlimitless.recordings.audio_storage import LocalStorage, Unavailable
 from openlimitless.recordings.engine import Segment, Transcription
 from openlimitless.recordings.speakers import Turn
 from openlimitless.routes import recordings as routes
@@ -98,6 +98,16 @@ def erase(api: TestClient, first_page: int, last_page: int) -> str:
 def status_of(api: TestClient, id: str) -> str:
     [found] = [one for one in ask(api, "GET", "deletions")["deletions"] if one["id"] == id]
     return found["status"]
+
+
+def is_away(*_: Any) -> None:
+    """Takes the place of a storage's way to erase."""
+    raise Unavailable("The bucket cannot be reached.")
+
+
+def try_again(conn: Connection) -> None:
+    """As once the time has passed that a job waits after it failed."""
+    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted' AND status = 'queued'")
 
 
 def rows(conn: Connection, table: str) -> list[str]:
@@ -721,3 +731,44 @@ def test_deleting_what_another_phone_had_erased_is_done_at_once(
     assert ask(api, "POST", f"deletions/{late['id']}/undo", 409)["error"]["code"] == "too_late"
     # The older half of it is not gone just because the newer one is.
     assert delete(api, 100, 117)["status"] == "waiting"
+
+
+@pytest.mark.parametrize("when", ["before the worker came", "while the bucket is away", "once it was erased"])
+def test_undoing_brings_back_the_pages_that_another_phone_had_not_erased(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, monkeypatch: pytest.MonkeyPatch,
+    when: str,
+) -> None:  # fmt: skip
+    """The plan gives 30 days to undo. Another phone's Delete now ends that for its own pages, and they are
+    never taken twice. It does not end it for the rest of the recording."""
+    ears.words = SAID[100]
+    pages = audio_pages(speech() * 2)
+    store(conn, owner, pages)
+    work()
+    id = erase(api, *MIDDLE)
+    with monkeypatch.context() as patch:
+        if when == "while the bucket is away":
+            patch.setattr(LocalStorage, "erase", is_away)
+        if when != "before the worker came":
+            work("erase_deleted")
+        [final] = conn.execute("SELECT * FROM deletion").fetchall()
+
+        wider = delete(api, 100, 117)
+        work("derive_recordings")
+        assert (wider["status"], ask(api, "GET", "recordings")["recordings"]) == ("waiting", [])
+        undone = ask(api, "POST", f"deletions/{wider['id']}/undo")
+        assert undone["deletion"]["status"] == "undone"
+        assert ask(api, "POST", f"deletions/{wider['id']}/undo") == undone
+        assert conn.execute("SELECT * FROM deletion WHERE id = %s", [id]).fetchall() == [final]
+
+    try_again(conn)
+    work()
+    assert status_of(api, id) == "erased"
+    [recording] = ask(api, "GET", "recordings")["recordings"]
+    assert (recording["first_page"], recording["last_page"]) == (100, 108)
+    assert recording["transcript_status"] == "ready"
+    left = conn.execute("SELECT page_index, body FROM page").fetchall()
+    assert {row["page_index"]: row["body"] for row in left} == {
+        index: body for index, body in pages.items() if index < 109
+    }
+    again = [page(index, body, **SOURCE) for index, body in pages.items()]
+    assert sent(api, again) == ["stored" if index < 109 else "deleted" for index in pages]

@@ -1698,7 +1698,8 @@ Bring a deleted recording back.
 Needs a device token or a browser's session.
 
 Everything is as it was, with the same pages and audio. When other devices had deleted the
-same recording, theirs is undone too. Safe to send again.
+same recording, theirs is undone too. A part of it that another deletion has erased, or is
+erasing, stays deleted. Safe to send again.
 
 #### Parameters
 

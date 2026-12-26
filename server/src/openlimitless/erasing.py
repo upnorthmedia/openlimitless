@@ -21,6 +21,7 @@ from openlimitless.deletions import (
     OVERLAPS,
     SAME_SOURCE,
     TIME_LEFT,
+    WITHIN,
     bring_back,
     end_time_to_undo,
     leave_out_of_recaps,
@@ -35,8 +36,6 @@ from openlimitless.recordings.saving import save, take_names, transcribe
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import Source, audio_path, find_recording, source_of
 
-_WITHIN = "scope = 'all' AND first_page >= %(first_page)s AND last_page <= %(last_page)s"
-"""Picks the deletions of nothing but the pages that are erased. Another phone can have asked for those."""
 # Any number works, as long as nothing else takes locks under it.
 _LOCK = 0x4F4C4552
 _MIGRATION = 12
@@ -82,11 +81,8 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     A recording that reaches past them goes too, and what it has left becomes a recording of its own. The
     caller has the owner locked, or a database that nobody else uses.
     """
-    pages = vars(source) | {"first_page": first_page, "last_page": last_page}
-    over = conn.execute(
-        f"SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND {_WITHIN}", pages
-    ).fetchall()
-    end_time_to_undo(conn, source.owner_id, [row["id"] for row in over])
+    pages = vars(source) | {"scope": "all", "first_page": first_page, "last_page": last_page}
+    end_time_to_undo(conn, pages)
     _keep_the_rest(conn, source, pages)
     # Transcripts and what was made from them go with their recording. It comes first, because that is
     # the order in which other jobs take these rows.
@@ -207,7 +203,7 @@ def erase_audio(conn: Connection, source: Source) -> None:
 
 def note_erased(conn: Connection, source: Source, first_page: int, last_page: int) -> None:
     """Records that nothing of these pages is left, after looking. Raises if something is."""
-    pages = vars(source) | {"first_page": first_page, "last_page": last_page}
+    pages = vars(source) | {"scope": "all", "first_page": first_page, "last_page": last_page}
     left = conn.execute(
         f"""
         SELECT EXISTS (SELECT FROM recording WHERE {SAME_SOURCE} AND {OVERLAPS}) OR EXISTS (
@@ -220,7 +216,7 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
         raise RuntimeError("Some of what was deleted is still there")
     done = conn.execute(
         f"""
-        SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL AND {_WITHIN}
+        SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL AND {WITHIN}
         """,
         pages,
     ).fetchall()

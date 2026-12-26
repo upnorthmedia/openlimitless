@@ -18,6 +18,7 @@ from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from test_backup import databases, live, newest, one, stored_pages
 from test_deletions import HOUR, MIDDLE
 from test_erasing import erase, status_of, tables_that_say
+from test_locked_backups import new_key, volumes_of
 from test_speakers import name
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
 from test_upgrade import everything as rows_of_every_table
@@ -566,9 +567,11 @@ def last_copy(phone: TestClient) -> datetime | None:
     return until and datetime.fromisoformat(until)
 
 
+@pytest.mark.parametrize("locked", [False, True], ids=["readable", "locked"])
 def test_the_last_backup_with_a_recording_goes_when_the_list_says(
-    backups: Path, worker: Callable[[], None], two_backups: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+    backups: Path, worker: Callable[[], None], two_backups: None, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, locked: bool,
+) -> None:  # fmt: skip
     """Real backups, with two kept. The date is null exactly when no file has the recording any more."""
     # Those of a small database can begin in the same second, which is all that this part of a name says.
     monkeypatch.setattr(backup, "_stem", lambda _: "openlimitless-20261224-150405")
@@ -580,9 +583,13 @@ def test_the_last_backup_with_a_recording_goes_when_the_list_says(
                 found += conn.execute("SELECT FROM page WHERE page_index = 109").rowcount > 0
         return found
 
+    if locked:
+        volumes_of("this server", tmp_path, monkeypatch)
+        new_key()
     make_server()
     for _ in range(2):
         assert backup.back_up(backups, keep=2)
+    assert {file.suffix for file in backups.iterdir()} == {".age" if locked else ".dump"}
     with Phone() as phone:
         erase(phone, *MIDDLE)
     worker()

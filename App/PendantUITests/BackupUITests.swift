@@ -160,10 +160,14 @@ final class BackupUITests: XCTestCase {
         server.hold("POST /v1/pages")
         pages.fail(always: nil)
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackgroundSuspended, timeout: 60))
+        guard app.wait(for: .runningBackgroundSuspended, timeout: 60) else {
+            return XCTFail("iOS did not suspend the app within 60 seconds after Home. Upload on hold: \(server.isHolding).")
+        }
         XCTAssertEqual(pages.stored, [])
         server.release()
-        wait(for: "every page to arrive without the app in front") { Set(pages.uploads.joined()) == pages.stored && pages.stored.count > 256 }
+        wait(for: "every page to arrive after suspension and before reopening the app") {
+            Set(pages.uploads.joined()) == pages.stored && pages.stored.count > 256
+        }
         XCTAssertNotEqual(app.state, .runningForeground)
 
         attach("\(pages.stored.count) pages arrived while iOS had suspended the app", named: "Suspended")

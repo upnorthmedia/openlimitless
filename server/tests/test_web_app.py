@@ -826,6 +826,37 @@ def test_the_page_still_follows_after_it_went_a_long_way(
     expect(word(app, "Hello", 5 * SPEECH_MS)).to_be_in_viewport()
 
 
+def test_a_browser_that_stalls_on_the_way_is_not_somebody_scrolling(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "The page follows playback until you scroll." On a slow computer the browser
+    stopped for over a second while the page went far, and the page took the rest of the way for somebody's.
+    A key scrolls without a wheel or a finger, and that is somebody."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    slider = app.get_by_role("slider", name="Position")
+    app.get_by_role("button", name="Play", exact=True).click()
+    # Slowly, because the next word would send the page off again.
+    app.evaluate("playing.playbackRate = 0.1")
+    app.evaluate("""addEventListener('scroll', () => {
+        const from = performance.now();
+        while (performance.now() - from < 1200);
+    }, { once: true })""")
+    slider.fill(str(20 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 20 * SPEECH_MS)).to_be_in_viewport()
+    slider.fill(str(28 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 28 * SPEECH_MS)).to_be_in_viewport()
+
+    app.wait_for_timeout(1500)
+    app.get_by_role("heading", level=1).focus()
+    app.keyboard.press("Home")
+    until(app, "scrollY === 0")
+    app.evaluate("playing.playbackRate = 1")
+    until(app, f"playing.currentTime * 1000 > {28 * SPEECH_MS + 5000}")
+    assert app.evaluate("scrollY") == 0
+
+
 def test_the_page_keeps_following_when_the_focus_moves_over_the_player(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:

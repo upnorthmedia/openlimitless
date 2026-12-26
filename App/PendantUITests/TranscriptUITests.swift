@@ -70,10 +70,10 @@ final class TranscriptUITests: XCTestCase {
         acceptPairingLink()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertFalse(line("when no real device").exists)
-        // Neither does the recording close when that one stops accepting this iPhone.
+        // Neither does the recording close when that one stops accepting this iPhone. The transcript asks
+        // again every 5 seconds. Leaving the app to hurry it can lose the tap on Back below, which then
+        // lands while the app is still opening.
         other.revoke()
-        XCUIDevice.shared.press(.home)
-        app.activate()
         XCTAssertTrue(app.staticTexts["Can't get the transcript"].waitForExistence(timeout: 15))
         app.goBack()
         XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: 5))

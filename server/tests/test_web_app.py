@@ -1453,6 +1453,44 @@ def test_a_speaker_gets_a_typed_name_or_that_of_somebody_known(
     assert people(app) == (["Emma"], None)
 
 
+def test_switching_speakers_keeps_only_the_new_name_field_open(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    first = named(app, "Speaker 1")
+    second = named(app, "Speaker 2")
+    field = app.get_by_label("Who is this?")
+    first.click()
+    expect(field).to_be_focused()
+
+    # Let the first save finish only after somebody has started typing in the second form.
+    path = "**/v1/recordings/*/speakers/1"
+    held: list[Route] = []
+    app.route(path, held.append, times=1)
+    field.fill("Emma")
+    with app.expect_request(path):
+        field.press("Enter")
+    second.press("Enter")
+    expect(first).to_have_attribute("aria-expanded", "false")
+    expect(second).to_have_attribute("aria-expanded", "true")
+    expect(field).to_have_count(1)
+    expect(field).to_be_focused()
+    field.fill("Adam")
+
+    [save] = held
+    save.continue_()
+    expect(named(app, "Emma")).to_be_visible()
+    expect(field).to_have_value("Adam")
+    expect(field).to_be_focused()
+    field.press("Enter")
+    expect(field).to_have_count(0)
+    expect(named(app, "Adam")).to_be_focused()
+    app.reload()
+    assert people(app) == (["Adam", "Emma"], None)
+
+
 def name_both(tab: Page) -> None:
     for speaker, name in {"Speaker 1": "Emma", "Speaker 2": "Adam"}.items():
         named(tab, speaker).click()

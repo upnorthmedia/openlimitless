@@ -361,7 +361,7 @@ A name above the first line of each turn, in the headline style, over the words 
 - **Pressing a name** offers "This is me", "Change name", "Someone else spoke here" and "Remove Emma". A change of name goes for every recording, and someone else for this one only. Each says so.
 - **Removing a person** asks once more, and says what goes and what stays. The way back is "Keep Emma".
 - "This is me" is a checkbox. One person can have it, so beside anybody else it says who has it now. When the recording has a summary, which takes a language model, it also says that it's used for questions about what you said.
-- On the web all of this unfolds under the name, and the words move down to make room.
+- On the web all of this unfolds under the name, and the words move down to make room. Opening another speaker closes the previous form.
 - When a name can't be saved, the reason is under the field and what you typed is still in it.
 
 ### Search

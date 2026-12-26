@@ -35,7 +35,10 @@ def run(args: argparse.Namespace) -> None:
 def _show() -> None:
     keys = read_keys()
     if not keys:
-        sys.exit("This server has no recovery key. To make one: docker compose run --rm recovery-key make")
+        sys.exit(
+            "This server has no recovery key. If you kept one: docker compose run --rm recovery-key enter. "
+            "To make one: docker compose run --rm recovery-key make"
+        )
     print("# The recovery key. Keep a copy away from this server.")
     print(as_text(keys[:1]), end="")
     if keys[1:]:
@@ -56,13 +59,21 @@ def _make() -> None:
         "If you kept a key from before, type no and then enter that one:\n"
         "docker compose run --rm recovery-key enter"
     )
-    if input("Press Enter to make the key, or type no to leave backups unlocked: ").strip():
-        print("Backups are not locked. Run server/scripts/setup again to change that.")
+    if not _wants_one():
+        print("No key was made. To make one later, run server/scripts/setup again.")
         return
     key = _new_key_that_was_kept()
     save_keys([key], instead_of=keys)
     print("From now on the server locks its backups. The ones it has stay as they are, until newer ones")
     print(f"take their place. To see the key again: {_SHOW}")
+
+
+def _wants_one() -> bool:
+    while True:
+        answer = input("Press Enter to make the key, or type no to go on without one: ").strip().lower()
+        if answer in ("", "no"):
+            return not answer
+        print("That is neither.")
 
 
 def _change() -> None:

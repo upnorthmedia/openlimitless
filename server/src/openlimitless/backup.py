@@ -271,12 +271,13 @@ def settle_upgrade(conn: Connection, folder: Path) -> None:
     The record of the backup and the upgrade commit together, so one tells of the other.
     """
     ending = upgrade_ending(conn)
-    for file in folder.glob(f"openlimitless-*{ending}*"):
-        name = file.name.replace(ending, ".dump")
-        if conn.execute("SELECT FROM backup_run WHERE file = %s", [name]).fetchall():
-            _rename(file, name)
-        else:
-            file.unlink()
+    for locked in ("", SUFFIX):
+        for file in folder.glob(f"openlimitless-*{ending}{locked}"):
+            name = file.name.replace(ending, ".dump")
+            if conn.execute("SELECT FROM backup_run WHERE file = %s", [name]).fetchall():
+                _rename(file, name)
+            else:
+                file.unlink()
 
 
 def dump(
@@ -645,9 +646,12 @@ def _about(file: Path, keys: list[RecoveryKey]) -> str:
         return "cannot be restored"
     if not is_locked(file):
         return "restore checked"
-    key = backup_lock.key_that_opens(file, keys)
+    try:
+        key = backup_lock.key_that_opens(file, keys)
+    except BackupError:
+        return "restore checked, locked, but this server cannot read the file"
     if not key:
-        return "restore checked, locked with a key that is not on this server"
+        return "restore checked, locked, and no key on this server opens it"
     return f"restore checked, locked{'' if key == keys[0] else ' with an older key'}"
 
 
@@ -779,7 +783,7 @@ def _has_changed(file: Path) -> bool:
 
 
 def _fingerprint(file: Path) -> str:
-    with file.open("rb") as reading:
+    with backup_lock.open_backup(file) as reading:
         return hashlib.file_digest(reading, "sha256").hexdigest()[:16]
 
 

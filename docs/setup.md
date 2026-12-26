@@ -237,7 +237,7 @@ docker compose down
 
 This stops the server and keeps everything. `docker compose up --detach --wait` starts it again.
 
-`docker compose down --volumes` also **deletes the database, the recordings on the server, its copy of the recovery key and any backups kept in Docker's storage**. Backups in a folder of your own stay, and only the key you kept opens the locked ones. [Reach your server privately](private-access.md#tailscale) says how to turn the address off.
+`docker compose down --volumes` also **deletes the database, the recordings on the server, its copy of the recovery key and any backups kept in Docker's storage**. Backups in a folder of your own stay, and only the key you kept opens the locked ones, so [check your copy](backups.md#check-your-copy-before-you-erase-a-server) first. [Reach your server privately](private-access.md#tailscale) says how to turn the address off.
 
 ## Troubleshooting
 

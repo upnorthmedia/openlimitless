@@ -60,7 +60,12 @@ A Mac with Apple silicon or a T2 chip always encrypts its disk, but until FileVa
 
 The disk Linux starts from is best encrypted while installing it. Choose "Guided - use entire disk and set up encrypted LVM" in [Debian's installer](https://www.debian.org/releases/stable/amd64/ch06s03.en.html), or the option to encrypt the LVM group with LUKS in Ubuntu Server's. Both encrypt swap too.
 
-For a server that is already running, installing again erases its disk. First put a backup and your `.env` on another disk, then follow [Move to another computer](backups.md#move-to-another-computer) once Linux is back.
+For a server that is already running, installing again erases its disk, and the server's copy of the recovery key for backups with it. Before you do that:
+
+1. Put a backup and your `.env` on another disk.
+2. If the backup's name ends in `.age`, [check that you have its recovery key](backups.md#check-your-copy-before-you-erase-a-server) somewhere else. It is not in `.env`, and without it you cannot get your recordings back from that backup.
+
+Once Linux is back, follow [Move to another computer](backups.md#move-to-another-computer).
 
 ### A backup disk on a Mac
 
@@ -117,7 +122,7 @@ These open your disks. The recovery key that opens [locked backups](backups.md#l
 You hold them, and nobody else does. This project has no copy and can't open your disk. On a Mac, you can also let your iCloud account unlock it, and then your Apple Account is a way in.
 
 - **You lose the password:** the recovery key opens the disk.
-- **You lose both:** everything on that disk is gone for good. If it's the server's, you still have the recordings that are on your iPhone and the backups on any other disk you can open. Transcripts can be made again from the audio.
+- **You lose both:** everything on that disk is gone for good. If it's the server's, you still have the recordings that are on your iPhone and the backups on any other disk you can open. A locked backup also needs its own recovery key, so [keep that one](backups.md#what-a-lost-key-costs) away from the server too. Transcripts can be made again from the audio.
 - **You keep them only on the server:** then you have lost both when you need them. Keep them in a password manager on your phone, or on paper somewhere else.
 
 ## After a restart

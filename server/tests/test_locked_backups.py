@@ -4,6 +4,7 @@ The approved plan's words: encrypted before they reach the folder, a key that se
 for part of, a wrong key that changes nothing, and older backups that stay readable until they expire.
 """
 
+import fcntl
 import io
 import logging
 import os
@@ -15,6 +16,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from concurrent import futures
 from pathlib import Path
 
 import psycopg
@@ -37,7 +39,7 @@ from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, everything, m
 from openlimitless import backup, upgrade
 from openlimitless.__main__ import main
 from openlimitless.backup import BackupError
-from openlimitless.backup_lock import RecoveryKey, as_text, read_keys
+from openlimitless.backup_lock import RecoveryKey, as_text, read_keys, save_keys
 from openlimitless.db import connect
 from openlimitless.migrate import migrate
 
@@ -58,12 +60,13 @@ def key_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def key(key_file: Path) -> str:
     """The recovery key of a server that locks its backups."""
-    return locks_with(key_file)
+    return new_key()
 
 
-def locks_with(key_file: Path) -> str:
+def new_key() -> str:
+    """Gives a server that has no key one, as the command does once someone has kept it."""
     key = RecoveryKey.new()
-    key_file.write_text(as_text([key]))
+    save_keys([key], instead_of=[])
     return key.secret
 
 
@@ -132,11 +135,11 @@ def readable_in(file: Path) -> set[str]:
     return found
 
 
-def test_without_the_key_nothing_can_be_read_in_a_backup(folder: Path, key_file: Path) -> None:
+def test_without_the_key_nothing_can_be_read_in_a_backup(folder: Path) -> None:
     plain = made_on("20261201", back_up(folder))
     assert readable_in(plain) == {"a dump", "a transcript", "pages"}
 
-    locks_with(key_file)
+    new_key()
     locked = back_up(folder)
     assert readable_in(locked) == set()
     assert locked.read_bytes().startswith(b"age-encryption.org/v1\n")
@@ -167,18 +170,24 @@ def test_nothing_readable_reaches_the_folder_while_a_backup_is_written(folder: P
 
 
 @pytest.fixture
-def another_server(postgres: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], None]]:
-    """Moves this process to a server with a new, empty database."""
+def another_server(
+    postgres: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Callable[[], Path]]:
+    """Moves this process to a server with a new, empty database, and gives where that keeps its keys."""
     name = f"test_{secrets.token_hex(6)}"
     info = psycopg.conninfo.make_conninfo(host=postgres["PGHOST"], port=postgres["PGPORT"],
         user=postgres["PGUSER"], password=postgres["PGPASSWORD"], dbname="postgres")  # fmt: skip
 
-    def move() -> None:
+    def move() -> Path:
         with psycopg.connect(info, autocommit=True) as admin:
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         monkeypatch.setenv("PGDATABASE", name)
         with connect() as conn:
             migrate(conn)
+        key_file = tmp_path / "other-secrets" / "recovery-key"
+        key_file.parent.mkdir()
+        monkeypatch.setenv("OPENLIMITLESS_RECOVERY_KEY_FILE", str(key_file))
+        return key_file
 
     yield move
     with psycopg.connect(info, autocommit=True) as admin:
@@ -191,22 +200,21 @@ CHANGED = {"backup_run", "job", "server_state"}
 
 @pytest.mark.parametrize("has", ["no key", "a damaged key", "a key of its own"])
 def test_a_new_server_gets_every_row_from_the_file_and_the_key(
-    folder: Path, key: str, key_file: Path, another_server: Callable[[], None], has: str,
+    folder: Path, key: str, another_server: Callable[[], Path], has: str,
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:  # fmt: skip
     file = back_up(folder)
     before = everything()
-    key_file.unlink()
-    another_server()
+    key_file = another_server()
     if has == "a damaged key":
         key_file.write_text("half of a key")
     if has == "a key of its own":
-        locks_with(key_file)
-    assert backup.listing(folder)[0].endswith("locked with a key that is not on this server")
+        new_key()
+    assert backup.listing(folder)[0].endswith("restore checked, locked, and no key on this server opens it")
 
     empty = everything()
-    assert "does not have its recovery key" in restore(monkeypatch, file)
-    assert "was locked with another recovery key" in restore(monkeypatch, file, RecoveryKey.new().secret)
+    assert "no key on this server opens it" in restore(monkeypatch, file)
+    assert "That key does not open" in restore(monkeypatch, file, RecoveryKey.new().secret)
     assert "That is not a recovery key" in restore(monkeypatch, file, key[:-1] + "B")
     assert everything() == empty
     assert list(folder.iterdir()) == [file]
@@ -233,7 +241,7 @@ def test_a_new_server_gets_every_row_from_the_file_and_the_key(
         pytest.param(lambda whole, header: whole[: header + 2 * (BLOCK + TAG)], "cut off", id="cut off"),
         pytest.param(lambda whole, header: whole[:-1], "changed", id="last byte gone"),
         pytest.param(lambda whole, header: whole[:-9] + b"changed: ", "changed", id="last bytes"),
-        pytest.param(lambda whole, header: b"X" + whole[1:], "another recovery key", id="first byte"),
+        pytest.param(lambda whole, header: b"X" + whole[1:], "its beginning is damaged", id="first byte"),
     ],
 )  # fmt: skip
 @pytest.mark.parametrize("name_fits", [False, True], ids=["old name", "a name that fits"])
@@ -250,13 +258,20 @@ def test_a_damaged_file_is_refused_and_changes_nothing(
         # Someone who can change the file can change its name too, so age has to notice it by itself.
         fitting = re.sub("-[0-9a-f]{16}", f"-{backup._fingerprint(file)}", file.name)
         file = file.rename(folder / fitting)
-    before, known = everything(), databases()
+    before, known, files = everything(), databases(), set(folder.iterdir())
     said = restore(monkeypatch, file, key)
     assert (why if name_fits else "has changed since it was written") in said
     after = everything()
-    # The live database is backed up before the file is read, and nothing else happened.
-    assert before | {"backup_run": after["backup_run"]} == after
     assert databases() == known
+    # The live database is backed up once the key has opened the beginning of the file, and before the
+    # rest of it is read. That backup is all there is to see of the try.
+    added = [run for run in after["backup_run"] if run not in before["backup_run"]]
+    after["backup_run"] = [run for run in after["backup_run"] if run not in added]
+    assert after == before
+    assert [(run["status"], run["restore_check_status"]) for run in added] == (
+        [("ok", "passed")] if file.read_bytes()[0] == whole[0] else []
+    )
+    assert set(folder.iterdir()) - files == {folder / run["file"] for run in added}
 
 
 def test_damaged_pages_in_a_locked_backup_are_named(folder: Path, key: str) -> None:
@@ -282,10 +297,15 @@ def test_damaged_pages_in_a_locked_backup_are_named(folder: Path, key: str) -> N
     assert named_in(newest()["detail"]) == [3937]
 
 
+def overwrite(file: Path, text: str) -> None:
+    file.chmod(0o644)
+    file.write_text(text)
+
+
 LOSSES = {
     "gone": lambda file: file.unlink(),
-    "empty": lambda file: file.write_text(""),
-    "mistyped": lambda file: file.write_text(file.read_text()[:-3] + "7\n"),
+    "empty": lambda file: overwrite(file, ""),
+    "mistyped": lambda file: overwrite(file, file.read_text()[:-3] + "7\n"),
     "unreadable": lambda file: file.chmod(0),
 }
 
@@ -311,19 +331,73 @@ def test_a_server_that_lost_its_key_says_so_and_makes_no_readable_backup(
     assert backup.listing(folder)[1].endswith("  restore checked, locked")
 
 
-@pytest.mark.parametrize("damage", ["empty", "mistyped", "unreadable"])
-def test_a_damaged_key_is_not_taken_for_no_key(folder: Path, key: str, key_file: Path, damage: str) -> None:
-    """Not even before the first locked backup, when no record says that there was a key."""
-    LOSSES[damage](key_file)
+@pytest.mark.parametrize("lose", LOSSES.values(), ids=LOSSES)
+def test_a_key_lost_before_the_first_locked_backup_leaves_none_that_is_readable(
+    folder: Path, key: str, key_file: Path, monkeypatch: pytest.MonkeyPatch, lose: Callable[[Path], None]
+) -> None:
+    """The plan locks every backup from the first key on, before any record says that one was locked."""
+    lose(key_file)
     assert not backup.back_up(folder, keep=7)
     assert list(folder.iterdir()) == []
+    assert "docker compose run --rm recovery-key enter" in newest()["detail"]
+    assert run(monkeypatch, "recovery-key", "enter", typed=key) is None
+    assert back_up(folder).name.endswith(".age")
+
+
+def test_a_backup_of_someone_else_hides_no_other(
+    folder: Path, key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Several servers can use one folder, and a backup is readable only by its owner."""
+    own = made_on("20261201", back_up(folder))
+    plain = folder / f"openlimitless-20261202-090000-{'0' * 16}.dump"
+    locked = folder / f"openlimitless-20261203-090000-{'0' * 16}.dump.age"
+    for file in (plain, locked):
+        file.write_bytes(own.read_bytes())
+        file.chmod(0)
+    assert [line.partition("MB  ")[2] for line in backup.listing(folder)] == [
+        "restore checked, locked, but this server cannot read the file",
+        "restore checked",
+        "restore checked, locked",
+    ]
+    before = stored_pages()
+    for file in (plain, locked):
+        assert f"cannot read {file.name}: Permission denied" in restore(monkeypatch, file, key)
+    assert stored_pages() == before
+
+
+def test_only_the_files_of_an_upgrade_are_cleared_away(folder: Path, key: str) -> None:
+    """docs/backups.md: "The server deletes only files that it made itself." Longer names are not its own."""
+    with live() as conn:
+        ending = backup.upgrade_ending(conn)
+    stopped = folder / f"openlimitless-20261224-090000{ending}.age"
+    saved = [stopped.with_name(f"{stopped.name}{more}") for more in (".saved", ".age")]
+    for file in (stopped, *saved):
+        file.write_bytes(b"what an upgrade wrote before the power went")
+    file = back_up(folder)
+    assert set(folder.iterdir()) == {file, *saved}
+
+
+def test_two_commands_that_change_the_key_lose_none(key: str, key_file: Path) -> None:
+    """The plan keeps older backups readable with their older key, so none may be lost on the way."""
+    had = read_keys()
+    mine, theirs = RecoveryKey.new(), RecoveryKey.new()
+    with futures.ThreadPoolExecutor(1) as beside:
+        with key_file.with_name("backups-are-locked").open() as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            saving = beside.submit(save_keys, [mine, *had], instead_of=had)
+            # It waits for the command that has the file, and that one saves its own key first.
+            assert not futures.wait([saving], timeout=0.5).done
+            overwrite(key_file, as_text([theirs, *had]))
+        with pytest.raises(BackupError, match="Someone else changed the recovery key"):
+            saving.result(timeout=20)
+    assert [known.secret for known in read_keys()] == [theirs.secret, key]
 
 
 def test_older_backups_open_with_older_keys_until_they_expire(
-    folder: Path, key_file: Path, monkeypatch: pytest.MonkeyPatch
+    folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plain = made_on("20261201", back_up(folder))
-    first_key = locks_with(key_file)
+    first_key = new_key()
     first = made_on("20261202", back_up(folder))
     # A key that is entered takes the place of the one before, as one that is changed does.
     second_key = RecoveryKey.new().secret
@@ -405,9 +479,7 @@ def test_an_upgrade_and_the_way_back_work_with_locked_backups(
     # The server has lost its key since, and only the person still has it.
     key_file.unlink()
     go_back = ("go-back", "--replace-live-database", "--folder", str(backups))
-    assert "was locked with another recovery key" in run(
-        monkeypatch, *go_back, typed=RecoveryKey.new().secret
-    )
+    assert "That key does not open" in run(monkeypatch, *go_back, typed=RecoveryKey.new().secret)
     assert everything() == before
     assert run(monkeypatch, *go_back, typed=key) is None
     assert f"OPENLIMITLESS_IMAGE={OLD}" in capsys.readouterr().out
@@ -436,7 +508,7 @@ def test_the_key_is_in_no_log_no_file_and_no_record(
     file = back_up(folder)
     key_file.unlink()
     said = [restore(monkeypatch, file, key[:-1] + "B"), restore(monkeypatch, file, RecoveryKey.new().secret)]
-    locks_with(key_file)
+    new_key()
     said.append(restore(monkeypatch, file, key))
     stored = str(everything())
     for part in (key, key.removeprefix("AGE-SECRET-KEY-1")[:12], key[-8:]):
@@ -482,6 +554,10 @@ class Terminal:
             return ""  # How a terminal ends on Linux.
 
     def type(self, text: str) -> None:
+        """Types once the command waits for it. Python misses a Ctrl-C between its prompt and its reading."""
+        state = ["ps", "-o", "state=", "-p", str(self._running.pid)]
+        while not subprocess.run(state, capture_output=True, text=True).stdout.startswith("S"):
+            assert self._running.poll() is None, "it has ended"
         os.write(self._ours, text.encode())
 
     def ends(self) -> str:
@@ -538,12 +614,17 @@ def test_a_key_is_shown_once_and_locks_nothing_until_part_of_it_is_typed_back(
 
 @pytest.mark.parametrize(
     ("answer", "said"),
-    [("no\n", "Backups are not locked."), ("\x03", "Nothing was changed."), ("\x04", "Nothing was changed.")],
+    [("No\n", "No key was made."), ("\x03", "Nothing was changed."), ("\x04", "Nothing was changed.")],
     ids=["no", "Ctrl-C", "Ctrl-D"],
 )
 def test_someone_who_wants_no_key_gets_none(key_file: Path, answer: str, said: str) -> None:
     terminal = Terminal("make")
-    terminal.until("type no to leave backups unlocked: ")
+    # Anything but that word is asked about again: a yes must not leave backups readable.
+    for unclear in ("yes\n", "n\n"):
+        terminal.until("type no to go on without one: ")
+        terminal.type(unclear)
+        terminal.until("That is neither.")
+    terminal.until("type no to go on without one: ")
     terminal.type(answer)
     assert said in terminal.ends()
     assert not key_file.exists()

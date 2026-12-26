@@ -30,6 +30,22 @@ docker compose run --rm recovery-key
 
 - **Both are gone.** Nobody can open the backups that were locked with that key, and this project has no copy of it. If the server's database is still there, make a new key with `docker compose run --rm recovery-key make`, and the next backup holds everything again. If the database is gone too, what is left is what your iPhone holds and any backup that was not locked.
 
+### Check your copy before you erase a server
+
+The server's copy goes when you erase its disk, install its system again, or give the computer away. `.env` does not have the key. Without it, a locked backup is of no use, so check first that you have the right one:
+
+1. See which key your backup needs. `locked` means the one the server uses now, and `locked with an older key` means one from before.
+
+   ```sh
+   docker compose exec backup openlimitless restore
+   ```
+
+2. Show the keys, the newest first, and compare all 74 characters with your copy. Keep every key that a backup you want still needs.
+
+   ```sh
+   docker compose run --rm recovery-key
+   ```
+
 ### Change the key
 
 Do this if someone may have seen it:
@@ -44,14 +60,25 @@ It shows the new key and asks for part of it, as the first time. The next backup
 
 It is an [age](https://age-encryption.org) file, its name ends in `.age`, and the recovery key is an age key. We chose age because its format is published and several independent programs read it, so your backups do not depend on this server. It also checks the file as it opens it, and refuses one that was changed or cut off. The server writes it with [pyrage](https://github.com/woodruffw/pyrage), which is [rage](https://github.com/str4d/rage), the format's Rust version, for Python.
 
-To open one without the server, install `age` and the Postgres programs, and put the key in a file, here `key.txt`:
+To open one without the server, install `age` and the Postgres programs. The key and what comes out are both readable, so put them in a new folder that only you can open, away from the backups:
 
 ```sh
-age --decrypt --identity key.txt <file> > backup.dump
-pg_restore --list backup.dump
+private=$(mktemp -d)
+cat > "$private/key.txt"
 ```
 
-Anyone can read `backup.dump`, so delete it afterwards.
+Paste the key, press Enter and then Ctrl-D. Then open the backup:
+
+```sh
+age --decrypt --identity "$private/key.txt" --output "$private/backup.dump" <file>
+pg_restore --list "$private/backup.dump"
+```
+
+When you are done, delete both. A deleted file can often be found again, so do all of this on an [encrypted disk](encryption.md).
+
+```sh
+rm -r "$private"
+```
 
 ## Put backups on another disk
 
@@ -205,6 +232,8 @@ docker tag <id> openlimitless:before
    docker compose exec backup openlimitless backup --now
    docker compose cp backup:/backups/<file> .
    ```
+
+   If its name ends in `.age`, only its recovery key opens it: [check your copy](#check-your-copy-before-you-erase-a-server) now. Keep the old server until the backup is back on the new one, if you can.
 
 2. On the new computer, run `server/scripts/setup` in a terminal and give it that folder when it asks for one. To go on with the recovery key you have, type `no` when it offers to make one, then run `docker compose run --rm recovery-key enter`.
 3. Start the server with `docker compose up --detach --wait`, then [put the backup back](#put-a-backup-back). If you made a new key, it asks for the old computer's.

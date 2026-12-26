@@ -140,9 +140,13 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
     ).fetchall()
     # What a job says when it fails can quote what it was given.
     failed = conn.execute(
-        "UPDATE job SET last_error = 'ValueError: unicorn' WHERE payload->>'recording_id' = %(id)s", middle
-    )
-    assert failed.rowcount
+        """
+        UPDATE job SET last_error = 'ValueError: unicorn'
+        WHERE payload->>'recording_id' = %(id)s OR kind = 'recap' RETURNING kind
+        """,
+        middle,
+    ).fetchall()
+    assert {row["kind"] for row in failed} >= {"transcribe", "recap"}
     before = {table: rows(conn, table) for table in ERASED | KEPT}
     before["page"] = conn.execute("SELECT * FROM page ORDER BY page_index, sha256").fetchall()
     # Someone listens to the first one, whose file is being made again, and the server had stopped while

@@ -102,12 +102,14 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     gone += conn.execute(
         f"DELETE FROM page WHERE {SAME_SOURCE} AND page_index BETWEEN %(first_page)s AND %(last_page)s", pages
     ).rowcount
-    # What a job said when it failed can quote what it worked on.
+    # What a job said when it failed can quote what it worked on. A recap's job names only a day, so those
+    # that failed all go, and leave_out_of_recaps queues each that is still to be written.
     conn.execute(
         f"""
         DELETE FROM job WHERE {of} (
             payload->>'recording_id' = ANY(%(recordings)s::uuid[]::text[])
-            OR payload->>'transcript_id' = ANY(%(transcripts)s::uuid[]::text[]))
+            OR payload->>'transcript_id' = ANY(%(transcripts)s::uuid[]::text[])
+            OR kind = 'recap' AND last_error IS NOT NULL AND status <> 'running')
         """,
         made,
     )

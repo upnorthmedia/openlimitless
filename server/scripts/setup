@@ -176,7 +176,11 @@ say_encryption() {
         yes) echo "The disk with $1 is encrypted." ;;
         no)
             echo "Warning: the disk with $1 is not encrypted, as far as setup can see."
-            echo "Whoever gets hold of it can read your recordings. docs/encryption.md says how to turn encryption on."
+            case $1 in
+                "your backups") echo "Whoever gets hold of it can read every backup that is not locked with a recovery key." ;;
+                *) echo "Whoever gets hold of it can read your recordings." ;;
+            esac
+            echo "docs/encryption.md says how to turn encryption on."
             ;;
         *)
             echo "Setup cannot tell whether the disk with $1 is encrypted: ${2:-it got no answer}."

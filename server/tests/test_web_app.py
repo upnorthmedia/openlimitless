@@ -1157,8 +1157,9 @@ def test_an_answer_that_breaks_off_is_asked_for_again(
     expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0)
 
 
+@pytest.mark.parametrize("scrolled", [True, False], ids=["visible-row", "offscreen-row"])
 def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
-    app: Page, conn: Connection, owner: str, work: Work
+    app: Page, conn: Connection, owner: str, work: Work, scrolled: bool
 ) -> None:
     """DESIGN.md, Accessibility: "Opening a recording moves focus to its title. Going back returns it to
     the row you came from." """
@@ -1168,13 +1169,23 @@ def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
     app.set_viewport_size({"width": 390, "height": 844})
     refresh(app)
     row = app.get_by_role("link").nth(25)
-    row.focus()
+    if scrolled:
+        row.scroll_into_view_if_needed()
+        row.focus()
+        expect(row).to_be_in_viewport(ratio=1)
+    else:
+        # WebKit can deliver Enter before it scrolls to the focused row.
+        row.evaluate("(link) => link.focus({ preventScroll: true })")
+        expect(row).not_to_be_in_viewport()
+    before = app.evaluate("scrollY")
     app.keyboard.press("Enter")
     expect(app.get_by_role("heading", level=1)).to_be_focused()
     assert app.evaluate("scrollY") == 0
     app.get_by_role("button", name="Recordings").press("Enter")
     expect(row).to_be_focused()
-    expect(row).to_be_in_viewport()
+    expect(row).to_be_in_viewport(ratio=1)
+    if scrolled:
+        assert app.evaluate("scrollY") == pytest.approx(before, abs=1)
 
 
 def test_the_way_back_leads_to_the_list_from_a_second_recording_too(

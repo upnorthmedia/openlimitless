@@ -417,7 +417,7 @@ These are requirements, not goals.
 - **Focus** is always visible: a 3px accent ring with a 2px gap (`--focus-ring`, `--focus-offset`), on `:focus-visible`. It's at least 13.55:1 against the page and the card. The gap keeps it visible around a filled button. Never remove an outline without drawing this one.
 - **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. In an answer: back, question, moments. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
-- Opening a recording moves focus to its title. Going back returns it to the row or the moment you came from.
+- Opening a recording moves focus to its title. Going back returns it to the row or the moment you came from. On a narrow page, bring it into view if the saved scroll position leaves it offscreen.
 - Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.

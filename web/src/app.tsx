@@ -159,7 +159,14 @@ function useArrival(here: Place, hasRecording: boolean): void {
     const link =
       links.find((link) => link.getAttribute("href") === here.left) ??
       links.find((link) => here.from && link.dataset.recording === here.from);
-    link?.focus({ preventScroll: here.by === "history" });
+    if (!link) return;
+    const restored = here.by === "history";
+    link.focus({ preventScroll: restored });
+    // A key can open a recording before the browser has scrolled to its focused row.
+    if (restored && !link.closest("nav")) {
+      const { top, bottom } = link.getBoundingClientRect();
+      if (top < 0 || bottom > innerHeight) link.scrollIntoView({ block: "center", behavior: "instant" });
+    }
   }, [here.visit]);
 }
 

@@ -310,7 +310,7 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 - Play is the one filled control, and the largest.
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
 - Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
-- It stays in view while a long transcript scrolls under it. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so it's in the middle of the page. On the web so do the recording's time and day above it, and on a narrow page the way back beside them.
+- It stays in view while a long transcript scrolls under it. On the web so do the recording's time and day above it, and on a narrow page the way back beside them. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so there it's in the middle of the page.
 
 ### Transcript
 

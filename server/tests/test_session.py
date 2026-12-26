@@ -118,12 +118,12 @@ def test_no_other_page_can_change_anything_with_the_session(
     second = make_code(conn, owner)
     assert sign_in(browser, second).status_code == 403
     # Read from the description, which names every route served, so that a route added later is held to this.
-    # Pairing a phone is left out: it takes no session.
+    # Pairing a phone and what a tool asks are left out: neither takes a session.
     tries = {
         (method, path): browser.request(method, path, json={})
         for path, item in SPEC["paths"].items()
         for method in {"post", "put", "patch", "delete"} & item.keys()
-        if path != "/v1/pair"
+        if path not in ("/v1/pair", "/mcp")
     }
     assert ("post", "/v1/pages") in tries
     assert {route: one.status_code for route, one in tries.items()} == dict.fromkeys(tries, 403)

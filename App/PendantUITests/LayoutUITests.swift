@@ -48,6 +48,27 @@ final class LayoutUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Recordings"].isSelected)
     }
 
+    /// Syncs start and end by themselves, also just as someone reaches for the row under the pendant.
+    func testSyncHistoryStaysInPlaceWhenASyncEnds() {
+        // With nothing saved the sync copies everything, which leaves seconds to look.
+        app.launchArguments = ["-NothingSaved"]
+        app.launch()
+        app.show("Settings")
+        let connect = app.buttons["Connect pendant"], history = app.buttons["Sync history"]
+        XCTAssertTrue(connect.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        connect.tap()
+        let copying = app.descendants(matching: .any)["Copying recordings"].firstMatch
+        XCTAssertTrue(copying.waitForExistence(timeout: 20))
+        // The list slides to its new height first.
+        var during = history.frame
+        while history.frame != during { during = history.frame }
+        XCTAssertTrue(copying.exists)
+
+        XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
+        let after = history.frame
+        XCTAssertTrue(after.contains(CGPoint(x: during.midX, y: during.midY)), "\(during) became \(after)")
+    }
+
     func testARecordingHidesTheMenuUnderItsPlayer() {
         openSynced()
         app.staticTexts["2 min, 56 sec"].firstMatch.tap()

@@ -44,17 +44,12 @@ final class PendantUITests: XCTestCase {
         // The simulated pendant goes on recording, so syncs start from its own updates.
         app.launchArguments = ["-PendantKeepsRecording"]
         app.launch()
-        app.show("Settings")
         app.buttons["Connect pendant"].tap()
-        // The first sync copies everything, so it lasts long enough to look at. The later ones take a moment.
-        XCTAssertTrue(app.descendants(matching: .any)["Copying recordings"].firstMatch.waitForExistence(timeout: 20))
-        let history = app.buttons["Sync history"], syncing = history.frame
+        app.show("Settings")
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
         app.attachScreenshot(to: self, named: "Settings")
-        // A sync that starts or ends by itself doesn't move the row away from a finger on its way to it.
-        XCTAssertTrue(history.frame.contains(CGPoint(x: syncing.midX, y: syncing.midY)), "\(syncing) became \(history.frame)")
 
-        history.tap()
+        app.buttons["Sync history"].tap()
         XCTAssertTrue(app.navigationBars["Sync history"].waitForExistence(timeout: 5))
         let syncs = app.descendants(matching: .any).matching(identifier: "sync")
         XCTAssertTrue(syncs.matching(label("Pendant connected")).firstMatch.waitForExistence(timeout: 5))

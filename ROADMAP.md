@@ -86,7 +86,8 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Export, delete and retention rules across phone and server. *Data rules plan*
 - [ ] Encrypted storage. *Data rules plan*
 - [x] Safe upgrades. *Data rules plan*
-- [ ] Original name before an App Store launch. *Launch plan*
+- [x] Original name for the iPhone app before an App Store launch: Wordfob. *Launch plan*
+- [ ] The same name for the server and the project. *Launch plan*
 - [ ] Privacy policy and recording-consent guidance. *Launch plan*
 - [ ] Apple Developer account, then TestFlight and the App Store. *Launch plan*
 

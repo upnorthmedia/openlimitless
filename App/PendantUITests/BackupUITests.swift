@@ -231,7 +231,7 @@ final class BackupUITests: XCTestCase {
     /// iOS never suspends an app that a test launched.
     private func openFromTheHomeScreen() {
         let homeScreen = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = homeScreen.icons["Pendant"]
+        let icon = homeScreen.icons["Wordfob"]
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(icon.waitForExistence(timeout: 10))
         // A new app's icon goes to the first page with room for it.

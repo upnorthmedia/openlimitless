@@ -27,9 +27,11 @@ cd openlimitless
 ```
 
 1. In Xcode > Settings > Accounts, add your Apple Account.
-2. Create `Local.xcconfig` next to `Pendant.xcodeproj` with the line `DEVELOPMENT_TEAM = <your team ID>`. Git ignores this file. Open `Pendant.xcodeproj`. You can instead choose your team under Signing & Capabilities. Change the bundle identifier if Xcode says it is taken.
+2. Create `Local.xcconfig` next to `Pendant.xcodeproj` with the line `DEVELOPMENT_TEAM = <your team ID>`. Git ignores this file. Open `Pendant.xcodeproj`. You can instead choose your team under Signing & Capabilities. Change the bundle identifier `com.upnorthmedia.wordfob` to one of your own, because Apple gives each identifier to one team.
 3. Connect the iPhone and turn on Settings > Privacy & Security > Developer Mode.
 4. Choose the iPhone as the destination and run.
+
+The app is called **Wordfob** on the iPhone.
 
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
 
@@ -191,7 +193,9 @@ A transcript that was being made goes on afterwards, at most a few minutes of au
 
 If you transcribe on a GPU, the image is built on your computer, so upgrade as [gpu.md](gpu.md#start-it) says instead of with the last two commands.
 
-For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay.
+For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay as long as the bundle identifier does.
+
+**If your app is still called Pendant**, set the bundle identifier back to the one it was installed with, `dev.cody.pendant` or your own, before you run it. With another identifier the iPhone adds a second app that starts empty. Deleting the first one deletes its recordings.
 
 ## Settings
 

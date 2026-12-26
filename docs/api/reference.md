@@ -157,7 +157,7 @@ Needs no token.
 The QR code holds `https://<public address>/pair?code=<code>`. The iPhone app's own
 scanner reads the address and code from it. Any other camera opens this page, whose
 button opens the app at
-`openlimitless://pair?server=<https address, percent-encoded>&code=<code>`.
+`wordfob://pair?server=<https address, percent-encoded>&code=<code>`.
 Opening the page never uses up the code.
 
 #### Parameters

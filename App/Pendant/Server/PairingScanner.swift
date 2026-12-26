@@ -65,7 +65,7 @@ struct PairingScanner: View {
             ContentUnavailableView {
                 Label("Camera access is off", systemImage: "camera")
             } description: {
-                Text("Allow the camera for Pendant in Settings, or type the address and code.")
+                Text("Allow the camera for Wordfob in Settings, or type the address and code.")
             } actions: {
                 Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!).fontWeight(.semibold)
             }

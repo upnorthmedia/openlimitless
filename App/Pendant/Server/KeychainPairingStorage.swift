@@ -8,7 +8,7 @@ struct KeychainPairingStorage: PairingStorage {
     private var item: [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "openlimitless.server",
+            kSecAttrService: "wordfob.server",
             kSecAttrAccount: "pairing",
         ]
     }

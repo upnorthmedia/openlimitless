@@ -192,7 +192,7 @@ def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
     printed = compose("exec", "-T", "api", "openlimitless", "pair", "--address", server)
     link = next(line for line in printed.splitlines() if line.startswith(server))
     status, page = ask(link.removeprefix(server))
-    assert (status, b"openlimitless://pair?" in page) == (200, True)
+    assert (status, b"wordfob://pair?" in page) == (200, True)
 
     code = link.partition("?code=")[2]
     asked = {"code": code, "device_name": "iPhone", "platform": "ios", "app_version": "1.0"}

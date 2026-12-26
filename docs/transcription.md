@@ -11,7 +11,7 @@ The server turns speech into text itself, with one of two engines. You choose wh
 | Languages | About 100 | [25 European ones](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
 | Runs on | The CPU or an NVIDIA GPU | The CPU, also on a server with a GPU |
 | Download | About 500 MB for `small` | About 670 MB |
-| Memory at most, measured | 1.2 GB for `small` | 2.4 GB, and 4.4 GB with a vocabulary |
+| Memory the worker took at most | 1.4 GB with `small` | 1.8 GB, and 2.7 GB with a vocabulary |
 | Says which language it heard | Yes | No. `language` is null in the API |
 
 **Parakeet is worth a try if you speak a European language and have the memory.** In 8 minutes of a public meeting it got a third fewer words wrong than Whisper `small`, for a quarter of the computing:
@@ -22,7 +22,7 @@ The server turns speech into text itself, with one of two engines. You choose wh
 | Whisper `small` | 24% | 84 s |
 | Parakeet | 16% | 21 s |
 
-That is one meeting of the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/), ES2004a, with four people speaking English, on one thread of a Mac Studio. The audio was first squeezed into the kind the pendant sends. Both engines got all of the simulated pendant's clear speech right. **Nobody has compared them on a real pendant's recordings**, or in another language.
+That is one meeting of the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/), ES2004a, with four people speaking English, on one thread of a Mac Studio. The audio was first squeezed into the kind the pendant sends. Both engines got all of the simulated pendant's clear speech right. **Nobody has compared them on a real pendant's recordings**, or in another language. The memory was measured in Docker, on four minutes of the same meeting, and includes the models for speakers and search.
 
 After changing the line in `.env`:
 

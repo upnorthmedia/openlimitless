@@ -15,6 +15,11 @@ COPY pyproject.toml uv.lock ./
 # compose.gpu.yaml sets this to add NVIDIA's libraries, over a gigabyte nobody else needs.
 ARG UV_EXTRAS=""
 RUN uv sync --frozen --no-dev --no-install-project $UV_EXTRAS
+# The model that search by meaning uses, 165 MB, so that neither the API nor the worker has to
+# download it. Only a change to this one file fetches it again.
+ENV OPENLIMITLESS_EMBEDDING_FOLDER=/app/embedding
+COPY src/openlimitless/recordings/embedding.py ./
+RUN .venv/bin/python embedding.py && rm embedding.py
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable $UV_EXTRAS
 ENV PATH="/app/.venv/bin:$PATH"

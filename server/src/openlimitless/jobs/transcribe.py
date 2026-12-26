@@ -11,6 +11,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 
 from openlimitless.db import Connection
+from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job
 from openlimitless.recordings.engine import Engine, Segment, load_engine
 from openlimitless.recordings.samples import windows
@@ -100,6 +101,7 @@ def _transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> 
             ],
         )  # fmt: skip
     queue_summary(conn, mine["owner_id"], str(mine["id"]))
+    queue_embedding(conn, mine["owner_id"])
 
 
 def _listen(engine: Engine, packets: list[bytes], duration_ms: int) -> tuple[str | None, str, list[Segment]]:

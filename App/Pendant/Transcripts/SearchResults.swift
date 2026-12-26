@@ -78,7 +78,7 @@ struct SearchResults: View {
     private static func advice(_ untranscribed: Int?) -> String {
         switch untranscribed {
         case nil: "Search finds words only in recordings that have a transcript."
-        case 0: "Search finds whole words. Try another one."
+        case 0: "Try other words for what was said."
         case 1: "1 recording doesn't have a transcript yet, so search can't find words in it."
         case let count?: "\(count) recordings don't have a transcript yet, so search can't find words in them."
         }

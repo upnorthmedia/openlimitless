@@ -28,6 +28,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Bekko Embedding
+
+The server's image holds bekko-embedding-v1-a8m (https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m), the model that search by meaning uses, unchanged. Its author, Yuichi Tateno, publishes it under the MIT License.
+
 ## Radio Canada
 
 The two font files in `design/fonts` are cut from Radio Canada 2.104 (https://github.com/cbcrc/radiocanadafonts), Copyright 2019 The Radio-Canada Project Authors, to the characters listed in `design/tokens.css` and to weights 400 to 600. They stay under the SIL Open Font License 1.1, which is in `design/fonts/OFL.txt`.

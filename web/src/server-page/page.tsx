@@ -9,6 +9,7 @@ import { Backups } from "./backups.tsx";
 import { Changes } from "./changes.tsx";
 import { Devices } from "./devices.tsx";
 import { Jobs } from "./jobs.tsx";
+import { Troubles } from "./section.tsx";
 import { Storage } from "./storage.tsx";
 
 /** What the server's owner would otherwise open a terminal for. Restoring a backup stays there. */
@@ -34,8 +35,13 @@ export function ServerPage({ me, here }: { me: Me; here: Place }) {
         <h1 ref={title} tabIndex={-1}>
           Server
         </h1>
+        <Troubles />
       </div>
-      {isAway && <Unreachable />}
+      {isAway && (
+        <Unreachable>
+          <p class="secondary">What you see below is from before.</p>
+        </Unreachable>
+      )}
       <div class="parts">
         <div>
           <Devices me={me} {...part} />

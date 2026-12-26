@@ -21,7 +21,7 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
   const [answer, askAgain] = useAnswer<{ devices: Device[] }>("/v1/devices", changes);
   const heading = useRef<HTMLHeadingElement>(null);
   const pair = useRef<HTMLButtonElement>(null);
-  const { act, problem, setProblem } = useAction();
+  const { act, problem, setProblem, silence } = useAction();
   const devices = answer.state === "ready" ? answer.value.devices : null;
   useEvery(code ? 3 : 30, askAgain);
 
@@ -51,11 +51,7 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
     requestAnimationFrame(() => pair.current?.focus());
   }
 
-  async function revoke({ id, name }: Device): Promise<void> {
-    const outcome = await act("DELETE", `/v1/devices/${encodeURIComponent(id)}`);
-    if (outcome?.state === "refused" && outcome.code !== "not_found")
-      return setProblem(`${name} still has access.`);
-    if (outcome?.state !== "done" && outcome?.state !== "refused") return;
+  function settle({ name }: Device): void {
     setAsked(null);
     // The server ends the code too, because whoever had the device may have seen it.
     setCode(null);
@@ -77,12 +73,13 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
                 isThis={device.id === me.device.id}
                 isAsked={device.id === asked}
                 ask={(isAsked) => setAsked(isAsked ? device.id : null)}
-                revoke={() => revoke(device)}
+                settle={() => settle(device)}
               />
             </li>
           ))}
         </ul>
       )}
+      {silence}
       {problem === "no_address" ? <NoAddress /> : problem && <Problem>{problem}</Problem>}
       {code ? (
         <Pairing code={code} renew={show} hide={hide} />
@@ -114,11 +111,13 @@ interface RowProperties {
   isThis: boolean;
   isAsked: boolean;
   ask: (isAsked: boolean) => void;
-  revoke: () => void;
+  /** Called when it has no access any more. */
+  settle: () => void;
 }
 
-function Row({ device, isThis, isAsked, ask, revoke }: RowProperties) {
+function Row({ device, isThis, isAsked, ask, settle }: RowProperties) {
   const { id, name, platform, paired_at, last_seen_at } = device;
+  const { act, problem, setProblem, silence } = useAction();
   const button = useRef<HTMLButtonElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const isKept = useRef(false);
@@ -132,7 +131,17 @@ function Row({ device, isThis, isAsked, ask, revoke }: RowProperties) {
     isKept.current = true;
     ask(false);
   };
+  async function revoke(): Promise<void> {
+    const means = `${name} may still have access.`;
+    const outcome = await act("DELETE", `/v1/devices/${encodeURIComponent(id)}`, means);
+    if (!outcome) return;
+    // Not found is what it says of a device that somebody else has revoked.
+    if (outcome.state === "done" || outcome.code === "not_found") settle();
+    else setProblem(`${name} still has access.`);
+  }
+
   const paired = `Paired ${moment(new Date(paired_at))}`;
+  const seen = last_seen_at && `Last seen ${moment(new Date(last_seen_at))}`;
 
   if (isAsked)
     return (
@@ -148,9 +157,12 @@ function Row({ device, isThis, isAsked, ask, revoke }: RowProperties) {
         <p id={`means-${id}`}>
           {platform === "web"
             ? "It's signed out at once. Signing in again takes a new code."
-            : "It can't back up to your server until you pair it again. What it has recorded stays on it and on your server."}
+            : "It can't back up to your server until you pair it again. What it has backed up stays on your server. The rest is only on the device."}
         </p>
-        <p class="secondary">{paired}</p>
+        <div class="secondary">
+          {seen && <p>{seen}</p>}
+          <p>{paired}</p>
+        </div>
         <div class="choices">
           <button type="button" class="button primary" onClick={revoke}>
             Revoke device
@@ -159,15 +171,15 @@ function Row({ device, isThis, isAsked, ask, revoke }: RowProperties) {
             Keep device
           </button>
         </div>
+        {silence}
+        {problem && <Problem>{problem}</Problem>}
       </div>
     );
   return (
     <div class="item">
       <div>
         <h3>{name}</h3>
-        <p class="secondary">
-          {isThis ? "This browser" : last_seen_at ? `Last seen ${moment(new Date(last_seen_at))}` : paired}
-        </p>
+        <p class="secondary">{isThis ? "This browser" : (seen ?? paired)}</p>
       </div>
       {!isThis && (
         <button

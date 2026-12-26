@@ -1,7 +1,8 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../icon.tsx";
-import { ask, NoAnswer, Refused } from "../server.ts";
+import { ask, away, NoAnswer, Refused } from "../server.ts";
+import { Store, useStore } from "../store.ts";
 
 /** What each part of the page is given. */
 export interface Part {
@@ -16,20 +17,53 @@ interface Properties {
   said?: string | null;
   /** Takes the focus when the button that had it goes away. */
   heading?: RefObject<HTMLHeadingElement | null>;
+  /** What needs somebody here, for the top of the page. */
+  trouble?: string | null;
   children: ComponentChildren;
 }
 
-export function Section({ title, said, heading, children }: Properties) {
+/** What each part has said is wrong in it, by the part's title. */
+const troubles = new Store<ReadonlyMap<string, string>>(new Map());
+
+export function Section({ title, said, heading, trouble = null, children }: Properties) {
+  useEffect(() => {
+    if (!trouble) return;
+    troubles.set(new Map(troubles.value).set(title, trouble));
+    return () => troubles.set(new Map([...troubles.value].filter(([part]) => part !== title)));
+  }, [title, trouble]);
   return (
     <section>
       <div>
-        <h2 ref={heading} tabIndex={-1}>
+        <h2 id={title} ref={heading} tabIndex={-1}>
           {title}
         </h2>
         <p role="status">{said}</p>
       </div>
       {children}
     </section>
+  );
+}
+
+/** On a phone the part that needs somebody can be far down the page, so its trouble leads there from the top. */
+export function Troubles() {
+  const all = useStore(troubles);
+  if (!all.size) return null;
+  const goTo = (title: string) => {
+    const heading = document.getElementById(title);
+    heading?.scrollIntoView();
+    heading?.focus({ preventScroll: true });
+  };
+  return (
+    <ul class="troubles">
+      {[...all].map(([title, trouble]) => (
+        <li key={title} class="state">
+          <Icon name="alert" />
+          <button type="button" class="link" onClick={() => goTo(title)}>
+            {trouble}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -75,27 +109,45 @@ export function useFew<T>(all: T[], name: string): [shown: T[], more: ComponentC
   ];
 }
 
-type Outcome<T> = { state: "done"; value: T } | { state: "refused"; code: string } | { state: "no answer" };
+type Outcome<T> = { state: "done"; value: T } | { state: "refused"; code: string };
 
 /** Sends one change at a time, however often its button is pressed. */
 export function useAction() {
   const isBusy = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [unanswered, setUnanswered] = useState<string | null>(null);
+  const isAway = useStore(away);
+  useEffect(() => {
+    // Every part asks again when the server is back, and then shows what has become of it.
+    if (!isAway) setUnanswered(null);
+  }, [isAway]);
 
-  async function act<T>(method: "POST" | "DELETE", path: string): Promise<Outcome<T> | null> {
+  /** Null when nothing came of it: a press too many, or a server that doesn't answer. */
+  async function act<T>(
+    method: "POST" | "DELETE",
+    path: string,
+    means = "Try again when it's back.",
+  ): Promise<Outcome<T> | null> {
     if (isBusy.current) return null;
     isBusy.current = true;
     setProblem(null);
+    setUnanswered(null);
     try {
       return { state: "done", value: await ask<T>(path, { method }) };
     } catch (error) {
       if (error instanceof Refused) return { state: "refused", code: error.code };
-      // The page says at its top that the server is away.
-      if (error instanceof NoAnswer) return { state: "no answer" };
-      throw error;
+      if (!(error instanceof NoAnswer)) throw error;
+      setUnanswered(`Your server didn't answer. ${means}`);
+      return null;
     } finally {
       isBusy.current = false;
     }
   }
-  return { act, problem, setProblem };
+  const silence = unanswered && (
+    <p role="alert" class="state">
+      <Icon name="alert" />
+      {unanswered}
+    </p>
+  );
+  return { act, problem, setProblem, silence };
 }

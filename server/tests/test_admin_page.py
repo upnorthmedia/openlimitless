@@ -219,8 +219,8 @@ def test_one_failed_job_is_tried_again_and_its_work_gets_done(
     expect(jobs.get_by_role("heading", name="3 jobs failed")).to_be_visible()
     expect(jobs.locator("dl")).to_have_text("Recaps1 waiting")
     failed = jobs.get_by_role("listitem")
-    expect(failed.first).to_contain_text("RecapDec 24, 2026")
-    chosen = failed.filter(has_text="Yesterday at 8:04 AM")
+    expect(failed.first).to_contain_text("RecapFor Dec 24, 2026")
+    chosen = failed.filter(has_text="Recording from yesterday at 8:04 AM")
     chosen.get_by_text("What went wrong").click()
     expect(chosen).to_contain_text("MemoryError: the model does not fit")
 
@@ -235,7 +235,7 @@ def test_one_failed_job_is_tried_again_and_its_work_gets_done(
     work("transcribe")
     # Each leads to its recording: the one that was left alone, and the one that has its words by now.
     refresh(app)
-    failed.get_by_role("link", name="Yesterday at 9:04 AM").click()
+    failed.get_by_role("link", name="Recording from yesterday at 9:04 AM").click()
     expect(app.get_by_role("heading", name="Could not transcribe")).to_be_visible()
     app.get_by_role("navigation").get_by_role("link", name="8:04 AM").click()
     expect(app.get_by_text("the project notes on Friday.")).to_be_visible()
@@ -243,7 +243,8 @@ def test_one_failed_job_is_tried_again_and_its_work_gets_done(
 
 @pytest.fixture
 def service(backups: Path) -> Iterator[Path]:
-    """The backup service, beside the server as compose.yaml runs it."""
+    """The backup service, beside the server as compose.yaml runs it, with its first backup made."""
+    assert backup.back_up(backups, 7)
     stop = Event()
     with ThreadPoolExecutor(1) as beside:
         running = beside.submit(backup.run_forever, backups, timedelta(days=1), 7, stop)
@@ -263,10 +264,11 @@ def test_a_backup_is_made_from_the_page_and_a_failed_one_is_said(
     open_page(app)
     backups = part(app, "Backups")
     now, said, times = backups.get_by_role("button"), backups.get_by_role("status"), backups.locator("dd")
-    # The service makes its first one by itself.
-    expect(times.first).not_to_have_text("None yet")
-    expect(now).to_have_text(["Back up now"])
     [first] = conn.execute(passed).fetchall()
+    expect(times).to_have_text([in_chicago(first[name]) for name in ("started_at", "restore_checked_at")])
+    expect(now).to_have_text(["Back up now"])
+    trouble = app.get_by_role("button", name="The last backup failed")
+    expect(trouble).to_have_count(0)
 
     now.click()
     # It can be through with a backup this small before the page asks again.
@@ -276,19 +278,21 @@ def test_a_backup_is_made_from_the_page_and_a_failed_one_is_said(
     expect(said).to_have_text("The backup is made, and it passed its check.")
     second, *others = conn.execute(passed).fetchall()
     assert others == [first]
-    expect(times).to_have_text([in_chicago(second[name]) for name in ("finished_at", "restore_checked_at")])
+    good = [in_chicago(second[name]) for name in ("started_at", "restore_checked_at")]
+    expect(times).to_have_text(good)
 
     service.chmod(0o500)
     try:
         now.click()
-        failed = "The last backup failed. Your server keeps the one that passed before it"
-        expect(backups.get_by_role("alert")).to_contain_text(failed)
+        expect(backups.get_by_role("alert")).to_contain_text("The last backup failedIt failed ")
     finally:
         service.chmod(0o700)
     backups.get_by_text("What went wrong").click()
     expect(backups).to_contain_text("Permission denied")
-    expect(times.first).to_contain_text("Failed ")
-    expect(times.last).to_have_text(in_chicago(second["restore_checked_at"]))
+    expect(backups.locator("dt").first).to_have_text("Last good backup")
+    expect(times).to_have_text(good)
+    trouble.click()
+    expect(backups.get_by_role("heading", name="Backups")).to_be_focused()
 
 
 def in_chicago(time: datetime) -> str:
@@ -315,19 +319,31 @@ def test_a_keyboard_goes_to_the_page_and_back(
     expect(fresh).to_have_url(f"{server.address}/")
 
 
-def test_the_page_stays_when_the_server_goes_away(app: Page, server: Server) -> None:
-    """DESIGN.md, Fixed status words: "it appears once per screen", and the page keeps trying."""
+def test_the_page_stays_when_the_server_goes_away(
+    app: Page, server: Server, conn: Connection, owner: str
+) -> None:
+    """DESIGN.md, Fixed status words: "it appears once per screen", and Empty and error states: "An error
+    that blocks one thing sits where that thing would be." """
+    add_device(conn, owner, "Lost iPhone", "a lost token")
     open_page(app)
     away = app.get_by_role("heading", name="Server not reachable")
-    expect(part(app, "Devices").get_by_role("listitem")).to_have_count(1)
+    devices = part(app, "Devices")
+    unanswered = devices.get_by_role("alert")
+    expect(devices.get_by_role("listitem")).to_have_count(2)
     server.stop()
     refresh(app)
     expect(away).to_have_count(1)
-    part(app, "Backups").get_by_role("button", name="Back up now").click()
-    expect(part(app, "Devices").get_by_role("listitem")).to_have_count(1)
-    expect(app.get_by_role("alert")).to_have_count(1)
+    expect(unanswered).to_have_count(0)
+    devices.get_by_role("button", name="Revoke Lost iPhone").click()
+    devices.get_by_role("button", name="Revoke device").click()
+    expect(unanswered).to_have_text("Your server didn't answer. Lost iPhone may still have access.")
+    expect(devices.get_by_role("listitem")).to_have_count(2)
+    expect(away).to_have_count(1)
     server.start()
     expect(away).to_have_count(0)
+    expect(unanswered).to_have_count(0)
+    devices.get_by_role("button", name="Revoke device").click()
+    expect(devices.get_by_role("listitem")).to_have_count(1)
 
 
 @pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])

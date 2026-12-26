@@ -28,30 +28,23 @@ export function Jobs({ changes, onChange }: Part) {
   const [said, setSaid] = useState<string | null>(null);
   const [answer, askAgain] = useAnswer<Queue>("/v1/jobs", changes);
   const heading = useRef<HTMLHeadingElement>(null);
-  const { act, problem, setProblem } = useAction();
   useEvery(5, askAgain);
 
-  async function retry({ id, kind }: Failed): Promise<void> {
-    const outcome = await act("POST", `/v1/jobs/${encodeURIComponent(id)}/retry`);
-    if (!outcome || outcome.state === "no answer") return;
-    if (outcome.state === "done") setSaid(`Your server will try the ${one(kind)} again.`);
-    // Somebody else was first, or newer work does the same.
-    else if (["not_failed", "not_found"].includes(outcome.code))
-      setSaid(`The ${one(kind)} needs no other try.`);
-    else return setProblem("Can't try that again.");
+  function settle(said: string): void {
+    setSaid(said);
     heading.current?.focus();
     onChange();
   }
 
+  const failures = answer.state === "ready" ? answer.value.failed_count : 0;
   return (
-    <Section title="Jobs" said={said} heading={heading}>
+    <Section title="Jobs" said={said} heading={heading} trouble={failures ? failed(failures) : null}>
       {answer.state === "asking" && <Waiting>Loading jobs</Waiting>}
       {answer.state === "refused" && <Problem askAgain={askAgain}>Can't show your server's jobs.</Problem>}
       {answer.state === "ready" && (
         <>
           <Line waiting={answer.value.waiting} />
-          {problem && <Problem>{problem}</Problem>}
-          {answer.value.failed_count > 0 && <FailedJobs {...answer.value} retry={retry} />}
+          {failures > 0 && <FailedJobs {...answer.value} settle={settle} />}
         </>
       )}
     </Section>
@@ -79,37 +72,52 @@ function Line({ waiting }: Pick<Queue, "waiting">) {
   );
 }
 
-function FailedJobs({
-  failed,
-  failed_count,
-  retry,
-}: Omit<Queue, "waiting"> & { retry: (job: Failed) => void }) {
-  const [shown, more] = useFew(failed, "failed jobs");
+function failed(count: number): string {
+  return count === 1 ? "1 job failed" : `${count.toLocaleString()} jobs failed`;
+}
+
+function FailedJobs({ failed: jobs, failed_count, settle }: Omit<Queue, "waiting"> & Settles) {
+  const [shown, more] = useFew(jobs, "failed jobs");
   return (
     <div class="failed">
       <h3 class="state">
         <Icon name="alert" />
-        {failed_count === 1 ? "1 job failed" : `${failed_count.toLocaleString()} jobs failed`}
+        {failed(failed_count)}
       </h3>
       <ul class="rows">
         {shown.map((job) => (
           <li key={job.id}>
-            <Row job={job} retry={() => retry(job)} />
+            <Row job={job} settle={settle} />
           </li>
         ))}
       </ul>
       {more}
-      {!more && failed.length < failed_count && (
-        <p class="secondary">These are the newest {failed.length}.</p>
-      )}
+      {!more && jobs.length < failed_count && <p class="secondary">These are the newest {jobs.length}.</p>}
     </div>
   );
 }
 
-function Row({ job, retry }: { job: Failed; retry: () => void }) {
-  const { kind, failed_at, error, day, recording } = job;
+interface Settles {
+  /** Says what has become of a job that isn't in the list any more. */
+  settle: (said: string) => void;
+}
+
+function Row({ job, settle }: { job: Failed } & Settles) {
+  const { id, kind, failed_at, error, day, recording } = job;
+  const { act, problem, setProblem, silence } = useAction();
+
+  async function retry(): Promise<void> {
+    const outcome = await act("POST", `/v1/jobs/${encodeURIComponent(id)}/retry`);
+    if (!outcome) return;
+    if (outcome.state === "done") settle(`Your server will try the ${one(kind)} again.`);
+    // Somebody else was first, or newer work does the same.
+    else if (["not_failed", "not_found"].includes(outcome.code))
+      settle(`The ${one(kind)} needs no other try.`);
+    else setProblem("Can't try that again.");
+  }
+
   const name = capital(one(kind));
-  const of = recording ? whichOf(recording) : day && dateOf(day);
+  const of = recording ? whichOf(recording) : day && `For ${dateOf(day)}`;
   return (
     <div class="item">
       <div>
@@ -135,13 +143,15 @@ function Row({ job, retry }: { job: Failed; retry: () => void }) {
       >
         Try again
       </button>
+      {silence}
+      {problem && <Problem>{problem}</Problem>}
       {error && <Details>{error}</Details>}
     </div>
   );
 }
 
 function whichOf({ started_at, first_page }: NonNullable<Failed["recording"]>): string {
-  return started_at ? capital(moment(new Date(started_at))) : `Recording ${first_page}`;
+  return `Recording ${started_at ? `from ${moment(new Date(started_at))}` : first_page}`;
 }
 
 /** A day such as 2026-12-25, which has no time zone and would be read as midnight in London. */

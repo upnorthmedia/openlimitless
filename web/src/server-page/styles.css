@@ -14,6 +14,7 @@
 }
 
 .server-page section {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -70,14 +71,17 @@
 }
 
 /* Under the whole row, because an error is often longer than what the button leaves room for. */
-.item > details {
+.item > :is(details, .state) {
   flex-basis: 100%;
   min-width: 0;
+}
+
+.item > details {
   margin-top: calc(-1 * var(--space-2));
 }
 
 /* These are easier to hit than their line is high, and the lines stay together. */
-.item .link {
+.server-page .secondary .link {
   display: inline;
   padding-block: calc((var(--target) - 1lh) / 2);
 }
@@ -102,11 +106,31 @@ details code {
   background: var(--color-surface);
 }
 
-.failed {
+.troubles {
+  margin-top: var(--space-1);
+}
+
+.troubles .state {
+  align-items: center;
+}
+
+.failed,
+.trouble {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
+}
+
+.failed {
   margin-top: var(--space-4);
+}
+
+.trouble {
+  margin-block: var(--space-2);
+}
+
+.trouble > details {
+  margin-top: 0;
 }
 
 /* A name and its value, one on each side of a line. */
@@ -134,18 +158,30 @@ details code {
 }
 
 .pairing {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: var(--space-4) var(--space-5);
+  display: grid;
+  gap: var(--space-2) var(--space-5);
+  justify-items: start;
   padding-top: var(--space-3);
+}
+
+.pairing > .qr {
+  margin-bottom: var(--space-2);
 }
 
 .pairing > div {
   display: grid;
-  flex: 1 1 15rem;
-  align-content: start;
   gap: var(--space-2);
+}
+
+/* With room for both, the QR code stands beside the words. It's gone once the code has ended. */
+@container (min-width: 30rem) {
+  .pairing:has(.qr) {
+    grid-template: auto 1fr / auto minmax(0, 1fr);
+  }
+
+  .pairing > .qr {
+    grid-area: 1 / 1 / span 2;
+  }
 }
 
 .typed {
@@ -161,6 +197,12 @@ details code {
 
 .typed dd {
   margin: 0 0 var(--space-1);
+}
+
+/* One tap takes the whole of it, for a phone that can't scan its own screen. */
+.typed code {
+  -webkit-user-select: all;
+  user-select: all;
 }
 
 /* Dark on light in dark mode and in forced colors too, or a camera can't read it. */

@@ -19,10 +19,12 @@ interface Runs {
 /** How long the backup service may take to begin. It looks every 5 seconds. */
 const TO_BEGIN = 30_000;
 
+const GUIDE = "https://github.com/upnorthmedia/openlimitless/blob/main/docs/backups.md#put-a-backup-back";
+
 export function Backups({ changes, onChange }: Part) {
   const [answer, askAgain] = useAnswer<Runs>("/v1/backups", changes);
   const heading = useRef<HTMLHeadingElement>(null);
-  const { act, problem, setProblem } = useAction();
+  const { act, problem, setProblem, silence } = useAction();
   const runs = answer.state === "ready" ? answer.value : null;
   const isUnderWay = Boolean(runs?.asked_at || runs?.running_since);
   useEvery(isUnderWay ? 2 : 30, askAgain);
@@ -39,27 +41,28 @@ export function Backups({ changes, onChange }: Part) {
     onChange();
   }
 
+  const hasFailed = Boolean(runs?.last && !runs.last.restores);
+  const isLate = runs?.state === "late" && !isUnderWay;
+  const trouble = hasFailed ? "The last backup failed" : isLate ? "The next backup is late" : null;
+  const [last, passed] = [hasFailed ? runs?.last_passed : runs?.last, runs?.last_passed];
   return (
-    <Section title="Backups" said={said} heading={heading}>
+    <Section title="Backups" said={said} heading={heading} trouble={trouble}>
       {answer.state === "asking" && <Waiting>Loading backups</Waiting>}
       {answer.state === "refused" && <Problem askAgain={askAgain}>Can't show your backups.</Problem>}
       {runs && (
         <>
-          <Trouble runs={runs} isUnderWay={isUnderWay} />
+          {trouble && <Trouble title={trouble} last={runs.last} />}
           <dl class="rows facts">
             <div>
-              <dt>Last backup</dt>
-              <dd>
-                {!runs.last && "None yet"}
-                {runs.last &&
-                  capital(`${runs.last.restores ? "" : "failed "}${moment(new Date(runs.last.finished_at))}`)}
-              </dd>
+              <dt>{hasFailed ? "Last good backup" : "Last backup"}</dt>
+              <dd>{last ? capital(moment(new Date(last.started_at))) : "None yet"}</dd>
             </div>
             <div>
               <dt>Restore check passed</dt>
-              <dd>{runs.last_passed ? capital(moment(new Date(runs.last_passed.checked_at))) : "Not yet"}</dd>
+              <dd>{passed ? capital(moment(new Date(passed.checked_at))) : "Not yet"}</dd>
             </div>
           </dl>
+          {silence}
           {problem && <Problem>{problem}</Problem>}
           {!isUnderWay && (
             <button type="button" class="button" onClick={backUp}>
@@ -67,8 +70,15 @@ export function Backups({ changes, onChange }: Part) {
             </button>
           )}
           <p class="secondary">
-            Your server makes a backup {often(runs.every_hours)} and keeps the last {runs.keep}. You put one
-            back with a command on your server. <code>docs/backups.md</code> has the steps.
+            Your server makes a backup {often(runs.every_hours)} and keeps the last {runs.keep}. Unless you
+            chose a folder for them, they're on the same disk as your recordings and would be lost with it.
+          </p>
+          <p class="secondary">
+            You restore one with a command on your server.{" "}
+            <a class="link" href={GUIDE}>
+              The backup guide
+            </a>{" "}
+            has the steps.
           </p>
         </>
       )}
@@ -76,25 +86,20 @@ export function Backups({ changes, onChange }: Part) {
   );
 }
 
-function Trouble({ runs, isUnderWay }: { runs: Runs; isUnderWay: boolean }) {
-  if (runs.last && !runs.last.restores)
-    return (
-      <div role="alert">
-        <p class="state">
-          <Icon name="alert" />
-          {runs.last_passed
-            ? "The last backup failed. Your server keeps the one that passed before it, and tries again by itself."
-            : "The last backup failed. Your server tries again by itself."}
-        </p>
-        {runs.last.error && <Details>{runs.last.error}</Details>}
-      </div>
-    );
-  if (runs.state !== "late" || isUnderWay) return null;
+function Trouble({ title, last }: { title: string; last: Runs["last"] }) {
   return (
-    <p role="alert" class="state">
-      <Icon name="alert" />
-      The next backup is late. Check that the backup service is running on your server.
-    </p>
+    <div role="alert" class="trouble">
+      <h3 class="state">
+        <Icon name="alert" />
+        {title}
+      </h3>
+      {!last || last.restores ? (
+        <p>Check that the backup service is running on your server.</p>
+      ) : (
+        <p>It failed {moment(new Date(last.finished_at))}. Your server tries again by itself.</p>
+      )}
+      {last?.error && <Details>{last.error}</Details>}
+    </div>
   );
 }
 

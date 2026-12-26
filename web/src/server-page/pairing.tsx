@@ -25,17 +25,17 @@ export function Pairing({ code, renew, hide }: { code: Code; renew: () => void; 
 
   return (
     <div class="pairing">
+      <h3 ref={title} tabIndex={-1}>
+        {isOver ? "This code has ended" : "Pair a device"}
+      </h3>
       {!isOver && <QrCode rows={code.qr} />}
       <div>
-        <h3 ref={title} tabIndex={-1}>
-          {isOver ? "This code has ended" : "Pair a device"}
-        </h3>
         {isOver ? (
           <p>A code works for 10 minutes.</p>
         ) : (
           <>
-            <p>In the iPhone app, open Settings, tap Not connected under Server, then Scan QR code.</p>
-            <p>You can also type these. A browser needs only the code.</p>
+            <p>In the iPhone app, open Settings, tap the row under Server, then tap Scan QR code.</p>
+            <p>You can also type the address and the code there. In a browser, open the address first.</p>
             <dl class="typed">
               <dt>Address</dt>
               <dd>

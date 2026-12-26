@@ -49,7 +49,7 @@ final class SummaryUITests: XCTestCase {
         XCTAssertFalse(recap.exists)
     }
 
-    func testAnActionItemOfADayOpensTheSecondItWasSaid() async throws {
+    func testAnActionItemOfADayPlaysTheSecondItWasSaid() async throws {
         let server = try await StandInServer()
         let asked = try readWithoutASummary(on: server)
         app.goBack()
@@ -65,17 +65,21 @@ final class SummaryUITests: XCTestCase {
         // The words this iPhone kept come first, and what was written about them after.
         server.hold("GET /v1/transcript")
         item.tap()
-        // "call the dentist" starts at 8.28 seconds, in the line that starts at 4.68.
-        let said = line("when no real device")
-        XCTAssertTrue(said.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["elapsed"].label, "0:08")
-        XCTAssertTrue(said.isSelected)
-        XCTAssertTrue(said.isHittable)
+        // "call the dentist" starts at 8.28 seconds, and plays without another press.
+        let pressed = Date.now
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        app.buttons["Pause"].tap()
+        let heard = try app.seconds(app.staticTexts["elapsed"].label)
+        XCTAssertGreaterThanOrEqual(heard, 8)
+        XCTAssertLessThanOrEqual(Double(heard), 8.28 + Date.now.timeIntervalSince(pressed))
         wait(for: "the request") { server.isHolding }
         server.release()
         wait(for: "the summary") { self.app.staticTexts[self.title].exists || self.line("Call the dentist").exists }
-        // Still where the page puts what is being played, instead of a summary further down.
-        XCTAssertEqual(said.frame.midY, app.windows.firstMatch.frame.midY, accuracy: 100)
+        // What was played last is still where the page puts it, instead of a summary further down. The
+        // label leaves out the part of a second that can have reached the next line.
+        let middle = app.windows.firstMatch.frame.midY
+        let shown = try XCTUnwrap(try linesNow().min { abs($0.middle - middle) < abs($1.middle - middle) }).words
+        XCTAssertTrue([heard, heard + 1].map(speech(at:)).contains { shown.hasPrefix($0) }, "\(shown) at \(heard)")
         app.attachScreenshot(to: self, named: "Opened from an action item")
     }
 
@@ -126,14 +130,14 @@ final class SummaryUITests: XCTestCase {
         var before = try linesNow()
         while case let now = try linesNow(), now != before { before = now }
         let middle = app.windows.firstMatch.frame.midY
-        let read = try XCTUnwrap(before.min { abs($0.top - middle) < abs($1.top - middle) })
+        let read = try XCTUnwrap(before.min { abs($0.middle - middle) < abs($1.middle - middle) })
         wait(for: "the request") { server.isHolding }
         let answered = server.requests.count
         server.release()
         wait(for: "the answer") { server.requests.count > answered }
         // The summary is above the screen, where it may not be drawn, so nothing says when it is there.
         _ = app.staticTexts[title].waitForExistence(timeout: 3)
-        XCTAssertTrue(try linesNow().contains { $0.words == read.words && abs($0.top - read.top) < 1 })
+        XCTAssertTrue(try linesNow().contains { $0.words == read.words && abs($0.middle - read.middle) < 1 })
         for _ in 1...4 where !app.staticTexts[title].isHittable { app.swipeDown() }
         XCTAssertTrue(app.staticTexts[title].isHittable)
     }
@@ -189,16 +193,25 @@ final class SummaryUITests: XCTestCase {
 
     private struct Line: Equatable {
         let words: String
-        let top: CGFloat
+        let middle: CGFloat
     }
 
     /// Every line that is drawn, all at the same moment, so a page that moves can't mix two places.
     private func linesNow() throws -> [Line] {
         func lines(in element: any XCUIElementSnapshot) -> [Line] {
-            let own = element.elementType == .button && element.label.contains(" ") ? [Line(words: element.label, top: element.frame.minY)] : []
+            let own = element.elementType == .button && element.label.contains(" ") ? [Line(words: element.label, middle: element.frame.midY)] : []
             return own + element.children.flatMap(lines)
         }
         return lines(in: try app.snapshot())
+    }
+
+    /// How the line starts that is said then. The speech is 11.74 seconds long and is said again and again.
+    private func speech(at second: Int) -> String {
+        switch Double(second).truncatingRemainder(dividingBy: 11.74) {
+        case ..<4.68: "Hello from the simulated pendant"
+        case ..<9.8: "when no real device"
+        default: "the project notes"
+        }
     }
 
     /// The first line that starts with these words.

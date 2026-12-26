@@ -5,8 +5,8 @@ import SwiftUI
 /// Every recording by day, and above them what the pendant needs from you, if anything.
 struct RecordingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var selecting = Selecting()
     @Environment(RecordingSummaries.self) private var summaries
+    @State private var selecting = Selecting()
     /// The recaps whose action items are unfolded.
     @State private var openRecaps: Set<String> = []
 
@@ -48,7 +48,9 @@ struct RecordingsView: View {
             .selects(selecting, from: model.recordings)
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
-            .navigationDestination(for: RecordingMoment.self) { RecordingView(recording: $0.recording, start: $0.milliseconds) }
+            .navigationDestination(for: RecordingMoment.self) {
+                RecordingView(recording: $0.recording, start: $0.milliseconds, playsAtOnce: true)
+            }
         }
     }
 

@@ -2,7 +2,7 @@ import PendantKit
 import ServerKit
 import SwiftUI
 
-/// A recording opened at the second something was said.
+/// A recording that opens and plays from the second something was said.
 struct RecordingMoment: Hashable {
     let recording: Recording
     let milliseconds: Int

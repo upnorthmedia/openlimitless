@@ -5,7 +5,7 @@ import sys
 import uuid
 from datetime import UTC, datetime
 
-from openlimitless.db import connect
+from openlimitless.commands import ready_connection
 from openlimitless.pairing import configured_address, public_address, server_owner
 from openlimitless.tool_access import make_token
 
@@ -40,7 +40,7 @@ def create(args: argparse.Namespace) -> None:
         sys.exit(str(error))
     if not address:
         sys.exit(_NO_ADDRESS)
-    with connect() as conn:
+    with ready_connection() as conn:
         token, id = make_token(conn, server_owner(conn), args.name)
     print(f"This token lets {args.name} read your recordings. It is shown only this once:\n")
     print(token)
@@ -54,7 +54,7 @@ def create(args: argparse.Namespace) -> None:
 
 
 def show(args: argparse.Namespace) -> None:
-    with connect() as conn:
+    with ready_connection() as conn:
         tokens = conn.execute(
             """
             SELECT id::text, name, created_at, last_used_at, revoked_at FROM tool_token
@@ -75,7 +75,7 @@ def show(args: argparse.Namespace) -> None:
 
 
 def revoke(args: argparse.Namespace) -> None:
-    with connect() as conn:
+    with ready_connection() as conn:
         token = conn.execute(
             """
             UPDATE tool_token SET revoked_at = coalesce(revoked_at, now()) WHERE owner_id = %s AND id = %s

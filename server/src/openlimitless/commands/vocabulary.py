@@ -6,7 +6,7 @@ import sys
 from pydantic import ValidationError
 
 from openlimitless import vocabulary
-from openlimitless.db import connect
+from openlimitless.commands import ready_connection
 from openlimitless.pairing import server_owner
 
 
@@ -23,7 +23,7 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace) -> None:
-    with connect() as conn:
+    with ready_connection() as conn:
         owner_id = server_owner(conn)
         now = vocabulary.read(conn, owner_id)
         changed = args.change(now, args.words)

@@ -32,7 +32,7 @@ from typing import Any, BinaryIO
 import psycopg
 from psycopg import errors, sql
 
-from openlimitless import backup_lock
+from openlimitless import backup_lock, backup_revocations
 from openlimitless.backup_lock import SUFFIX, BackupError, RecoveryKey, is_locked
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.derive_queue import queue_derive
@@ -605,6 +605,7 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
             with restored(file, typed=key) as database:
                 with connect(conninfo(dbname=database)) as loaded:
                     finish(loaded, conn)
+                    backup_revocations.carry_over(folder, loaded, conn)
                 replaced = _swap(database, conn, still)
     if fresh["restore_check_status"] == "passed":
         with _maintenance() as admin:
@@ -683,21 +684,7 @@ def carry_over(restored: Connection, live: Connection) -> None:
     columns = sql.SQL(", ").join(map(sql.Identifier, shared_columns(restored, live, "backup_run")))
     restored.execute("TRUNCATE backup_run")
     copy_rows(live, sql.SQL("SELECT {} FROM backup_run").format(columns), restored, "backup_run", columns)
-    # A device or a tool revoked since the backup must not be let in again, nor a used code work twice.
-    for name in ("device", "tool_token"):
-        if not shared_columns(restored, live, name):
-            # A version from before tool tokens has no table for them, so it lets no tool in at all.
-            continue
-        table = sql.Identifier(name)
-        revoked = live.execute(
-            sql.SQL("SELECT id, revoked_at FROM {} WHERE revoked_at IS NOT NULL").format(table)
-        ).fetchall()
-        restored.cursor().executemany(
-            sql.SQL(
-                "UPDATE {} SET revoked_at = %(revoked_at)s WHERE id = %(id)s AND revoked_at IS NULL"
-            ).format(table),
-            revoked,
-        )
+    # A used pairing code must not work twice.
     restored.execute("DELETE FROM pairing_code")
     # Audio files are not in a backup. The worker makes the missing ones again from the pages.
     for source in restored.execute(

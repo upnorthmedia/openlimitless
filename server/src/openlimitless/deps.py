@@ -8,19 +8,14 @@ from fastapi import Depends, Request
 
 from openlimitless.db import Connection, Pool
 from openlimitless.errors import ApiError
-from openlimitless.migrate import is_upgrading, start
+from openlimitless.migrate import is_upgrading, not_ready_message, start
 
 
 class NotUpgraded(ApiError):
     """An older version ran the database last, and the backup service is not done upgrading it."""
 
     def __init__(self, running: bool) -> None:
-        message = (
-            "The server is being upgraded. Try again shortly."
-            if running
-            else "The server has not upgraded its database yet. The log of its backup service says why."
-        )
-        super().__init__(503, "unavailable", message)
+        super().__init__(503, "unavailable", not_ready_message(running))
         self.running = running
 
 

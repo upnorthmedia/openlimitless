@@ -3,12 +3,13 @@
 import argparse
 from typing import Any
 
-from openlimitless.db import Connection, connect
+from openlimitless.commands import ready_connection
+from openlimitless.db import Connection
 from openlimitless.queue import enqueue
 
 
 def run(args: argparse.Namespace) -> None:
-    with connect() as conn:
+    with ready_connection() as conn:
         failed = conn.execute("""
             UPDATE transcript SET status = 'queued', error = NULL WHERE status = 'failed'
             RETURNING owner_id::text, recording_id::text""").fetchall()

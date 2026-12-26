@@ -5,7 +5,7 @@ import sys
 
 import segno
 
-from openlimitless.db import connect
+from openlimitless.commands import ready_connection
 from openlimitless.pairing import (
     CODE_LIFETIME,
     configured_address,
@@ -31,7 +31,7 @@ def run(args: argparse.Namespace) -> None:
         sys.exit(str(error))
     if not address:
         sys.exit(_NO_ADDRESS)
-    with connect() as conn:
+    with ready_connection() as conn:
         code = make_code(conn, server_owner(conn))
     link = f"{address}/pair?code={code}"
     minutes = CODE_LIFETIME.seconds // 60

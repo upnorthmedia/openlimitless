@@ -4909,7 +4909,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 

@@ -303,6 +303,16 @@ Start time, length, backup state. The whole row opens the recording, and a chevr
 - With no server set up, there's no backup state.
 - There's none on the web either, because every recording there is on your server. A row whose words can't be read yet says "Transcript not ready" or "Could not transcribe" under its time instead.
 - On the web, rows stop at `--measure`, so the length stays near the time it belongs to.
+- Once the recording has a summary, its title goes on a line of its own under the time. The time stays first and heaviest, so the list reads the same whether or not a model has been chosen.
+
+### Recap
+
+What happened on a day and what's left to do, on the web between the day's name and its recordings.
+
+- The text is in the open, in the body style. What's left to do is folded under its count, "3 action items", because a full day can have dozens and the recordings come after it.
+- Pressing one opens its recording and plays the moment it was said. The time beside it is the recording's own, so you can find it in the list below.
+- A recap stands with the recordings it's about, even when the server's days end at another hour than yours.
+- A day without a recap has nothing in its place.
 
 ### Player
 
@@ -312,6 +322,15 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
 - Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
 - It stays in view while a long transcript scrolls under it. On the web so do the recording's time and day above it, and on a narrow page the way back beside them. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so there it's in the middle of the page.
+
+### Summary
+
+The recording's title, a few sentences and "Action items", above the transcript. The transcript then gets the heading "Transcript".
+
+- The sentences are in the body style, because the larger reading style means words somebody said.
+- An action item looks and works like a line of the transcript: pressing its time or its words plays the moment it was said.
+- With no summary there's no heading and no message, because most people haven't chosen a model and nothing is missing. When the model gave up, one line says so and what to check.
+- A summary that arrives while you read doesn't move the words you're reading.
 
 ### Transcript
 
@@ -362,7 +381,7 @@ These are requirements, not goals.
 
 - **Targets** are at least 44 by 44 px (`--target`). Words in a transcript, and links inside a sentence, are the exceptions. The time beside each line does the same job at full size.
 - **Focus** is always visible: a 3px accent ring with a 2px gap (`--focus-ring`, `--focus-offset`), on `:focus-visible`. It's at least 13.55:1 against the page and the card. The gap keeps it visible around a filled button. Never remove an outline without drawing this one.
-- **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, transcript. Don't use `tabindex` above 0.
+- **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
 - Opening a recording moves focus to its title. Going back returns it to the row you came from.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.

@@ -3,17 +3,19 @@ import { address, open } from "./place.ts";
 
 interface Properties {
   to: Parameters<typeof open>[0];
-  class: string;
+  class?: string;
   isCurrent?: boolean;
+  /** Plays the moment it leads to. */
+  plays?: boolean;
   children: ComponentChildren;
 }
 
 /** A real link, so that it can be opened in a new tab or copied. */
-export function Link({ to, isCurrent = false, children, ...rest }: Properties) {
+export function Link({ to, isCurrent = false, plays = false, children, ...rest }: Properties) {
   function follow(event: MouseEvent): void {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    open(to);
+    open(to, plays);
   }
   return (
     <a

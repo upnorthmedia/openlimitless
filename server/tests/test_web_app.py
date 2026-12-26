@@ -35,6 +35,7 @@ from playwright.sync_api import (
     expect,
     sync_playwright,
 )
+from stand_in_model import Reply, StandInModel
 
 from openlimitless.app import create_app
 from openlimitless.commands import devices
@@ -53,7 +54,10 @@ expect.set_options(timeout=15_000)
 
 MINUTE, HOUR, DAY = 60_000, 3_600_000, 86_400_000
 SPEECH_MS = 11_740
-HEARD = json.loads((ROOT / "docs/api/examples/transcript.json").read_text())["transcript"]
+OPENED = json.loads((ROOT / "docs/api/examples/transcript.json").read_text())
+HEARD, WRITTEN = OPENED["transcript"], OPENED["summary"]
+[TOLD] = json.loads((ROOT / "docs/api/examples/recaps.json").read_text())["recaps"]
+TO_DO = [item["text"] for item in WRITTEN["action_items"]]
 
 
 class Hears:
@@ -158,6 +162,26 @@ def server(
     server.start()
     yield server
     server.stop()
+
+
+def writes(text: str) -> Reply:
+    """What a model wrote about the simulated pendant's speech, and about a day with it."""
+    if "[1] " not in text:
+        return {"text": TOLD["text"]}
+    # It names the last line, and the server looks for the words nearest to it.
+    last = text.count("\n") + 1
+    items = [{"text": to_do, "line": last, "quote": to_do} for to_do in TO_DO]
+    return {"title": WRITTEN["title"], "summary": WRITTEN["summary"], "action_items": items}
+
+
+@pytest.fixture
+def model(choose: Callable[..., None], monkeypatch: pytest.MonkeyPatch) -> Iterator[StandInModel]:
+    """A model that the server's owner has chosen, on a server in the same time zone as the browser."""
+    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    with StandInModel(writes) as model:
+        # Room for the longest recording here, which would otherwise be read in parts.
+        choose(provider="local", url=model.url, model="stand-in", context_tokens="64000")
+        yield model
 
 
 @pytest.fixture
@@ -618,6 +642,147 @@ def test_the_words_appear_when_the_server_finishes_them(
     assert heard_at(app) < 2000
 
 
+def test_a_recording_shows_its_title_its_summary_and_what_to_do_above_its_words(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    """The brief of titles and summaries on the web: "each recording's title in the list, its summary and
+    action items above the transcript"."""
+    record(conn, owner)
+    work()
+    refresh(app)
+    expect(app.locator(".rows").get_by_role("link")).to_have_text([f"9:04 AM12 sec{WRITTEN['title']}"])
+    main = app.get_by_role("main")
+    expect(main.get_by_role("heading")).to_have_text(
+        ["9:04 AM", WRITTEN["title"], "Action items", "Transcript"]
+    )
+    expect(main.get_by_text(WRITTEN["summary"])).to_be_visible()
+    first_words = [segment["text"] for segment in HEARD["segments"]]
+    expect(main.get_by_role("listitem").locator("p")).to_have_text(TO_DO + first_words)
+
+
+def test_an_action_item_plays_the_moment_it_was_said(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    """The brief: "An action item plays the moment it was said." And DESIGN.md, Transcript: the page follows
+    again when somebody presses play or a word, also after they went back up to what there is to do."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    said = 29 * SPEECH_MS + 8280
+    items = app.get_by_role("main").locator(".items")
+    app.evaluate("addEventListener('scrollend', () => { window.arrived = true })")
+    items.get_by_role("button", name="Play from 5:48").press("Enter")
+    until(app, "!playing.paused")
+    assert said <= heard_at(app) < said + 1500
+    until(app, "window.arrived")
+    expect(word(app, "call", said).and_(app.locator(".transcript *"))).to_be_in_viewport()
+
+    app.mouse.move(800, 600)
+    app.mouse.wheel(0, -20_000)
+    until(app, "scrollY === 0")
+    items.get_by_text("Buy coffee").click()
+    said = 29 * SPEECH_MS + 7320
+    until(app, f"Math.abs(playing.currentTime * 1000 - {said}) < 1500")
+    expect(word(app, "coffee,", said + 200)).to_be_in_viewport()
+
+
+def test_a_day_shows_its_recap_and_plays_what_there_is_to_do(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    """The brief: "each day's recap" and "An action item plays the moment it was said." """
+    record(conn, owner)
+    work()
+    app.set_viewport_size({"width": 390, "height": 844})
+    refresh(app)
+    day = app.get_by_role("heading", name="Yesterday").locator("xpath=..")
+    expect(day.get_by_text(TOLD["text"])).to_be_visible()
+    items = day.locator(".items").get_by_role("link")
+    expect(items.first).to_be_hidden()
+    app.get_by_text("3 action items").click()
+    expect(items).to_have_text([f"9:04 AM{to_do}" for to_do in TO_DO])
+    items.nth(1).click()
+    expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?t=8280$"))
+    until(app, "!playing.paused && playing.currentTime > 8.28")
+    assert heard_at(app) < 8280 + 1500
+
+    # The next thing to do is still there.
+    app.get_by_role("button", name="Recordings").click()
+    expect(items.nth(2)).to_be_visible()
+
+
+def test_a_recap_stands_with_its_recordings_when_the_server_has_other_days(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """docs/summaries.md: without a time zone the server's days are in UTC. 11:34 PM on the 23rd in Chicago
+    is the 24th there."""
+    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "UTC")
+    record(conn, owner, STARTED - 9 * HOUR - 30 * MINUTE)
+    work()
+    refresh(app)
+    day = app.get_by_role("heading", name="Wednesday, December 23, 2026").locator("xpath=..")
+    expect(day.get_by_text(TOLD["text"])).to_be_visible()
+
+
+def test_every_day_that_is_listed_has_its_recap(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    """The brief: "each day's recap", also for days that the first answer leaves out."""
+    for number in range(10):
+        record(conn, owner, STARTED - number * DAY, first=(number + 1) * 100)
+    work()
+    refresh(app)
+    expect(app.get_by_text(TOLD["text"])).to_have_count(10)
+
+
+def test_a_recording_without_a_summary_reads_as_before(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """The brief: "A recording without a summary, or a server with no model set, still reads normally." """
+    record(conn, owner)
+    work()
+    refresh(app)
+    main = app.get_by_role("main")
+    expect(main.get_by_text("the project notes on Friday.")).to_be_visible()
+    expect(main.get_by_role("heading")).to_have_text(["9:04 AM"])
+    expect(app.get_by_role("navigation").get_by_role("listitem")).to_have_text(["9:04 AM12 sec"])
+    expect(app.get_by_text("Your server couldn't write")).to_have_count(0)
+
+
+def test_a_model_that_refuses_is_named_and_leaves_the_words(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    """DESIGN.md, Empty and error states: "An error that blocks one thing sits where that thing would be." """
+    model.reply = lambda _: (400, {"error": {"message": "no such model"}})
+    record(conn, owner)
+    for _ in range(5):
+        work()
+        conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    refresh(app)
+    main = app.get_by_role("main")
+    expect(main.get_by_text("Your server couldn't write a summary.")).to_be_visible()
+    expect(main.get_by_text("the project notes on Friday.")).to_be_visible()
+
+
+def test_a_summary_that_comes_later_leaves_the_words_where_they_are(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    """DESIGN.md, Transcript: "Then it stays where you put it". A summary is written minutes after the words,
+    and somebody can be reading them."""
+    record(conn, owner, times=30)
+    work("derive_recordings", "transcribe")
+    refresh(app)
+    line = word(app, "Hello", 10 * SPEECH_MS)
+    expect(line).to_be_attached()
+    app.mouse.move(800, 600)
+    app.mouse.wheel(0, 2000)
+    until(app, "scrollY === 2000")
+    before = line.bounding_box()["y"]
+    work()
+    refresh(app)
+    expect(app.get_by_role("main").get_by_role("heading", name=WRITTEN["title"])).to_be_attached()
+    assert line.bounding_box()["y"] == pytest.approx(before, abs=1)
+
+
 def test_what_cannot_be_shown_says_why(
     app: Page, server: Server, conn: Connection, owner: str, work: Work
 ) -> None:
@@ -934,7 +1099,14 @@ def test_a_line_that_gets_the_focus_is_not_behind_the_player(
 
 @pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])
 def test_nothing_scrolls_sideways(
-    app: Page, server: Server, conn: Connection, owner: str, work: Work, width: int, text: str
+    app: Page,
+    server: Server,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    model: StandInModel,
+    width: int,
+    text: str,
 ) -> None:
     """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
     record(conn, owner, times=6)
@@ -942,13 +1114,15 @@ def test_nothing_scrolls_sideways(
     app.set_viewport_size({"width": width, "height": 844})
     [recording] = conn.execute("SELECT id FROM recording").fetchall()
     for path, sign in {
-        "/": "9:04 AM",
+        "/": "1 min, 10 sec",
         "/?q=recording": "simulated",
         f"/recordings/{recording['id']}?q=dentist&t=8680": "Friday",
     }.items():
         app.goto(server.address + path)
         app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
         expect(app.get_by_text(re.compile(sign)).first).to_be_visible()
+        if path == "/":
+            app.get_by_text("3 action items").click()
         assert app.evaluate("document.documentElement.scrollWidth") == width, path
         if path == "/":
             # "No word may break in the middle": it goes to a line of its own first.

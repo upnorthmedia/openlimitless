@@ -16,6 +16,8 @@ export interface Recording {
   duration_ms: number;
   has_encrypted_audio: boolean;
   transcript_status: "none" | "queued" | "running" | "ready" | "failed";
+  /** What it is about, in a few words. Null without a summary. */
+  title: string | null;
 }
 
 export interface Word {
@@ -35,6 +37,31 @@ export interface Transcript {
   status: "queued" | "running" | "ready" | "failed";
   language: string | null;
   segments: Segment[];
+}
+
+export interface ActionItem {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+}
+
+/** Written by the model that the server's owner chose. Without one, there is none. */
+export interface Summary {
+  status: "queued" | "running" | "ready" | "failed";
+  /** Both are null until it is ready, and when nothing was said. */
+  title: string | null;
+  summary: string | null;
+  action_items: ActionItem[];
+}
+
+export interface Recap {
+  /** Such as 2026-12-24, in the server's time zone. */
+  day: string;
+  status: "queued" | "ready" | "failed";
+  text: string | null;
+  /** The day's recordings that have a summary, earliest first. */
+  recordings: Recording[];
+  action_items: (ActionItem & { recording_id: string })[];
 }
 
 export interface Match {

@@ -8,10 +8,18 @@ interface Now {
   /** Whether anything was played or looked for yet. Before that, no word is the one being spoken. */
   isPlaced: boolean;
   isBroken: boolean;
+  /** Counts the times somebody asked to hear a moment, because it can be the same one twice. */
+  asked: number;
 }
 
 export class Player {
-  readonly now = new Store<Now>({ milliseconds: 0, isPlaying: false, isPlaced: false, isBroken: false });
+  readonly now = new Store<Now>({
+    milliseconds: 0,
+    isPlaying: false,
+    isPlaced: false,
+    isBroken: false,
+    asked: 0,
+  });
   lengthMs: number;
   readonly #audio = new Audio();
   readonly #recording: string;
@@ -64,6 +72,7 @@ export class Player {
 
   playFrom(milliseconds: number): void {
     this.seek(milliseconds);
+    this.#set({ asked: this.now.value.asked + 1 });
     this.play();
   }
 

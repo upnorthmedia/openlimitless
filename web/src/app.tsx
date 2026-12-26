@@ -3,8 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, Mark } from "./icon.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import { leaveRecording, type Place, place } from "./place.ts";
+import { type Recaps, useRecaps } from "./recaps.tsx";
 import { RecordingPage } from "./recording.tsx";
-import { Recordings, useTimeline } from "./recordings.tsx";
+import { Recordings, type Timeline, useTimeline } from "./recordings.tsx";
 import { scrollPage } from "./scroll.ts";
 import { Results, SearchField, useSearch } from "./search.tsx";
 import { away, type Match, type Me, openSession, Refused, session, signOut } from "./server.ts";
@@ -49,6 +50,7 @@ function Home({ me }: { me: Me }) {
   const isWide = useStore(wide);
   const isAway = useStore(away);
   const timeline = useTimeline();
+  const recaps = useRecaps(timeline.recordings);
   const search = useSearch(here.query);
 
   const hasList = Boolean(timeline.recordings?.length);
@@ -72,7 +74,7 @@ function Home({ me }: { me: Me }) {
       {here.query ? (
         <Results search={search} query={here.query} current={shown} />
       ) : (
-        <Recordings timeline={timeline} current={shown} />
+        <Recordings timeline={timeline} recaps={recaps} current={shown} />
       )}
     </>
   );
@@ -102,7 +104,7 @@ function Home({ me }: { me: Me }) {
               {list || (
                 <>
                   {notice}
-                  <NoRecordings timeline={timeline} />
+                  <NoRecordings timeline={timeline} recaps={recaps} />
                 </>
               )}
             </Titled>
@@ -131,7 +133,7 @@ function useArrival(here: Place, hasRecording: boolean): void {
     if (!isAtMoment) scrollPage(hasRecording ? 0 : here.scrolled);
     if (here.recording || !here.from) return;
     document
-      .querySelector<HTMLElement>(`a[data-recording="${CSS.escape(here.from)}"]`)
+      .querySelector<HTMLElement>(`.rows a[data-recording="${CSS.escape(here.from)}"]`)
       ?.focus({ preventScroll: here.by === "history" });
   }, [here.visit]);
 }
@@ -148,8 +150,8 @@ function Titled({ children }: { children: ComponentChildren }) {
   );
 }
 
-function NoRecordings({ timeline }: { timeline: ReturnType<typeof useTimeline> }) {
-  if (!timeline.recordings) return <Recordings timeline={timeline} current={null} />;
+function NoRecordings({ timeline, recaps }: { timeline: Timeline; recaps: Recaps }) {
+  if (!timeline.recordings) return <Recordings timeline={timeline} recaps={recaps} current={null} />;
   return (
     <Message icon="audio" title="No recordings yet">
       <p>Wear your pendant and talk. Recordings appear here after your iPhone backs them up.</p>

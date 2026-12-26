@@ -17,7 +17,7 @@ scripts/journey
 
 `server/scripts/test` needs [uv](https://docs.astral.sh/uv/) and Docker. It checks lint and format, then runs the tests; arguments go to pytest, such as `server/scripts/test tests/test_queue.py`. `cd server && uv run ruff format .` fixes the format.
 
-CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server also publishes its image as `latest`, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
+CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server also publishes its image as `latest`, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
 
 ## Layout
 
@@ -49,6 +49,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
 | `docs/summaries.md` | Choosing a model for summaries | Summaries and recap |
+| `docs/setup.md`, `CONTRIBUTING.md`, `docs/api/README.md`, `scripts/api-reference` | Setting up, contributing and the API reference | Docs |
 | `web/` | The web app | Web app |
 
 A folder in this table may not exist yet.
@@ -61,7 +62,7 @@ Several parts are built at once, each in its own worktree.
 - Routes, jobs and commands are found by module name, so adding one edits no list. Each package's `__init__.py` says what a module needs.
 - A new migration takes the next free number when its branch is rebased onto `main`. Never edit a merged migration: databases that have run it will not run it again.
 - Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
-- `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes. The server's tests refuse a route it does not describe and an example that does not fit it.
+- `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes, and `scripts/api-reference` rebuilds `docs/api/reference.md` from it. The server's tests refuse a route it does not describe and an example that does not fit it.
 - Python runs with uv. JavaScript uses pnpm.
 
 ## Rules nobody may weaken

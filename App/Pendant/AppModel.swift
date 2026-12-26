@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import PendantKit
 import PendantSimulator
 import ServerKit
@@ -78,8 +79,14 @@ final class AppModel {
                 await session.connect()
             }
         } catch {
-            storageProblem = error.localizedDescription
+            storageFailed(error)
         }
+    }
+
+    /// The screen says what to do, so the error's own words go to the log.
+    private func storageFailed(_ error: any Error) {
+        Logger(subsystem: "Pendant", category: "storage").error("\(error.localizedDescription, privacy: .public)")
+        storageProblem = error.localizedDescription
     }
 
     func connect() {
@@ -156,6 +163,12 @@ final class AppModel {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return folder
         }
+        // For a UI test of an app that can't open its saved recordings: a folder where the database goes.
+        if ProcessInfo.processInfo.arguments.contains("-StorageBroken") {
+            let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            try? FileManager.default.createDirectory(at: folder.appending(path: "pages.sqlite"), withIntermediateDirectories: true)
+            return folder
+        }
         #endif
         return .applicationSupportDirectory
     }()
@@ -229,7 +242,7 @@ final class AppModel {
             recordings = saved
             hasReadRecordings = true
         } catch {
-            storageProblem = error.localizedDescription
+            storageFailed(error)
         }
     }
 }

@@ -108,7 +108,7 @@ private struct SyncRow: View {
         case .finished(let missing) where missing > 0:
             ("Finished\(duration). \(Self.count(missing)) didn't arrive.", "exclamationmark.triangle", true)
         case .finished: ("Finished\(duration)", "checkmark", false)
-        case .failed(let message): (message, "exclamationmark.triangle", true)
+        case .failed(let message): (FailureWords(message).title, "exclamationmark.triangle", true)
         case .stopped: ("Stopped when the pendant was disconnected in the app", "stop.circle", false)
         case .interrupted: ("Cut off when the app stopped running", "exclamationmark.triangle", true)
         }

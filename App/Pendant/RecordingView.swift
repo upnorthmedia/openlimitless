@@ -80,7 +80,8 @@ struct RecordingView: View {
             player = opened
             if playsAtOnce { opened.play() }
         } catch {
-            problem = error.localizedDescription
+            // The error's own words are the database's or the audio system's, which say nothing to do.
+            problem = "This iPhone couldn't read it. Close the app and open it again."
         }
     }
 

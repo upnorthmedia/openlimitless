@@ -55,6 +55,10 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var unansweredRequests: Set<Reply> = []
         /// Starts writing a new page just before sending each of these, and says so unasked.
         public var newPageBeforePages: Set<Int> = []
+        /// Someone has held its button to turn recording off.
+        public var isRecordingOff = false
+        /// Why there is never a link.
+        public var linkProblem: LinkProblem?
 
         public init() {}
     }
@@ -64,6 +68,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     private let continuation: AsyncStream<TransportEvent>.Continuation
     private let queue = DispatchQueue(label: "pendant.simulated")
     private let pageInterval: TimeInterval
+    private let totalPages: Int
     // Everything below is confined to `queue`.
     private var pages: [Page]
     private var faults: Faults
@@ -75,17 +80,20 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     private var received: [Data] = []
     private var deleted: [Deletion] = []
 
-    /// - Parameter restoresLink: The first `start()` hands back a link the system kept while
-    ///   the app was not running, the way iOS does after it starts the app again.
+    /// - Parameters:
+    ///   - restoresLink: The first `start()` hands back a link the system kept while the app
+    ///     was not running, the way iOS does after it starts the app again.
+    ///   - totalPages: How many pages it says it has room for.
     public init(
         pages: [Page], faults: Faults = Faults(), pageInterval: TimeInterval = 0, storageInstance: UInt64 = 7,
-        restoresLink: Bool = false
+        restoresLink: Bool = false, totalPages: Int = 95_232
     ) {
         self.pages = pages
         self.faults = faults
         instance = storageInstance
         self.pageInterval = pageInterval
         self.restoresLink = restoresLink
+        self.totalPages = totalPages
         (events, continuation) = AsyncStream.makeStream()
     }
 
@@ -154,6 +162,10 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     public func start() {
         queue.async { [self] in
             guard !isConnected else { return }
+            if let problem = faults.linkProblem {
+                continuation.yield(.problem(problem))
+                return
+            }
             if restoresLink {
                 restoresLink = false
                 continuation.yield(.restored)
@@ -211,17 +223,16 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     }
 
     private func writeStatus(_ status: inout ProtobufWriter, withStorage: Bool = true) {
-        let total = 95_232
         if withStorage {
             status.message(5) {
                 $0.nonzero(1, UInt64(pages.first?.index ?? 0))
                 // Empty storage is reported as page -1 in 32 bits.
                 $0.nonzero(2, UInt64(pages.last?.index ?? 0xffff_ffff))
-                $0.nonzero(4, UInt64(total - pages.count))
-                $0.varint(5, UInt64(total))
+                $0.nonzero(4, UInt64(max(0, totalPages - pages.count)))
+                $0.varint(5, UInt64(totalPages))
             }
         }
-        status.message(7) { $0.varint(1, 1) }
+        status.message(7) { $0.varint(1, faults.isRecordingOff ? 0 : 1) }
         status.message(9) {
             $0.varint(3, UInt64(bitPattern: -11))
             $0.varint(5, 82)

@@ -25,6 +25,7 @@ struct RecordingView: View {
                         PlayerControls(player: player)
                     }
                     .padding()
+                    .frame(maxHeight: .infinity)
                 } else {
                     PlayerWithTranscript(recording: recording, player: player, matches: matches) {
                         PlayerControls(player: player)
@@ -35,9 +36,10 @@ struct RecordingView: View {
             }
         }
         .navigationTitle(recording.title)
-        // Above a transcript, a large title would take the room of three lines of words.
-        .navigationBarTitleDisplayMode(server.state == .notPaired ? .automatic : .inline)
-        .navigationSubtitleIfAvailable(recording.startedAt?.formatted(date: .long, time: .omitted) ?? "Date unknown")
+        .navigationBarTitleDisplayMode(.inline)
+        .subtitle(recording.startedAt?.formatted(date: .long, time: .omitted) ?? "Date unknown", under: recording.title)
+        // The player takes the menu's place.
+        .toolbar(.hidden, for: .tabBar)
         .task { await open() }
         .onDisappear(perform: close)
     }
@@ -78,7 +80,7 @@ private struct PlayerControls: View {
 
     var body: some View {
         // On its side, an iPhone has no room for both rows and the words under them.
-        let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 24))
+        let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 12))
         layout {
             VStack(spacing: 4) {
                 Slider(value: Binding(get: { player.time }, set: { player.seek(to: $0) }), in: 0...player.duration)
@@ -95,13 +97,18 @@ private struct PlayerControls: View {
                 .foregroundStyle(.secondary)
             }
             HStack(spacing: 40) {
-                Button("Back 15 seconds", systemImage: "gobackward.15") { player.seek(to: player.time - 15) }.font(.title)
+                Button("Back 15 seconds", systemImage: "gobackward.15") { player.seek(to: player.time - 15) }.font(.title2)
                 Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.circle.fill" : "play.circle.fill") {
                     if player.isPlaying { player.pause() } else { player.play() }
                 }
-                .font(.system(size: 64))
-                Button("Forward 15 seconds", systemImage: "goforward.15") { player.seek(to: player.time + 15) }.font(.title)
+                .font(.system(size: 54))
+                // Whatever is under the glass would show through the symbol's cut-out shape.
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Color(.onAccent), .tint)
+                Button("Forward 15 seconds", systemImage: "goforward.15") { player.seek(to: player.time + 15) }.font(.title2)
             }
+            // Any larger, and these would outgrow the play button, which has one size.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .labelStyle(.iconOnly)
         }
     }
@@ -112,7 +119,21 @@ private struct PlayerControls: View {
 }
 
 private extension View {
-    @ViewBuilder func navigationSubtitleIfAvailable(_ subtitle: String) -> some View {
-        if #available(iOS 26, *) { navigationSubtitle(subtitle) } else { self }
+    /// iOS 18 has no subtitle, so there one view shows both.
+    @ViewBuilder func subtitle(_ subtitle: String, under title: String) -> some View {
+        if #available(iOS 26, *) {
+            navigationSubtitle(subtitle)
+        } else {
+            toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(title).font(.headline)
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                }
+            }
+        }
     }
 }

@@ -18,6 +18,9 @@ final class BackupUITests: XCTestCase {
         app.syncPendant()
         // No server is set up, so nothing is said about a backup.
         for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
+        app.show("Recordings")
+        XCTAssertTrue(app.staticTexts["2 min, 56 sec"].firstMatch.waitForExistence(timeout: 5))
+        for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
         XCTAssertEqual(app.images.matching(identifier: "Backed up").count, 0)
         app.attachScreenshot(to: self, named: "No server")
 
@@ -36,16 +39,20 @@ final class BackupUITests: XCTestCase {
         server.release()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
         XCTAssertTrue(text(matching: "label BEGINSWITH 'Today at '").exists)
+        let time = text(matching: "label BEGINSWITH 'Today at '").label
+        app.attachScreenshot(to: self, named: "Settings, backed up")
+        app.show("Recordings")
+        XCTAssertTrue(app.images["Backed up"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Waiting to back up"].exists)
         XCTAssertGreaterThanOrEqual(app.images.matching(identifier: "Backed up").count, 3)
         app.attachScreenshot(to: self, named: "Backed up")
         attach(pages.stored.sorted().joined(separator: "\n"), named: "Pages on the server")
 
         // True without the server, so it stays.
-        let time = text(matching: "label BEGINSWITH 'Today at '").label
         server.stop()
         app.terminate()
         app.launch()
+        app.show("Settings")
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 10))
         XCTAssertEqual(text(matching: "label BEGINSWITH 'Today at '").label, time)
     }
@@ -65,6 +72,8 @@ final class BackupUITests: XCTestCase {
         server.stop()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts.matching(identifier: "Server not reachable").count, 1)
+        app.attachScreenshot(to: self, named: "Settings, server not reachable")
+        app.show("Recordings")
         // A list only knows the rows near the screen, and the oldest recording can start below it.
         let oldest = app.staticTexts["1 min, 46 sec"]
         for _ in 1...4 where !oldest.exists { app.swipeUp(velocity: .slow) }
@@ -72,6 +81,7 @@ final class BackupUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Server not reachable")
 
         try await server.listen()
+        app.show("Settings")
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 45))
     }
 
@@ -142,6 +152,7 @@ final class BackupUITests: XCTestCase {
         connect(to: server)
         app.terminate()
         openFromTheHomeScreen()
+        app.show("Settings")
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
         XCTAssertEqual(pages.stored, [])
 
@@ -170,35 +181,45 @@ final class BackupUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        scrollToStatus()
-        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        app.show("Recordings")
         let length = app.staticTexts["35 sec"]
         for _ in 1...4 where !length.isHittable { app.swipeUp(velocity: .slow) }
         // The words need two lines here. On one, they are cut off.
         for state in app.staticTexts.matching(identifier: "Waiting to back up").allElementsBoundByIndex {
             XCTAssertGreaterThan(state.frame.height, length.frame.height * 1.5)
         }
-        for _ in 1...4 { app.swipeDown() }
-        scrollThroughHome(named: "Largest text, server error")
+        app.show("Settings")
+        scrollToStatus()
+        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        scrollThroughSettings(named: "Largest text, server error")
         server.stop()
         scrollToStatus()
         // By itself the app waits longer after each failed try, and it has had several here.
-        app.buttons["Try again"].tap()
+        showTryAgain().tap()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 10))
-        scrollThroughHome(named: "Largest text, server not reachable")
+        scrollThroughSettings(named: "Largest text, server not reachable")
         pages.fail(always: nil)
         server.hold("POST /v1/pages")
-        try await server.listen()
         scrollToStatus()
-        app.buttons["Try again"].tap()
+        let tryAgain = showTryAgain()
+        // Not before the button is in view, or the app can find the server by itself and take the button away.
+        try await server.listen()
+        tryAgain.tap()
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Largest text, backing up")
         server.release()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
-        scrollThroughHome(named: "Largest text, backed up")
+        scrollThroughSettings(named: "Largest text, backed up")
     }
 
     // MARK: Steps
+
+    /// The button is under the server's row, which can fill the screen.
+    private func showTryAgain() -> XCUIElement {
+        let button = app.buttons["Try again"]
+        for _ in 1...4 where !button.isHittable { app.swipeUp(velocity: .slow) }
+        return button
+    }
 
     private func connect(to server: StandInServer) {
         app.openServerScreen()
@@ -243,7 +264,7 @@ final class BackupUITests: XCTestCase {
         for _ in 1...4 where !labels.contains(where: { app.staticTexts[$0].exists }) { app.swipeUp(velocity: .slow) }
     }
 
-    private func scrollThroughHome(named name: String) {
+    private func scrollThroughSettings(named name: String) {
         for part in 1...4 {
             app.attachScreenshot(to: self, named: "\(name) \(part)")
             app.swipeUp(velocity: .slow)

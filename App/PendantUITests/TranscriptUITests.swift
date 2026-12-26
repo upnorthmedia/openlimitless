@@ -14,8 +14,10 @@ final class TranscriptUITests: XCTestCase {
         app.launch()
         app.forgetServer()
         app.goBack()
+        app.show("Recordings")
         if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
             app.syncPendant()
+            app.show("Recordings")
         }
     }
 
@@ -33,7 +35,7 @@ final class TranscriptUITests: XCTestCase {
         let word = try app.coordinate(ofWord: "dentist")
         let tapped = Date.now
         word.tap()
-        let heard = try seconds(elapsed.label)
+        let heard = try app.seconds(elapsed.label)
         XCTAssertGreaterThanOrEqual(heard, 8)
         XCTAssertLessThanOrEqual(Double(heard), 8.68 + Date.now.timeIntervalSince(tapped))
         app.attachScreenshot(to: self, named: "Playing from a word")
@@ -45,9 +47,10 @@ final class TranscriptUITests: XCTestCase {
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: asked) }
         app.goBack()
+        app.show("Search")
         let field = app.searchFields["Search recordings"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        app.attachScreenshot(to: self, named: "Home with search")
+        app.attachScreenshot(to: self, named: "Search")
         field.tap()
         field.typeText("dentist")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
@@ -67,13 +70,17 @@ final class TranscriptUITests: XCTestCase {
         acceptPairingLink()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertFalse(line("when no real device").exists)
+        // Neither does the recording close when that one stops accepting this iPhone.
+        other.revoke()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Can't get the transcript"].waitForExistence(timeout: 15))
         app.goBack()
-        XCTAssertTrue(app.buttons["Connect pendant"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: 5))
         XCTAssertFalse(result.exists)
     }
 
     func testSaysWhyThereIsNoTranscriptAndKeepsTheOnesItHas() async throws {
-        XCTAssertFalse(app.searchFields.firstMatch.exists)
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Transcript not ready"].exists)
@@ -82,7 +89,6 @@ final class TranscriptUITests: XCTestCase {
 
         let server = try await StandInServer()
         connect(to: server)
-        XCTAssertTrue(app.searchFields["Search recordings"].waitForExistence(timeout: 5))
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play"].isEnabled)
@@ -106,7 +112,10 @@ final class TranscriptUITests: XCTestCase {
 
         app.forgetServer()
         app.goBack()
+        app.show("Recordings")
         XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        app.show("Search")
+        XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.searchFields.firstMatch.exists)
     }
 
@@ -120,8 +129,10 @@ final class TranscriptUITests: XCTestCase {
     private func connect(to server: StandInServer) {
         app.open(pairingLink(to: server))
         acceptPairingLink()
+        app.show("Settings")
         let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Home recorder'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        app.show("Recordings")
     }
 
     private func pairingLink(to server: StandInServer) -> URL {
@@ -132,10 +143,6 @@ final class TranscriptUITests: XCTestCase {
     private func acceptPairingLink() {
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
         app.buttons["Connect to server"].firstMatch.tap()
-    }
-
-    private func seconds(_ clock: String) throws -> Int {
-        try clock.split(separator: ":").map { try XCTUnwrap(Int($0)) }.reduce(0) { $0 * 60 + $1 }
     }
 }
 

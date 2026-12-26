@@ -28,7 +28,7 @@ The iPhone reaches it over a private https address. If you use Tailscale, `serve
 docker compose exec api openlimitless pair
 ```
 
-In the app, tap Server, then Scan QR code. From then on it backs up by itself, and transcripts appear as the server finishes them.
+In the app, open Settings, tap Not connected under Server, then Scan QR code. From then on it backs up by itself, and transcripts appear as the server finishes them.
 
 To see the phones that are connected, or to shut one out:
 

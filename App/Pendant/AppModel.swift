@@ -9,6 +9,8 @@ import UIKit
 final class AppModel {
     private(set) var pendant = PendantSnapshot()
     private(set) var recordings: [Recording] = []
+    /// False until the saved recordings have been read, when none may only mean not yet.
+    private(set) var hasReadRecordings = false
     /// Every sync the app has run, newest first.
     private(set) var syncs: [SyncRecord] = []
     /// Set when saved recordings cannot be read or written.
@@ -21,12 +23,14 @@ final class AppModel {
 
     private var store: PageStore?
     private var session: PendantSession?
+    /// Those waiting for the running sync to end.
+    private var syncWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(server: ServerConnection) {
         do {
-            let pages = URL.applicationSupportDirectory.appending(path: "pages.sqlite")
+            let pages = Self.folder.appending(path: "pages.sqlite")
             let store = try PageStore(url: pages)
-            let history = SyncHistory(url: .applicationSupportDirectory.appending(path: "sync-history.json"))
+            let history = SyncHistory(url: Self.folder.appending(path: "sync-history.json"))
             let session = PendantSession(
                 transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing
             )
@@ -34,10 +38,10 @@ final class AppModel {
             self.session = session
             syncs = history.records
             backup = Backup(
-                pages: pages, ledger: .applicationSupportDirectory.appending(path: "backup.sqlite"), server: server,
+                pages: pages, ledger: Self.folder.appending(path: "backup.sqlite"), server: server,
                 uploads: BackgroundUploads(
                     configuration: BackgroundUploads.configuration(identifier: Self.uploadsIdentifier),
-                    folder: .applicationSupportDirectory.appending(path: "uploads")
+                    folder: Self.folder.appending(path: "uploads")
                 ),
                 stayAwake: {
                     let time = ExtraTime()
@@ -56,6 +60,8 @@ final class AppModel {
             let inBackground = UIApplication.shared.applicationState == .background
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
             let reconnects = BluetoothTransport.hasKnownPendant()
+            // True in a moment. Until then nobody has to connect anything.
+            if reconnects { pendant.link = .searching }
             Task {
                 await session.setInBackground(inBackground)
                 if reconnects { await session.connect() }
@@ -75,6 +81,13 @@ final class AppModel {
 
     func syncNow() {
         Task { await session?.sync(.manual) }
+    }
+
+    /// Returns once the sync is over, or right away when there is no pendant to sync with.
+    func syncUntilDone() async {
+        guard pendant.link == .connected else { return }
+        await session?.sync(.manual)
+        await withCheckedContinuation { syncWaiters.append($0) }
     }
 
     func cameToTheFront() {
@@ -105,11 +118,36 @@ final class AppModel {
     /// few seconds, and the app syncs from those updates without the usual wait, so a UI
     /// test can watch one happen.
     private static let pendantKeepsRecording = ProcessInfo.processInfo.arguments.contains("-PendantKeepsRecording")
+    /// `-PendantTrouble storageFull`, or another of these, for a pendant that needs somebody.
+    private enum Trouble: String { case storageFull, recordingOff, audioMissing, pairingRefused }
     #endif
+
+    /// Where everything the app saves is.
+    private static let folder: URL = {
+        #if targetEnvironment(simulator)
+        // For a UI test that needs the app as it is before anything was ever synced.
+        if ProcessInfo.processInfo.arguments.contains("-NothingSaved") {
+            let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return folder
+        }
+        #endif
+        return .applicationSupportDirectory
+    }()
 
     private static func makeTransport() -> any PendantTransport {
         #if targetEnvironment(simulator)
-        let pendant = SimulatedPendant.demo()
+        let trouble = UserDefaults.standard.string(forKey: "PendantTrouble").flatMap(Trouble.init)
+        // Room for little more than the pages a pendant always keeps.
+        let pendant = SimulatedPendant.demo(totalPages: trouble == .storageFull ? 11 : 95_232)
+        var faults = SimulatedPendant.Faults()
+        switch trouble {
+        case .recordingOff: faults.isRecordingOff = true
+        case .audioMissing: faults.damagedPages = [110]
+        case .pairingRefused: faults.linkProblem = .pairingRefused
+        case .storageFull, nil: break
+        }
+        pendant.setFaults(faults)
         if pendantKeepsRecording { pendant.keepRecording(every: 4) }
         return pendant
         #else
@@ -130,6 +168,10 @@ final class AppModel {
         default: false
         }
         pendant = snapshot
+        if case .running = snapshot.sync {} else {
+            for waiter in syncWaiters { waiter.resume() }
+            syncWaiters = []
+        }
         if syncEnded {
             await reloadRecordings()
             backup?.start()
@@ -144,6 +186,7 @@ final class AppModel {
             let saved = try await store?.recordings() ?? []
             await backup?.refresh()
             recordings = saved
+            hasReadRecordings = true
         } catch {
             storageProblem = error.localizedDescription
         }

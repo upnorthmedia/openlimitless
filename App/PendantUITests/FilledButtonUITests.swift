@@ -24,6 +24,8 @@ final class FilledButtonUITests: XCTestCase {
         try assertLabelCanBeRead(on: app.buttons["Connect pendant"])
         app.forgetServer()
         try assertLabelCanBeRead(on: app.buttons["Scan QR code"])
+        app.show("Search")
+        try assertLabelCanBeRead(on: app.buttons["Open Settings"])
     }
 
     private func assertLabelCanBeRead(on button: XCUIElement) throws {

@@ -24,6 +24,7 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 60))
         app.attachScreenshot(to: self, named: "2 Backed up")
 
+        app.show("Recordings")
         // The longest one: 15 repeats of the speech.
         app.staticTexts["2 min, 56 sec"].firstMatch.tap()
         // The worker downloads its model before the first transcript.
@@ -31,10 +32,13 @@ final class JourneyUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "3 Transcript")
         app.goBack()
 
+        app.show("Search")
+        XCTAssertTrue(app.searchFields["Search recordings"].waitForExistence(timeout: 5))
         app.searchFields["Search recordings"].tap()
         app.searchFields["Search recordings"].typeText("dentist")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist' AND label CONTAINS 'At '")).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        // The server loads the model that compares meanings for its first search.
+        XCTAssertTrue(result.waitForExistence(timeout: 60))
         app.attachScreenshot(to: self, named: "4 Search results")
         // Any repeat is right. The server's sentences for looped speech differ from run to run,
         // and search opens at the one nearest in meaning.

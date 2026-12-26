@@ -1,28 +1,27 @@
 import ServerKit
 import SwiftUI
 
-/// The way to the Server screen from Home.
+/// The server and where the backup to it stands. It opens the Server screen.
 struct ServerRow: View {
     @Environment(ServerConnection.self) private var server
 
     var body: some View {
-        NavigationLink {
-            ServerView()
-        } label: {
-            LabeledContent("Server") {
-                switch server.state {
-                case .notPaired: Text("Not connected")
-                case .paired(let pairing): Text(pairing.server.name)
-                case .refused:
-                    // A Label here stacks its icon above the words and makes the row three lines tall.
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-                        Text("Needs a new code")
-                    }
-                    .foregroundStyle(.primary)
-                case .unreadable: EmptyView()
-                }
+        NavigationLink(value: SettingsPage.server) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.headline)
+                if case .refused = server.state { StatusLine("Needs a new code", systemImage: "exclamationmark.triangle") }
+                BackupLines()
             }
+            .padding(.vertical, 4)
+        }
+        .accessibilityIdentifier("Server")
+    }
+
+    private var name: String {
+        switch server.state {
+        case .notPaired: "Not connected"
+        case .paired(let pairing), .refused(let pairing): pairing.server.name
+        case .unreadable: "Server"
         }
     }
 }

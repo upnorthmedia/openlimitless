@@ -2,50 +2,33 @@ import ServerKit
 import SwiftUI
 
 /// Where the backup of everything on this iPhone stands. Shows nothing when no server is set up.
-struct BackupRow: View {
+struct BackupLines: View {
     @Environment(AppModel.self) private var model
-    @State private var isTryingAgain = false
 
     var body: some View {
         if let status = model.backup?.status(of: model.recordings) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Image(systemName: status.symbolName).foregroundStyle(.secondary).accessibilityHidden(true)
-                    Text(status.label).font(.headline)
+            StatusLine(status.label, systemImage: status.symbolName)
+            switch status {
+            case .backedUp(let time):
+                // Turns "Today" into "Yesterday" while the app stays open.
+                TimelineView(.everyMinute) { _ in
+                    Text(Self.dayAndTime.string(from: time)).font(.footnote).foregroundStyle(.secondary)
                 }
-                switch status {
-                case .backedUp(let time):
-                    // Turns "Today" into "Yesterday" while the app stays open.
-                    TimelineView(.everyMinute) { _ in
-                        Text(Self.dayAndTime.string(from: time)).font(.subheadline).foregroundStyle(.secondary)
+            case .backingUp(let done, let total, let progress):
+                ProgressView(value: progress) {
+                    if total > 0 {
+                        Text("\(done) of ^[\(total) recording](inflect: true)").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                     }
-                case .backingUp(let done, let total, let progress):
-                    ProgressView(value: progress) {
-                        if total > 0 { Text("\(done) of ^[\(total) recording](inflect: true)").font(.subheadline).monospacedDigit() }
-                    }
-                case .waiting(let recordings, let problem):
-                    Text(Self.reason(for: problem, waiting: recordings, isSyncing: isSyncing)).font(.subheadline)
-                case .serverNotReachable(let recordings):
-                    Text("\(Self.onlyHere(recordings)) Check that your server is on. The app keeps trying.").font(.subheadline)
                 }
-                if status.canTryAgain {
-                    Button("Try again", action: tryAgain).buttonStyle(.bordered).disabled(isTryingAgain)
-                }
+            case .waiting(let recordings, let problem):
+                Text(Self.reason(for: problem, waiting: recordings, isSyncing: isSyncing)).font(.footnote)
+            case .serverNotReachable(let recordings):
+                Text("\(Self.onlyHere(recordings)) Check that your server is on. The app keeps trying.").font(.footnote)
             }
-            .padding(.vertical, 4)
-            .onChange(of: status.label) { AccessibilityNotification.Announcement(status.label).post() }
         }
     }
 
     private var isSyncing: Bool { if case .running = model.pendant.sync { true } else { false } }
-
-    private func tryAgain() {
-        isTryingAgain = true
-        Task {
-            await model.backup?.start().value
-            isTryingAgain = false
-        }
-    }
 
     /// "Today at 9:05 AM"
     private static let dayAndTime: DateFormatter = {
@@ -80,6 +63,61 @@ struct BackupRow: View {
             Everything else is backed up. The app tries again each time you open it.
             """
         case .storage: "This iPhone couldn't read its saved recordings to back them up. The app keeps trying."
+        }
+    }
+}
+
+/// A status and its icon, starting where the line above starts.
+struct StatusLine: View {
+    let text: String
+    let systemImage: String
+
+    init(_ text: String, systemImage: String) {
+        self.text = text
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        // A Label in a list gets a wide icon.
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: systemImage).accessibilityHidden(true)
+            Text(text)
+        }
+        .font(.subheadline)
+    }
+}
+
+/// Appears under the server when trying now could help sooner than the app's own next try.
+struct TryBackupAgain: View {
+    @Environment(AppModel.self) private var model
+    @State private var isTryingAgain = false
+
+    var body: some View {
+        if model.backup?.status(of: model.recordings)?.canTryAgain == true {
+            Button("Try again") {
+                isTryingAgain = true
+                Task {
+                    await model.backup?.start().value
+                    isTryingAgain = false
+                }
+            }
+            .fontWeight(.semibold)
+            .disabled(isTryingAgain)
+        }
+    }
+}
+
+extension View {
+    /// Says each change of the backup's status once, whichever screen is open.
+    func announcesBackup() -> some View { modifier(BackupAnnouncer()) }
+}
+
+private struct BackupAnnouncer: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.backup?.status(of: model.recordings)?.label) { old, label in
+            if old != nil, let label { AccessibilityNotification.Announcement(label).post() }
         }
     }
 }

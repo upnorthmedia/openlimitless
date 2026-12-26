@@ -8,29 +8,68 @@ struct FoundRecording: Hashable {
     let matches: [SearchAnswer.Match]
 }
 
-extension View {
-    /// A search field while there is a server to search, and none without one.
-    func searchesRecordings(_ search: RecordingSearch) -> some View { modifier(RecordingSearchField(search: search)) }
-}
-
-private struct RecordingSearchField: ViewModifier {
-    @Bindable var search: RecordingSearch
-
-    @Environment(AppModel.self) private var model
+/// Finds what was said, in every recording the server has a transcript of.
+struct SearchView: View {
     @Environment(ServerConnection.self) private var server
+    @Environment(Navigation.self) private var navigation
+    @Environment(AppModel.self) private var model
+    @State private var search = RecordingSearch()
+    @State private var path: [FoundRecording] = []
 
-    func body(content: Content) -> some View {
-        content
-            // On a view behind the page, because adding the field to the page itself would make it
-            // a new page, and close whatever was opened from it.
-            .background {
-                if server.isPaired { Color.clear.searchable(text: $search.text, prompt: "Search recordings") }
+    var body: some View {
+        NavigationStack(path: $path) {
+            // Adding the field makes the list a new page. The path and the way to a recording are
+            // outside it, so one that is open stays open when the server stops accepting this iPhone.
+            ZStack {
+                if server.isPaired {
+                    list.searchable(text: $search.text, placement: Self.fieldPlacement, prompt: "Search recordings")
+                } else {
+                    list
+                }
             }
-            // What one server found says nothing about another.
-            .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
-            .task(id: search.query) {
-                await search.run(on: server, recordings: { Set(model.recordings.filter { $0.duration > 0 }.map(\.key)) })
+            .searchScreen("Search")
+            .navigationDestination(for: FoundRecording.self) { RecordingView(recording: $0.recording, matches: $0.matches) }
+        }
+        // What one server found says nothing about another.
+        .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
+        .task(id: search.query) {
+            await search.run(on: server, recordings: { Set(model.recordings.filter { $0.duration > 0 }.map(\.key)) })
+        }
+    }
+
+    /// The menu opens the field on iOS 26. Before it, the field would hide until the page is pulled down.
+    private static var fieldPlacement: SearchFieldPlacement {
+        if #available(iOS 26, *) { .automatic } else { .navigationBarDrawer(displayMode: .always) }
+    }
+
+    private var list: some View {
+        List {
+            switch server.state {
+            case .paired where !search.query.isEmpty: SearchResults(search: search)
+            case .paired:
+                MiddleOfPage {
+                    ContentUnavailableView(
+                        "Find what was said", systemImage: "magnifyingglass",
+                        description: Text("Search looks through the words in your transcripts.")
+                    )
+                }
+            case .notPaired: needsServer("Search looks through transcripts, and your server makes those. Connect to it in Settings.")
+            case .refused: needsServer(ServerError.deviceRefused.localizedDescription)
+            case .unreadable: needsServer("The saved connection can't be read right now.")
             }
+        }
+    }
+
+    private func needsServer(_ reason: String) -> some View {
+        MiddleOfPage {
+            ContentUnavailableView {
+                Label("Search needs your server", systemImage: "magnifyingglass")
+            } description: {
+                Text(reason)
+            } actions: {
+                Button("Open Settings", action: navigation.openSettings).filledButton().controlSize(.large)
+            }
+        }
     }
 }
 
@@ -38,7 +77,7 @@ extension ServerConnection {
     var isPaired: Bool { if case .paired = state { true } else { false } }
 }
 
-/// What a search found, as sections of Home's list.
+/// What a search found, as sections of the Search screen's list.
 struct SearchResults: View {
     let search: RecordingSearch
 
@@ -55,7 +94,7 @@ struct SearchResults: View {
                     SearchResultRow(result: result, recording: recordings[result.recording.key])
                 }
             } header: {
-                Text(search.isUpToDate ? Self.count(results.count) : "Searching")
+                SectionTitle(search.isUpToDate ? Self.count(results.count) : "Searching")
             }
         case .nothing(let query, let untranscribed):
             ContentUnavailableView(
@@ -90,6 +129,8 @@ private struct SearchResultRow: View {
     /// Nil when only the server has it.
     let recording: Recording?
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
         if let recording {
             NavigationLink(value: FoundRecording(recording: recording, matches: result.matches)) { label }
@@ -101,18 +142,21 @@ private struct SearchResultRow: View {
     private var label: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.headline)
-            Text(snippet)
-            Group {
-                if recording == nil {
-                    Text("This recording isn't on this iPhone.")
-                } else if let match = result.matches.first {
-                    let seconds = Double(match.startMs) / 1000
-                    Text("At \(RecordingPlayer.text(for: seconds, showsHours: result.recording.durationMs >= 3_600_000))")
-                        .monospacedDigit()
+            let layout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+            layout {
+                if recording != nil, let match = result.matches.first {
+                    let time = RecordingPlayer.text(
+                        for: Double(match.startMs) / 1000, showsHours: result.recording.durationMs >= 3_600_000
+                    )
+                    Text(time).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).accessibilityLabel("At \(time)")
                 }
+                Text(snippet)
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            if recording == nil {
+                Text("This recording isn't on this iPhone.").font(.subheadline).foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -121,7 +165,7 @@ private struct SearchResultRow: View {
         guard let start = recording?.startedAt ?? result.recording.startedAt else {
             return "Recording \(result.recording.firstPage), date unknown"
         }
-        return "\(HomeView.dayTitle(start)), \(start.formatted(date: .omitted, time: .shortened))"
+        return "\(start.dayTitle), \(start.formatted(date: .omitted, time: .shortened))"
     }
 
     private var snippet: AttributedString {

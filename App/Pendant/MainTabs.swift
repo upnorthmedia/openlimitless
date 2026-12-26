@@ -1,0 +1,33 @@
+import Observation
+import SwiftUI
+
+/// Which of the menu's screens is open.
+@MainActor @Observable
+final class Navigation {
+    enum Place { case recordings, settings, search }
+
+    var place = Place.recordings
+    var settingsPath: [SettingsPage] = []
+
+    /// The app's own Settings, not iPhone's.
+    func openSettings() {
+        // Whatever was open there would cover the card this leads to.
+        settingsPath = []
+        place = .settings
+    }
+}
+
+/// The app's screens, in the system's own menu. iOS 26 draws it as floating glass.
+struct MainTabs: View {
+    @State private var navigation = Navigation()
+
+    var body: some View {
+        TabView(selection: $navigation.place) {
+            Tab("Recordings", systemImage: "waveform", value: .recordings) { RecordingsView() }
+            Tab("Settings", systemImage: "gearshape", value: .settings) { SettingsView() }
+            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
+        }
+        .environment(navigation)
+        .announcesBackup()
+    }
+}

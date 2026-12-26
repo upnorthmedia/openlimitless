@@ -31,8 +31,9 @@ final class ServerUITests: XCTestCase {
 
         app.terminate()
         app.launch()
+        app.show("Settings")
         XCTAssertTrue(text(containing: "Home recorder").waitForExistence(timeout: 5))
-        app.attachScreenshot(to: self, named: "Home connected")
+        app.attachScreenshot(to: self, named: "Settings, connected")
 
         server.revoke()
         app.openServerScreen()

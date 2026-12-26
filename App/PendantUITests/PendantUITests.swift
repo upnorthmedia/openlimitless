@@ -11,9 +11,12 @@ final class PendantUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         app.buttons["Connect pendant"].tap()
+        app.show("Settings")
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
-        app.attachScreenshot(to: self, named: "Synced")
+        app.attachScreenshot(to: self, named: "Settings")
+        app.show("Recordings")
+        app.attachScreenshot(to: self, named: "Recordings")
 
         // The newest demo recording is 15 repeats of 11.74 seconds.
         app.staticTexts["2 min, 56 sec"].firstMatch.tap()
@@ -42,8 +45,9 @@ final class PendantUITests: XCTestCase {
         app.launchArguments = ["-PendantKeepsRecording"]
         app.launch()
         app.buttons["Connect pendant"].tap()
+        app.show("Settings")
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
-        app.attachScreenshot(to: self, named: "Home")
+        app.attachScreenshot(to: self, named: "Settings")
 
         app.buttons["Sync history"].tap()
         XCTAssertTrue(app.navigationBars["Sync history"].waitForExistence(timeout: 5))
@@ -57,6 +61,7 @@ final class PendantUITests: XCTestCase {
         app.terminate()
         app.launchArguments = []
         app.launch()
+        app.show("Settings")
         app.buttons["Sync history"].tap()
         XCTAssertTrue(syncs.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(syncs.firstMatch.label.contains("Pendant update"))

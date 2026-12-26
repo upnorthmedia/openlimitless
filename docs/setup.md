@@ -45,7 +45,7 @@ Once a pendant is connected, recordings keep moving to the phone with the app in
 - A download makes the pendant send everything it still holds, so after a sync its reports start the next one only after a wait: a minute, or ten times as long as the last sync took if that is longer. Opening the app and **Sync now** do not wait.
 - While it is looking for the pendant, the app always has a link to it or a connect request waiting with iOS. It ends a link itself only when you stop it, or when pairing fails in a way only you can fix. A link that stops working is started again without being dropped. When the pendant comes back into range, iOS connects and wakes the app, or starts it again if it had ended it to free memory, and the sync follows.
 
-**Sync history**, under the pendant on the main screen, lists every sync: when it started, what started it, whether the app was in the background, how many pages it copied and freed, and how it ended. A sync that was cut off because iOS ended the app is listed with the pages it had copied by then.
+**Sync history**, under the pendant in **Settings**, lists every sync: when it started, what started it, whether the app was in the background, how many pages it copied and freed, and how it ended. A sync that was cut off because iOS ended the app is listed with the pages it had copied by then.
 
 iOS does not start the app again for the pendant after someone swipes it away in the app switcher or turns Bluetooth off in Settings, or after a restart until the phone has been unlocked once. From iOS 26 the same goes for the Bluetooth button in Control Center and for Airplane Mode, unless an app uses AccessorySetupKit, which this one does not. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
 
@@ -110,9 +110,9 @@ On the server's computer:
 docker compose exec api openlimitless pair
 ```
 
-In the app, tap **Server**, then **Scan QR code**. The iPhone's camera works too, and the address and code are printed as text if you'd rather type them. A code works once, within 10 minutes. Making another one ends it, and so do 10 wrong tries.
+In the app, open **Settings**, tap **Not connected** under Server, then **Scan QR code**. The iPhone's camera works too, and the address and code are printed as text if you'd rather type them. A code works once, within 10 minutes. Making another one ends it, and so do 10 wrong tries.
 
-From then on the app backs up by itself: after each sync, when the app opens and when the network returns. The main screen says where that stands, and so does each recording. iOS decides when uploads go on while the app is in the background, so they can take longer then.
+From then on the app backs up by itself: after each sync, when the app opens and when the network returns. **Settings** says where that stands, and so does each recording. iOS decides when uploads go on while the app is in the background, so they can take longer then.
 
 **Backed up** means your server has answered that it stored every page saved on this iPhone, each matching its hash. Backing up deletes nothing, and the app cannot copy recordings back from the server.
 

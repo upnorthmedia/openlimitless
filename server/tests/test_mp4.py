@@ -1,7 +1,8 @@
 """The second format a recording's audio is offered in, because Safari seeks wrongly in the first.
 
 From the web app's brief: "where one cannot, have the server offer a second format rather than re-encode
-everything". The browser tests hear whether a browser seeks right. These hold the bytes to the pendant's own.
+everything". These hold the bytes to the pendant's own. The browser tests check the length and the times that
+a browser reports. Nothing here listens to the sound, and web/README.md says how that was measured.
 """
 
 import io

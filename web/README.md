@@ -34,4 +34,6 @@ The browser tests are in `server/tests/test_web_app.py`, beside the server's own
 
 The server keeps a recording as Ogg Opus. Chrome and Firefox play that as it is. Safari plays it too, but guesses its length: measured on Safari 27 with an hour of speech, pressing a word 20 minutes in played one that was a minute away.
 
-So the page asks for `format=mp4`. The same Opus packets come with an MP4 header in front that says where each one is, which Chrome, Firefox and Safari all follow to within a twentieth of a second. Nothing is encoded again and no second file is kept.
+So the page asks for `format=mp4`. The same Opus packets come with an MP4 header in front that says where each one is. Nothing is encoded again and no second file is kept.
+
+An hour of test tones, each saying its own time, showed where every browser lands. In Chrome and Firefox the sound was within a twentieth of a second of the player's time. In Safari it was too at the first jump, and after that it was read a second late, by the same amount 17 seconds in and an hour in. Safari's engine did the same with WAV and AAC copies of those tones, so that second belongs to the way the page was listened to, Web Audio, and not to this format. The tests don't repeat this. They check the times a browser reports.

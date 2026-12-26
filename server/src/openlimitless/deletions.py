@@ -147,11 +147,8 @@ def erase_now(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | Non
     if row["undone_at"]:
         raise Refused("This deletion was undone.")
     conn.execute(
-        f"""
-        UPDATE deletion SET erase_after = now(), erasing_since = now(), change = {NEXT_CHANGE}
-        WHERE owner_id = %(owner_id)s AND id = %(id)s AND erase_after > now()
-        """,
-        {"owner_id": owner_id, "id": id},
+        "UPDATE deletion SET erase_after = now() WHERE owner_id = %s AND id = %s AND erase_after > now()",
+        [owner_id, id],
     )
     queue_erasing(conn, owner_id, id)
     return find(conn, owner_id, id)
@@ -166,7 +163,7 @@ def changed_since(conn: Connection, owner_id: str, change: int, most: int) -> li
 
 
 def _note_what_is_due(conn: Connection, owner_id: str) -> None:
-    """Makes a change of every deletion whose time to undo has run out.
+    """Makes a change of every deletion whose time to undo has run out, or was ended by someone.
 
     Nothing writes to the row at that moment, and erasing can take days when a bucket is away. A phone that
     asks for what is new would go on offering to undo it.

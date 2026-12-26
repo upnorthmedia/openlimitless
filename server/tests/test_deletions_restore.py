@@ -419,9 +419,11 @@ def last_copy(phone: TestClient) -> datetime | None:
 
 
 def test_the_last_backup_with_a_recording_goes_when_the_list_says(
-    backups: Path, worker: Callable[[], None], two_backups: None
+    backups: Path, worker: Callable[[], None], two_backups: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real backups, with two kept. The date is null exactly when no file has the recording any more."""
+    # Those of a small database can begin in the same second, which is all that this part of a name says.
+    monkeypatch.setattr(backup, "_stem", lambda _: "openlimitless-20261224-150405")
 
     def holding() -> int:
         found = 0

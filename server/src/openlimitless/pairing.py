@@ -114,7 +114,8 @@ def pair_device(conn: Connection, code: str, name: str, platform: str) -> tuple[
         [found["owner_id"], name, platform, token_hash(token)],
     ).fetchone()
     conn.execute(
-        "UPDATE pairing_code SET used_at = now(), used_by = %s WHERE id = %s", [device["id"], found["id"]]
+        "UPDATE pairing_code SET used_at = now(), used_by = %s WHERE owner_id = %s AND id = %s",
+        [device["id"], found["owner_id"], found["id"]],
     )
     return token, device["id"], found["owner_id"]
 

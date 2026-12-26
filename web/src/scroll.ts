@@ -37,6 +37,36 @@ export function show(element: Element, behavior: ScrollBehavior): void {
   element.scrollIntoView({ block: "center", behavior: chosen });
 }
 
+/**
+ * Makes a change that is drawn at once, and leaves the line somebody is reading where it is. A browser does
+ * this by itself for what is at its top edge, but the player covers that, and names come between the lines.
+ */
+export function withoutMoving(change: () => void): void {
+  const { style } = document.documentElement;
+  const line = scrollY > 0 && [...document.querySelectorAll(".transcript li > p")].find(isReadable);
+  if (!line) {
+    change();
+    return;
+  }
+  const before = line.getBoundingClientRect().top;
+  style.overflowAnchor = "none";
+  change();
+  // Preact draws in a microtask too, which it has asked for by now.
+  queueMicrotask(() => {
+    const moved = line.isConnected ? line.getBoundingClientRect().top - before : 0;
+    if (Math.abs(moved) >= 1) scrollPage(scrollY + moved);
+  });
+  // Not sooner, or the browser would make up for the same change once more.
+  requestAnimationFrame(() => {
+    style.overflowAnchor = "";
+  });
+}
+
+function isReadable(words: Element): boolean {
+  const covered = Number.parseFloat(getComputedStyle(words.parentElement ?? words).scrollMarginTop);
+  return words.getBoundingClientRect().bottom > covered;
+}
+
 /** Calls back when somebody scrolls the page, also while it scrolls by itself. */
 export function onScroll(act: () => void): () => void {
   const somebody = () => {

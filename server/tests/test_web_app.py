@@ -24,7 +24,7 @@ import numpy as np
 import pytest
 import uvicorn
 from conftest import ROOT
-from pendant import STARTED, audio_pages, page, speech, store
+from pendant import STARTED, audio_pages, conversation, page, speech, store
 from playwright.sync_api import (
     Browser,
     BrowserContext,
@@ -36,6 +36,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 from stand_in_model import Reply, StandInModel
+from test_speakers import ScriptEngine, StandInListener
 
 from openlimitless.app import create_app
 from openlimitless.commands import devices
@@ -97,7 +98,7 @@ class Breaks(Hears):
 
 
 class HearsNoVoices:
-    """The app does not show who spoke, and the real model takes longer than everything else in these tests
+    """Most tests here are not about who spoke, and the real model takes longer than everything else in them
     together."""
 
     voice_model = "none"
@@ -162,6 +163,51 @@ def server(
     server.start()
     yield server
     server.stop()
+
+
+@pytest.fixture
+def talk(
+    conn: Connection, owner: str, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., None]:
+    """Stores a recording of two people in a kitchen, six lines that each say one turn.
+
+    `voices` says which voice is heard in each turn. One that says too little is nobody's.
+    """
+
+    def talk(*voices: int) -> None:
+        packets, turns = conversation("kitchen")
+        heard = [
+            Turn(turn["start_ms"], turn["end_ms"], voice) for turn, voice in zip(turns, voices, strict=True)
+        ]
+        monkeypatch.setattr(transcribe, "load_engine", ScriptEngine)
+        monkeypatch.setattr(label_speakers, "load_listener", lambda: StandInListener(heard))
+        store(conn, owner, audio_pages(packets))
+
+    return talk
+
+
+KITCHEN = [
+    time + turn["text"]
+    for time, turn in zip(
+        ["0:00", "0:04", "0:08", "0:12", "0:18", "0:22"], conversation("kitchen")[1], strict=True
+    )
+]
+
+
+def lines(tab: Page) -> Locator:
+    return tab.locator(".transcript").get_by_role("listitem")
+
+
+def named(tab: Page, name: str) -> Locator:
+    """The name above the first line that somebody says."""
+    return tab.locator(".transcript").get_by_role("button", name=name, exact=True).first
+
+
+def people(tab: Page) -> tuple[list[str], str | None]:
+    """The names the server knows, and which of them is the owner's."""
+    answer = tab.evaluate("fetch('/v1/people').then((answer) => answer.json())")
+    names = {person["id"]: person["name"] for person in answer["people"]}
+    return list(names.values()), names.get(answer["self_id"])
 
 
 def writes(text: str) -> Reply:
@@ -1139,3 +1185,261 @@ def test_nothing_scrolls_sideways(
     app.get_by_role("button", name="Sign out").click()
     expect(app.get_by_label("Code")).to_be_visible()
     assert app.evaluate("document.documentElement.scrollWidth") == width
+
+
+def test_each_turn_says_who_spoke(app: Page, work: Work, talk: Callable[..., None]) -> None:
+    """The brief of speakers on the web: "shows who spoke on each line of a transcript, with [...] Speaker 1,
+    Speaker 2 until then". And a line of nobody known doesn't look like the last speaker's."""
+    talk(0, 1, 2, 1, 1, 0)
+    work()
+    refresh(app)
+    who = ["Speaker 1", "Speaker 2", "Unknown speaker", "Speaker 2", "", "Speaker 1"]
+    expect(lines(app)).to_have_text([name + line for name, line in zip(who, KITCHEN, strict=True)])
+    expect(app.get_by_role("button", name="Unknown speaker")).to_have_count(0)
+
+
+def test_names_come_after_the_words_and_leave_them_where_they_are(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """The brief: "A transcript with no speakers known still reads normally." And DESIGN.md, Transcript: "Then
+    it stays where you put it", because the server works out who spoke minutes after the words."""
+    talk(0, 1, 0, 1, 0, 1)
+    work("derive_recordings", "transcribe")
+    app.set_viewport_size({"width": 390, "height": 500})
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    expect(lines(app)).to_have_text(KITCHEN)
+
+    app.mouse.move(200, 400)
+    app.mouse.wheel(0, 400)
+    until(app, "scrollY === 400")
+    line = app.get_by_text("the kitchen sink is leaking again.")
+    before = line.bounding_box()["y"]
+    work()
+    refresh(app)
+    expect(named(app, "Speaker 2")).to_be_attached()
+    assert line.bounding_box()["y"] == pytest.approx(before, abs=1)
+
+
+def test_a_speaker_gets_a_typed_name_or_that_of_somebody_known(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """The brief: "lets the owner name a speaker". docs/speakers.md: "One person can come out as two speakers.
+    Give both the same name." """
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    named(app, "Speaker 1").press("Enter")
+    expect(app.get_by_label("Who is this?")).to_be_focused()
+    app.keyboard.type(" Emma ")
+    app.keyboard.press("Enter")
+    expect(lines(app)).to_have_text(
+        [name + line for name, line in zip(["Emma", "Speaker 2"] * 3, KITCHEN, strict=True)]
+    )
+    expect(named(app, "Emma")).to_be_focused()
+
+    named(app, "Speaker 2").click()
+    app.get_by_role("group", name="People you named").get_by_role("button", name="Emma").click()
+    everywhere = ["Emma" + line for line in KITCHEN]
+    expect(lines(app)).to_have_text(everywhere)
+    app.reload()
+    expect(lines(app)).to_have_text(everywhere)
+    assert people(app) == (["Emma"], None)
+
+
+def name_both(tab: Page) -> None:
+    for speaker, name in {"Speaker 1": "Emma", "Speaker 2": "Adam"}.items():
+        named(tab, speaker).click()
+        tab.get_by_label("Who is this?").fill(name)
+        tab.get_by_role("button", name="Save name").click()
+        expect(named(tab, name)).to_be_visible()
+
+
+def test_a_name_is_changed_everywhere_or_for_this_speaker_alone(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """The report of speaker labels: "For a named speaker it offers three things: change the name everywhere,
+    say someone else spoke here, or remove the person"."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    name_both(app)
+    named(app, "Emma").click()
+    app.get_by_role("button", name="Change name").click()
+    field = app.get_by_label("New name for Emma")
+    field.fill("adam")
+    field.press("Enter")
+    expect(app.get_by_role("alert")).to_contain_text("Someone else is already called adam.")
+    field.fill("Emma B.")
+    field.press("Enter")
+    expect(named(app, "Emma B.")).to_be_focused()
+    assert people(app) == (["Adam", "Emma B."], None)
+
+    named(app, "Adam").click()
+    app.get_by_role("button", name="Someone else spoke here").click()
+    app.get_by_label("Who is this?").fill("Carl")
+    app.get_by_role("button", name="Save name").click()
+    expect(lines(app)).to_have_text(
+        [name + line for name, line in zip(["Emma B.", "Carl"] * 3, KITCHEN, strict=True)]
+    )
+    assert people(app) == (["Adam", "Carl", "Emma B."], None)
+
+
+def test_a_person_is_removed_only_after_a_second_yes(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """The report of speaker labels: "remove the person after a confirmation". Their words stay."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    name_both(app)
+    named(app, "Adam").click()
+    app.get_by_role("button", name="Remove Adam").click()
+    keep = app.get_by_role("button", name="Keep Adam")
+    expect(keep).to_be_focused()
+    keep.press("Enter")
+    expect(app.get_by_role("button", name="Change name")).to_be_focused()
+    assert people(app) == (["Adam", "Emma"], None)
+
+    app.get_by_role("button", name="Remove Adam").click()
+    app.get_by_role("button", name="Remove Adam").click()
+    expect(named(app, "Speaker 2")).to_be_focused()
+    expect(lines(app)).to_have_text(
+        [name + line for name, line in zip(["Emma", "Speaker 2"] * 3, KITCHEN, strict=True)]
+    )
+    assert people(app) == (["Emma"], None)
+
+
+def test_one_person_is_marked_as_yourself_and_that_can_be_taken_back(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """The brief: "lets the owner mark one named person as themselves and take that back"."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    named(app, "Speaker 1").click()
+    expect(app.get_by_label("Who is this?")).to_be_visible()
+    expect(app.get_by_label("This is me")).to_have_count(0)
+    named(app, "Speaker 1").click()
+    name_both(app)
+
+    mark = app.get_by_label("This is me")
+    named(app, "Emma").click()
+    with app.expect_response("**/v1/people/self"):
+        mark.check()
+    assert people(app) == (["Adam", "Emma"], "Emma")
+    app.reload()
+    named(app, "Emma").click()
+    expect(mark).to_be_checked()
+    named(app, "Emma").click()
+
+    named(app, "Adam").click()
+    expect(mark).not_to_be_checked()
+    expect(app.get_by_text("You're marked as Emma now.")).to_be_visible()
+    with app.expect_response("**/v1/people/self"):
+        mark.press("Space")
+    expect(app.get_by_text("You're marked as Emma now.")).to_have_count(0)
+    assert people(app)[1] == "Adam"
+    with app.expect_response("**/v1/people/self"):
+        mark.uncheck()
+    assert people(app)[1] is None
+
+
+def test_an_older_answer_does_not_uncheck_who_you_are(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """A bug: a list of people asked for before "This is me" was pressed, and answered after it, undid it."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    named(app, "Speaker 1").click()
+    expect(app.get_by_label("Who is this?")).to_be_visible()
+    held = []
+    app.route("**/v1/people", lambda route: held.append((route, route.fetch())), times=1)
+    app.get_by_label("Who is this?").fill("Emma")
+    app.get_by_role("button", name="Save name").click()
+    named(app, "Emma").click()
+    mark = app.get_by_label("This is me")
+    with app.expect_response("**/v1/people/self"):
+        mark.click()
+    with app.expect_request("**/v1/people"):
+        route, older = held[0]
+        route.fulfill(response=older)
+    assert older.json()["self_id"] is None
+    assert mark.is_checked()
+
+
+def test_what_the_server_did_not_save_is_said_and_can_be_tried_again(
+    app: Page, server: Server, work: Work, talk: Callable[..., None]
+) -> None:
+    """DESIGN.md, Empty and error states: "An error that blocks one thing sits where that thing would be." """
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    name_both(app)
+    named(app, "Emma").click()
+    expect(app.get_by_label("This is me")).to_be_visible()
+    server.stop()
+    app.get_by_label("This is me").click()
+    problem = app.get_by_text("Your server didn't answer. Try again.")
+    expect(problem).to_be_visible()
+    expect(app.get_by_label("This is me")).not_to_be_checked()
+    app.get_by_role("button", name="Change name").click()
+    expect(problem).to_have_count(0)
+    app.get_by_label("New name for Emma").fill("Emma B.")
+    app.get_by_role("button", name="Change name").click()
+    expect(problem).to_be_visible()
+    server.start()
+    app.get_by_role("button", name="Change name").click()
+    expect(named(app, "Emma B.")).to_be_focused()
+
+
+def test_the_words_being_played_leave_somebody_who_is_writing_a_name(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """DESIGN.md, Transcript: "It also stays while you say who somebody is." """
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    app.set_viewport_size({"width": 390, "height": 500})
+    # Without gliding, the page has stopped once the field has the focus.
+    app.emulate_media(reduced_motion="reduce")
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    app.get_by_role("button", name="Play", exact=True).click()
+    named(app, "Speaker 1").click()
+    field = app.get_by_label("Who is this?")
+    expect(field).to_be_focused()
+    before = app.evaluate("scrollY")
+    app.evaluate("playing.playbackRate = 4")
+    until(app, "playing.currentTime > 19")
+    assert app.evaluate("scrollY") == before
+    player = app.get_by_role("region", name="Player").bounding_box()
+    assert field.bounding_box()["y"] >= player["y"] + player["height"]
+
+
+@pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])
+def test_naming_a_speaker_scrolls_nothing_sideways(
+    app: Page, work: Work, talk: Callable[..., None], width: int, text: str
+) -> None:
+    """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    app.set_viewport_size({"width": width, "height": 844})
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
+
+    def fits() -> None:
+        assert app.evaluate("document.documentElement.scrollWidth") == width
+
+    named(app, "Speaker 1").click()
+    # As long as a name can be, and nowhere to break it.
+    app.get_by_label("Who is this?").fill("W" * 100)
+    fits()
+    app.get_by_role("button", name="Save name").click()
+    named(app, "W" * 100).click()
+    for step in ("Change name", "Someone else spoke here", f"Remove {'W' * 100}"):
+        fits()
+        app.get_by_role("button", name=step).click()
+        fits()
+        app.get_by_role("button", name=f"Keep {'W' * 100}").click()

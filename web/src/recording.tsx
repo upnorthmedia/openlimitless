@@ -1,10 +1,11 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./icon.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import type { Place } from "./place.ts";
 import { Player } from "./player.ts";
 import { PlayerBar } from "./player-bar.tsx";
+import { withoutMoving } from "./scroll.ts";
 import {
   away,
   type Match,
@@ -15,6 +16,7 @@ import {
   useAnswer,
   useEvery,
 } from "./server.ts";
+import { NamingProvider, useNaming } from "./speaker.tsx";
 import { useStore } from "./store.ts";
 import { Summarized } from "./summary.tsx";
 import { day, fullNameOf, nameOf } from "./text.ts";
@@ -122,6 +124,11 @@ function Playable({
 
   // The words so far stay while the server hears the rest of a recording that has grown.
   const [transcript, setTranscript] = useState<Transcript | null>(null);
+  // An answer that says the same doesn't redraw a day of talk.
+  const showTranscript = useCallback(
+    (next: Transcript) => setTranscript((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)),
+    [],
+  );
   const path = `/v1/recordings/${encodeURIComponent(id)}/transcript`;
   const [summary, setSummary] = useState<Summary | null>(null);
   const [answer, askAgain] = useAnswer<{ transcript: Transcript; summary: Summary | null }>(
@@ -133,9 +140,19 @@ function Playable({
     if (answer.state !== "ready" || answer.value.transcript.status !== "ready") return;
     const { transcript, summary } = answer.value;
     const isWaiting = summary?.status === "queued" || summary?.status === "running";
-    setTranscript(transcript);
-    setSummary((old) => (isWaiting && old ? old : summary));
-  }, [answer]);
+    withoutMoving(() => {
+      showTranscript(transcript);
+      setSummary((old) => (isWaiting && old ? old : summary));
+    });
+  }, [answer, showTranscript]);
+
+  const isLabeling = transcript?.speakers_status === "queued";
+  // Seldom, because it can take hours and each answer has every word in it.
+  useEvery(
+    30,
+    useCallback(() => isLabeling && askAgain(), [isLabeling, askAgain]),
+  );
+  const naming = useNaming(id, Boolean(transcript?.speakers.length), showTranscript);
 
   return (
     <>
@@ -160,14 +177,16 @@ function Playable({
         />
       )}
       {transcript && transcript.segments.length > 0 && (
-        <Lines
-          transcript={transcript}
-          matches={matches}
-          lengthMs={duration_ms}
-          player={player}
-          at={here.recording ? here.at : null}
-          visit={here.visit}
-        />
+        <NamingProvider value={naming}>
+          <Lines
+            transcript={transcript}
+            matches={matches}
+            lengthMs={duration_ms}
+            player={player}
+            at={here.recording ? here.at : null}
+            visit={here.visit}
+          />
+        </NamingProvider>
       )}
       <WithoutWords recording={recording} transcript={transcript} />
       {!transcript &&

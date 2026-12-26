@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { Player } from "./player.ts";
 import { onScroll, show } from "./scroll.ts";
-import type { Match, Segment, Transcript } from "./server.ts";
+import type { Match, Segment, Speaker, Transcript } from "./server.ts";
+import { SpeakerName } from "./speaker.tsx";
 import { useStore } from "./store.ts";
 import { clock } from "./text.ts";
 import { isPartOf, pieces, spokenAt } from "./words.ts";
@@ -16,6 +17,8 @@ export function playPressed(event: MouseEvent, player: Player): void {
 
 interface LineProperties {
   segment: Segment;
+  /** Who begins to speak with this line. Null when nobody can tell, and undefined when it goes on. */
+  speaker: Speaker | null | undefined;
   lengthMs: number;
   language: string | undefined;
   matches: Match[];
@@ -23,7 +26,7 @@ interface LineProperties {
   spoken: number | null;
 }
 
-function Line({ segment, lengthMs, language, matches, spoken }: LineProperties) {
+function Line({ segment, speaker, lengthMs, language, matches, spoken }: LineProperties) {
   const at = clock(segment.start_ms, lengthMs);
   const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
   // A search by meaning finds a whole line and not a word of it.
@@ -42,6 +45,7 @@ function Line({ segment, lengthMs, language, matches, spoken }: LineProperties) 
   });
   return (
     <li>
+      {speaker !== undefined && <SpeakerName speaker={speaker} />}
       <button type="button" data-from={segment.start_ms} aria-label={`Play from ${at}`}>
         {at}
       </button>
@@ -51,7 +55,7 @@ function Line({ segment, lengthMs, language, matches, spoken }: LineProperties) 
 }
 
 export function Lines({
-  transcript: { segments, language },
+  transcript: { segments, speakers, language },
   matches,
   lengthMs,
   player,
@@ -86,20 +90,27 @@ export function Lines({
   );
 
   // Preact skips an element it has drawn before, so a new word redraws one line and not a day of talk.
-  const drawn = useMemo(
-    () =>
-      segments.map((segment) => (
-        <Line
-          key={segment.start_ms}
-          segment={segment}
-          lengthMs={lengthMs}
-          language={language ?? undefined}
-          matches={matches}
-          spoken={null}
-        />
-      )),
-    [segments, lengthMs, language, matches],
-  );
+  const drawn = useMemo(() => {
+    const byNumber = new Map(speakers.map((speaker) => [speaker.number, speaker]));
+    // By number and not by name: each of two speakers with one name can still be told who they are.
+    const beginning = (index: number) => {
+      const number = segments[index]?.speaker ?? null;
+      const goesOn = index > 0 && number === segments[index - 1]?.speaker;
+      if (speakers.length === 0 || goesOn) return undefined;
+      return number === null ? null : byNumber.get(number);
+    };
+    return segments.map((segment, index) => (
+      <Line
+        key={segment.start_ms}
+        segment={segment}
+        speaker={beginning(index)}
+        lengthMs={lengthMs}
+        language={language ?? undefined}
+        matches={matches}
+        spoken={null}
+      />
+    ));
+  }, [segments, speakers, lengthMs, language, matches]);
 
   useEffect(() => onScroll(() => (isFollowing.current = false)), []);
   useEffect(() => {
@@ -124,7 +135,15 @@ export function Lines({
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: with a keyboard, the time beside each line does this.
-    <ol class="transcript" ref={list} onClick={(event) => playPressed(event, player)}>
+    <ol
+      class="transcript"
+      ref={list}
+      onClick={(event) => playPressed(event, player)}
+      onFocusIn={({ target }) => {
+        // The words being played would take away the form that somebody is writing in.
+        if (target instanceof Element && target.closest(".speaker")) isFollowing.current = false;
+      }}
+    >
       {drawn.map((element, index) =>
         index === line && word !== null ? (
           <Line {...element.props} key={element.key} spoken={word} />

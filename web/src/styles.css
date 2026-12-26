@@ -185,7 +185,7 @@ html:has(.player ~ .card) {
   --notice: 7rem;
 }
 
-.top ~ * :is(li, button, .spoken) {
+.top ~ * :is(li, button, input, .spoken) {
   scroll-margin-top: calc(var(--covered, 0rem) + var(--notice, 0rem));
 }
 
@@ -340,7 +340,7 @@ label {
   font: var(--type-headline);
 }
 
-input:not([type="range"]) {
+input:not([type="range"], [type="checkbox"]) {
   width: 100%;
   min-height: var(--target);
   padding: var(--space-2) var(--space-3);
@@ -623,7 +623,7 @@ input:not([type="range"]) {
     position: static;
   }
 
-  .top ~ * :is(li, button, .spoken) {
+  .top ~ * :is(li, button, input, .spoken) {
     scroll-margin-top: 0;
   }
 }
@@ -641,7 +641,9 @@ input:not([type="range"]) {
   margin-top: var(--space-4);
 }
 
-.recap summary {
+/* What unfolds what is under it */
+.recap summary,
+.unfold {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -658,12 +660,14 @@ input:not([type="range"]) {
   display: none;
 }
 
-.recap summary .icon {
+.recap summary .icon,
+.unfold .icon {
   width: 1rem;
   height: 1rem;
 }
 
-.recap [open] > summary .icon {
+.recap [open] > summary .icon,
+.unfold[aria-expanded="true"] .icon {
   transform: scaleY(-1);
 }
 
@@ -752,13 +756,13 @@ input:not([type="range"]) {
   }
 }
 
-.transcript p {
+.transcript li > p {
   padding-block: 0.375rem;
   font: var(--type-reading);
   overflow-wrap: break-word;
 }
 
-.transcript button,
+.transcript button[data-from],
 .items button {
   align-self: start;
   justify-self: start;
@@ -775,6 +779,73 @@ input:not([type="range"]) {
   color: var(--color-accent);
   background: none;
   cursor: pointer;
+}
+
+/* Who begins to speak, over the words and not over the times. The last column is the only one with large text. */
+.speaker {
+  grid-column: -2 / -1;
+  overflow-wrap: anywhere;
+}
+
+/* The room around what can be pressed is above the name. Under it, that would part the name from its words. */
+.unfold {
+  margin-bottom: calc(-1 * var(--space-2));
+  padding: 0;
+  border: 0;
+  text-align: start;
+  background: none;
+}
+
+.speaker.secondary {
+  margin-top: var(--space-2);
+}
+
+.naming,
+.naming form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.naming {
+  gap: var(--space-3);
+  margin-block: var(--space-3) var(--space-5);
+}
+
+.naming form {
+  max-width: 28rem;
+}
+
+.naming h3 {
+  font: var(--type-headline);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.choices input {
+  flex: 1 1 8rem;
+  width: auto;
+  min-width: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-accent);
 }
 
 .word {
@@ -853,12 +924,13 @@ mark {
     background: var(--color-surface);
   }
 
-  .recap summary:hover {
+  .recap summary:hover,
+  .unfold:hover {
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
 
-  .transcript button:hover,
+  .transcript button[data-from]:hover,
   .items button:hover,
   .items a:hover .time {
     text-decoration-thickness: 0.125rem;

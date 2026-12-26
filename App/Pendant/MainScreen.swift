@@ -39,6 +39,22 @@ private struct MainScreen: ViewModifier {
     }
 }
 
+/// What a list says in the middle of the page when it has no rows. As a row it can still be
+/// scrolled when the largest text needs more than the page.
+struct MiddleOfPage<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack {
+            Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.9 }
+            content
+        }
+        .frame(maxWidth: .infinity)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+}
+
 /// The name of a day or a section, which leads a screen that has no title.
 struct SectionTitle: View {
     let text: String

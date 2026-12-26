@@ -5,7 +5,6 @@ import SwiftUI
 /// Every recording by day, and above them what the pendant needs from you, if anything.
 struct RecordingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var pageHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -25,14 +24,8 @@ struct RecordingsView: View {
                         SectionTitle(day.title)
                     }
                 }
-                if isEmpty {
-                    NoRecordings()
-                        // The middle of the page, and further down when the words need more room.
-                        .frame(maxWidth: .infinity, minHeight: pageHeight * 0.8)
-                        .listRowBackground(Color.clear)
-                }
+                if isEmpty { MiddleOfPage { NoRecordings() } }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: { pageHeight = $0 }
             .refreshable { await model.syncUntilDone() }
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }

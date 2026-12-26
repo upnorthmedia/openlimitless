@@ -71,20 +71,20 @@ final class LayoutUITests: XCTestCase {
         assertNewestSyncWasAskedFor()
     }
 
-    func testTroubleWithThePendantTopsRecordings() {
-        for (trouble, title, button) in [
-            ("recordingOff", "Recording is off", nil), ("audioMissing", "Some audio didn't arrive", "Sync now"),
-            ("pairingRefused", "Your pendant didn't pair", "Connect pendant"),
-        ] {
-            openSynced()
-            app.terminate()
-            app.launchArguments = ["-PendantTrouble", trouble]
-            app.launch()
-            app.buttons["Connect pendant"].tap()
-            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 40), title)
-            for other in ["Sync now", "Connect pendant"] { XCTAssertEqual(app.buttons[other].exists, other == button, "\(title): \(other)") }
-            app.attachScreenshot(to: self, named: title)
-        }
+    func testRecordingsSaysThatThePendantIsNotRecording() {
+        openSynced()
+        // Only the pendant's own button turns it on again.
+        assertRecordingsSays("Recording is off", offering: nil, for: "recordingOff")
+    }
+
+    func testRecordingsSaysThatPairingFailed() {
+        openSynced()
+        assertRecordingsSays("Your pendant didn't pair", offering: "Connect pendant", for: "pairingRefused")
+    }
+
+    func testRecordingsSaysThatAudioIsMissing() {
+        // A page that an earlier test saved wouldn't be missing.
+        assertRecordingsSays("Some audio didn't arrive", offering: "Sync now", for: "audioMissing", and: "-NothingSaved")
     }
 
     func testPullingDownOnRecordingsSyncs() {
@@ -103,6 +103,16 @@ final class LayoutUITests: XCTestCase {
         app.launch()
         app.syncPendant()
         app.show("Recordings")
+    }
+
+    private func assertRecordingsSays(_ title: String, offering button: String?, for trouble: String, and argument: String? = nil) {
+        app.terminate()
+        app.launchArguments = ["-PendantTrouble", trouble] + [argument].compactMap(\.self)
+        app.launch()
+        app.buttons["Connect pendant"].tap()
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 40))
+        for other in ["Sync now", "Connect pendant"] { XCTAssertEqual(app.buttons[other].exists, other == button, other) }
+        app.attachScreenshot(to: self, named: title)
     }
 
     private func assertNewestSyncWasAskedFor() {

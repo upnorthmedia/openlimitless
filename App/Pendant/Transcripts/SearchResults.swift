@@ -17,19 +17,16 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             List {
-                if server.isPaired, !search.query.isEmpty { SearchResults(search: search) }
-            }
-            .overlay {
                 switch server.state {
+                case .paired where !search.query.isEmpty: SearchResults(search: search)
                 case .paired:
-                    if search.query.isEmpty {
+                    MiddleOfPage {
                         ContentUnavailableView(
                             "Find what was said", systemImage: "magnifyingglass",
                             description: Text("Search looks through the words in your transcripts.")
                         )
                     }
-                case .notPaired:
-                    needsServer("Your server turns recordings into words, and search looks through them. Connect to one in Settings.")
+                case .notPaired: needsServer("Search looks through transcripts, and your server makes those. Connect to it in Settings.")
                 case .refused: needsServer(ServerError.deviceRefused.localizedDescription)
                 case .unreadable: needsServer("The saved connection can't be read right now.")
                 }
@@ -41,12 +38,14 @@ struct SearchView: View {
     }
 
     private func needsServer(_ reason: String) -> some View {
-        ContentUnavailableView {
-            Label("Search needs your server", systemImage: "magnifyingglass")
-        } description: {
-            Text(reason)
-        } actions: {
-            Button("Open Settings", action: navigation.openSettings).filledButton()
+        MiddleOfPage {
+            ContentUnavailableView {
+                Label("Search needs your server", systemImage: "magnifyingglass")
+            } description: {
+                Text(reason)
+            } actions: {
+                Button("Open Settings", action: navigation.openSettings).filledButton()
+            }
         }
     }
 }

@@ -1,0 +1,47 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "time_zone": "America/Chicago",
+  "recaps": [
+    {
+      "day": "2026-12-24",
+      "status": "ready",
+      "text": "You made one short test recording in the morning. Three things are left to do: buy coffee, call the dentist and send the project notes on Friday.",
+      "error": null,
+      "recordings": [
+        {
+          "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+          "pendant_id": "17293822569102707538",
+          "storage_instance": "1733774400123",
+          "first_page": 100,
+          "last_page": 108,
+          "started_at": "2026-12-24T15:04:05Z",
+          "duration_ms": 11740,
+          "has_encrypted_audio": false,
+          "transcript_status": "ready",
+          "title": "Test recording and three reminders"
+        }
+      ],
+      "action_items": [
+        {
+          "recording_id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+          "text": "Buy coffee",
+          "start_ms": 7320,
+          "end_ms": 7960
+        },
+        {
+          "recording_id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+          "text": "Call the dentist",
+          "start_ms": 8280,
+          "end_ms": 8980
+        },
+        {
+          "recording_id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+          "text": "Send the project notes on Friday",
+          "start_ms": 9600,
+          "end_ms": 11240
+        }
+      ]
+    }
+  ],
+  "next_before": null
+}

@@ -77,6 +77,14 @@ def test_settings_are_private_and_kept(setup: Setup, tmp_path: Path) -> None:
     assert env.read_text() == first
 
 
+@pytest.mark.skipif(
+    "zoneinfo/" not in os.path.realpath("/etc/localtime"), reason="this computer has no time zone"
+)
+def test_the_time_zone_of_the_computer_decides_where_a_day_ends(setup: Setup) -> None:
+    zone = setup()["OPENLIMITLESS_TIME_ZONE"]
+    assert os.path.realpath("/etc/localtime").endswith(f"zoneinfo/{zone}")
+
+
 def test_the_tailnet_address_is_found(setup: Setup) -> None:
     # Without HTTPS on the tailnet there is no address a phone could use, and nobody to ask for one.
     assert "OPENLIMITLESS_PUBLIC_URL" not in setup(HTTPS_OFF)

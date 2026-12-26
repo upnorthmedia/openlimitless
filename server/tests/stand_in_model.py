@@ -1,0 +1,71 @@
+"""A language model for tests: a server on this computer that speaks Chat Completions."""
+
+import json
+import ssl
+import threading
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+type Reply = dict[str, Any] | tuple[int, dict[str, Any]]
+
+
+class StandInModel:
+    """Answers with what `reply` makes of the text it is sent, and keeps every request."""
+
+    def __init__(self, reply: Callable[[str], Reply], certificate: Path | None = None) -> None:
+        self.reply = reply
+        self.requests: list[dict[str, Any]] = []
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        if certificate:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certificate)
+            self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        scheme = "https" if certificate else "http"
+        self.url = f"{scheme}://localhost:{self.server.server_port}/v1"
+
+    def __enter__(self) -> "StandInModel":
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    @property
+    def texts(self) -> list[str]:
+        """What it was given to write about, one for each request."""
+        return [request["body"]["messages"][-1]["content"] for request in self.requests]
+
+    def _handler(self) -> type[BaseHTTPRequestHandler]:
+        model = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                model.requests.append({"path": self.path, "key": self.headers["Authorization"], "body": body})
+                reply = model.reply(model.texts[-1])
+                status, answer = reply if isinstance(reply, tuple) else (200, said(reply))
+                self.send_response(status)
+                for name, value in answer.pop("headers", {}).items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(json.dumps(answer).encode())
+
+            def log_message(self, *_: object) -> None:
+                pass
+
+        return Handler
+
+
+def said(content: dict[str, Any] | str, finish_reason: str = "stop") -> dict[str, Any]:
+    """An answer as Ollama 0.40 wraps it."""
+    text = content if isinstance(content, str) else json.dumps(content)
+    message = {"role": "assistant", "content": text}
+    return {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "model": "stand-in",
+        "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+    }

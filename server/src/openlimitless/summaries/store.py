@@ -1,0 +1,124 @@
+"""Which transcripts and days have something written about them, and which wait for it."""
+
+import logging
+import os
+from datetime import timedelta
+from typing import Any
+
+import psycopg
+
+from openlimitless import llm
+from openlimitless.db import Connection
+from openlimitless.queue import enqueue
+
+log = logging.getLogger("openlimitless.summaries")
+
+# A model that is away can be a computer that is asleep, so this is tried for as long as it takes.
+AWAY = timedelta(hours=1)
+
+# The summaries that say something, each with the day its recording started. A recording from
+# before the pendant knew the time belongs to no day.
+TOLD = """
+    SELECT summary.owner_id, summary.id, title, summary.summary, action_items, recording.id AS recording_id,
+        started_at AT TIME ZONE %(zone)s AS started, (started_at AT TIME ZONE %(zone)s)::date AS day
+    FROM summary
+    JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
+    JOIN recording ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
+        AND recording.content_sha256 = transcript.content_sha256
+    WHERE summary.owner_id = %(owner_id)s AND summary.status = 'ready' AND summary.summary IS NOT NULL
+        AND started_at IS NOT NULL
+"""
+
+
+def time_zone(conn: Connection) -> str:
+    """Where one day ends and the next begins. A name Postgres does not know counts as UTC."""
+    zone = os.environ.get("OPENLIMITLESS_TIME_ZONE") or "UTC"
+    try:
+        with conn.transaction():
+            conn.execute("SELECT now() AT TIME ZONE %s", [zone])
+    except psycopg.DataError:
+        log.warning("OPENLIMITLESS_TIME_ZONE is %r, which is no time zone, so days are in UTC", zone)
+        return "UTC"
+    return zone
+
+
+def queue_summary(conn: Connection, owner_id: str, transcript_id: str) -> None:
+    """Drops what was written about a transcript and has it written again, in the caller's transaction.
+
+    Whatever changes a transcript's words or times calls this, last in its transaction.
+    """
+    conn.execute("DELETE FROM summary WHERE owner_id = %s AND transcript_id = %s", [owner_id, transcript_id])
+    if llm.is_on():
+        # Two workers that start together both find what is missing.
+        conn.execute(
+            "INSERT INTO summary (owner_id, transcript_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            [owner_id, transcript_id],
+        )
+        try_summary(conn, owner_id, transcript_id)
+
+
+def try_summary(conn: Connection, owner_id: str, transcript_id: str, delay: timedelta = timedelta()) -> None:
+    enqueue(conn, owner_id, "summarize", {"transcript_id": transcript_id}, transcript_id, delay)
+
+
+def try_recap(conn: Connection, owner_id: str, day: str, delay: timedelta = timedelta()) -> None:
+    enqueue(conn, owner_id, "recap", {"day": day}, day, delay)
+
+
+def queue_recaps(conn: Connection, owner_id: str) -> None:
+    """Has a recap written for every day whose summaries are not the ones its recap was made from.
+
+    It looks at every day and not at one, so a recording that left a day is noticed too.
+    """
+    told = {"owner_id": owner_id, "zone": time_zone(conn)}
+    conn.execute(
+        f"""
+        DELETE FROM recap WHERE owner_id = %(owner_id)s AND day NOT IN (SELECT day FROM ({TOLD}) AS told)
+        """,
+        told,
+    )
+    if not llm.is_on():
+        return
+    days = conn.execute(
+        f"""
+        SELECT day::text FROM ({TOLD}) AS told LEFT JOIN recap USING (owner_id, day)
+        GROUP BY day, summary_ids HAVING array_agg(told.id ORDER BY told.id) IS DISTINCT FROM summary_ids
+        ORDER BY day DESC
+        """,
+        told,
+    ).fetchall()
+    for row in days:
+        try_recap(conn, owner_id, row["day"])
+
+
+def catch_up(conn: Connection) -> None:
+    """Queues everything that has no summary or recap, or failed to get one.
+
+    For the start of a worker, which is when a model has just been chosen or its settings mended.
+    """
+    if not llm.is_on():
+        return
+    with conn.transaction():
+        waiting = conn.execute("""
+            SELECT transcript.owner_id::text, transcript.id::text, summary.status
+            FROM transcript LEFT JOIN summary ON summary.owner_id = transcript.owner_id
+                AND summary.transcript_id = transcript.id
+            JOIN recording ON recording.owner_id = transcript.owner_id
+                AND recording.id = transcript.recording_id
+            WHERE transcript.status = 'ready' AND coalesce(summary.status, 'failed') IN ('queued', 'failed')
+            ORDER BY recording.started_at DESC NULLS LAST""").fetchall()
+        for row in waiting:
+            if row["status"] == "queued":
+                try_summary(conn, row["owner_id"], row["id"])
+            else:
+                queue_summary(conn, row["owner_id"], row["id"])
+        conn.execute("DELETE FROM recap WHERE status = 'failed'")
+        for owner in conn.execute("SELECT id::text FROM owner").fetchall():
+            queue_recaps(conn, owner["id"])
+
+
+def wire_summary(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        name: row[name]
+        for name in ("status", "title", "summary", "action_items", "provider", "model", "error")
+    }

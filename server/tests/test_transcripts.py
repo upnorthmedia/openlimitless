@@ -107,6 +107,7 @@ def test_speech_becomes_a_transcript_that_search_finds(
         "duration_ms": 11_740,
         "has_encrypted_audio": False,
         "transcript_status": "ready",
+        "title": None,
     }
     transcript = found["transcript"]
     assert transcript == transcript_of(api, recording)
@@ -206,7 +207,7 @@ def test_two_workers_finish_each_job_once(
             command = [sys.executable, "-m", "openlimitless", "worker"]
             with log.open("w") as out:
                 workers.append(subprocess.Popen(command, env=env | alive, stdout=out, stderr=out))
-        eventually(lambda: all("handles derive_recordings, transcribe" in log.read_text() for log in logs))
+        eventually(lambda: all(" handles " in log.read_text() for log in logs))
         for hour in range(6):
             pages = audio_pages(speech(), first=100 + hour * 10, started_at_ms=STARTED + hour * 3_600_000)
             store(conn, owner, pages)

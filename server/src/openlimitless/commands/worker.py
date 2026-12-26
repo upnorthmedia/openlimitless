@@ -5,12 +5,14 @@ import argparse
 from openlimitless.db import connect, open_pool
 from openlimitless.migrate import migrate
 from openlimitless.settings import settings
+from openlimitless.summaries.store import catch_up
 from openlimitless.worker import Worker, load_handlers
 
 
 def run(args: argparse.Namespace) -> None:
     with connect() as conn:
         migrate(conn)
+        catch_up(conn)
     config = settings()
     with open_pool(max_size=4) as pool:
         Worker(

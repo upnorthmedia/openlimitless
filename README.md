@@ -58,12 +58,14 @@ It backs itself up every day and checks that each backup restores. `docs/backups
 
 `docker compose down` stops it and keeps its data.
 
-Speech is turned into text on this computer too, with [Whisper](https://github.com/SYSTRAN/faster-whisper). The first recording downloads the model from Hugging Face, about 500 MB. After that nothing leaves the computer. These lines in `.env` change what it uses, after another `docker compose up --detach --wait`:
+Speech is turned into text on this computer too, with [Whisper](https://github.com/SYSTRAN/faster-whisper). The first recording downloads the model from Hugging Face, about 500 MB. After that no audio or transcript leaves the computer, unless you choose a hosted model for summaries, as below. These lines in `.env` change what it uses, after another `docker compose up --detach --wait`:
 
 - `OPENLIMITLESS_TRANSCRIBE_MODEL`: `small` unless you say otherwise. `tiny` and `base` are faster, `large-v3-turbo` hears better.
 - `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE`: `int8` on the CPU unless you say otherwise. On a GPU, `float16`, or `float32` where the GPU has no `float16`.
 
 To use an NVIDIA GPU, start it with `docker compose --file compose.yaml --file compose.gpu.yaml up --detach --wait`. `docs/gpu.md` says what it needs and how fast it is.
+
+A model you choose can also give each recording a title, a summary and action items, and each day a recap. It is off until you set it up, and `docs/summaries.md` says how. **Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts.** A local model, such as one in [Ollama](https://ollama.com), keeps them on your own computer.
 
 A recording that could not be transcribed after 5 tries says why. `docker compose exec worker openlimitless retry-transcripts` tries those again.
 
@@ -93,7 +95,7 @@ A connected phone uploads after each sync, when the app opens and when the netwo
 - `PendantKit/Sources/ServerKit`: the app's only client for the server, and the backup to it. Also builds for macOS.
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
 - `server`: the server, in Python. `compose.yaml` runs it.
-- `docs`: how to reach the server and back it up. `docs/api` is its API, with examples.
+- `docs`: how to reach the server, back it up and have it write summaries. `docs/api` is its API, with examples.
 
 Pages are stored exactly as the pendant sent them, in SQLite. Recordings are worked out from the pages each time.
 

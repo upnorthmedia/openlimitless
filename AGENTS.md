@@ -30,6 +30,8 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
 | `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
 | `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
+| `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
+| `server/src/openlimitless/summaries/` | Titles, summaries, action items and recaps | Summaries and recap |
 | `server/src/openlimitless/routes/` | One module per group of routes | The part that adds the module |
 | `server/src/openlimitless/jobs/` | One module per kind of job | The part that adds the module |
 | `server/src/openlimitless/commands/` | One module per `openlimitless` command | The part that adds the module |
@@ -38,6 +40,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `contracts/` | Cases that Swift and Python tests both read | Recordings, transcripts and search |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
+| `docs/summaries.md` | Choosing a model for summaries | Summaries and recap |
 | `web/` | The web app | Web app |
 
 A folder in this table may not exist yet.
@@ -66,8 +69,9 @@ A page the pendant has freed is gone for good. The Safety section of `README.md`
 
 Only a part about freeing edits `PageStore.swift`, `PendantCommand.swift` or the freeing rounds in `PendantSession.swift`. The tests in `FreeingTests.swift` are not loosened to make a change pass. Nobody removes a rule from the Safety section.
 
-Two more, for the server:
+Three more, for the server:
 
+- What was said goes to a language model only through `llm.py`. With the local provider that connects to private addresses only, and the key is in the server's environment and nowhere else.
 - Nothing is published on any address but `127.0.0.1`, and Postgres is not published at all.
 - Every table that holds someone's data has `owner_id NOT NULL`, and every query filters by it. A reference to another record carries the owner, as in migration `0001`, so Postgres refuses a mix-up.
 
@@ -81,7 +85,8 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - No two workers have the same job. A worker renews its lock while it works; a job whose worker died goes to another once the lock ends, after a minute.
 - A failed job waits 10 seconds, then twice as long each time, and is marked failed after 5 tries. A handler therefore has to be safe to repeat.
 - A worker takes only the kinds it has a handler for. Other kinds stay queued.
-- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription.
+- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2 and recaps 3.
+- Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again.
 - With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
 
 ## Local config

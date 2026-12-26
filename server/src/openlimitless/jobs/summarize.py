@@ -1,0 +1,95 @@
+"""Writes a transcript's title, summary and action items.
+
+Payload: transcript_id.
+"""
+
+from psycopg.types.json import Jsonb
+
+from openlimitless import llm
+from openlimitless.db import Connection
+from openlimitless.queue import Job
+from openlimitless.summaries import store
+from openlimitless.summaries.writing import summarize
+
+slow = 2
+
+
+def run(conn: Connection, job: Job) -> None:
+    mine = {"owner_id": job.owner_id, "transcript_id": job.payload["transcript_id"]}
+    with conn.transaction():
+        row = conn.execute(
+            """
+            UPDATE summary SET status = 'running', error = NULL
+            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s AND status <> 'ready'
+            RETURNING id
+            """,
+            mine,
+        ).fetchone()
+        segments = conn.execute(
+            """
+            SELECT start_ms, end_ms, text, words FROM segment
+            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s ORDER BY idx
+            """,
+            mine,
+        ).fetchall()
+    if not row:
+        return
+    mine["id"] = row["id"]
+    try:
+        _summarize(conn, mine, segments)
+    except BaseException as error:
+        conn.rollback()
+        reason = str(error) if isinstance(error, llm.ModelError) else None
+        with conn.transaction():
+            conn.execute(
+                """
+                UPDATE summary SET status = 'queued', error = %(reason)s
+                WHERE owner_id = %(owner_id)s AND id = %(id)s AND status = 'running'
+                """,
+                mine | {"reason": reason},
+            )
+        raise
+
+
+def gave_up(conn: Connection, job: Job, error: str) -> None:
+    transcript_id = job.payload["transcript_id"]
+    away = llm.was_away(error)
+    waiting = conn.execute(
+        """
+        UPDATE summary SET status = %s, error = coalesce(error, %s)
+        WHERE owner_id = %s AND transcript_id = %s AND status <> 'ready'
+        """,
+        ["queued" if away else "failed", error, job.owner_id, transcript_id],
+    ).rowcount
+    if away and waiting:
+        store.try_summary(conn, job.owner_id, transcript_id, store.AWAY)
+    else:
+        store.queue_recaps(conn, job.owner_id)
+
+
+def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
+    model = llm.load_model()
+    if not model:
+        # Turned off since this was queued. The next worker that has a model finds the transcript.
+        conn.execute("DELETE FROM summary WHERE owner_id = %(owner_id)s AND id = %(id)s", mine)
+        return
+    written = None
+    if any(segment["text"].strip() for segment in segments):
+        written = summarize(model, segments)
+    # Matches nothing if the transcript has changed meanwhile. Its new summary has a job of its own.
+    conn.execute(
+        """
+        UPDATE summary SET status = 'ready', title = %(title)s, summary = %(summary)s,
+            action_items = %(action_items)s, provider = %(provider)s, model = %(model)s
+        WHERE owner_id = %(owner_id)s AND id = %(id)s
+        """,
+        mine
+        | {
+            "title": written and written.title,
+            "summary": written and written.summary,
+            "action_items": Jsonb(written.action_items if written else []),
+            "provider": model.provider if written else None,
+            "model": model.name if written else None,
+        },
+    )
+    store.queue_recaps(conn, mine["owner_id"])

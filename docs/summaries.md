@@ -1,0 +1,64 @@
+# Titles, summaries and a daily recap
+
+A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. Once a day's recordings have summaries, it writes a recap of the day.
+
+This is off until you choose a model. **Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts.** Audio is never sent to either kind.
+
+A model can be wrong. Use the link on an action item to hear what was said.
+
+## A model on your own computer
+
+The server talks to any program that answers like OpenAI's Chat Completions. With [Ollama](https://ollama.com) on the computer the server runs on:
+
+1. Get a model, such as `ollama pull gemma4`. Larger ones write better and need more memory.
+2. Put these lines in `.env`:
+
+    ```sh
+    OPENLIMITLESS_AI_PROVIDER=local
+    OPENLIMITLESS_AI_MODEL=gemma4
+    ```
+
+3. Start the server again, so that it reads them: `docker compose up --detach --wait`
+
+It looks for Ollama at `http://host.docker.internal:11434/v1`. That name is the computer Docker runs on. For another program or another computer of yours, set `OPENLIMITLESS_AI_URL`. LM Studio, for example, is at `http://host.docker.internal:1234/v1`.
+
+With `local`, the server connects only to addresses that are private: this computer, your home network or your VPN. If the name leads anywhere else, it sends nothing and says so. It also refuses Ollama's cloud models, which have `cloud` in their name and run on Ollama's servers. To be sure of Ollama itself, [turn its cloud features off](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
+
+**On Linux**, which has not been tried yet, Ollama listens where containers cannot reach it. Set `OLLAMA_HOST` to the address `ip -4 addr show docker0` prints, such as `172.17.0.1`, in [Ollama's service](https://docs.ollama.com/faq#setting-environment-variables-on-linux). A firewall on that computer has to let Docker's networks reach port 11434. Don't use `0.0.0.0`, which opens Ollama to your whole network.
+
+**Context length.** Ollama reads 4,096 tokens at once on a computer with less than 24 GB of graphics memory, and drops what does not fit without saying so. The server therefore sends a long transcript in parts that fit in 4,096. If you [give Ollama more](https://docs.ollama.com/context-length), say so here too, and it reads more at once and writes better summaries of long recordings:
+
+```sh
+OPENLIMITLESS_AI_CONTEXT_TOKENS=32768
+```
+
+## A hosted model, with your own key
+
+```sh
+OPENLIMITLESS_AI_PROVIDER=hosted
+OPENLIMITLESS_AI_URL=https://api.openai.com/v1
+OPENLIMITLESS_AI_MODEL=<the model's name>
+OPENLIMITLESS_AI_KEY=<your key>
+```
+
+Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
+
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+
+## The day
+
+A recap covers the recordings that started on one day, in the time zone in `.env`. `server/scripts/setup` writes this computer's:
+
+```sh
+OPENLIMITLESS_TIME_ZONE=America/Chicago
+```
+
+Without it, days are in UTC. A recap is written again when another recording of that day gets a summary.
+
+## When something goes wrong
+
+- **The model is off or busy.** Transcripts and search keep working. The server tries again for a few minutes, and then every hour until the model is back.
+- **The model refuses, or its answer cannot be used.** After 5 tries the summary says why. Mend the settings and start the server again, which tries every failed one again.
+- **You chose another model.** Summaries that are already written stay as they are.
+
+To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays.

@@ -1,0 +1,507 @@
+"""Recordings get a title, a summary and action items, and days a recap, from the model a person chose.
+
+ROADMAP.md, Summaries and recap. The model is a stand-in that answers over HTTP, as a real one does.
+Transcripts come from the smallest real engine, or a stand-in where a test needs certain words.
+"""
+
+import json
+import re
+import socket
+from collections.abc import Callable, Iterator
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import docker
+from description import API
+from fastapi.testclient import TestClient
+from pendant import STARTED, audio_pages, speech, store
+from stand_in_model import Reply, StandInModel, said
+from test_transcripts import StandIn, ask, only_recording
+
+from openlimitless import llm
+from openlimitless.auth import token_hash
+from openlimitless.db import Connection
+from openlimitless.jobs import transcribe
+from openlimitless.recordings.engine import Segment, Word
+from openlimitless.summaries import moments
+from openlimitless.summaries.store import catch_up, queue_recaps
+from openlimitless.summaries.writing import summarize
+
+type Work = Callable[..., None]
+
+HOUR = 3_600_000
+DENTIST = {"title": "Reminders", "summary": "Three reminders.", "action_items": []}
+
+
+@pytest.fixture(autouse=True)
+def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("PROVIDER", "URL", "MODEL", "KEY", "CONTEXT_TOKENS"):
+        monkeypatch.delenv(f"OPENLIMITLESS_AI_{name}", raising=False)
+
+
+@pytest.fixture
+def choose(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Sets what a person puts in .env."""
+
+    def choose(**settings: str) -> None:
+        for name, value in settings.items():
+            monkeypatch.setenv(f"OPENLIMITLESS_AI_{name.upper()}", value)
+
+    return choose
+
+
+@pytest.fixture
+def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
+    """A local model that has been chosen. It writes about reminders until a test says otherwise."""
+    with StandInModel(reminders) as model:
+        choose(provider="local", url=model.url, model="stand-in")
+        yield model
+
+
+def reminders(text: str) -> Reply:
+    """Points at the line it was given that has the dentist in it, as a model is asked to."""
+    if "[1] " not in text:
+        return {"text": f"A day with {text.count('Reminders')} recordings."}
+    items = [
+        {"text": "call the dentist.", "line": int(line), "quote": "call the dentist"}
+        for line in re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
+    ]
+    return DENTIST | {"action_items": items}
+
+
+@pytest.fixture
+def hears(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Makes the engine hear these words, half a second each, in every recording."""
+
+    def hears(text: str) -> None:
+        words = [Word(word, at * 500, at * 500 + 400, 0.9) for at, word in enumerate(text.split())]
+        segment = Segment(text, 0, len(words) * 500, words)
+        monkeypatch.setattr(transcribe, "load_engine", lambda: StandIn(lambda: segment))
+
+    return hears
+
+
+def opened(api: TestClient) -> dict[str, Any]:
+    """What a phone gets when it opens the only recording."""
+    return ask(api, f"/v1/recordings/{only_recording(api)['id']}/transcript")
+
+
+def fail_for_good(conn: Connection, work: Work) -> None:
+    for _ in range(5):
+        work()
+        conn.execute("UPDATE job SET run_at = now() WHERE run_at < now() + interval '30 minutes'")
+
+
+def test_a_recording_gets_a_title_a_summary_and_action_items_that_open_the_right_second(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings", "transcribe")
+    waiting = opened(api)
+    assert (waiting["transcript"]["status"], waiting["summary"]["status"]) == ("ready", "queued")
+    assert only_recording(api)["title"] is None
+
+    work()
+    summary = opened(api)["summary"]
+    [item] = summary.pop("action_items")
+    assert summary == {
+        "status": "ready",
+        "title": "Reminders",
+        "summary": "Three reminders.",
+        "provider": "local",
+        "model": "stand-in",
+        "error": None,
+    }
+    assert only_recording(api)["title"] == "Reminders"
+    # "call the dentist" is said from 8.28 to 8.98 seconds: docs/api/examples/transcript.json.
+    assert item["text"] == "Call the dentist"
+    assert (item["start_ms"], item["end_ms"]) == (pytest.approx(8280, abs=400), pytest.approx(8980, abs=400))
+    # It got the words and was not sent a key.
+    assert "dentist" in model.texts[0]
+    assert {request["key"] for request in model.requests} == {None}
+
+
+@pytest.mark.parametrize(
+    ("line", "quote", "time"),
+    [
+        (2, "call the dentist", (8280, 8980)),
+        (2, "Call the dentist!", (8280, 8980)),
+        (1, "call the dentist", (8280, 8980)),
+        (99, "buy coffee", (7320, 7960)),
+        # It runs on into the next line.
+        (2, "send the project notes on Friday", (9600, 11_240)),
+        # "the" is said five times. The nearest one counts.
+        (3, "the", (9800, 10_000)),
+        # Not what was said, or only the inside of a word: the line it named.
+        (3, "email the report", (9800, 11_240)),
+        (3, "entist", (9800, 11_240)),
+        (3, "", (9800, 11_240)),
+        (99, "email the report", None),
+        (0, "", None),
+    ],
+)
+def test_an_action_item_links_to_the_words_it_came_from(
+    line: int, quote: str, time: tuple[int, int] | None
+) -> None:
+    transcript = json.loads((API / "examples/transcript.json").read_text())["transcript"]
+    assert moments.find(transcript["segments"], line, quote) == time
+
+
+def test_a_model_that_is_down_leaves_the_transcript_usable_and_is_tried_until_it_is_back(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, choose: Callable
+) -> None:
+    hears("call the dentist")
+    with StandInModel(reminders) as gone:
+        pass
+    choose(provider="local", url=gone.url, model="stand-in")
+    store(conn, owner, audio_pages(speech()))
+    fail_for_good(conn, work)
+    found = opened(api)
+    assert (found["transcript"]["status"], found["transcript"]["text"]) == ("ready", "call the dentist")
+    assert [match["recording"]["title"] for match in ask(api, "/v1/search", q="dentist")["results"]] == [None]
+    assert found["summary"]["status"] == "queued"
+    assert "localhost cannot be reached" in found["summary"]["error"]
+    [wait] = conn.execute("SELECT run_at - now() AS time FROM job WHERE status = 'queued'").fetchall()
+    assert timedelta(minutes=59) < wait["time"] <= timedelta(hours=1)
+
+    with StandInModel(reminders) as back:
+        choose(url=back.url)
+        conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+        work()
+    assert (opened(api)["summary"]["status"], opened(api)["summary"]["error"]) == ("ready", None)
+
+
+def test_a_transcript_that_changes_gets_a_new_summary(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel
+) -> None:
+    model.reply = lambda text: DENTIST | {"title": "Later" if "goodbye" in text else "Earlier"}
+    pages = audio_pages(speech())
+    hears("hello")
+    store(conn, owner, {index: body for index, body in pages.items() if index < 105})
+    work("derive_recordings", "transcribe", "summarize")
+    assert only_recording(api)["title"] == "Earlier"
+
+    hears("hello and goodbye")
+    store(conn, owner, pages)
+    work("derive_recordings")
+    assert only_recording(api)["title"] is None
+    work("transcribe")
+    assert opened(api)["summary"]["title"] is None
+    work("summarize")
+    assert only_recording(api)["title"] == "Later"
+
+
+def test_a_summary_of_words_that_changed_meanwhile_is_dropped(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel
+) -> None:
+    pages = audio_pages(speech())
+    late = {108: pages.pop(108)}
+
+    def reply(text: str) -> Reply:
+        if late:
+            hears("goodbye")
+            store(conn, owner, {108: late.pop(108)})
+            work("derive_recordings", "transcribe")
+        return DENTIST | {"title": "Later" if "goodbye" in text else "Earlier"}
+
+    model.reply = reply
+    hears("hello")
+    store(conn, owner, pages)
+    work("derive_recordings", "transcribe", "summarize")
+    assert only_recording(api)["title"] == "Later"
+
+
+@pytest.mark.parametrize(
+    ("url", "leads_to"),
+    [
+        ("http://my-computer.example/v1", "93.184.215.14"),
+        ("https://my-computer.example/v1", "2606:4700::6812:1a78"),
+        ("http://my-computer.example/v1", "::ffff:93.184.215.14"),
+        ("https://93.184.215.14/v1", "93.184.215.14"),
+    ],
+)
+def test_a_local_model_never_leads_to_an_address_outside_the_private_network(
+    choose: Callable, monkeypatch: pytest.MonkeyPatch, url: str, leads_to: str
+) -> None:
+    connected = []
+
+    def refuse(_: socket.socket, address: Any) -> None:
+        connected.append(address)
+        raise ConnectionRefusedError
+
+    family = socket.AF_INET6 if ":" in leads_to else socket.AF_INET
+    address = (family, socket.SOCK_STREAM, 6, "", (leads_to, 443))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_, **__: [address])
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    choose(provider="local", url=url, model="stand-in")
+    with pytest.raises(llm.ModelError, match="not on a private network, so nothing was sent"):
+        llm.load_model().write("Write.", "What was said", llm.Shape)
+    assert connected == []
+
+
+def test_a_local_model_that_would_pass_the_words_on_is_not_used(
+    choose: Callable, model: StandInModel
+) -> None:
+    # Ollama runs these on its own servers, through the program on this computer.
+    for name in ("gpt-oss:120b-cloud", "glm-5:cloud"):
+        choose(model=name)
+        with pytest.raises(llm.ModelError, match="Ollama's own servers"):
+            llm.load_model()
+    # A redirect would have the words sent again, to wherever it says.
+    choose(model="stand-in")
+    with StandInModel(reminders) as elsewhere:
+        moved = {"headers": {"Location": f"{elsewhere.url}/chat/completions"}}
+        model.reply = lambda _: (307, moved)
+        with pytest.raises(llm.ModelError):
+            llm.load_model().write("Write.", "What was said", llm.Shape)
+        assert elsewhere.requests == []
+
+
+def test_a_hosted_model_gets_the_key_and_nobody_else_sees_it(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, choose: Callable,
+    postgres_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    certificate = tmp_path / "localhost.pem"
+    certificate.write_text(docker(
+        "exec", postgres_name, "openssl", "req", "-x509", "-nodes", "-newkey", "ec",
+        "-pkeyopt", "ec_paramgen_curve:P-256", "-subj", "/CN=localhost",
+        "-addext", "subjectAltName=DNS:localhost", "-keyout", "-", "-out", "-",
+    ))  # fmt: skip
+    monkeypatch.setenv("SSL_CERT_FILE", str(certificate))
+    hears("call the dentist")
+    # OpenAI's own words for a wrong key, which show the ends of it.
+    wrong = {"error": {"message": "Incorrect API key provided: sk-abc***wxyz.", "code": "invalid_api_key"}}
+    with StandInModel(lambda _: (401, wrong), certificate) as hosted:
+        choose(provider="hosted", url=hosted.url, model="large", key="sk-abcdefwxyz")
+        store(conn, owner, audio_pages(speech()))
+        fail_for_good(conn, work)
+        assert opened(api)["summary"]["status"] == "failed"
+        assert opened(api)["summary"]["error"] == "localhost refused the key in OPENLIMITLESS_AI_KEY."
+        assert "sk-abc" not in caplog.text + str(conn.execute("SELECT * FROM job").fetchall())
+
+        hosted.reply = reminders
+        catch_up(conn)
+        work()
+        assert (opened(api)["summary"]["provider"], opened(api)["summary"]["model"]) == ("hosted", "large")
+        assert {request["path"] for request in hosted.requests} == {"/v1/chat/completions"}
+        assert {request["key"] for request in hosted.requests} == {"Bearer sk-abcdefwxyz"}
+
+        sent = len(hosted.requests)
+        choose(url=hosted.url.replace("https", "http"))
+        with pytest.raises(llm.ModelError, match="https"):
+            llm.load_model()
+        assert len(hosted.requests) == sent
+
+
+def test_nothing_is_written_until_a_model_is_chosen_and_then_older_recordings_get_theirs(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, choose: Callable
+) -> None:
+    hears("call the dentist")
+    store(conn, owner, audio_pages(speech()))
+    catch_up(conn)
+    work()
+    assert (opened(api)["transcript"]["status"], opened(api)["summary"]) == ("ready", None)
+    assert ask(api, "/v1/recaps")["recaps"] == []
+
+    with StandInModel(reminders) as model:
+        choose(provider="local", url=model.url, model="stand-in")
+        catch_up(conn)
+        work()
+        assert only_recording(api)["title"] == "Reminders"
+        written = len(model.requests)
+        catch_up(conn)
+        work()
+        assert len(model.requests) == written == 2
+
+
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [
+        (said("I'd be happy to help."), "did not answer in the form"),
+        (said('{"title": "Remind', "length"), "OPENLIMITLESS_AI_CONTEXT_TOKENS"),
+        (said(DENTIST | {"title": " "}), "left out part of its answer"),
+        ({"choices": []}, "did not answer like a language model"),
+    ],
+)
+def test_an_answer_that_cannot_be_used_is_not_shown_and_says_why(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
+    reply: dict[str, Any], why: str,
+) -> None:  # fmt: skip
+    model.reply = lambda _: (200, dict(reply))
+    hears("call the dentist")
+    store(conn, owner, audio_pages(speech()))
+    fail_for_good(conn, work)
+    summary = opened(api)["summary"]
+    assert (summary["status"], summary["title"], summary["summary"]) == ("failed", None, None)
+    assert why in summary["error"]
+    assert len(model.requests) == 5
+
+    model.reply = reminders
+    catch_up(conn)
+    work()
+    assert only_recording(api)["title"] == "Reminders"
+
+
+def test_a_long_recording_is_read_in_parts_that_fit_and_keeps_its_times(
+    model: StandInModel, choose: Callable
+) -> None:
+    """Four hours of the simulated pendant's reminders, with the dentist once in each hour."""
+
+    def sentence(at: int) -> dict[str, Any]:
+        text = "remember to buy coffee and send the project notes on Friday"
+        if at % 900 == 500:
+            text = "remember to call the dentist"
+        words = [
+            {"w": word, "s": at * 4000 + place * 300, "e": at * 4000 + place * 300 + 250, "p": 0.9}
+            for place, word in enumerate(text.split())
+        ]
+        return {"start_ms": at * 4000, "end_ms": at * 4000 + 3600, "text": text, "words": words}
+
+    def reply(text: str) -> Reply:
+        asked = model.requests[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]
+        items = [
+            {"text": f"Call the dentist, line {line}", "line": int(line), "quote": "call the dentist"}
+            for line in re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
+        ]
+        filled = {"title": "Reminders", "summary": "Coffee and notes. " * 20, "action_items": items}
+        return {name: filled.get(name, "Coffee and notes. " * 20) for name in asked}
+
+    model.reply = reply
+    choose(context_tokens="4096")
+    written = summarize(llm.load_model(), [sentence(at) for at in range(3600)])
+    assert written.title == "Reminders"
+    assert [item["start_ms"] for item in written.action_items] == [
+        (hour * 900 + 500) * 4000 + 600 for hour in range(4)
+    ]
+    # English has about four characters for each token. A third of the context is left for the answer.
+    longest = max(len(text) for text in model.texts)
+    assert longest / 4 < 4096 * 2 / 3
+    assert "".join(model.texts).count("[3600]") == 1
+    assert len(model.requests) > 30
+
+
+def test_each_day_gets_a_recap_of_its_recordings_where_the_person_lives(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    hears("call the dentist")
+    # 9:04 AM and 11:04 PM on December 24 in Chicago, where the second is December 25 in UTC. The
+    # third is the next morning, and nobody knows when the fourth was.
+    starts = {100: STARTED, 200: STARTED + 14 * HOUR, 300: STARTED + 24 * HOUR, 400: 5000}
+    for first, start in starts.items():
+        store(conn, owner, audio_pages(speech()[:72], first, start))
+    work()
+    answer = ask(api, "/v1/recaps")
+    assert answer["time_zone"] == "America/Chicago"
+    assert [(day["day"], day["status"], day["text"]) for day in answer["recaps"]] == [
+        ("2026-12-25", "ready", "A day with 1 recordings."),
+        ("2026-12-24", "ready", "A day with 2 recordings."),
+    ]
+    eve = answer["recaps"][1]
+    assert [recording["first_page"] for recording in eve["recordings"]] == [100, 200]
+    assert eve["action_items"] == [
+        {"recording_id": recording["id"], "text": "Call the dentist", "start_ms": 0, "end_ms": 1400}
+        for recording in eve["recordings"]
+    ]
+    [asked] = [text for text in model.texts if "23:04" in text]
+    assert asked.splitlines()[0] == "09:04, Reminders: Three reminders. To do: Call the dentist."
+
+    first = ask(api, "/v1/recaps", limit=1)
+    assert [day["day"] for day in first["recaps"]] == ["2026-12-25"]
+    older = ask(api, "/v1/recaps", before=first["next_before"])
+    assert ([day["day"] for day in older["recaps"]], older["next_before"]) == (["2026-12-24"], None)
+
+
+def test_a_recap_waits_for_the_day_and_follows_its_changes(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel
+) -> None:
+    def recaps() -> list[tuple[str, str | None]]:
+        return [(day["status"], day["text"]) for day in ask(api, "/v1/recaps")["recaps"]]
+
+    hears("call the dentist")
+    for hour in range(3):
+        store(conn, owner, audio_pages(speech()[:72], 100 * (hour + 1), STARTED + hour * HOUR))
+    work()
+    assert recaps() == [("ready", "A day with 3 recordings.")]
+    # One request for each recording and one for the day.
+    assert len(model.requests) == 4
+
+    store(conn, owner, audio_pages(speech()[:72], 400, STARTED + 3 * HOUR))
+    work("derive_recordings", "transcribe", "summarize")
+    assert recaps() == [("queued", "A day with 3 recordings.")]
+    work()
+    assert recaps() == [("ready", "A day with 4 recordings.")]
+
+    # One of two new recordings gets its summary, and the model is too busy for the other.
+    busy = [(503, {}), None]
+    model.reply = lambda text: ("[1] " in text and busy.pop()) or reminders(text)
+    for hour in (4, 5):
+        store(conn, owner, audio_pages(speech()[:72], 100 * (hour + 1), STARTED + hour * HOUR))
+    work()
+    assert recaps() == [("queued", "A day with 4 recordings.")]
+    busy.append(None)
+    conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    work()
+    assert recaps() == [("ready", "A day with 6 recordings.")]
+    assert not [text for text in model.texts if text.count("Reminders") == 5], "a recap of half the news"
+
+    conn.execute("DELETE FROM recording")
+    queue_recaps(conn, owner)
+    assert recaps() == []
+    assert conn.execute("SELECT text FROM recap").fetchall() == []
+
+
+def test_a_recording_nobody_spoke_in_is_not_sent_to_the_model(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel
+) -> None:
+    hears("")
+    store(conn, owner, audio_pages(speech()))
+    work()
+    summary = opened(api)["summary"]
+    assert (summary["status"], summary["title"], summary["action_items"]) == ("ready", None, [])
+    assert ask(api, "/v1/recaps")["recaps"] == []
+    assert model.requests == []
+
+
+def test_nobody_sees_another_owners_recaps(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel
+) -> None:
+    hears("call the dentist")
+    store(conn, owner, audio_pages(speech()))
+    work()
+    assert len(ask(api, "/v1/recaps")["recaps"]) == 1
+    conn.execute(
+        """
+        WITH other AS (INSERT INTO owner (name) VALUES ('Someone else') RETURNING id)
+        INSERT INTO device (owner_id, name, platform, token_hash) SELECT id, 'iPhone', 'ios', %s FROM other
+        """,
+        [token_hash("another owner's token")],
+    )
+    api.headers["Authorization"] = "Bearer another owner's token"
+    assert ask(api, "/v1/recaps")["recaps"] == []
+    del api.headers["Authorization"]
+    assert api.get("/v1/recaps").status_code == 401
+
+
+def test_new_transcripts_do_not_wait_for_older_summaries(
+    conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel
+) -> None:
+    order = []
+
+    def reply(text: str) -> Reply:
+        order.append("recap" if "[1]" not in text else "summary")
+        if len(order) == 1:
+            store(conn, owner, audio_pages(speech(), 300, STARTED + 2 * HOUR))
+        return reminders(text)
+
+    model.reply = reply
+    hears("call the dentist")
+    for hour in range(2):
+        store(conn, owner, audio_pages(speech(), 100 * (hour + 1), STARTED + hour * HOUR))
+    work()
+    jobs = conn.execute("SELECT kind FROM job WHERE kind <> 'recap' ORDER BY finished_at").fetchall()
+    assert [job["kind"] for job in jobs][-4:] == ["derive_recordings", "transcribe", "summarize", "summarize"]
+    assert order == ["summary", "summary", "summary", "recap"]

@@ -67,6 +67,25 @@ final class PendantUITests: XCTestCase {
         XCTAssertTrue(syncs.firstMatch.label.contains("Pendant update"))
     }
 
+    /// From the roadmap's Force-quit relaunch: when iOS doesn't take over a pendant that is already
+    /// paired, the app connects as it did before, says so, and offers to try again.
+    func testConnectsAndSaysSoWhenThePendantIsNotSetUp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PendantSetupRefusedOnce"]
+        app.launch()
+        app.show("Settings")
+        XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
+        let notice = app.staticTexts.matching(label("syncing stops when you swipe this app away")).firstMatch
+        XCTAssertTrue(notice.exists)
+        app.attachScreenshot(to: self, named: "Pendant not set up")
+
+        app.buttons["Finish setup"].tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
+        XCTAssertFalse(notice.exists)
+        app.attachScreenshot(to: self, named: "Pendant set up")
+    }
+
     private func label(_ words: String) -> NSPredicate {
         NSPredicate(format: "label CONTAINS %@", words)
     }

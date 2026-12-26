@@ -21,6 +21,7 @@ struct PendantCard: View {
                     if let storage = pendant.storage { StorageMeter(storage: storage) }
                 }
                 PendantAction()
+                PendantSetupNotice()
             }
         } icon: {
             Image(systemName: pendant.link.symbolName).foregroundStyle(pendant.link == .connected ? .green : .secondary)

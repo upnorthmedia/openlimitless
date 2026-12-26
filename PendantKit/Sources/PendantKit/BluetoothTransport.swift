@@ -7,7 +7,7 @@ import Foundation
 public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Sendable {
     public let events: AsyncStream<TransportEvent>
 
-    private let serviceUUID = CBUUID(string: "632DE001-604C-446B-A80F-7963E950F3FB")
+    static var serviceUUID: CBUUID { CBUUID(string: "632DE001-604C-446B-A80F-7963E950F3FB") }
     private let commandsUUID = CBUUID(string: "632DE002-604C-446B-A80F-7963E950F3FB")
     private let repliesUUID = CBUUID(string: "632DE003-604C-446B-A80F-7963E950F3FB")
     private static let knownPendantKey = "knownPendantIdentifier"
@@ -49,7 +49,15 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
 
     /// True once this app has connected to a pendant before.
     public static func hasKnownPendant(defaults: UserDefaults = .standard) -> Bool {
-        defaults.string(forKey: knownPendantKey) != nil
+        knownPendant(in: defaults) != nil
+    }
+
+    static func knownPendant(in defaults: UserDefaults) -> UUID? {
+        defaults.string(forKey: knownPendantKey).flatMap(UUID.init)
+    }
+
+    package static func setKnownPendant(_ identifier: UUID?, in defaults: UserDefaults) {
+        defaults.set(identifier?.uuidString, forKey: knownPendantKey)
     }
 
     public func start() {
@@ -67,11 +75,14 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
         }
     }
 
+    /// Lets go of the central manager too, before returning: iOS refuses the sheet that sets up a
+    /// pendant for as long as the app has one.
     public func stop() {
-        queue.async { [self] in
+        queue.sync {
             isStarted = false
             if central?.state == .poweredOn { central?.stopScan() }
             dropPeripheral()
+            central = nil
         }
     }
 
@@ -92,12 +103,12 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
             return
         }
         // Another app on this phone may already hold the connection.
-        if let connected = central.retrieveConnectedPeripherals(withServices: [serviceUUID]).first {
+        if let connected = central.retrieveConnectedPeripherals(withServices: [Self.serviceUUID]).first {
             connect(connected)
             return
         }
         continuation.yield(.searching)
-        if let identifier = defaults.string(forKey: Self.knownPendantKey).flatMap(UUID.init),
+        if let identifier = Self.knownPendant(in: defaults),
            let known = central.retrievePeripherals(withIdentifiers: [identifier]).first {
             // Never times out, and completes in the background when the pendant is back in range.
             peripheral = known
@@ -105,7 +116,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
             central.connect(known)
         }
         // Also look for it afresh: a pendant that was reset can come back under a new identifier.
-        central.scanForPeripherals(withServices: [serviceUUID])
+        central.scanForPeripherals(withServices: [Self.serviceUUID])
     }
 
     private func connect(_ found: CBPeripheral) {
@@ -127,7 +138,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
         resetLink()
         connectedAt = .now
         continuation.yield(.connecting)
-        connected.discoverServices([serviceUUID])
+        connected.discoverServices([Self.serviceUUID])
     }
 
     /// Ends the connection to a peripheral the app has finished with, or withdraws the request
@@ -293,7 +304,7 @@ extension BluetoothTransport: CBCentralManagerDelegate {
 extension BluetoothTransport: CBPeripheralDelegate {
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === self.peripheral else { return }
-        guard let service = peripheral.services?.first(where: { $0.uuid == serviceUUID }) else {
+        guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
             startOver(peripheral)
             return
         }
@@ -346,7 +357,7 @@ extension BluetoothTransport: CBPeripheralDelegate {
         if !isPaired {
             isPaired = true
             pairingAttempts = 0
-            defaults.set(peripheral.identifier.uuidString, forKey: Self.knownPendantKey)
+            Self.setKnownPendant(peripheral.identifier, in: defaults)
             continuation.yield(.ready)
         }
         writeNext()

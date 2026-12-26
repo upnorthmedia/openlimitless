@@ -52,7 +52,7 @@ struct PendantAction: View {
     var body: some View {
         switch model.pendant.link {
         case .stopped, .problem(.pairingRefused), .problem(.pairingForgotten):
-            Button("Connect pendant") { model.connect() }.filledButton()
+            Button("Connect pendant") { model.connect() }.filledButton().disabled(model.setup?.isRunning == true)
         case .problem(.bluetoothNotAllowed):
             Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!).fontWeight(.semibold)
         case .searching, .connecting:

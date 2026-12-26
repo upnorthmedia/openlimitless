@@ -17,6 +17,8 @@ final class AppModel {
     private(set) var storageProblem: String?
     /// Nil when saved recordings cannot be opened.
     private(set) var backup: Backup?
+    /// Nil on the simulator, which has no accessory setup, unless a test stands in for it.
+    let setup = AppModel.makeSetup()
 
     /// What iOS names when it starts the app again for its uploads.
     nonisolated static let uploadsIdentifier = "backup"
@@ -25,6 +27,7 @@ final class AppModel {
     private var session: PendantSession?
     /// Those waiting for the running sync to end.
     private var syncWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isInFront = false
 
     init(server: ServerConnection) {
         do {
@@ -59,12 +62,20 @@ final class AppModel {
             // iOS can start the app with nobody looking, to hand back its link to the pendant.
             let inBackground = UIApplication.shared.applicationState == .background
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
-            let reconnects = BluetoothTransport.hasKnownPendant()
+            let reconnects = setup?.hasPendant ?? BluetoothTransport.hasKnownPendant()
+            setup?.pendantRemoved = { [weak self] in self?.disconnect() }
             // True in a moment. Until then nobody has to connect anything.
             if reconnects { pendant.link = .searching }
             Task {
                 await session.setInBackground(inBackground)
-                if reconnects { await session.connect() }
+                guard reconnects else { return }
+                if setup?.isDue == true {
+                    // Setting the pendant up comes before connecting, and `cameToTheFront` does it.
+                    // Started in the background, the app never comes to the front, and connects.
+                    try? await Task.sleep(for: .seconds(2))
+                    if isInFront { return }
+                }
+                await session.connect()
             }
         } catch {
             storageProblem = error.localizedDescription
@@ -72,7 +83,14 @@ final class AppModel {
     }
 
     func connect() {
+        if let setup, !setup.hasPendant { return setUpPendant() }
         Task { await session?.connect() }
+    }
+
+    /// Shows the system's sheet for the pendant, then connects.
+    func setUpPendant() {
+        guard let setup else { return }
+        Task { await session?.connect(settingUp: setup) }
     }
 
     func disconnect() {
@@ -91,13 +109,17 @@ final class AppModel {
     }
 
     func cameToTheFront() {
+        isInFront = true
         Task {
             await session?.setInBackground(false)
+            if setup?.isDue == true { return setUpPendant() }
             await session?.sync(.opened)
+            await setup?.forgetIfRemoved()
         }
     }
 
     func wentToTheBackground() {
+        isInFront = false
         Task { await session?.setInBackground(true) }
     }
 
@@ -155,6 +177,18 @@ final class AppModel {
         #endif
     }
 
+    private static func makeSetup() -> PendantSetup? {
+        #if targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("-PendantSetupRefusedOnce") ? .demoRefusedOnce() : nil
+        #else
+        let isWorthMoving = if #available(iOS 26, *) { true } else { false }
+        return PendantSetup(
+            accessories: SystemAccessories(name: "Pendant", picture: UIImage(resource: .pendantSetup)),
+            movesKnownPendant: isWorthMoving
+        )
+        #endif
+    }
+
     private static var updatePacing: UpdatePacing {
         #if targetEnvironment(simulator)
         if pendantKeepsRecording { return UpdatePacing(minimumRest: .seconds(4), restPerSyncDuration: 0) }
@@ -167,6 +201,7 @@ final class AppModel {
         case (let old, .finished), (let old, .failed): old != snapshot.sync
         default: false
         }
+        if snapshot.link == .connected, pendant.link != .connected { setup?.refresh() }
         pendant = snapshot
         if case .running = snapshot.sync {} else {
             for waiter in syncWaiters { waiter.resume() }

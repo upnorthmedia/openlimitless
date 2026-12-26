@@ -160,7 +160,13 @@ def release(conn: Connection, job: Job) -> bool:
     return _requeue(conn, job, timedelta(0), None, job.attempts - 1)
 
 
-def _requeue(conn: Connection, job: Job, wait: timedelta, error: str | None, attempts: int) -> bool:
+def put_back(conn: Connection, job: Job) -> bool:
+    """Puts a job back for the rest of its work. It keeps its place, and its tries start over."""
+    return _requeue(conn, job, None, None, 0)
+
+
+def _requeue(conn: Connection, job: Job, wait: timedelta | None, error: str | None, attempts: int) -> bool:
+    """Without a wait, the job is due when it was before, so ahead of those of its kind queued since."""
     values = _mine(job, wait=wait, error=error, new_attempts=attempts)
     try:
         with conn.transaction():
@@ -168,7 +174,7 @@ def _requeue(conn: Connection, job: Job, wait: timedelta, error: str | None, att
                 conn.execute(
                     f"""
                     UPDATE job SET status = 'queued', locked_by = NULL, locked_until = NULL,
-                        run_at = now() + %(wait)s, last_error = coalesce(%(error)s, last_error),
+                        run_at = coalesce(now() + %(wait)s, run_at), last_error = coalesce(%(error)s, last_error),
                         attempts = %(new_attempts)s
                     WHERE {_STILL_MINE}
                     """,

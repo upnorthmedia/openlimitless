@@ -1,11 +1,14 @@
 """One module per kind of job, named after the kind: jobs/transcribe.py handles "transcribe".
 
-    def run(conn: Connection, job: Job) -> None
+    def run(conn: Connection, job: Job) -> bool | None
 
 The worker commits what run leaves uncommitted together with the job's completion, or drops
 both if the job has gone to another worker. A run may commit earlier work itself. Commit or
 roll back before slow work, so no transaction stays open through it. Any exception means
 another try, so a run has to be safe to repeat.
+
+Long work goes a part at a time: a run saves one part and returns True to be run again for the
+rest. Its tries then start over, and jobs of quicker kinds get their turn in between.
 
     def gave_up(conn: Connection, job: Job, error: str) -> None
 

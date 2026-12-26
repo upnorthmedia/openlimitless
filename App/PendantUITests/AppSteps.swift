@@ -51,6 +51,16 @@ extension XCUIApplication {
         buttons["Connect to server"].tap()
     }
 
+    /// Scrolls until the element is clear of the clock and the menu. The largest text puts much of a
+    /// page below the first screen, and a list only builds the rows near it.
+    func bringIntoView(_ element: XCUIElement) {
+        for _ in 0..<12 where !(element.exists && element.frame.minY > 60 && element.frame.maxY < frame.height - 100) {
+            let start = coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
+            let end = coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+    }
+
     func goBack() { navigationBars.buttons.firstMatch.tap() }
 
     func attachScreenshot(to test: XCTestCase, named name: String) {

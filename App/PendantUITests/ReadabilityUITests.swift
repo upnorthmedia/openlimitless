@@ -12,7 +12,7 @@ final class ReadabilityUITests: XCTestCase {
     func testRecordingsThatCantBeOpenedSayWhatToDo() {
         app.launchArguments = ["-StorageBroken"]
         app.launch()
-        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Could not save recordings'")).firstMatch
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Could not save recordings,'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Recordings can't be opened")
         XCTAssertTrue(row.label.contains("open it again"), row.label)

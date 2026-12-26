@@ -30,15 +30,20 @@ final class FilledButtonUITests: XCTestCase {
 
     /// DESIGN.md's largest text size, where these labels take two lines.
     func testALabelOnTwoLinesKeepsClearOfTheEdge() throws {
+        // At the usual size, where the Server row is on the first screen.
+        app.forgetServer()
         app.terminate()
         app.launchArguments = ["-NothingSaved", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         try assertLabelKeepsClear(on: app.buttons["Connect pendant"])
-        app.forgetServer()
+        app.show("Settings")
+        app.bringIntoView(app.buttons["Server"])
+        app.buttons["Server"].tap()
         try assertLabelKeepsClear(on: app.buttons["Scan QR code"])
     }
 
     private func assertLabelKeepsClear(on button: XCUIElement) throws {
+        app.bringIntoView(button)
         try assertLabelCanBeRead(on: button)
         app.attachScreenshot(to: self, named: "Largest text, \(button.label)")
         // In each row of pixels, from where the fill starts and ends to the first and last of a letter.

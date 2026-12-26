@@ -5,6 +5,7 @@ import ssl
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import islice, repeat
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +63,14 @@ class StandInModel:
                 pass
 
         return Handler
+
+
+def blank_tail(body: dict[str, Any], content: dict[str, Any]) -> Reply:
+    """A model that keeps generating newlines until the request's token limit stops it."""
+    limit = body.get("max_tokens")
+    if not isinstance(limit, int) or not 0 < limit <= 600:
+        return 400, {"error": {"message": "The test model needs a cap to stop generating."}}
+    return 200, said(json.dumps(content) + "".join(islice(repeat("\n"), limit)), "length")
 
 
 def said(content: dict[str, Any] | str, finish_reason: str = "stop") -> dict[str, Any]:

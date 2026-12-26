@@ -34,6 +34,8 @@ With `local`, the server connects only to addresses that are private: this compu
 OPENLIMITLESS_AI_CONTEXT_TOKENS=32768
 ```
 
+**Reply length.** Each local reply has a 600-token limit, so a model that keeps writing blank lines does not hold up other recordings. If the model reaches the limit, the server asks once more for a short reply. Both attempts share a two-minute wait budget, or less if someone is waiting for an answer. If a summary or recap still cannot be written, the worker moves on and retries the job later.
+
 ## A hosted model, with your own key
 
 ```sh

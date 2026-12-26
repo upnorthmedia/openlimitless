@@ -6197,11 +6197,11 @@ in the answer.
 
 | Name | In | Type | Required | Meaning |
 | --- | --- | --- | --- | --- |
-| `id` | path | [Id](#id) | yes | An `id` from the list. Anything that no list could hold is refused with 422. |
+| `id` | path | [Id](#id) | yes | The `id` in the answer to `POST /v1/pairing-codes`. It is not the code, and no list has it. |
 
 #### Answer 200
 
-The code still works, or a device has paired with it.
+The code still works, or a device has used it.
 
 Sent as `application/json`.
 
@@ -7349,7 +7349,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
 | `id` | [Id](#id) | yes |  |
-| `device` | object or null | yes | The device that has paired with the code. Null while nobody has used it. |
+| `device` | object or null | yes | The device that has used the code. It may have signed out or been revoked since, and `GET /v1/devices` says whether it has access. Null while nobody has used the code. |
 
 ### Storage
 

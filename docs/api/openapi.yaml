@@ -1069,7 +1069,12 @@ paths:
 
   /v1/pairing-codes/{id}:
     parameters:
-      - $ref: "#/components/parameters/ListedId"
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+        description: |
+          The `id` in the answer to `POST /v1/pairing-codes`. It is not the code, and no list has it.
     get:
       operationId: getPairingCode
       summary: Which device has used a code
@@ -1078,7 +1083,7 @@ paths:
         in the answer.
       responses:
         "200":
-          description: The code still works, or a device has paired with it.
+          description: The code still works, or a device has used it.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PairingCodeUse" }
@@ -1731,7 +1736,9 @@ components:
         restore_id: { $ref: "#/components/schemas/Id" }
         id: { $ref: "#/components/schemas/Id" }
         device:
-          description: The device that has paired with the code. Null while nobody has used it.
+          description: |
+            The device that has used the code. It may have signed out or been revoked since, and
+            `GET /v1/devices` says whether it has access. Null while nobody has used the code.
           oneOf:
             - type: object
               required: [id, name]

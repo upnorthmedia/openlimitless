@@ -5,6 +5,8 @@ enum SettingsPage: Hashable { case syncHistory, server }
 /// The pendant and the server: how each is doing, and what to do about it.
 struct SettingsView: View {
     @Environment(Navigation.self) private var navigation
+    @Environment(AppModel.self) private var model
+    @Environment(SampleMode.self) private var samples
 
     var body: some View {
         @Bindable var navigation = navigation
@@ -19,10 +21,21 @@ struct SettingsView: View {
                     SectionTitle("Pendant")
                 }
                 Section {
-                    ServerRow()
-                    TryBackupAgain()
+                    if model.isSample {
+                        Text("Transcripts and search come from a server you run. The samples bring their own answers, so nothing leaves this iPhone.")
+                    } else {
+                        ServerRow()
+                        TryBackupAgain()
+                    }
                 } header: {
                     SectionTitle("Server")
+                }
+                if !model.isSample {
+                    Section {
+                        Button("Try sample recordings", action: samples.open).fontWeight(.semibold)
+                    } footer: {
+                        Text("Made-up conversations that show what the app does. Your own recordings stay as they are.")
+                    }
                 }
             }
             .mainScreen("Settings")

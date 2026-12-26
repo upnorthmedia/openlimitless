@@ -10,6 +10,7 @@
 		A00000000000000000000012 /* PendantKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000011 /* PendantKit */; };
 		A00000000000000000000022 /* PendantSimulator in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000021 /* PendantSimulator */; };
 		A00000000000000000000032 /* ServerKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000031 /* ServerKit */; };
+		A00000000000000000000042 /* SampleRecordings in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000041 /* SampleRecordings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -41,6 +42,7 @@
 				A00000000000000000000012 /* PendantKit in Frameworks */,
 				A00000000000000000000022 /* PendantSimulator in Frameworks */,
 				A00000000000000000000032 /* ServerKit in Frameworks */,
+				A00000000000000000000042 /* SampleRecordings in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -89,6 +91,7 @@
 				A00000000000000000000011 /* PendantKit */,
 				A00000000000000000000021 /* PendantSimulator */,
 				A00000000000000000000031 /* ServerKit */,
+				A00000000000000000000041 /* SampleRecordings */,
 			);
 			productName = Pendant;
 			productReference = A00000000000000000000007 /* Pendant.app */;
@@ -281,6 +284,7 @@
 		A00000000000000000000011 /* PendantKit */ = {isa = XCSwiftPackageProductDependency; productName = PendantKit; };
 		A00000000000000000000021 /* PendantSimulator */ = {isa = XCSwiftPackageProductDependency; productName = PendantSimulator; };
 		A00000000000000000000031 /* ServerKit */ = {isa = XCSwiftPackageProductDependency; productName = ServerKit; };
+		A00000000000000000000041 /* SampleRecordings */ = {isa = XCSwiftPackageProductDependency; productName = SampleRecordings; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A00000000000000000000001 /* Project object */;

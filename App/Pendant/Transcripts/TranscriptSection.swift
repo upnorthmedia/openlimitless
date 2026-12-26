@@ -12,6 +12,11 @@ extension TranscriptCache {
     static let app = TranscriptCache(folder: .applicationSupportDirectory.appending(path: "Transcripts"))
 }
 
+extension EnvironmentValues {
+    /// Where transcripts are kept. The samples have a place of their own.
+    @Entry var transcripts = TranscriptCache.app
+}
+
 extension View {
     /// A server's transcripts leave this iPhone together with its pairing, or when another takes its place.
     func forgetsTranscriptsWhenDisconnected() -> some View { modifier(TranscriptForgetter()) }
@@ -39,6 +44,7 @@ struct PlayerWithTranscript<Player: View>: View {
     @ViewBuilder let controls: Player
 
     @Environment(ServerConnection.self) private var server
+    @Environment(\.transcripts) private var cache
     @State private var transcript: RecordingTranscript?
     /// The times in `matches` belong to the transcript of the server that was searched.
     @State private var hasLeftSearchedServer = false
@@ -87,7 +93,7 @@ struct PlayerWithTranscript<Player: View>: View {
         .onChange(of: server.serverID) { hasLeftSearchedServer = true }
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
-                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: .app
+                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache
             )
             self.transcript = transcript
             await transcript.follow()

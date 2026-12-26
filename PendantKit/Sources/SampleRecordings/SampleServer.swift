@@ -1,0 +1,226 @@
+import Foundation
+import PendantSimulator
+import ServerKit
+import Synchronization
+
+/// Answers the app from the bundled content, inside the app, in the shapes `docs/api` describes.
+///
+/// Nothing it is asked leaves the iPhone: its session hands every request to `SampleProtocol`, which
+/// has no way to the network, and an address under `.invalid` can never be anybody's.
+final class SampleServer: Sendable {
+    struct Request: Sendable {
+        let method: String
+        let path: String
+        let query: [String: String]
+        let body: Data
+    }
+
+    static let code = "samples"
+
+    let host = "\(UUID().uuidString.lowercased()).invalid"
+    let session: URLSession
+    private let content: SampleContent
+    private let entries: [SampleTimeline.Entry]
+    private let calendar: Calendar
+
+    init(_ content: SampleContent, _ timeline: SampleTimeline, calendar: Calendar) {
+        self.content = content
+        entries = timeline.entries
+        self.calendar = calendar
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SampleProtocol.self]
+        session = URLSession(configuration: configuration)
+        SampleProtocol.servers.withLock { $0[host] = self }
+    }
+
+    /// From here on every request fails as if there were no such server.
+    func close() {
+        SampleProtocol.servers.withLock { _ = $0.removeValue(forKey: host) }
+    }
+
+    /// The status and the JSON. A page sent here is refused like anything else that isn't answered.
+    func answer(_ request: Request) -> (Int, Data) {
+        var answer: [String: Any]?
+        switch (request.method, request.path) {
+        case ("POST", "/v1/pair"):
+            answer = identity
+            answer?["token"] = Self.code
+        case ("GET", "/v1/me"):
+            answer = identity
+        case ("GET", "/v1/recordings"):
+            answer = ["recordings": entries.indices.reversed().map(recording), "next_before": NSNull()]
+        case ("GET", "/v1/transcript"):
+            answer = entries.indices.first {
+                request.query["pendant_id"] == String(SimulatedPendant.deviceID)
+                    && request.query["storage_instance"] == String(SampleTimeline.storageInstance)
+                    && request.query["first_page"] == String(entries[$0].pages.lowerBound)
+            }.map(transcript)
+        case ("GET", let path) where path.hasPrefix("/v1/recordings/") && path.hasSuffix("/transcript"):
+            answer = entries.indices.first { path == "/v1/recordings/\(Self.id($0))/transcript" }.map(transcript)
+        case ("GET", "/v1/search"):
+            answer = search(request.query["q"] ?? "")
+        case ("POST", "/v1/ask"):
+            answer = ask((try? JSONDecoder().decode([String: String].self, from: request.body))?["question"] ?? "")
+        case ("GET", "/v1/recaps"):
+            answer = recaps(before: request.query["before"])
+        default: break
+        }
+        guard var answer else {
+            return (404, Self.json(["error": ["code": "not_found", "message": "The samples don't have that."]]))
+        }
+        // Every answer but the server's description of itself says which copy of the server it is from.
+        if answer["server"] == nil { answer["restore_id"] = Self.id(0) }
+        return (request.path == "/v1/pair" ? 201 : 200, Self.json(answer))
+    }
+
+    // MARK: - Answers
+
+    private var identity: [String: Any] {
+        [
+            "server": ["id": host, "name": "Samples", "restore_id": Self.id(0), "version": "1"],
+            "device": ["id": Self.id(0), "name": "iPhone"], "owner": ["id": Self.id(0), "name": "Samples"],
+        ]
+    }
+
+    private static func id(_ index: Int) -> String { "00000000-0000-7000-8000-00000000000\(index)" }
+
+    private func recording(_ index: Int) -> [String: Any] {
+        let entry = entries[index]
+        return [
+            "id": Self.id(index), "pendant_id": String(SimulatedPendant.deviceID),
+            "storage_instance": String(SampleTimeline.storageInstance),
+            "first_page": entry.pages.lowerBound, "last_page": entry.pages.upperBound,
+            "started_at": entry.startedAt.ISO8601Format(), "duration_ms": entry.durationMs,
+            "has_encrypted_audio": false, "transcript_status": "ready", "title": entry.recording.title,
+        ]
+    }
+
+    private func transcript(_ index: Int) -> [String: Any] {
+        let sample = entries[index].recording
+        return [
+            "recording": recording(index),
+            "transcript": [
+                "status": "ready", "language": "en", "engine": "samples", "model": "samples",
+                "text": sample.lines.map(\.text).joined(separator: " "), "error": NSNull(), "again": NSNull(),
+                "segments": sample.lines.map { line in
+                    [
+                        "start_ms": line.startMs, "end_ms": line.endMs, "speaker": line.speaker, "text": line.text,
+                        "words": line.words.map { ["w": $0.w, "s": $0.s, "e": $0.e, "p": $0.p] as [String: Any] },
+                    ] as [String: Any]
+                },
+                "speakers_status": "ready",
+                "speakers": Set(sample.lines.map(\.speaker)).sorted().map { ["number": $0, "person": NSNull()] as [String: Any] },
+            ] as [String: Any],
+            "summary": [
+                "status": "ready", "title": sample.title, "summary": sample.summary,
+                "action_items": sample.actionItems.map(actionItem), "provider": "local", "model": "samples", "error": NSNull(),
+            ] as [String: Any],
+        ]
+    }
+
+    private func actionItem(_ item: SampleContent.ActionItem) -> [String: Any] {
+        ["text": item.text, "start_ms": item.startMs, "end_ms": item.endMs]
+    }
+
+    /// The conversations that have every word, or the start of one: people read results while they type.
+    private func search(_ query: String) -> [String: Any] {
+        let wanted = Self.words(query)
+        func isWanted(_ word: SampleContent.Word) -> Bool {
+            Self.words(word.w).contains { spoken in wanted.contains { spoken.hasPrefix($0) } }
+        }
+        let results = entries.indices.reversed().compactMap { index -> [String: Any]? in
+            let lines = entries[index].recording.lines
+            let spoken = lines.flatMap { Self.words($0.text) }
+            guard !wanted.isEmpty, wanted.allSatisfy({ word in spoken.contains { $0.hasPrefix(word) } }) else { return nil }
+            let found = lines.map { line in (line, line.words.filter(isWanted)) }
+            guard let best = found.max(by: { $0.1.count < $1.1.count }) else { return nil }
+            return [
+                "recording": recording(index), "snippet": best.0.text,
+                "matches": best.1.map { ["start_ms": $0.s, "end_ms": $0.e, "text": $0.w] as [String: Any] },
+            ]
+        }
+        return ["query": query, "can_ask": true, "results": results]
+    }
+
+    /// The sentences that share the most words with the question. None is an answer too.
+    private func ask(_ question: String) -> [String: Any] {
+        let asked = Set(Self.words(question))
+        let scores = content.topics.map { $0.words.intersection(asked).count }
+        let best = scores.max() ?? 0
+        let claims = zip(content.topics, scores).filter { best > 0 && $0.1 == best }.map { topic, _ -> [String: Any] in
+            let line = entries[topic.recording].recording.lines[topic.line]
+            return [
+                "text": topic.answer,
+                "citations": [[
+                    "recording": recording(topic.recording),
+                    "match": ["start_ms": line.startMs, "end_ms": line.endMs, "text": line.text] as [String: Any],
+                ] as [String: Any]],
+            ]
+        }
+        return ["question": question, "claims": claims, "provider": "local", "model": "samples"]
+    }
+
+    /// One day, the one the first conversation was had on.
+    private func recaps(before: String?) -> [String: Any] {
+        let first = entries[0].startedAt
+        let date = calendar.dateComponents([.year, .month, .day], from: first)
+        let day = String(format: "%04d-%02d-%02d", date.year ?? 0, date.month ?? 0, date.day ?? 0)
+        let ofTheDay = entries.indices.filter { calendar.isDate(entries[$0].startedAt, inSameDayAs: first) }
+        let recap: [String: Any] = [
+            "day": day, "status": "ready", "text": content.recap, "error": NSNull(),
+            "recordings": ofTheDay.map(recording),
+            "action_items": ofTheDay.flatMap { index in
+                entries[index].recording.actionItems.map { actionItem($0).merging(["recording_id": Self.id(index)]) { $1 } }
+            },
+        ]
+        return [
+            "time_zone": calendar.timeZone.identifier, "recaps": before.map { day < $0 } ?? true ? [recap] : [],
+            "next_before": NSNull(),
+        ]
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    private static func json(_ object: [String: Any]) -> Data {
+        (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+    }
+}
+
+/// Takes every request of a sample server's session, so none can reach the network.
+private final class SampleProtocol: URLProtocol {
+    static let servers = Mutex<[String: SampleServer]>([:])
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let server = Self.servers.withLock({ $0[url.host() ?? ""] }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let (status, data) = server.answer(SampleServer.Request(
+            method: request.httpMethod ?? "GET", path: url.path,
+            query: Dictionary(query.map { ($0.name, $0.value ?? "") }) { first, _ in first }, body: Self.body(of: request)
+        ))
+        if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    /// URLSession hands a protocol the body as a stream.
+    private static func body(of request: URLRequest) -> Data {
+        guard let stream = request.httpBodyStream else { return request.httpBody ?? Data() }
+        stream.open()
+        defer { stream.close() }
+        var body = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { body.append(contentsOf: buffer[..<count]) }
+        return body
+    }
+}

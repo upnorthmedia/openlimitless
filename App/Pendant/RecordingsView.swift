@@ -68,6 +68,7 @@ private struct StorageProblemRow: View {
 /// How to get the first recording, in the middle of the page where the recordings will be.
 private struct NoRecordings: View {
     @Environment(AppModel.self) private var model
+    @Environment(SampleMode.self) private var samples
 
     var body: some View {
         let link = model.pendant.link
@@ -79,6 +80,12 @@ private struct NoRecordings: View {
             } actions: {
                 // Here iOS makes buttons smaller than a finger.
                 PendantAction().controlSize(.large)
+                if !model.isSample {
+                    Button("Try sample recordings", action: samples.open)
+                        .fontWeight(.semibold)
+                        .multilineTextAlignment(.center)
+                        .controlSize(.large)
+                }
             }
         } else if case .running(let done, let total) = model.pendant.sync {
             SyncProgress(done: done, total: total).padding(.horizontal, 40)

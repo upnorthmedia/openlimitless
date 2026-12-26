@@ -11,6 +11,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from conftest import Ears
@@ -612,6 +613,23 @@ def test_names_stay_on_what_is_left_of_a_recording_in_a_backup(
         assert lines(phone, 100) == said(100, 109)
 
 
+def test_a_restore_ends_a_deletion_when_others_have_ended_for_all_its_pages(backups: Path) -> None:
+    """The time to undo both parts ran out, and nobody has asked since. The restore removes their pages, and
+    from then on nothing is left to undo."""
+    make_server()
+    assert backup.back_up(backups, keep=7)
+    with Phone() as phone:
+        both = delete(phone, 100, 117)["id"]
+        parts = [delete(phone, *part)["id"] for part in ((100, 108), MIDDLE)]
+    with live() as conn:
+        conn.execute("UPDATE deletion SET erase_after = now() WHERE id = ANY(%s::uuid[])", [parts])
+    backup.restore(backups, newest()["file"])
+    assert stored_pages() == {}
+    with Phone() as phone:
+        assert {status_of(phone, id) for id in (both, *parts)} == {"erasing"}
+        assert ask(phone, "POST", f"deletions/{both}/undo", 409)["error"]["code"] == "too_late"
+
+
 @pytest.fixture
 def one_backup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("OPENLIMITLESS_BACKUP_KEEP", "1")
@@ -718,6 +736,37 @@ def test_the_last_backup_with_a_recording_goes_when_the_list_says(
         delete(phone, *MIDDLE)
         listed = ask(phone, "GET", "deletions")["deletions"]
         assert [one["in_backups_until"] for one in listed] == [None, None]
+
+
+@pytest.mark.parametrize("asked", ["before its parts", "after them"])
+def test_a_recording_erased_in_parts_is_in_backups_as_long_as_its_last_part(
+    backups: Path, worker: Callable[[], None], one_backup: None, asked: str
+) -> None:
+    make_server()
+    both = str(uuid4())
+    with Phone() as phone:
+        if asked == "before its parts":
+            delete(phone, 100, 117, id=both)
+        parts = [erase(phone, 100, 108)]
+    worker()
+    assert backup.back_up(backups, keep=1)
+    with Phone() as phone:
+        parts.append(erase(phone, *MIDDLE))
+    worker()
+    with Phone() as phone:
+        if asked == "after them":
+            delete(phone, 100, 117, id=both)
+
+    def in_backups() -> list[bool]:
+        with Phone() as phone:
+            until = {
+                one["id"]: one["in_backups_until"] for one in ask(phone, "GET", "deletions")["deletions"]
+            }
+        return [until[id] is not None for id in (*parts, both)]
+
+    assert (holding(backups), in_backups()) == (1, [False, True, True])
+    assert backup.back_up(backups, keep=1)
+    assert (holding(backups), in_backups()) == (0, [False, False, False])
 
 
 def test_a_backup_that_begins_while_a_recording_is_erased_counts_if_it_has_it(

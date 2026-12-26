@@ -29,8 +29,9 @@ SAME_SOURCE = """
     owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s AND storage_instance = %(storage_instance)s
 """
 OVERLAPS = "first_page <= %(last_page)s AND last_page >= %(first_page)s"
-WITHIN = "scope = %(scope)s AND first_page >= %(first_page)s AND last_page <= %(last_page)s"
-"""Picks the deletions of nothing but these pages. Several phones can have asked for those."""
+# Ranges of numeric, because one of bigint cannot end with the highest page number there is.
+_PAGES = "numrange(first_page, last_page::numeric + 1)"
+_THESE = "numrange(%(first_page)s, %(last_page)s::numeric + 1)"
 NEXT_CHANGE = "(SELECT 1 + coalesce(max(change), 0) FROM deletion WHERE owner_id = %(owner_id)s)"
 # What is left of the time to undo a deletion. The clock counts only until the end of it was noted, because
 # it can be set back later, when the pages may be gone already.
@@ -43,6 +44,25 @@ OVER = f"({TIME_LEFT} = interval '0')"
 
 class Refused(Exception):
     """What was asked cannot be done to this deletion. The words are for the person who asked."""
+
+
+def _with(column: str) -> str:
+    """All pages of the deletions that have this, together."""
+    return f"""(
+        SELECT coalesce(range_agg({_PAGES}), '{{}}') FROM deletion
+        WHERE {SAME_SOURCE} AND undone_at IS NULL AND scope = %(scope)s AND {column} IS NOT NULL)
+    """
+
+
+def next_with(column: str) -> str:
+    """Picks the deletions that get this once these pages do, because others have it for all the rest of them.
+
+    Phones can have deleted the same recording in any parts, so no single one needs to have all its pages.
+    """
+    return f"""
+        {SAME_SOURCE} AND undone_at IS NULL AND scope = %(scope)s AND {column} IS NULL
+        AND {_PAGES} <@ ({_with(column)} + nummultirange({_THESE}))
+    """
 
 
 def hold(conn: Connection, owner_id: str) -> None:
@@ -102,14 +122,21 @@ def ask(
         SELECT %(owner_id)s, %(id)s, %(pendant_id)s, %(storage_instance)s, %(first_page)s, %(last_page)s,
             %(device_id)s, now() + CASE WHEN erasing_since IS NULL THEN %(time)s ELSE interval '0' END,
             erasing_since, erased_at, last_backup, {NEXT_CHANGE}
-        -- Another phone can have deleted the same recording long ago. Then this one cannot be undone either,
-        -- and no backup from after its pages went has it. With none, each of the three is null.
+        -- Other phones can have deleted all these pages long ago, together. Then this one cannot be undone
+        -- either, and no backup has it from after the last of them went. So each of the three is from when
+        -- those that had it by then first had all these pages, or null.
         FROM (
-            SELECT min(erasing_since) AS erasing_since, min(erased_at) AS erased_at,
-                min(last_backup) AS last_backup
-            FROM deletion
-            WHERE {SAME_SOURCE} AND scope = 'all' AND erasing_since IS NOT NULL
-                AND first_page <= %(first_page)s AND last_page >= %(last_page)s) AS gone
+            SELECT min(erasing_since) FILTER (WHERE {_THESE} <@ ended) AS erasing_since,
+                min(erased_at) FILTER (WHERE {_THESE} <@ erased) AS erased_at,
+                min(last_backup) FILTER (WHERE {_THESE} <@ gone) AS last_backup
+            FROM (
+                SELECT *, range_agg({_PAGES}) OVER (ORDER BY erasing_since) AS ended,
+                    range_agg({_PAGES}) OVER (ORDER BY erased_at) AS erased,
+                    range_agg({_PAGES}) OVER (ORDER BY last_backup) AS gone
+                FROM deletion
+                WHERE {SAME_SOURCE} AND undone_at IS NULL AND scope = 'all' AND {OVERLAPS}
+            ) AS others
+        ) AS those
         RETURNING *
         """,
         vars(source) | pages | {"id": id, "device_id": device_id, "time": TIME_TO_UNDO},
@@ -135,12 +162,13 @@ def undo(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | None:
         # The refusal rolls back, and what someone has been told has to stay so.
         conn.commit()
         raise Refused("The time to undo this is over.")
-    # Two phones can each have deleted the same recording. With one of the two left, it stays hidden.
+    # Two phones can each have deleted the same recording. With one of the two left, it stays hidden. One that
+    # shares only pages with it that stay deleted anyway hides nothing of it, and is left alone.
     waiting = conn.execute(
         f"""
         SELECT id, first_page, last_page FROM deletion
         WHERE {SAME_SOURCE} AND undone_at IS NULL AND erasing_since IS NULL AND scope = %(scope)s
-            AND {OVERLAPS}
+            AND NOT ({_PAGES} * {_THESE}) <@ {_with("erasing_since")}
         """,
         row,
     ).fetchall()
@@ -199,17 +227,12 @@ def note_what_is_over(conn: Connection, owner_id: str) -> None:
 
 
 def end_time_to_undo(conn: Connection, pages: dict[str, Any]) -> None:
-    """Notes that no deletion of only these pages can be undone any more. The caller has the owner locked.
+    """Notes that these pages cannot be brought back any more, nor a deletion that has no others left.
 
     Nothing takes that back. It has to be committed before any of the pages is gone, or together with that.
+    The caller has the owner locked.
     """
-    over = conn.execute(
-        f"""
-        SELECT id FROM deletion
-        WHERE {SAME_SOURCE} AND undone_at IS NULL AND erasing_since IS NULL AND {WITHIN}
-        """,
-        pages,
-    ).fetchall()
+    over = conn.execute(f"SELECT id FROM deletion WHERE {next_with('erasing_since')}", pages).fetchall()
     for row in over:
         conn.execute(
             f"""

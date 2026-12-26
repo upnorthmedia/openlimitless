@@ -21,9 +21,9 @@ CREATE TABLE IF NOT EXISTS deletion (
     -- even if the clock is set back and erase_after lies ahead again.
     erasing_since timestamptz,
     erased_at timestamptz,
-    -- When the newest backup had begun that there was when the pages went from the database, or 1970 if there
-    -- was none. Only that one and those before it can have them. Their audio can take days longer to erase,
-    -- and the clock may be set meanwhile, so erased_at does not say which backups those are.
+    -- When the newest backup had begun that there was when the last of the pages went from the database, or
+    -- 1970 if there was none. Only that one and those before it can have them. Their audio can take days
+    -- longer to erase, and the clock may be set meanwhile, so erased_at does not say which backups those are.
     last_backup timestamptz,
     undone_at timestamptz,
     -- Higher than that of every change the owner's list had before, so a phone can ask for what is new.

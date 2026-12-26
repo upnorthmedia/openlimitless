@@ -1521,8 +1521,8 @@ Sent as `application/json`.
 
 #### Answer 200
 
-The deletion. When these pages had been erased before, for another device, it is
-`erased` already.
+The deletion. When all these pages had been erased before, for other devices, it is
+`erased` already. While they are being erased it is `erasing`, and cannot be undone.
 
 Sent as `application/json`.
 

@@ -512,6 +512,47 @@ def test_a_deletion_ends_with_another_one_of_all_its_pages(
         assert error["code"] == "too_late"
 
 
+@pytest.mark.parametrize("asked", ["before the others", "after them"])
+def test_a_deletion_ends_with_others_that_have_all_its_pages_together(
+    api: TestClient, second_phone: httpx2.Client, conn: Connection, asked: str
+) -> None:
+    """The plan makes Delete now and the end of the 30 days final. Once both parts of a recording are, nothing
+    would come back, and undoing says so. A deletion that reaches further is left as it is."""
+    further = delete(second_phone, 109, 126)
+    both = str(uuid4())
+    if asked == "before the others":
+        delete(api, 100, 117, id=both)
+    first, second = (delete(second_phone, *part)["id"] for part in ((100, 108), MIDDLE))
+    ask(second_phone, "POST", f"deletions/{first}/erase")
+    listed = ask(api, "GET", "deletions")
+    assert {one["id"] for one in listed["deletions"] if one["status"] == "erasing"} == {first}
+
+    conn.execute("UPDATE deletion SET erase_after = now() WHERE id = %s", [second])
+    if asked == "after them":
+        assert delete(api, 100, 117, id=both)["status"] == "erasing"
+    news = ask(api, "GET", f"deletions?after={listed['next_after']}")["deletions"]
+    assert {one["id"]: one["status"] for one in news} == {second: "erasing", both: "erasing"}
+    assert delete(api, 100, 117, id=both) in news
+    assert ask(api, "POST", f"deletions/{both}/undo", 409)["error"]["code"] == "too_late"
+    assert further in ask(api, "GET", "deletions")["deletions"]
+
+
+def test_undoing_leaves_a_deletion_alone_that_shares_only_pages_that_stay_deleted(
+    api: TestClient, second_phone: httpx2.Client
+) -> None:
+    """Someone else's 30 days are theirs to end, and what they deleted hides nothing of what comes back here.
+    They deleted everything from there on, up to the highest page number that the API takes."""
+    further = delete(second_phone, 109, 2**63 - 1)
+    final = delete(second_phone, *MIDDLE)["id"]
+    ask(second_phone, "POST", f"deletions/{final}/erase")
+    mine = delete(api, 100, 117)
+    assert mine["status"] == "waiting"
+    assert ask(api, "POST", f"deletions/{mine['id']}/undo")["deletion"]["status"] == "undone"
+    listed = ask(api, "GET", "deletions")["deletions"]
+    assert further in listed
+    assert [one["status"] for one in listed] == ["waiting", "erasing", "undone"]
+
+
 def test_one_owner_cannot_see_or_touch_what_another_deleted(
     api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears
 ) -> None:

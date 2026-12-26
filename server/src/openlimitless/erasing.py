@@ -21,10 +21,10 @@ from openlimitless.deletions import (
     OVERLAPS,
     SAME_SOURCE,
     TIME_LEFT,
-    WITHIN,
     bring_back,
     end_time_to_undo,
     leave_out_of_recaps,
+    next_with,
     queue_erasing,
 )
 from openlimitless.derive_queue import queue_derive
@@ -123,7 +123,7 @@ def _note_last_backup(conn: Connection, pages: dict[str, Any]) -> None:
     conn.execute(
         f"""
         UPDATE deletion SET last_backup = (SELECT coalesce(max(started_at), 'epoch') FROM backup_run)
-        WHERE {SAME_SOURCE} AND undone_at IS NULL AND last_backup IS NULL AND {WITHIN}
+        WHERE {next_with("last_backup")}
         """,
         pages,
     )
@@ -232,12 +232,7 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
     ).fetchone()
     if left["found"]:
         raise RuntimeError("Some of what was deleted is still there")
-    done = conn.execute(
-        f"""
-        SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL AND {WITHIN}
-        """,
-        pages,
-    ).fetchall()
+    done = conn.execute(f"SELECT id FROM deletion WHERE {next_with('erased_at')}", pages).fetchall()
     for row in done:
         conn.execute(
             f"""

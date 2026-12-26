@@ -733,6 +733,42 @@ def test_deleting_what_another_phone_had_erased_is_done_at_once(
     assert delete(api, 100, 117)["status"] == "waiting"
 
 
+@pytest.mark.parametrize("asked", ["before the others", "between them", "after them", "once they are erased"])
+def test_a_deletion_is_erased_once_others_have_erased_all_its_pages(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch, asked: str
+) -> None:
+    """No job says so of it by itself for 30 days. The first part is erased, and the second one waits for the
+    bucket."""
+    store(conn, owner, audio_pages(speech() * 2))
+    work("derive_recordings")
+    both = ""
+    if asked == "before the others":
+        both = delete(api, 100, 117)["id"]
+    first = erase(api, 100, 108)
+    work("erase_deleted")
+    assert status_of(api, first) == "erased"
+    if asked == "between them":
+        both = delete(api, 100, 117)["id"]
+    if both:
+        assert status_of(api, both) == "waiting"
+    second = erase(api, *MIDDLE)
+    with monkeypatch.context() as patch:
+        patch.setattr(LocalStorage, "erase", is_away)
+        work("erase_deleted")
+        if asked == "after them":
+            both = delete(api, 100, 117)["id"]
+        if both:
+            assert (status_of(api, second), status_of(api, both)) == ("erasing", "erasing")
+    conn.execute("UPDATE job SET run_at = now() WHERE payload->>'deletion_id' = %s", [second])
+    if both:
+        conn.execute("DELETE FROM job WHERE payload->>'deletion_id' = %s", [both])
+    work("erase_deleted")
+    if asked == "once they are erased":
+        both = delete(api, 100, 117)["id"]
+    assert (status_of(api, second), status_of(api, both)) == ("erased", "erased")
+    assert ask(api, "POST", f"deletions/{both}/undo", 409)["error"]["code"] == "too_late"
+
+
 @pytest.mark.parametrize("when", ["before the worker came", "while the bucket is away", "once it was erased"])
 def test_undoing_brings_back_the_pages_that_another_phone_had_not_erased(
     api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, monkeypatch: pytest.MonkeyPatch,

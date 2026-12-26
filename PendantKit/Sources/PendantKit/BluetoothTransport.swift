@@ -324,7 +324,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
             guard let self, isStarted, let current = self.peripheral, current.identifier == identifier,
                   current.state == .connected, connectedAt == since else { return }
             // A session that was told the link is ready has to hear that it starts again.
-            if isPaired { continuation.yield(.disconnected) }
+            if isPaired { continuation.yield(.startingOver) }
             didConnect(current)
         }
     }

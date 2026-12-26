@@ -46,8 +46,8 @@ struct PacketAssembler {
     private var pending: [UInt64: Pending] = [:]
     /// Messages dropped because they could not be rebuilt.
     private(set) var dropped = 0
-    /// Messages that still lack a fragment.
-    var unfinished: Set<UInt64> { Set(pending.keys) }
+    /// How many messages still lack a fragment.
+    var unfinished: Int { pending.count }
 
     mutating func add(_ packet: PendantPacket) -> Data? {
         guard (1...Self.maximumFragments).contains(packet.count), (0..<packet.count).contains(packet.sequence) else {
@@ -66,7 +66,8 @@ struct PacketAssembler {
             dropped += before - pending.count
         }
         var message = pending[packet.messageIndex] ?? Pending(count: packet.count)
-        if message.count != packet.count {
+        // Numbers can be used again, so what doesn't fit belongs to another message.
+        if message.count != packet.count || message.fragments[packet.sequence, default: packet.payload] != packet.payload {
             message = Pending(count: packet.count)
             dropped += 1
         }

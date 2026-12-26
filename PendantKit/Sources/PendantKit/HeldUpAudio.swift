@@ -6,13 +6,14 @@ public struct HeldUpAudio: Codable, Equatable, Sendable {
     public enum Shape: String, Codable, Sendable {
         /// The pendant sends what comes after it.
         case passedOver
-        /// The last download ended there or before it.
+        /// The pendant sends nothing from there on.
         case stoppedThere
     }
 
     /// The oldest page held up. The misses below are this page's.
     public let oldestPage: Int
     public let pages: Int
+    /// What the pendant did at the oldest one in the last sync that counts.
     public let shape: Shape
     /// Syncs that ran to their end without this page, since it last arrived if it ever did.
     public let syncs: Int
@@ -44,7 +45,7 @@ struct DownloadReport: Sendable {
     /// False when a message was incomplete or could not be decoded, or the sync did not run to
     /// its end. The pendant may have sent any missing page then.
     let isConclusive: Bool
-    /// Numbers the connection. Nil for a link iOS handed back, which can be the one before.
+    /// Numbers the link. Nil for one iOS handed back, which can be the one before.
     let connection: Int?
     let endedAt: Date
 }

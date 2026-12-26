@@ -173,20 +173,20 @@ final class AppModel {
     private static let pendantKeepsRecording = ProcessInfo.processInfo.arguments.contains("-PendantKeepsRecording")
     /// `-PendantTrouble storageFull`, or another of these, for a pendant that needs somebody.
     /// Two at once are written `audioHeldUp,storageFull`.
-    private enum Trouble: String { case storageFull, recordingOff, audioMissing, audioHeldUp, audioStops, pairingRefused, bluetoothOff, interrupted }
+    private enum Trouble: String {
+        case storageFull, recordingOff, audioMissing, audioHeldUp, moreAudioHeldUp, audioStops, audioUnreadable, pairingRefused, bluetoothOff, interrupted
+    }
     /// `-SavedIn <name>` starts with nothing saved, and what is saved is there again at the next
     /// launch with the same name.
     private static let savedIn = UserDefaults.standard.string(forKey: "SavedIn").map { URL.temporaryDirectory.appending(path: $0) }
     #endif
 
-    /// `-HoursAgo 25` lets a UI test miss audio yesterday.
+    /// `-MissedAt 2026-03-14T10:00:00Z` lets a UI test miss audio on another day.
     private static let now: @Sendable () -> Date = {
         #if targetEnvironment(simulator)
-        let hours = UserDefaults.standard.double(forKey: "HoursAgo")
-        return { .now - hours * 3600 }
-        #else
-        return { .now }
+        if let time = UserDefaults.standard.string(forKey: "MissedAt").flatMap({ try? Date($0, strategy: .iso8601) }) { return { time } }
         #endif
+        return { .now }
     }()
 
     /// Where everything the app saves is.
@@ -227,7 +227,10 @@ final class AppModel {
             case .recordingOff: faults.isRecordingOff = true
             case .audioMissing: faults.damagedPages = [110]
             case .audioHeldUp: faults.withheldPages = [110]
+            case .moreAudioHeldUp: faults.withheldPages = [110, 130]
             case .audioStops: faults.stopsAtPage = 110
+            // An empty copy of a page counts only once it has come twice.
+            case .audioUnreadable: pendant.setPages(pendant.storedPages.map { $0.index == 110 ? .init(index: 110, body: Data()) : $0 })
             case .pairingRefused: faults.linkProblem = .pairingRefused
             case .bluetoothOff: faults.linkProblem = .bluetoothOff
             case .interrupted: faults.isInterrupted = true

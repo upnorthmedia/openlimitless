@@ -26,11 +26,15 @@ final class HeldUpAudioUITests: XCTestCase {
     }
 
     /// Three syncs over two connections and a day. The counts are the iPhone's own, so they
-    /// outlive the app.
-    func testSaysThatThePendantIsNotSendingAfterThreeMissesOverADay() {
-        missTwiceYesterday("audioHeldUp")
+    /// outlive the app. Yesterday began at least 24 hours ago, whatever the time is.
+    func testSaysThatThePendantIsNotSendingAfterThreeMissesOverADay() throws {
+        let today = Calendar.current.startOfDay(for: .now)
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: today))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: today))
+        try XCTSkipIf(tomorrow.timeIntervalSinceNow < 300, "At midnight yesterday becomes another day, and this test takes two minutes.")
+        missTwice("audioHeldUp", at: yesterday.ISO8601Format())
         open("audioHeldUp")
-        let detail = "About 1 second, missed in 3 syncs since \(firstDay). Everything else is saved on this iPhone. The pendant can't make room past it."
+        let detail = "About 1 second, missed in 3 syncs since yesterday. Everything else is saved on this iPhone. The pendant can't make room past it."
         assertRecordingsSay("The pendant isn't sending some audio", detail)
         app.attachScreenshot(to: self, named: "Lasting, Recordings")
         assertSettingsSay("The pendant isn't sending some audio", detail)
@@ -38,9 +42,9 @@ final class HeldUpAudioUITests: XCTestCase {
     }
 
     func testSaysWhereThePendantStopsSending() {
-        missTwiceYesterday("audioStops")
+        missTwice("audioStops")
         open("audioStops")
-        let detail = "About 1 second, missed in 3 syncs since \(firstDay). Audio recorded after it can't be copied."
+        let detail = "About 1 second, missed in 3 syncs since March 14. Audio recorded after it can't be copied."
         assertRecordingsSay("The pendant stops sending at one point", detail)
         app.attachScreenshot(to: self, named: "Stops, Recordings")
         assertSettingsSay("The pendant stops sending at one point", detail)
@@ -49,10 +53,41 @@ final class HeldUpAudioUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Stops, Sync history")
     }
 
-    /// "Red stays for storage above 80%", and Settings says both.
+    /// "The audio held up", all of it, "in how many syncs". Only the first part's count is known to be
+    /// everyone's, because another part can have gone missing later.
+    func testSaysWhoseCountItIsWhenMoreThanOnePartIsHeldUp() {
+        open("moreAudioHeldUp")
+        let detail = "About 3 seconds, the first part missed in 1 sync. The app keeps trying. Everything else is saved on this iPhone."
+        assertRecordingsSay("Some audio hasn't arrived", detail)
+        app.attachScreenshot(to: self, named: "Two parts, Recordings")
+        assertSettingsSay("Some audio hasn't arrived", detail)
+        app.attachScreenshot(to: self, named: "Two parts, Settings")
+        assertNewestSyncSays("2 pages didn't arrive. About 3 seconds is held up, the first part missed in 1 sync. Everything else is saved on this iPhone.")
+        app.attachScreenshot(to: self, named: "Two parts, Sync history")
+    }
+
+    /// "The pendant status, the top row on Recordings and Sync history" say the same, also about a page
+    /// with an empty copy from an earlier sync, which no longer counts as one that didn't arrive.
+    func testSyncHistorySaysItTooWhenAnUnprovenCopyIsSaved() {
+        open("audioUnreadable")
+        app.show("Settings")
+        XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
+        open("audioUnreadable,audioHeldUp")
+        assertRecordingsSay("Some audio hasn't arrived", counting(1))
+        assertSettingsSay("Some audio hasn't arrived", counting(1))
+        let newest = assertNewestSyncSays("About 1 second is held up, missed in 1 sync. Everything else is saved on this iPhone.")
+        XCTAssertTrue(newest.contains("Finished in"), newest)
+        XCTAssertFalse(newest.contains("didn't arrive"), newest)
+        app.attachScreenshot(to: self, named: "Held up with an empty copy, Sync history")
+    }
+
+    /// "Red stays for storage above 80%", and Settings says both. The storage is known before the sync
+    /// ends, and only its end says what is held up.
     func testANearlyFullPendantComesFirst() {
         open("audioHeldUp,storageFull")
         XCTAssertTrue(row("Pendant storage 100% full, It stops recording when it's full.").waitForExistence(timeout: 40))
+        XCTAssertTrue(app.buttons["Sync now"].wait(for: \.isEnabled, toEqual: true, timeout: 40))
+        XCTAssertTrue(row("Pendant storage 100% full, It stops recording when it's full.").exists)
         XCTAssertFalse(row("Some audio hasn't arrived, \(counting(1))").exists)
         app.attachScreenshot(to: self, named: "Held up and nearly full, Recordings")
         assertSettingsSay("Some audio hasn't arrived", counting(1))
@@ -63,9 +98,9 @@ final class HeldUpAudioUITests: XCTestCase {
     /// "Part 1's longer lines have to wrap at large sizes too."
     func testTheWordsWrapAtTheLargestSize() {
         XCUIDevice.shared.appearance = .dark
-        missTwiceYesterday("audioHeldUp")
+        missTwice("audioHeldUp")
         open("audioHeldUp", and: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        let words = "About 1 second, missed in 3 syncs since \(firstDay). Everything else is saved on this iPhone. The pendant can't make room past it."
+        let words = "About 1 second, missed in 3 syncs since March 14. Everything else is saved on this iPhone. The pendant can't make room past it."
         assertRecordingsSay("The pendant isn't sending some audio", words)
         app.attachScreenshot(to: self, named: "Largest text, Recordings")
         app.show("Settings")
@@ -84,17 +119,18 @@ final class HeldUpAudioUITests: XCTestCase {
     // MARK: Steps
 
     /// Ends connected, on Recordings.
-    private func open(_ trouble: String, hoursAgo: Int = 0, and arguments: [String] = []) {
+    private func open(_ trouble: String, and arguments: [String] = []) {
         app.terminate()
-        app.launchArguments = ["-SavedIn", folder, "-PendantTrouble", trouble, "-HoursAgo", "\(hoursAgo)"] + arguments
+        app.launchArguments = ["-SavedIn", folder, "-PendantTrouble", trouble] + arguments
         app.launch()
         let connect = app.buttons["Connect pendant"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
         connect.tap()
     }
 
-    private func missTwiceYesterday(_ trouble: String) {
-        open(trouble, hoursAgo: 25)
+    /// - Parameter time: 10:00 in London is on the same day from Hawaii to New Zealand.
+    private func missTwice(_ trouble: String, at time: String = "2026-03-14T10:00:00Z") {
+        open(trouble, and: ["-MissedAt", time])
         XCTAssertTrue(app.staticTexts["Some audio hasn't arrived"].firstMatch.waitForExistence(timeout: 40))
         app.buttons["Sync now"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'missed in 2 syncs'")).firstMatch.waitForExistence(timeout: 40))
@@ -102,12 +138,6 @@ final class HeldUpAudioUITests: XCTestCase {
 
     private func counting(_ syncs: Int) -> String {
         "About 1 second, missed in \(syncs) sync\(syncs == 1 ? "" : "s"). The app keeps trying. Everything else is saved on this iPhone."
-    }
-
-    /// 25 hours ago is two days ago during the first hour of a day.
-    private var firstDay: String {
-        let day = Date.now - 25 * 3600
-        return Calendar.current.isDateInYesterday(day) ? "yesterday" : day.formatted(.dateTime.month(.wide).day())
     }
 
     private func row(_ label: String) -> XCUIElement {
@@ -125,11 +155,12 @@ final class HeldUpAudioUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Up to date"].exists, line: line)
     }
 
-    /// Starts on Settings.
-    private func assertNewestSyncSays(_ words: String, line: UInt = #line) {
+    /// Starts on Settings. Returns everything the newest sync says.
+    @discardableResult private func assertNewestSyncSays(_ words: String, line: UInt = #line) -> String {
         app.buttons["Sync history"].tap()
         let newest = app.descendants(matching: .any).matching(identifier: "sync").firstMatch
         XCTAssertTrue(newest.waitForExistence(timeout: 5), line: line)
         XCTAssertTrue(newest.label.contains(words), newest.label, line: line)
+        return newest.label
     }
 }

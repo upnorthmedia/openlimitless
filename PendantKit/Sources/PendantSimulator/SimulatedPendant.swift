@@ -58,6 +58,10 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var unnamedReplies: Set<Reply> = []
         /// Requests it hears and never answers.
         public var unansweredRequests: Set<Reply> = []
+        /// Says who it is only after it has said what it holds, though the app asks first.
+        public var answersInfoLast = false
+        /// Numbers its messages from the start again in every download.
+        public var numbersMessagesAgain = false
         /// Starts writing a new page just before sending each of these, and says so unasked.
         public var newPageBeforePages: Set<Int> = []
         /// Someone has held its button to turn recording off.
@@ -82,6 +86,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     private var instance: UInt64
     private var isConnected = false
     private var restoresLink: Bool
+    /// The request it has yet to say who it is for.
+    private var infoRequest: UInt64?
     private var messageIndex: UInt64 = 0
     private var transfer = 0
     private var received: [Data] = []
@@ -156,6 +162,14 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         }
     }
 
+    /// The app sets the link up again without losing it, as after a write that failed.
+    public func startOver() {
+        queue.sync {
+            guard isConnected else { return }
+            for event in [TransportEvent.startingOver, .connecting, .ready] { continuation.yield(event) }
+        }
+    }
+
     /// Goes on recording: every `interval` it finishes the page it is writing, starts the
     /// next and, while connected, reports its status without being asked.
     public func keepRecording(every interval: TimeInterval) {
@@ -199,12 +213,19 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
                   let command = try? ProtobufMessage(packet.payload) else { return }
             received.append(packet.payload)
             let request = (try? command.message(30))?.varint(1)
-            if command.bytes(14) != nil { reply(.info, to: request) { $0.message(1, self.writeInfo) } }
-            if command.bytes(21) != nil { reply(.status, to: request) { $0.message(5) { self.writeStatus(&$0) } } }
+            if command.bytes(14) != nil {
+                if faults.answersInfoLast { infoRequest = request } else { reply(.info, to: request) { $0.message(1, self.writeInfo) } }
+            }
+            if command.bytes(21) != nil {
+                reply(.status, to: request) { $0.message(5) { self.writeStatus(&$0) } }
+                if let infoRequest { reply(.info, to: infoRequest) { $0.message(1, self.writeInfo) } }
+                infoRequest = nil
+            }
             if let freeing = try? command.message(7) { free(through: freeing.int(1) ?? 0, request: request) }
             if let mode = try? command.message(8) {
                 transfer += 1
                 if mode.varint(1) == 1 {
+                    if faults.numbersMessagesAgain { messageIndex = 0 }
                     if faults.stallBeforePage != pages.first?.index, pages.count > 1, let newest = pages.last,
                        !faults.withheldPages.contains(newest.index) {
                         // An unfinished page holds only its start time so far.

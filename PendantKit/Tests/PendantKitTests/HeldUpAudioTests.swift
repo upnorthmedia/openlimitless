@@ -19,6 +19,14 @@ private func stopping(at page: Int) -> SimulatedPendant.Faults {
     return faults
 }
 
+/// How charged the pendant is, sent without being asked, with a trailer that breaks off.
+private func batteryUpdate(trailer: (inout ProtobufWriter) -> Void) -> Data {
+    var update = ProtobufWriter()
+    update.message(7) { $0.varint(5, 82) }
+    trailer(&update)
+    return PendantPacket(messageIndex: 9_999, sequence: 0, count: 1, payload: update.data).encoded()
+}
+
 extension Harness {
     fileprivate var heldUp: HeldUpAudio? { lastSnapshot.heldUp }
 
@@ -119,6 +127,36 @@ extension Harness {
         #expect(harness.heldUp?.isEverythingElseSaved == false)
     }
 
+    /// "Stopped there" needs both answers, and nothing says which of them comes first. The second sync
+    /// has nothing but the start of the newest page to show that the pendant is still there.
+    @Test func aStopCountsWhicheverAnswerComesFirst() async throws {
+        var faults = stopping(at: 3)
+        let harness = try Harness(twoConversations(), faults: faults)
+        #expect(await harness.outcome { await harness.session.connect() } == .finished(SyncSummary(newPages: 3, missingPages: 20)))
+        faults.answersInfoLast = true
+        harness.pendant.setFaults(faults)
+        #expect(await harness.reconnect(hoursLater: 1) == .finished(SyncSummary(newPages: 0, missingPages: 20)))
+        #expect(harness.heldUp?.shape == .stoppedThere)
+        #expect(harness.heldUp?.syncs == 2)
+    }
+
+    /// "Each page that this iPhone holds no verified copy of." The bytes of a saved page can go bad,
+    /// and then the pendant can't clear its own copy until it has sent the page again.
+    @Test(arguments: [(withholding([16]), HeldUpAudio.Shape.passedOver), (stopping(at: 16), .stoppedThere)])
+    func aDamagedCopyDoesNotHideAMiss(faults: SimulatedPendant.Faults, shape: HeldUpAudio.Shape) async throws {
+        let harness = try Harness(twoConversations())
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(Database(try #require(harness.database)).execute("UPDATE page SET body = x'00' WHERE page_index = 16"))
+        harness.pendant.append(idlePages(24..<34))
+        harness.pendant.setFaults(faults)
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.oldestPage == 16)
+        #expect(harness.heldUp?.pages == 1)
+        #expect(harness.heldUp?.shape == shape)
+        #expect(harness.heldUp?.syncs == 1)
+        #expect(harness.pendant.storedPages.first?.index == 16)
+    }
+
     // MARK: What never counts
 
     /// "A lost fragment is never counted." Page 20 is the last one sent here, so losing part of it
@@ -154,9 +192,29 @@ extension Harness {
         #expect(harness.heldUp?.syncs == 2)
     }
 
-    /// "The session counts messages it cannot decode instead of dropping them unseen."
+    /// The same on one link, with a pendant that gives the page the same message number every time. The
+    /// first sync clears pages 0 to 2, so the other two are alike. What they lost says nothing about the last.
+    @Test func aFragmentLostTwiceUnderOneNumberIsNeverCounted() async throws {
+        var faults = SimulatedPendant.Faults()
+        faults.damagedPages = [3]
+        faults.numbersMessagesAgain = true
+        let harness = try Harness(twoConversations(), faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        for _ in 0..<2 {
+            #expect(await harness.syncAgain() == .finished(SyncSummary(newPages: 0, missingPages: 1)))
+            #expect(harness.heldUp == nil)
+        }
+        harness.pendant.setFaults(withholding([3]))
+        _ = await harness.syncAgain()
+        #expect(harness.heldUp?.syncs == 1)
+    }
+
+    /// "The session counts messages it cannot decode instead of dropping them unseen", whether it is the
+    /// packet, the message, or what the message says it answers.
     @Test(arguments: [
         Data([0xff]), PendantPacket(messageIndex: 9_999, sequence: 0, count: 1, payload: Data([0xff])).encoded(),
+        batteryUpdate { $0.bytes(6, Data([0xff])) },
+        batteryUpdate { $0.message(6) { $0.varint(1, 900); $0.bytes(2, Data([0xff])) } },
     ])
     func aMessageThatCannotBeDecodedLeavesTheWholeDownloadUnclear(message: Data) async throws {
         let pendant = SimulatedPendant(pages: twoConversations(), faults: withholding([3]))
@@ -236,6 +294,66 @@ extension Harness {
         #expect(harness.heldUp?.connections == 2)
     }
 
+    /// The same for a link that stays up and that the app sets up again after a write failed.
+    @Test func aLinkThatIsSetUpAgainIsNotAnotherConnection() async throws {
+        let harness = try Harness(twoConversations(), faults: withholding([3]))
+        _ = await harness.outcome { await harness.session.connect() }
+        for _ in 0..<2 {
+            harness.clock.advance(hours: 13)
+            _ = await harness.syncWhenReady { harness.pendant.startOver() }
+        }
+        #expect(harness.heldUp?.syncs == 3)
+        #expect(harness.heldUp?.connections == 1)
+        #expect(harness.heldUp?.isLasting == false)
+
+        harness.clock.advance(hours: 1)
+        _ = await harness.syncWhenReady {
+            harness.pendant.dropLink()
+            harness.pendant.start()
+        }
+        #expect(harness.heldUp?.syncs == 4)
+        #expect(harness.heldUp?.connections == 2)
+        #expect(harness.heldUp?.isLasting == true)
+    }
+
+    /// "At least 24 hours between the first and the last", in the order they happened. A clock that was
+    /// a day ahead for one sync and is put right makes no day.
+    @Test func aClockThatIsSetBackMakesNoDay() async throws {
+        let harness = try Harness(twoConversations(), faults: withholding([3]))
+        _ = await harness.outcome { await harness.session.connect() }
+        _ = await harness.reconnect(hoursLater: 25)
+        _ = await harness.reconnect(hoursLater: -24.5)
+        #expect(harness.heldUp?.syncs == 3)
+        #expect(harness.heldUp?.connections == 3)
+        #expect(harness.heldUp?.firstMissedAt == start)
+        #expect(harness.heldUp?.lastMissedAt == start.addingTimeInterval(1800))
+        #expect(harness.heldUp?.isLasting == false)
+    }
+
+    /// "Unclear" leaves what earlier syncs showed as it was. This one ends before page 5 with a broken
+    /// message, which is neither passing page 3 over nor stopping at it.
+    @Test func anUnclearSyncDoesNotTurnAPageThatWasPassedOverIntoAStop() async throws {
+        var faults = withholding([3])
+        let harness = try Harness(twoConversations(), faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        faults.damagedPages = [4]
+        faults.stopsAtPage = 5
+        harness.pendant.setFaults(faults)
+        #expect(await harness.reconnect(hoursLater: 1) == .finished(SyncSummary(newPages: 0, missingPages: 1)))
+        #expect(harness.heldUp?.syncs == 1)
+        #expect(harness.heldUp?.shape == .passedOver)
+    }
+
+    /// A report that makes no sense must not fill the phone. A pendant has room for 95,232 pages.
+    @Test(arguments: [(95_231, 1), (1_000_000, nil)] as [(Int, Int?)])
+    func aPendantThatSaysItHoldsFarTooMuchIsNotBelieved(newest: Int, syncs: Int?) async throws {
+        let pages = twoConversations().dropLast() + [SimulatedPendant.telemetryPage(newest, at: start.addingTimeInterval(4000))]
+        let harness = try Harness(Array(pages), faults: withholding([3]))
+        #expect(await harness.outcome { await harness.session.connect() } == .finished(SyncSummary(newPages: 22, missingPages: newest - 22)))
+        #expect(harness.heldUp?.syncs == syncs)
+        #expect(try harness.notes() == (syncs == nil ? 0 : newest - 22))
+    }
+
     // MARK: Starting over
 
     /// "A page that later arrives and is verified deletes its records."
@@ -266,6 +384,31 @@ extension Harness {
         harness.pendant.setFaults(.init())
         _ = await harness.reconnect(hoursLater: 1)
         #expect(harness.heldUp == nil)
+
+        harness.pendant.setFaults(withholding([3]))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 1)
+    }
+
+    /// "No arrival in between" holds on a phone too full to note anything, whether the page that
+    /// arrived could be saved without a note or could not even be saved.
+    @Test(arguments: [["INSERT ON missed_page", "DELETE ON missed_page"], ["INSERT ON page"]])
+    func anArrivalResetsTheCountOnAFullPhone(refused: [String]) async throws {
+        var pages = twoConversations()
+        pages[3] = SimulatedPendant.Page(index: 3, body: Data())
+        let harness = try Harness(pages, faults: withholding([3]))
+        _ = await harness.outcome { await harness.session.connect() }
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 2)
+
+        let database = Database(try #require(harness.database))
+        for (number, action) in refused.enumerated() {
+            #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
+        }
+        harness.pendant.setFaults(.init())
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp == nil)
+        for number in refused.indices { #expect(database.execute("DROP TRIGGER full_\(number)")) }
 
         harness.pendant.setFaults(withholding([3]))
         _ = await harness.reconnect(hoursLater: 1)
@@ -393,7 +536,7 @@ private struct GarbledTransport: PendantTransport {
         self.pendant = pendant
         let (events, continuation) = AsyncStream<TransportEvent>.makeStream()
         self.events = events
-        Task {
+        let forwarding = Task {
             var heard = 0
             for await event in pendant.events {
                 continuation.yield(event)
@@ -402,6 +545,7 @@ private struct GarbledTransport: PendantTransport {
                 if heard == count { continuation.yield(.received(message)) }
             }
         }
+        continuation.onTermination = { _ in forwarding.cancel() }
     }
 
     func start() { pendant.start() }

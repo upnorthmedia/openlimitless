@@ -110,9 +110,8 @@ public actor PendantSession {
         var isCopied = false
         /// Why freeing stopped during this download, to report when it ends.
         var freeingProblem: String?
-        /// What the app had dropped before the download began, and what it was still putting together.
+        /// What the app had dropped before the download began.
         let droppedBefore: Int
-        let unfinishedBefore: Set<UInt64>
         /// Set when pages stop coming too soon, until another one comes.
         var stop: Stop?
         /// See `DownloadReport.stoppedAt`.
@@ -152,6 +151,7 @@ public actor PendantSession {
         let infoRequest: UInt64
         let statusRequest: UInt64
         var info: PendantInfo?
+        var storage: PendantStatus.Storage?
     }
 
     /// One exchange about freeing storage. The pendant is asked who it is and what it holds
@@ -200,6 +200,8 @@ public actor PendantSession {
     private var undecodable = 0
     /// See `DownloadReport.connection`.
     private var connection: Int?
+    /// Set from `ready` until the link is lost.
+    private var hasLink = false
     private var messageIndex: UInt64 = 0
     private var requestID = PendantCommand.pairingRequestID
     private var download: Download?
@@ -252,6 +254,7 @@ public actor PendantSession {
 
     public func disconnect() async {
         isStarted = false
+        hasLink = false
         await endDownload(.idle)
         transport.stop()
         snapshot = PendantSnapshot()
@@ -299,6 +302,8 @@ public actor PendantSession {
         case .disconnected:
             await loseLink()
             snapshot.link = .searching
+        case .startingOver:
+            await loseLink(isStillUp: true)
         case .interrupted(let isInterrupted):
             snapshot.isInterrupted = isInterrupted
         case .restored:
@@ -311,7 +316,8 @@ public actor PendantSession {
             // again, so the sync asks who it is before trusting any page number.
             snapshot.info = nil
             snapshot.heldUp = nil
-            connection = linkWasRestored ? nil : Int(now().timeIntervalSince1970 * 1000)
+            if !hasLink { connection = linkWasRestored ? nil : Int(now().timeIntervalSince1970 * 1000) }
+            hasLink = true
             freedThrough = nil
             lastOpenPage = nil
             if freeingPause == .untilReconnected { freeingPause = nil }
@@ -323,7 +329,9 @@ public actor PendantSession {
             guard let packet = try? PendantPacket(data) else { return undecodable += 1 }
             guard let payload = assembler.add(packet) else { return }
             guard let message = try? PendantMessage(payload) else { return undecodable += 1 }
-            await handle(message, answering: try? PendantResponse(payload))
+            var response: PendantResponse?
+            do { response = try PendantResponse(payload) } catch { undecodable += 1 }
+            await handle(message, answering: response)
         }
     }
 
@@ -337,7 +345,10 @@ public actor PendantSession {
             snapshot.info = info
             request?.hear(info, answering: response)
             if let response, response.requestID == freeing?.infoRequest { freeing?.info = info }
-            if let response, response.requestID == download?.stop?.infoRequest { download?.stop?.info = info }
+            if let response, response.requestID == download?.stop?.infoRequest {
+                download?.stop?.info = info
+                await endStoppedDownload()
+            }
             await beginDownloadIfPossible()
         case .status(let status):
             // Unprompted updates can leave parts out, so keep what is already known.
@@ -349,7 +360,8 @@ public actor PendantSession {
                 await free(holding: storage)
             }
             if let response, response.requestID == download?.stop?.statusRequest, let storage = status.storage {
-                await endStoppedDownload(holding: storage)
+                download?.stop?.storage = storage
+                await endStoppedDownload()
             }
             await beginDownloadIfPossible()
             if response == nil { pendantSpoke(holding: status.storage) }
@@ -426,10 +438,13 @@ public actor PendantSession {
                 history.add(record)
                 return record.id
             }
+            // The pendant can number its messages the same way again. What is left of an old one
+            // must not complete a new one, or hide that it was incomplete too.
+            assembler.reset()
             let started = Download(
                 record: record, clockStart: waiting.clockStart, oldestPage: storage.oldestPage,
                 source: source, saved: saved, needed: needed, offered: offered, openPage: offered.upperBound,
-                droppedBefore: undecodable + assembler.dropped, unfinishedBefore: assembler.unfinished
+                droppedBefore: undecodable + assembler.dropped
             )
             download = started
             snapshot.sync = started.progress
@@ -491,9 +506,9 @@ public actor PendantSession {
         max(0, (snapshot.storage?.oldestPage ?? download.oldestPage) - download.oldestPage)
     }
 
-    /// The pendant answered, so it is still there although its pages stopped coming.
-    private func endStoppedDownload(holding storage: PendantStatus.Storage) async {
-        guard let current = download, let info = current.stop?.info else { return }
+    /// Once the pendant has answered both questions, it is still there although its pages stopped coming.
+    private func endStoppedDownload() async {
+        guard let current = download, !current.isCopied, let info = current.stop?.info, let storage = current.stop?.storage else { return }
         let source = PageStore.Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
         if source == current.source, storage.oldestPage == current.oldestPage { download?.stoppedAt = current.nextPage }
         if current.received.isEmpty { await endDownload(current.outcome) } else { await finishDownload() }
@@ -610,8 +625,7 @@ public actor PendantSession {
     private func noteMisses(after outcome: PendantSnapshot.Sync) async {
         guard let current = download, !current.hasNotedMisses else { return }
         download?.hasNotedMisses = true
-        let broken = undecodable + assembler.dropped - current.droppedBefore
-            + assembler.unfinished.subtracting(current.unfinishedBefore).count
+        let broken = undecodable + assembler.dropped + assembler.unfinished - current.droppedBefore
         if broken > 0 { Self.syncLog.notice("\(broken) messages of this download were incomplete or could not be decoded") }
         let isFinished = if case .finished = outcome { true } else { false }
         do {
@@ -650,8 +664,9 @@ public actor PendantSession {
         }
     }
 
-    private func loseLink() async {
+    private func loseLink(isStillUp: Bool = false) async {
         let wasSyncing = download != nil || request != nil
+        hasLink = hasLink && isStillUp
         snapshot.link = .searching
         await endDownload(wasSyncing ? .failed("The pendant disconnected. Everything received so far is saved.") : snapshot.sync)
     }

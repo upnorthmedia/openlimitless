@@ -19,14 +19,18 @@ extension HeldUpAudio {
         }
     }
 
-    /// For Sync history, where the line before it counts the pages that didn't arrive.
+    /// For Sync history, after what else that sync did.
     var note: String { "\(amount) is held up, \(misses). \(everythingElse)" }
 
     private var amount: String {
         "About \(duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1)))"
     }
 
-    private var misses: String { "missed in \(syncs == 1 ? "1 sync" : "\(syncs) syncs")" }
+    private var misses: String {
+        let count = "missed in \(syncs == 1 ? "1 sync" : "\(syncs) syncs")"
+        // The count is the oldest page's. Others can have been missed less often.
+        return pages == 1 ? count : "the first part \(count)"
+    }
 
     private var everythingElse: String {
         if isEverythingElseSaved { return "Everything else is saved on this iPhone." }

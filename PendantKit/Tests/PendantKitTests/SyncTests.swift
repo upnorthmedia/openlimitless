@@ -167,6 +167,14 @@ final class Harness {
         return await outcome { await session.sync() }
     }
 
+    /// Does something to the link, then waits for the sync that follows once it is ready again.
+    func syncWhenReady(isolation: isolated (any Actor)? = #isolation, after action: () -> Void) async -> PendantSnapshot.Sync {
+        action()
+        while case .finished = await snapshots.next(isolation: isolation)?.sync {}
+        lastOutcome = nil
+        return await outcome {}
+    }
+
     /// Waits for the pendant to have been told to send what it holds.
     func downloadBegins() async throws {
         func hasBegun() -> Bool {

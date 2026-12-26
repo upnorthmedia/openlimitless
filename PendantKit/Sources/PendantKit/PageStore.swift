@@ -61,6 +61,10 @@ public actor PageStore {
     /// nearest to where it is writing are sent again later before they are freed.
     static let pagesKeptOnPendant = 8
 
+    /// A pendant has room for 95,232 pages. One that says it holds far more is not believed,
+    /// because a row for each would fill the phone.
+    private static let mostPagesNoted = 200_000
+
     // Used only from this actor, and closed once nothing else can reach it.
     private nonisolated(unsafe) let database: OpaquePointer
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -117,14 +121,17 @@ public actor PageStore {
                 PRIMARY KEY (device_id, storage_instance, page_index, sha256)
             ) WITHOUT ROWID;
             -- A row for each download that ended without a proven copy of a page the pendant holds.
-            -- `kind` is one of `Miss`. No row says a page may be freed.
+            -- `kind` is one of `Miss`, `copies` is what `copies(of:)` gave then, and `id` keeps the order
+            -- when the clock does not. No row says a page may be freed.
             CREATE TABLE IF NOT EXISTS missed_page (
+                id INTEGER PRIMARY KEY,
                 device_id INTEGER NOT NULL,
                 storage_instance INTEGER NOT NULL,
                 page_index INTEGER NOT NULL,
                 connection INTEGER NOT NULL,
                 missed_at_ms INTEGER NOT NULL,
-                kind INTEGER NOT NULL
+                kind INTEGER NOT NULL,
+                copies INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS missed_page_page ON missed_page (device_id, storage_instance, page_index);
             """
@@ -166,8 +173,6 @@ public actor PageStore {
                 DO UPDATE SET body = excluded.body, evidence = evidence + excluded.evidence
                 """)
             defer { sqlite3_finalize(statement) }
-            let arrival = try prepare(Self.forgetMisses)
-            defer { sqlite3_finalize(arrival) }
             for page in pages {
                 // An undecodable page is still kept, so a later version can try again.
                 let decoded = try? FlashPage(page.body)
@@ -185,9 +190,6 @@ public actor PageStore {
                     : decoded == nil || page.body.isEmpty ? Evidence.unreadable : Evidence.readable
                 sqlite3_bind_int64(statement, 11, Int64(evidence))
                 guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
-                // In the same commit, so a page that arrived never keeps the misses before it. The
-                // result is ignored because a note must never cost a page.
-                _ = try? forgetMisses(of: page.index, from: source, with: arrival)
             }
             try execute("COMMIT")
         } catch {
@@ -257,26 +259,35 @@ public actor PageStore {
     ///
     /// These notes only describe. Nothing about freeing reads them.
     func noteMisses(of download: DownloadReport, from source: Source) throws -> HeldUpAudio? {
-        let missed = IndexSet(integersIn: download.offered).subtracting(try provenPageIndexes(from: source))
+        guard download.offered.count <= Self.mostPagesNoted else { return nil }
+        let missed = IndexSet(integersIn: download.offered).subtracting(try intactPageIndexes(in: download.offered, from: source))
         let endedAt = Int64(download.endedAt.timeIntervalSince1970 * 1000)
         try execute("BEGIN IMMEDIATE")
         do {
             let connection = try download.connection.map(Int64.init) ?? lastConnection(to: source) ?? endedAt
-            // A pendant that stops at a page leaves thousands unclear in every download. Only
-            // the last download's are kept, because they never count.
-            let unclear = try prepare("DELETE FROM missed_page WHERE device_id = ? AND storage_instance = ? AND kind = \(Miss.unclear)")
-            defer { sqlite3_finalize(unclear) }
-            bind(source, to: unclear)
-            _ = try step(unclear)
+            // A page that arrived starts over. A pendant that stops at a page leaves thousands
+            // unclear in every download, and only the last download's are kept, because they never count.
+            let over = try prepare("""
+                DELETE FROM missed_page WHERE device_id = ?1 AND storage_instance = ?2
+                AND (kind = \(Miss.unclear) OR copies <> \(Self.copies(of: "missed_page.page_index")))
+                """)
+            defer { sqlite3_finalize(over) }
+            bind(source, to: over)
+            _ = try step(over)
 
-            let arrival = try prepare(Self.forgetMisses)
-            defer { sqlite3_finalize(arrival) }
-            let miss = try prepare("INSERT INTO missed_page VALUES (?, ?, ?, ?, ?, ?)")
+            let unsaved = try prepare("DELETE FROM missed_page WHERE device_id = ? AND storage_instance = ? AND page_index = ?")
+            defer { sqlite3_finalize(unsaved) }
+            let miss = try prepare("INSERT INTO missed_page VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, \(Self.copies(of: "?3")))")
             defer { sqlite3_finalize(miss) }
             for page in missed {
                 let hasArrived = download.arrived.contains(page)
-                // Saving it can have failed, and then its earlier misses are still there.
-                if hasArrived { try forgetMisses(of: page, from: source, with: arrival) }
+                if hasArrived {
+                    // Saving it can have failed, and then no copy shows that it came.
+                    sqlite3_reset(unsaved)
+                    bind(source, to: unsaved)
+                    sqlite3_bind_int64(unsaved, 3, Int64(page))
+                    _ = try step(unsaved)
+                }
                 let kind = if !download.isConclusive || hasArrived { Miss.unclear }
                     else if page < download.arrived.last ?? .min { Miss.passedOver }
                     else if page == download.stoppedAt { Miss.stoppedThere }
@@ -294,19 +305,47 @@ public actor PageStore {
             sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
             throw error
         }
-        return try heldUpAudio(in: missed.subtracting(download.arrived), of: source, sentUpTo: download.arrived.last)
+        return try heldUpAudio(in: missed.subtracting(download.arrived), of: source)
     }
 
-    /// - Parameter last: The last page that arrived in the download that missed these.
-    private func heldUpAudio(in missed: IndexSet, of source: Source, sentUpTo last: Int?) throws -> HeldUpAudio? {
+    /// A number that grows whenever a finished page arrives, whether or not that proves it. A miss
+    /// noted under a smaller one was before an arrival, even if it could not be deleted then.
+    private static func copies(of page: String) -> String {
+        "(SELECT coalesce(sum(evidence + 1), 0) FROM page WHERE device_id = ?1 AND storage_instance = ?2 AND page_index = \(page))"
+    }
+
+    /// Pages with a proven copy that is still what arrived. A damaged one keeps the pendant from
+    /// freeing the page, so it is as good as missing.
+    private func intactPageIndexes(in range: Range<Int>, from source: Source) throws -> IndexSet {
         let statement = try prepare("""
-            SELECT page_index, count(*), count(DISTINCT connection), min(missed_at_ms), max(missed_at_ms) FROM missed_page
-            WHERE device_id = ? AND storage_instance = ? AND kind <> \(Miss.unclear)
-            GROUP BY page_index ORDER BY page_index
+            SELECT page_index, sha256, body FROM page
+            WHERE device_id = ? AND storage_instance = ? AND page_index >= ? AND page_index < ? AND evidence >= ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(source, to: statement)
-        var oldest: (page: Int, syncs: Int, connections: Int, first: Date, last: Date)?
+        sqlite3_bind_int64(statement, 3, Int64(range.lowerBound))
+        sqlite3_bind_int64(statement, 4, Int64(range.upperBound))
+        sqlite3_bind_int64(statement, 5, Int64(Evidence.enough))
+        var indexes = IndexSet()
+        while try step(statement) {
+            guard data(statement, 1) == Data(SHA256.hash(data: data(statement, 2))) else { continue }
+            indexes.insert(Int(sqlite3_column_int64(statement, 0)))
+        }
+        return indexes
+    }
+
+    private func heldUpAudio(in missed: IndexSet, of source: Source) throws -> HeldUpAudio? {
+        let statement = try prepare("""
+            SELECT page, syncs, connections, first.missed_at_ms, latest.missed_at_ms, latest.kind FROM (
+                SELECT page_index AS page, count(*) AS syncs, count(DISTINCT connection) AS connections,
+                    min(id) AS first_id, max(id) AS latest_id
+                FROM missed_page WHERE device_id = ? AND storage_instance = ? AND kind <> \(Miss.unclear) GROUP BY page_index
+            ) JOIN missed_page AS first ON first.id = first_id JOIN missed_page AS latest ON latest.id = latest_id
+            ORDER BY page
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(source, to: statement)
+        var oldest: (page: Int, syncs: Int, connections: Int, first: Date, latest: Date, shape: HeldUpAudio.Shape)?
         var pages = 0
         while try step(statement) {
             let page = Int(sqlite3_column_int64(statement, 0))
@@ -316,13 +355,15 @@ public actor PageStore {
             func date(_ column: Int32) -> Date {
                 Date(timeIntervalSince1970: Double(sqlite3_column_int64(statement, column)) / 1000)
             }
-            oldest = (page, Int(sqlite3_column_int64(statement, 1)), Int(sqlite3_column_int64(statement, 2)), date(3), date(4))
+            oldest = (
+                page, Int(sqlite3_column_int64(statement, 1)), Int(sqlite3_column_int64(statement, 2)), date(3), date(4),
+                Int(sqlite3_column_int64(statement, 5)) == Miss.passedOver ? .passedOver : .stoppedThere
+            )
         }
         return oldest.map {
             HeldUpAudio(
-                oldestPage: $0.page, pages: pages, shape: $0.page < last ?? .min ? .passedOver : .stoppedThere,
-                syncs: $0.syncs, connections: $0.connections, firstMissedAt: $0.first, lastMissedAt: $0.last,
-                isEverythingElseSaved: pages == missed.count
+                oldestPage: $0.page, pages: pages, shape: $0.shape, syncs: $0.syncs, connections: $0.connections,
+                firstMissedAt: $0.first, lastMissedAt: $0.latest, isEverythingElseSaved: pages == missed.count
             )
         }
     }
@@ -330,20 +371,11 @@ public actor PageStore {
     /// The connection of the last download that missed something.
     private func lastConnection(to source: Source) throws -> Int64? {
         let statement = try prepare("""
-            SELECT connection FROM missed_page WHERE device_id = ? AND storage_instance = ? ORDER BY rowid DESC LIMIT 1
+            SELECT connection FROM missed_page WHERE device_id = ? AND storage_instance = ? ORDER BY id DESC LIMIT 1
             """)
         defer { sqlite3_finalize(statement) }
         bind(source, to: statement)
         return try step(statement) ? sqlite3_column_int64(statement, 0) : nil
-    }
-
-    private static let forgetMisses = "DELETE FROM missed_page WHERE device_id = ? AND storage_instance = ? AND page_index = ?"
-
-    private func forgetMisses(of page: Int, from source: Source, with statement: OpaquePointer) throws {
-        sqlite3_reset(statement)
-        bind(source, to: statement)
-        sqlite3_bind_int64(statement, 3, Int64(page))
-        _ = try step(statement)
     }
 
     /// All recordings, newest first.

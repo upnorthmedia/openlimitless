@@ -858,6 +858,7 @@ def test_the_words_appear_when_the_server_finishes_them(
     work()
     refresh(app)
     expect(main.get_by_role("heading", name="No words found")).to_be_visible()
+    place = app.evaluate("playing.currentTime")
 
     # The pendant was still recording it. The rest has arrived now.
     monkeypatch.setattr(transcribe, "load_engine", Hears)
@@ -866,7 +867,8 @@ def test_the_words_appear_when_the_server_finishes_them(
     refresh(app)
     expect(main.get_by_text("the project notes on Friday.")).to_be_visible()
     # The browser knows the longer file's length a moment before the page takes it back to its place.
-    until(app, "playing.duration > 11.7 && playing.currentTime > 0.2")
+    # The page keeps its place in whole milliseconds.
+    until(app, f"playing.duration > 11.7 && Math.abs(playing.currentTime - {place}) < 0.001")
     assert heard_at(app) < 2000
 
 

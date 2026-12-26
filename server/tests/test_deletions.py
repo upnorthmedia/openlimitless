@@ -14,7 +14,7 @@ import httpx2
 import psycopg
 import pytest
 from conftest import Ears, until_stopped
-from deleting import SOURCE, ask, delete
+from deleting import SOURCE, ask, delete, move_clock
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel
@@ -434,6 +434,26 @@ def test_it_can_be_undone_for_30_days_and_then_never(api: TestClient, conn: Conn
     conn.execute("UPDATE deletion SET erase_after = now()")
     error = ask(api, "POST", f"deletions/{late['id']}/undo", 409)["error"]
     assert error["code"] == "too_late"
+
+
+@pytest.mark.parametrize("noted_by", ["the list", "an undo that is too late", "asking twice", "Delete now"])
+def test_a_deletion_that_can_no_longer_be_undone_stays_so_when_the_clock_is_set_back(
+    api: TestClient, conn: Connection, noted_by: str
+) -> None:
+    """The plan gives 30 days to undo, or until Delete now, and someone has been told that they are over."""
+    id = delete(api, *MIDDLE)["id"]
+    if noted_by != "Delete now":
+        conn.execute("UPDATE deletion SET erase_after = now()")
+    {
+        "the list": lambda: ask(api, "GET", "deletions"),
+        "an undo that is too late": lambda: ask(api, "POST", f"deletions/{id}/undo", 409),
+        "asking twice": lambda: delete(api, *MIDDLE, id=id),
+        "Delete now": lambda: ask(api, "POST", f"deletions/{id}/erase"),
+    }[noted_by]()
+    move_clock(conn, -40)
+    [listed] = ask(api, "GET", "deletions")["deletions"]
+    assert (listed["status"], delete(api, *MIDDLE, id=id)["status"]) == ("erasing", "erasing")
+    assert ask(api, "POST", f"deletions/{id}/undo", 409)["error"]["code"] == "too_late"
 
 
 def test_asking_twice_deletes_once(api: TestClient, conn: Connection) -> None:

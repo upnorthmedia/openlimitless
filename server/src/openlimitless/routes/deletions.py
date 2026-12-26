@@ -125,7 +125,7 @@ def _wire(conn: Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "last_page": row["last_page"],
             "scope": row["scope"],
             "reason": row["reason"],
-            "status": _status(row, now),
+            "status": _status(row),
             "asked_at": wire_time(row["asked_at"]),
             "asked_by": row["asked_by"] and str(row["asked_by"]),
             "erase_after": wire_time(row["erase_after"]),
@@ -137,33 +137,36 @@ def _wire(conn: Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _status(row: dict[str, Any], now: datetime) -> str:
+def _status(row: dict[str, Any]) -> str:
     if row["undone_at"]:
         return "undone"
     if row["erased_at"]:
         return "erased"
-    return "erasing" if row["erase_after"] <= now else "waiting"
+    return "erasing" if row["erasing_since"] else "waiting"
 
 
 def _in_backups_until(row: dict[str, Any], now: datetime, runs: list[dict[str, Any]]) -> datetime | None:
     """When the last backup with these pages makes room for a newer one, if backups go as they should.
 
-    None only once backup.prune has seen that no file is left of any that was begun before the pages were
-    gone. Until then it expects what prune does: the newest backups that are proven to restore are kept, as
-    many as the server is set to, and the newest of all.
+    None only once backup.prune has seen that no file is left of any that was there when the pages were gone.
+    Until then it expects what prune does: the newest backups that are proven to restore are kept, as many
+    as the server is set to, and the newest of all. Prune goes by the time each one says it began. After the
+    clock was set back, that can be a later time than now, and then the backup stays that much longer.
     """
     schedule = backup.schedule()
     if row["undone_at"]:
         return None
+    newest = next((run["started_at"] for run in runs if run["finished"]), now - schedule.every)
     if not row["erased_at"]:
-        return max(row["erase_after"], now) + schedule.keep * schedule.every
-    left = [run for run in runs if run["there"] and run["started_at"] <= row["erased_at"]]
+        over = now if row["erasing_since"] else row["erase_after"]
+        return max(over, newest) + schedule.keep * schedule.every
+    last = row["last_backup"]
+    left = [run for run in runs if last and run["there"] and run["started_at"] <= last]
     if not left:
         return None
     # Counted from now when the next one is late, so while backups fail this moves on day by day.
-    newest = next((run["started_at"] for run in runs if run["finished"]), now - schedule.every)
     following = max(newest + schedule.every, now)
     if not any(run["proven"] for run in left):
         return following
-    newer = sum(run["proven"] and run["started_at"] > row["erased_at"] for run in runs)
+    newer = sum(run["proven"] and run["started_at"] > last for run in runs)
     return following + max(schedule.keep - newer - 1, 0) * schedule.every

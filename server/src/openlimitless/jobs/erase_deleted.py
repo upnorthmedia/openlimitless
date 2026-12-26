@@ -21,8 +21,8 @@ def run(conn: Connection, job: Job) -> None:
         with conn.transaction():
             people.lock(conn, job.owner_id)
             wait = conn.execute(
-                """
-                SELECT erase_after - clock_timestamp() AS wait FROM deletion
+                f"""
+                SELECT {deletions.TIME_LEFT} AS wait FROM deletion
                 WHERE owner_id = %s AND id = %s AND undone_at IS NULL
                 """,
                 [job.owner_id, deletion["id"]],

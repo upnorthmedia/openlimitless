@@ -13,13 +13,13 @@ from typing import Any
 
 import pytest
 from conftest import Ears
-from deleting import ask, delete
+from deleting import ask, delete, move_clock
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from test_backup import databases, live, lose_power, newest, one, stored_pages
 from test_deleting_a_part import PACKETS, go_to_the_kitchen, lines, name_both, recordings, said
 from test_deletions import HOUR, MIDDLE
-from test_erasing import erase, status_of, tables_that_say
+from test_erasing import audio_files, erase, status_of, tables_that_say
 from test_locked_backups import new_key, volumes_of
 from test_speakers import name
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
@@ -30,6 +30,7 @@ from openlimitless.app import create_app
 from openlimitless.auth import token_hash
 from openlimitless.commands import worker as worker_command
 from openlimitless.db import connect
+from openlimitless.recordings.audio_storage import LocalStorage, Unavailable
 from openlimitless.worker import Worker, load_handlers
 
 pytestmark = pytest.mark.usefixtures("backups", "data_dir")
@@ -228,6 +229,46 @@ def test_a_restore_keeps_a_recording_erased_that_was_waiting_in_the_backup(
         # A phone starts the list from its beginning after a restore, and finds every change in it.
         [listed] = ask(phone, "GET", "deletions")["deletions"]
         assert listed["id"] == id
+
+
+@pytest.mark.parametrize("storage", ["is there", "is away"])
+@pytest.mark.parametrize("way", ["start", "restore", "go back"])
+def test_what_was_erased_does_not_come_back_when_the_clock_is_set_back(
+    backups: Path, worker: Callable[[], None], monkeypatch: pytest.MonkeyPatch, data_dir: Path,
+    way: str, storage: str,
+) -> None:  # fmt: skip
+    """The time to undo it lies ahead again then. Its pages are gone, and with a bucket that is away the audio
+    is not, which the next worker has to finish."""
+
+    def is_away(*_: Any) -> None:
+        raise Unavailable("The bucket cannot be reached.")
+
+    make_server()
+    worker()
+    put_back = make_backup(way, backups, monkeypatch) if way != "start" else lambda: None
+    with Phone() as phone:
+        ids = [delete(phone, *MIDDLE)["id"], delete(phone, 110, 112)["id"]]
+    with live() as conn:
+        conn.execute("UPDATE deletion SET erase_after = now() WHERE id = %s", [ids[0]])
+        conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted'")
+    with monkeypatch.context() as patch:
+        if storage == "is away":
+            patch.setattr(LocalStorage, "erase", is_away)
+        worker()
+    with live() as conn:
+        move_clock(conn, -40)
+    put_back()
+    assert stored_pages() == KEPT
+    with Phone() as phone:
+        status = "erased" if storage == "is there" else "erasing"
+        assert [status_of(phone, id) for id in ids] == [status, status]
+        for id in ids:
+            assert ask(phone, "POST", f"deletions/{id}/undo", 409)["error"]["code"] == "too_late"
+    worker()
+    with Phone() as phone:
+        assert [status_of(phone, id) for id in ids] == ["erased", "erased"]
+    assert first_pages() == [100]
+    assert [name.split("-")[0] for name in audio_files(data_dir)] == ["100"]
 
 
 def test_a_new_server_goes_on_with_the_deletions_in_the_backup(
@@ -438,7 +479,7 @@ def clock_says_the_list_came(place: str) -> None:
 BEFORE_THE_LIST = {number: sql for number, sql in REAL.items() if "deletion" not in sql}
 
 
-@pytest.mark.parametrize("state", ["waiting", "erased"])
+@pytest.mark.parametrize("state", ["waiting", "erased", "erased, and the clock set back"])
 def test_no_version_without_the_list_gets_a_database_with_something_on_it(
     backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
     worker: Callable[[], None], state: str,
@@ -451,8 +492,11 @@ def test_no_version_without_the_list_gets_a_database_with_something_on_it(
     clock_says_the_list_came("first")
     worker()
     with Phone() as phone:
-        id = erase(phone, *MIDDLE) if state == "erased" else delete(phone, *MIDDLE)["id"]
+        id = delete(phone, *MIDDLE)["id"] if state == "waiting" else erase(phone, *MIDDLE)
     worker()
+    if state.endswith("set back"):
+        with live() as conn:
+            move_clock(conn, -40)
     lose_power()
     # The same version under another name, which a server notes when it starts.
     become(monkeypatch, "example.com/server:latest")
@@ -462,9 +506,9 @@ def test_no_version_without_the_list_gets_a_database_with_something_on_it(
         said = capsys.readouterr().out
         assert "the version before it does not know which (1)" in said
         assert ("Undo that for every one of them first" in said) == (state == "waiting")
-        assert ("the server has to stay on a version that knows them" in said) == (state == "erased")
+        assert ("the server has to stay on a version that knows them" in said) == (state != "waiting")
     assert all_there_is(backups) == before
-    if state == "erased":
+    if state != "waiting":
         return
 
     with Phone() as phone:
@@ -656,6 +700,46 @@ def test_the_last_backup_with_a_recording_goes_when_the_list_says(
         assert [one["in_backups_until"] for one in listed] == [None, None]
 
 
+def test_a_backup_from_when_the_clock_was_ahead_counts_until_its_file_is_gone(
+    backups: Path, worker: Callable[[], None], two_backups: None
+) -> None:
+    """The date is null only when no file has the recording. This backup says that it is from later than when
+    the recording was erased, and newer ones go before it, because too many are dropped by what each says."""
+    make_server()
+    assert backup.back_up(backups, keep=2)
+    [old] = backups.iterdir()
+    with live() as conn:
+        move_clock(conn, -40)
+    # Two that say they are from a later day push it out.
+    goes = newest()["started_at"].replace(microsecond=0) + timedelta(days=2)
+
+    def dates() -> set[datetime | None]:
+        with Phone() as phone:
+            times = [one["in_backups_until"] for one in ask(phone, "GET", "deletions")["deletions"]]
+        return {time and datetime.fromisoformat(time) for time in times}
+
+    with Phone() as phone:
+        id = delete(phone, *MIDDLE)["id"]
+    seen = [dates()]
+    with Phone() as phone:
+        ask(phone, "POST", f"deletions/{id}/erase")
+    seen.append(dates())
+    worker()
+    seen.append(dates())
+    with Phone() as phone:
+        assert delete(phone, *MIDDLE)["status"] == "erased"
+    for _ in range(2):
+        assert backup.back_up(backups, keep=2)
+    seen.append(dates())
+    assert old.exists() and seen == [{goes}] * 4
+
+    with live() as conn:
+        move_clock(conn, 41)
+    for _ in range(2):
+        assert backup.back_up(backups, keep=2)
+    assert not old.exists() and dates() == {None}
+
+
 def test_the_date_the_last_backup_goes_follows_the_backups(backups: Path) -> None:
     """Undone for 30 days and then in 7 daily backups, so 37 days after it was deleted. And later than
     that when backups fail, which the list says too."""
@@ -668,12 +752,6 @@ def test_the_date_the_last_backup_goes_follows_the_backups(backups: Path) -> Non
         """
     good = {"now": now, "status": "ok", "proven": "passed"}
 
-    def days_go_by(days: int) -> None:
-        with live() as conn:
-            for column in ("started_at", "finished_at", "restore_checked_at"):
-                conn.execute(f"UPDATE backup_run SET {column} = {column} - %s * interval '1 day'", [days])
-            conn.execute("UPDATE deletion SET erased_at = erased_at - %s * interval '1 day'", [days])
-
     make_server()
     with Phone() as phone, live() as conn:
         for ago in range(7):
@@ -683,15 +761,18 @@ def test_the_date_the_last_backup_goes_follows_the_backups(backups: Path) -> Non
 
         # Erased half a day ago, so yesterday's backup is the last one that has it, and today's the first
         # of the seven that push it out.
-        conn.execute("UPDATE deletion SET erased_at = %s", [now - day / 2])
+        conn.execute(
+            "UPDATE deletion SET erasing_since = %(at)s, erased_at = %(at)s, last_backup = %(before)s",
+            {"at": now - day / 2, "before": now - day},
+        )
         assert last_copy(phone) == now + 6 * day
-        days_go_by(1)
+        move_clock(conn, 1)
         conn.execute(add, good | {"ago": 0})
         assert last_copy(phone) == now + 5 * day
         assert ask(phone, "GET", "deletions")["backups"] == "ok"
 
         # Then no backup worked for ten days. The next good one, the third of the seven, is due by now.
-        days_go_by(10)
+        move_clock(conn, 10)
         conn.execute(add, good | {"ago": 0, "status": "failed", "proven": None})
         assert abs(last_copy(phone) - (now + 4 * day)) < timedelta(minutes=1)
         assert ask(phone, "GET", "deletions")["backups"] == "failed"

@@ -8,7 +8,7 @@ Every change locks the owner first. An upload holds that lock too, shared, from 
 pages are saved, so no page slips in beside the deletion that names it.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -30,6 +30,13 @@ SAME_SOURCE = """
 """
 OVERLAPS = "first_page <= %(last_page)s AND last_page >= %(first_page)s"
 NEXT_CHANGE = "(SELECT 1 + coalesce(max(change), 0) FROM deletion WHERE owner_id = %(owner_id)s)"
+# What is left of the time to undo a deletion. The clock counts only until the end of it was noted, because
+# it can be set back later, when the pages may be gone already.
+TIME_LEFT = """
+    CASE WHEN erasing_since IS NULL THEN greatest(erase_after - clock_timestamp(), interval '0')
+        ELSE interval '0' END
+"""
+OVER = f"({TIME_LEFT} = interval '0')"
 
 
 class Refused(Exception):
@@ -80,6 +87,7 @@ def ask(
 ) -> dict[str, Any]:
     """Puts pages on the list and hides their recording. Asked again with the same id, it changes nothing."""
     people.lock(conn, source.owner_id)
+    note_what_is_over(conn, source.owner_id)
     pages = {"first_page": first_page, "last_page": last_page}
     if known := find(conn, source.owner_id, id):
         if source_of(known) != source or any(known[name] != page for name, page in pages.items()):
@@ -88,15 +96,17 @@ def ask(
     row = conn.execute(
         f"""
         INSERT INTO deletion (owner_id, id, pendant_id, storage_instance, first_page, last_page, asked_by,
-            erase_after, erased_at, change)
+            erase_after, erasing_since, erased_at, last_backup, change)
         SELECT %(owner_id)s, %(id)s, %(pendant_id)s, %(storage_instance)s, %(first_page)s, %(last_page)s,
-            %(device_id)s, now() + CASE WHEN gone.at IS NULL THEN %(time)s ELSE interval '0' END, gone.at,
-            {NEXT_CHANGE}
-        -- Another phone can have deleted the same recording long ago. Then there is nothing to undo, and no
-        -- backup made since has it.
-        FROM (
-            SELECT min(erased_at) AS at FROM deletion WHERE {SAME_SOURCE} AND scope = 'all'
-                AND first_page <= %(first_page)s AND last_page >= %(last_page)s) AS gone
+            %(device_id)s, now() + CASE WHEN erasing_since IS NULL THEN %(time)s ELSE interval '0' END,
+            erasing_since, erased_at, last_backup, {NEXT_CHANGE}
+        -- Another phone can have deleted the same recording long ago. Then this one cannot be undone either,
+        -- and once it was erased no newer backup has it.
+        FROM (SELECT) AS this LEFT JOIN (
+            SELECT erasing_since, erased_at, last_backup FROM deletion
+            WHERE {SAME_SOURCE} AND scope = 'all' AND erasing_since IS NOT NULL
+                AND first_page <= %(first_page)s AND last_page >= %(last_page)s
+            ORDER BY erased_at IS NULL, change LIMIT 1) AS gone ON true
         RETURNING *
         """,
         vars(source) | pages | {"id": id, "device_id": device_id, "time": TIME_TO_UNDO},
@@ -104,26 +114,29 @@ def ask(
     if not row["erased_at"]:
         leave_out_of_recaps(conn, source.owner_id)
         queue_derive(conn, **vars(source))
-        queue_erasing(conn, source.owner_id, row["id"], TIME_TO_UNDO)
+        queue_erasing(conn, source.owner_id, row["id"], row["erase_after"] - row["asked_at"])
     return row
 
 
 def undo(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | None:
     """Takes a deletion off the list, and everything is as it was. None if there is no such deletion."""
     people.lock(conn, owner_id)
+    note_what_is_over(conn, owner_id)
     row = find(conn, owner_id, id)
     if not row or row["undone_at"]:
         return row
     # Two phones can each have deleted the same recording. With one of the two left, it stays hidden.
     waiting = conn.execute(
         f"""
-        SELECT id, first_page, last_page, erase_after <= clock_timestamp() AS due FROM deletion
+        SELECT id, first_page, last_page, {OVER} AS over FROM deletion
         WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL AND scope = %(scope)s
             AND {OVERLAPS}
         """,
         row,
     ).fetchall()
-    if row["erased_at"] or any(other["due"] for other in waiting):
+    if row["erased_at"] or any(other["over"] for other in waiting):
+        # The refusal rolls back, and what someone has been told has to stay so.
+        conn.commit()
         raise Refused("The time to undo this is over.")
     for other in waiting:
         conn.execute(
@@ -149,42 +162,48 @@ def erase_now(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | Non
         return row
     if row["undone_at"]:
         raise Refused("This deletion was undone.")
-    conn.execute(
-        "UPDATE deletion SET erase_after = now() WHERE owner_id = %s AND id = %s AND erase_after > now()",
-        [owner_id, id],
-    )
+    end_time_to_undo(conn, owner_id, [id])
     queue_erasing(conn, owner_id, id)
     return find(conn, owner_id, id)
 
 
 def changed_since(conn: Connection, owner_id: str, change: int, most: int) -> list[dict[str, Any]]:
-    _note_what_is_due(conn, owner_id)
+    note_what_is_over(conn, owner_id)
     return conn.execute(
         "SELECT * FROM deletion WHERE owner_id = %s AND change > %s ORDER BY change LIMIT %s",
         [owner_id, change, most],
     ).fetchall()
 
 
-def _note_what_is_due(conn: Connection, owner_id: str) -> None:
-    """Makes a change of every deletion whose time to undo has run out, or was ended by someone.
+def note_what_is_over(conn: Connection, owner_id: str) -> None:
+    """Ends the time to undo every deletion for which it has run out.
 
     Nothing writes to the row at that moment, and erasing can take days when a bucket is away. A phone that
     asks for what is new would go on offering to undo it.
     """
-    due = """
-        SELECT id FROM deletion WHERE owner_id = %s AND undone_at IS NULL AND erased_at IS NULL
-            AND erasing_since IS NULL AND erase_after <= now()
+    over = f"""
+        SELECT id FROM deletion
+        WHERE owner_id = %s AND undone_at IS NULL AND erasing_since IS NULL AND {OVER}
         """
-    if not conn.execute(due, [owner_id]).fetchall():
+    if not conn.execute(over, [owner_id]).fetchall():
         return
     people.lock(conn, owner_id)
-    for row in conn.execute(due, [owner_id]).fetchall():
+    end_time_to_undo(conn, owner_id, [row["id"] for row in conn.execute(over, [owner_id]).fetchall()])
+
+
+def end_time_to_undo(conn: Connection, owner_id: str, ids: Iterable[UUID]) -> None:
+    """Notes that these deletions can no longer be undone. The caller has the owner locked.
+
+    Nothing takes that back. It has to be committed before any of their pages is gone, or together with that.
+    """
+    for id in ids:
         conn.execute(
             f"""
-            UPDATE deletion SET erasing_since = now(), change = {NEXT_CHANGE}
-            WHERE owner_id = %(owner_id)s AND id = %(id)s
+            UPDATE deletion SET erasing_since = now(), erase_after = least(erase_after, now()),
+                change = {NEXT_CHANGE}
+            WHERE owner_id = %(owner_id)s AND id = %(id)s AND erasing_since IS NULL
             """,
-            {"owner_id": owner_id, "id": row["id"]},
+            {"owner_id": owner_id, "id": id},
         )
 
 

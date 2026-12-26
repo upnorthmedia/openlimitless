@@ -17,9 +17,12 @@ from psycopg import sql
 from openlimitless.db import Connection
 from openlimitless.deletions import (
     NEXT_CHANGE,
+    OVER,
     OVERLAPS,
     SAME_SOURCE,
+    TIME_LEFT,
     bring_back,
+    end_time_to_undo,
     leave_out_of_recaps,
     queue_erasing,
 )
@@ -32,6 +35,8 @@ from openlimitless.recordings.saving import save, take_names, transcribe
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import Source, audio_path, find_recording, source_of
 
+_WITHIN = "scope = 'all' AND first_page >= %(first_page)s AND last_page <= %(last_page)s"
+"""Picks the deletions of nothing but the pages that are erased. Another phone can have asked for those."""
 # Any number works, as long as nothing else takes locks under it.
 _LOCK = 0x4F4C4552
 _MIGRATION = 12
@@ -78,6 +83,10 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     caller has the owner locked, or a database that nobody else uses.
     """
     pages = vars(source) | {"first_page": first_page, "last_page": last_page}
+    over = conn.execute(
+        f"SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND {_WITHIN}", pages
+    ).fetchall()
+    end_time_to_undo(conn, source.owner_id, [row["id"] for row in over])
     _keep_the_rest(conn, source, pages)
     # Transcripts and what was made from them go with their recording. It comes first, because that is
     # the order in which other jobs take these rows.
@@ -209,19 +218,17 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
     ).fetchone()
     if left["found"]:
         raise RuntimeError("Some of what was deleted is still there")
-    # Another phone can have deleted the same recording. Nothing of that is left either.
     done = conn.execute(
         f"""
-        SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL
-            AND scope = 'all' AND first_page >= %(first_page)s AND last_page <= %(last_page)s
+        SELECT id FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL AND {_WITHIN}
         """,
         pages,
     ).fetchall()
     for row in done:
         conn.execute(
             f"""
-            UPDATE deletion SET erased_at = now(), erase_after = least(erase_after, now()),
-                change = {NEXT_CHANGE}
+            UPDATE deletion SET erased_at = now(), change = {NEXT_CHANGE},
+                last_backup = (SELECT max(started_at) FROM backup_run)
             WHERE owner_id = %(owner_id)s AND id = %(id)s
             """,
             {"owner_id": source.owner_id, "id": row["id"]},
@@ -231,8 +238,8 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
 def catch_up(conn: Connection) -> None:
     """Queues the erasing of all that is waiting for it."""
     rows = conn.execute(
-        """
-        SELECT owner_id::text, id, greatest(erase_after - now(), interval '0') AS wait FROM deletion
+        f"""
+        SELECT owner_id::text, id, {TIME_LEFT} AS wait FROM deletion
         WHERE undone_at IS NULL AND erased_at IS NULL AND scope = 'all'
         """
     ).fetchall()
@@ -286,7 +293,7 @@ def carry_over(restored: Connection, live: Connection) -> None:
         if _columns(restored, "labeled_part"):
             restored.execute("DELETE FROM labeled_part WHERE owner_id = ANY(%s)", [list(removed_since)])
     gone = restored.execute(
-        "SELECT * FROM deletion WHERE undone_at IS NULL AND scope = 'all' AND erase_after <= now()"
+        f"SELECT * FROM deletion WHERE undone_at IS NULL AND scope = 'all' AND {OVER}"
     ).fetchall()
     for row in gone:
         erase_rows(restored, source_of(row), row["first_page"], row["last_page"])
@@ -328,9 +335,8 @@ def keeps_from_going_back(conn: Connection, had: Collection[int]) -> str | None:
     if _MIGRATION in had:
         return None
     listed = conn.execute(
-        """
-        SELECT count(*) FILTER (WHERE erase_after > now()) AS waiting,
-            count(*) FILTER (WHERE erase_after <= now()) AS gone
+        f"""
+        SELECT count(*) FILTER (WHERE NOT {OVER}) AS waiting, count(*) FILTER (WHERE {OVER}) AS gone
         FROM deletion WHERE undone_at IS NULL
         """
     ).fetchone()

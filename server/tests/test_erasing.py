@@ -696,15 +696,26 @@ def test_a_transcript_in_the_making_says_nothing_of_the_end_that_was_deleted(
     assert tables_that_say(conn, "unicorn") == set()
 
 
+@pytest.mark.parametrize("asked", ["before it is erased", "while it is erased"])
 def test_deleting_what_another_phone_had_erased_is_done_at_once(
-    api: TestClient, conn: Connection, owner: str, work: Work
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch, asked: str
 ) -> None:
     store(conn, owner, audio_pages(speech(), 109, STARTED))
     work("derive_recordings")
     erase(api, *MIDDLE)
-    waiting = delete(api, 110, 112)
+    waiting, real = [], LocalStorage.erase
+
+    def erase_while_another_phone_asks(storage: LocalStorage, folder: str, keep: Any) -> None:
+        waiting.append(delete(api, 110, 112))
+        assert waiting[0]["status"] == "erasing"
+        real(storage, folder, keep)
+
+    if asked == "while it is erased":
+        monkeypatch.setattr(LocalStorage, "erase", erase_while_another_phone_asks)
+    else:
+        waiting.append(delete(api, 110, 112))
     work("erase_deleted")
-    assert status_of(api, waiting["id"]) == "erased"
+    assert status_of(api, waiting[0]["id"]) == "erased"
     late = delete(api, *MIDDLE)
     assert late["status"] == "erased"
     assert ask(api, "POST", f"deletions/{late['id']}/undo", 409)["error"]["code"] == "too_late"

@@ -17,16 +17,20 @@ CREATE TABLE IF NOT EXISTS deletion (
     asked_by uuid,
     -- Until then it can be undone. From then on it cannot, also while the erasing has yet to be done.
     erase_after timestamptz NOT NULL,
-    -- When the list first said that. Nothing else changes the row at that moment, and a phone that asks
-    -- for what is new would not hear of it.
+    -- When that was noted, at the latest with the first of its pages that went. It is final from then on,
+    -- even if the clock is set back and erase_after lies ahead again.
     erasing_since timestamptz,
     erased_at timestamptz,
+    -- When the newest backup there was by then had begun. Only that one and those before it can have the
+    -- pages. The clock may have been set since, so erased_at does not say which those are.
+    last_backup timestamptz,
     undone_at timestamptz,
     -- Higher than that of every change the owner's list had before, so a phone can ask for what is new.
     change bigint NOT NULL,
     PRIMARY KEY (owner_id, id),
     FOREIGN KEY (owner_id, asked_by) REFERENCES device (owner_id, id),
-    CHECK (erased_at IS NULL OR undone_at IS NULL)
+    CHECK (erased_at IS NULL OR erasing_since IS NOT NULL),
+    CHECK (undone_at IS NULL OR erasing_since IS NULL)
 );
 CREATE INDEX IF NOT EXISTS deletion_pages ON deletion (owner_id, pendant_id, storage_instance, first_page)
     WHERE undone_at IS NULL;

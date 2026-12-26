@@ -101,15 +101,32 @@ export interface Result {
   matches: Match[];
 }
 
+/** A sentence of an answer, and where the words were said that it is based on. */
+export interface Claim {
+  text: string;
+  /** Never empty. */
+  citations: { recording: Recording; match: Match }[];
+}
+
+export interface AskAnswer {
+  /** What somebody has to know about how it was looked for, also when nothing was found. */
+  notice: string | null;
+  /** Empty when nothing that was said answers the question. */
+  claims: Claim[];
+}
+
 /** The server answered, and the answer is no. */
 export class Refused extends Error {
   readonly status: number;
   readonly code: string;
+  /** Why, in the server's own words. Written for people. */
+  readonly reason: string;
 
-  constructor(status: number, code: string) {
+  constructor(status: number, code: string, reason: string) {
     super(code);
     this.status = status;
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -133,6 +150,8 @@ interface Question {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  /** How long its answer may take to begin, in milliseconds. */
+  toBegin?: number;
 }
 
 /**
@@ -143,9 +162,9 @@ const TO_BEGIN = 15_000;
 const TO_END = 60_000;
 
 /** Throws when there is no answer, or only a part of one. */
-async function reach(path: string, { method = "GET", body, signal }: Question) {
+async function reach(path: string, { method = "GET", body, signal, toBegin = TO_BEGIN }: Question) {
   const late = new AbortController();
-  let timer = setTimeout(() => late.abort(), TO_BEGIN);
+  let timer = setTimeout(() => late.abort(), toBegin);
   try {
     const answer = await fetch(path, {
       method,
@@ -181,7 +200,7 @@ export async function ask<T>(path: string, question: Question = {}): Promise<T> 
   signal?.throwIfAborted();
   away.set(false);
   if (ok) return said;
-  const refused = new Refused(status, said?.error?.code ?? "unknown");
+  const refused = new Refused(status, said?.error?.code ?? "unknown", said?.error?.message ?? "");
   if (refused.code === "token_invalid") signedOut(true);
   throw refused;
 }

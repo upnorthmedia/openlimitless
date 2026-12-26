@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "preact/hooks";
+import { AskRow } from "./answer.tsx";
 import { Icon } from "./icon.tsx";
 import { Link } from "./link.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
@@ -12,6 +13,8 @@ const MOST = 100;
 
 interface Found {
   query: string;
+  /** Whether the server has a language model to answer questions with. */
+  can_ask: boolean;
   untranscribed: number;
   results: Result[];
 }
@@ -102,10 +105,13 @@ export function Results({
   search: [answer, askAgain],
   query,
   current,
+  question,
 }: {
   search: ReturnType<typeof useSearch>;
   query: string;
   current: string | null;
+  /** The question whose answer is open, or led to the recording that is. */
+  question: string | null;
 }) {
   if (answer.state === "refused") return <ServerProblem title="Can't search" askAgain={askAgain} />;
   if (answer.state === "asking") return <Waiting>Searching</Waiting>;
@@ -113,6 +119,7 @@ export function Results({
   const count = value.results.length;
   return (
     <>
+      {value.can_ask && <AskRow query={query} question={question} isOpen={!current} />}
       <div role="status">
         {value.query !== query ? (
           <p class="secondary">Searching</p>

@@ -406,7 +406,7 @@ input:not([type="range"], [type="checkbox"]) {
   outline-offset: -2px;
 }
 
-.rows [aria-current] > .icon {
+.rows [aria-current] > .icon:last-child {
   visibility: hidden;
 }
 
@@ -878,6 +878,47 @@ mark .spoken {
 
 mark {
   font-weight: 600;
+}
+
+/* An answer. What was said is smaller than what the model made of it, so the answer is read first. */
+
+.answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  max-width: var(--measure);
+  overflow-wrap: break-word;
+}
+
+/* In line with the title of a recording, which has the player's space above it. */
+.top:empty + .answer {
+  padding-top: var(--space-2);
+}
+
+.answer .notice {
+  font: var(--type-secondary);
+  color: var(--color-text-secondary);
+}
+
+/* The number belongs to the results under it, and not to the offer to ask above it. */
+.rows + [role="status"] + .rows {
+  margin-top: calc(-1 * var(--space-4));
+}
+
+.moments a {
+  grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr);
+  font: var(--type-secondary);
+}
+
+.moments .said {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.answer .note {
+  font: var(--type-small);
+  color: var(--color-text-secondary);
 }
 
 /* What happened */

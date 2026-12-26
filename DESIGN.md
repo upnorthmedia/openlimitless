@@ -283,6 +283,7 @@ An icon and a title, one line of detail, progress if something is running, then 
 
 - The title says the state in a few words. The detail says why, or what to do.
 - The button is filled when nothing else can happen until you press it, such as "Connect pendant", or when waiting could cost you audio, such as "Sync now" on a nearly full pendant. Otherwise "Sync now" is quiet, and so is "Stop looking".
+- While a sync runs, "Sync now" stays in place, disabled. Without it, the rows below would move just as someone presses one.
 - On iPhone it's in Settings, and every line starts at the title's left edge, with the icon in a column of its own (`IconColumn`). At accessibility sizes the icon goes above the title.
 - Battery sits at the end of the title line, and under the title at accessibility sizes. Its icon turns red at 15% or less when it isn't charging.
 - Storage over 80% adds "It stops recording when it's full." in the act-now style.

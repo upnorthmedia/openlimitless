@@ -64,7 +64,7 @@ final class LayoutUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Nearly full")
         app.buttons["Sync now"].tap()
         // It is still nearly full after that, so the row stays and opens Settings.
-        XCTAssertTrue(app.buttons["Sync now"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Sync now"].wait(for: \.isEnabled, toEqual: true, timeout: 20))
         row.tap()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)

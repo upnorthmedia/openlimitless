@@ -49,7 +49,12 @@ final class PendantUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
         app.attachScreenshot(to: self, named: "Settings")
 
-        app.buttons["Sync history"].tap()
+        // A sync that starts by itself doesn't move the row away from a finger on its way to it.
+        let history = app.buttons["Sync history"], synced = history.frame
+        XCTAssertTrue(app.buttons["Sync now"].wait(for: \.isEnabled, toEqual: false, timeout: 20))
+        XCTAssertTrue(history.frame.contains(CGPoint(x: synced.midX, y: synced.midY)), "\(synced) became \(history.frame)")
+
+        history.tap()
         XCTAssertTrue(app.navigationBars["Sync history"].waitForExistence(timeout: 5))
         let syncs = app.descendants(matching: .any).matching(identifier: "sync")
         XCTAssertTrue(syncs.matching(label("Pendant connected")).firstMatch.waitForExistence(timeout: 5))

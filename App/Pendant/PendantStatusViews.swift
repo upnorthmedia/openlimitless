@@ -58,17 +58,19 @@ struct PendantAction: View {
         case .searching, .connecting:
             Button("Stop looking") { model.disconnect() }.buttonStyle(.bordered)
         case .connected:
-            if case .running = model.pendant.sync {
-                EmptyView()
-            } else if model.pendant.storage?.isNearlyFull == true {
-                // Waiting could cost audio.
-                Button("Sync now") { model.syncNow() }.filledButton()
-            } else {
-                Button("Sync now") { model.syncNow() }.buttonStyle(.bordered)
-            }
+            // Without the button's place, rows below it would move under a finger when a sync starts by itself.
+            syncNow.disabled(isSyncing)
         case .problem:
             EmptyView()
         }
+    }
+
+    private var isSyncing: Bool { if case .running = model.pendant.sync { true } else { false } }
+
+    @ViewBuilder private var syncNow: some View {
+        let button = Button("Sync now") { model.syncNow() }
+        // Waiting could cost audio.
+        if model.pendant.storage?.isNearlyFull == true { button.filledButton() } else { button.buttonStyle(.bordered) }
     }
 }
 

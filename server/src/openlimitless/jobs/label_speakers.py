@@ -107,6 +107,7 @@ def _label(conn: Connection, owner_id: str, transcript_id: str, heard: Heard, mo
         "UPDATE transcript SET speakers = 'ready' WHERE owner_id = %(owner_id)s AND id = %(transcript_id)s",
         mine,
     )
+    # The summary stays: cutting a line changes neither the words nor when each was said.
     if cut:
         queue_embedding(conn, owner_id)
 

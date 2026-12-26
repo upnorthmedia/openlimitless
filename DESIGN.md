@@ -201,6 +201,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 - **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable. Over a transcript, the bar gets iOS 26's hard edge for the same reason.
 - **Pages opened from there** have a small title in the bar, never a large one.
 - **A recording hides the menu.** The player takes its place.
+- **Picking recordings starts at the first day.** With no bar to hold it, Select is at the end of that day's line. While you pick, a bar takes the menu's place: Cancel, how many are picked, and Share. It's the system's toolbar, so its glass is too.
 - Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.
 
 ### The row that needs you
@@ -220,7 +221,7 @@ Recordings opens on your recordings, so the pendant's state is one tap away in S
 
 ### Glass
 
-- **Glass is for what floats over content you scroll: the menu and the player.** Nothing else gets it. Glass on a card or a row would make it look like a control.
+- **Glass is for what floats over content you scroll: the menu, the bar that takes its place and the player.** Nothing else gets it. Glass on a card or a row would make it look like a control.
 - The menu's glass is the system's. The player uses `.glassEffect(.regular)` with a 32 pt radius, and on iOS 18 `.bar`, the material of the system's own bars.
 - Never set a color, blur or opacity on it. Then Reduce Transparency and Increase Contrast turn it solid by themselves.
 - Symbols on glass are filled in, with `OnAccent` inside the play button, so words underneath don't show through a cut-out.
@@ -256,7 +257,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 
 - **iPhone:** SF Symbols.
 - **Web:** [Lucide](https://lucide.dev), under the ISC license. Apple's terms keep SF Symbols to apps on its own platforms. Copy the icons in, don't load them from another site, and keep the license notice with them.
-- An icon supports words. It stands alone only in the player and as the check on a backed-up row, and there it has a spoken label.
+- An icon supports words. It stands alone only in the player, as the check on a backed-up row and as the share button in a recording's bar, where Apple's apps have the same one. There it has a spoken label.
 
 | Meaning | SF Symbol | Lucide |
 | --- | --- | --- |
@@ -274,6 +275,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | No recordings, no words in one | `waveform` | `audio-lines` |
 | Search | `magnifyingglass` | `search` |
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
+| Share | `square.and.arrow.up` | `share` |
 | Skip 15 seconds | `gobackward.15`, `goforward.15` | `rotate-ccw`, `rotate-cw` with "15" inside |
 
 ## Components
@@ -359,6 +361,7 @@ A field labeled "Search recordings", the number of recordings found, then result
 An icon, a title and one or two sentences: what happened, then what still works or what to do. On iPhone, use `ContentUnavailableView`, which centers them. On the web they start at the left edge like everything else on the page.
 
 - Show a button only when pressing it can help. "Could not transcribe" has none until the server can try again.
+- If something can't come along when you share several, ask before the share sheet opens. A file that is missing later is easy to overlook. An open recording already says it on its page.
 - An error that blocks one thing sits where that thing would be. Only what the pendant needs from you goes to the top of the screen.
 - Never show a raw error message or code on its own. Lead with a sentence from this document.
 

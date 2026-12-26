@@ -83,7 +83,8 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] More workers, plus optional S3-compatible audio storage. *Workers and S3*
 - [ ] Alerts, widgets, Siri shortcuts and Face ID lock. *iPhone extras*
 - [x] Setup, contributor and API docs. *Docs*
-- [ ] Export, delete and retention rules across phone and server. *Data rules plan*
+- [x] Export from the iPhone and the server. *Export*
+- [ ] Delete and retention rules across phone and server. *Data rules plan*
 - [ ] Encrypted storage. *Data rules plan*
 - [x] Safe upgrades. *Data rules plan*
 - [ ] Original name before an App Store launch. *Launch plan*

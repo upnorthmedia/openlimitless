@@ -113,20 +113,23 @@ final class StandInServer: Sendable {
             guard let self else { return connection.cancel() }
             let received = earlier + (data ?? Data())
             if earlier.isEmpty, hold(received, on: connection) { return }
-            if let request = Request(received) {
-                answer(request, on: connection)
-            } else if isComplete || error != nil {
-                connection.cancel()
-            } else {
-                receive(on: connection, after: received)
-            }
+            if Request(received) == nil, isComplete || error != nil { return connection.cancel() }
+            goOn(with: received, on: connection)
+        }
+    }
+
+    private func goOn(with received: Data, on connection: NWConnection) {
+        if let request = Request(received) {
+            answer(request, on: connection)
+        } else {
+            receive(on: connection, after: received)
         }
     }
 
     private func hold(_ start: Data, on connection: NWConnection) -> Bool {
         state.withLock {
             guard let line = $0.held?.line, [" ", "?"].contains(where: { start.starts(with: Data((line + $0).utf8)) }) else { return false }
-            $0.held?.goOn.append { [weak self] in self?.receive(on: connection, after: start) }
+            $0.held?.goOn.append { [weak self] in self?.goOn(with: start, on: connection) }
             return true
         }
     }

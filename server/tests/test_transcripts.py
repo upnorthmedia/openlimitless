@@ -30,6 +30,7 @@ from openlimitless.jobs import derive_recordings, transcribe
 from openlimitless.migrate import migrate, migrations
 from openlimitless.recordings import samples
 from openlimitless.recordings.engine import Segment, Transcription, Word, whole_words
+from openlimitless.worker import Stopping
 
 type Work = Callable[..., None]
 
@@ -548,12 +549,12 @@ def test_a_request_that_makes_no_sense_is_refused(api: TestClient, path: str, st
 def test_long_recordings_are_cut_where_nobody_speaks_and_keep_their_word_times(
     api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Half an hour takes too long to transcribe here, so 15 seconds stands in for it.
-    monkeypatch.setattr(samples, "_LONGEST_WINDOW", 15 * samples.RATE)
+    # Five minutes take too long to transcribe here, so 15 seconds stand in for them.
+    short_parts(monkeypatch)
     twice = speech() * 2
-    before, after = [sound for _, sound in samples.windows(twice)]
-    around_the_cut = np.concatenate([before[-800:], after[:800]])
-    assert np.abs(around_the_cut).max() < np.abs(before).max() / 20
+    whole = samples.stretch(twice, 0)
+    cut = samples.quietest(whole[: 15 * samples.RATE])
+    assert np.abs(whole[cut - 800 : cut + 800]).max() < np.abs(whole).max() / 20
     store(conn, owner, audio_pages(twice))
     work()
     [result] = ask(api, "/v1/search", q="dentist")["results"]
@@ -561,6 +562,169 @@ def test_long_recordings_are_cut_where_nobody_speaks_and_keep_their_word_times(
     assert said_at == pytest.approx([8680, 8680 + 11_740], abs=300)
     transcript = transcript_of(api, result["recording"])
     assert transcript["text"].count("Friday") == 2
+
+
+def short_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transcribe, "_PART", 15 * 50)
+    monkeypatch.setattr(transcribe, "_SHORTEST_END", 3 * 50)
+
+
+class Listening:
+    """An engine that notes how many seconds it was given, and hears one word at the start of them."""
+
+    name, model = "stand-in", "none"
+
+    def __init__(self) -> None:
+        self.given: list[float] = []
+
+    def transcribe(self, sound: np.ndarray, vocabulary: list[str]) -> Transcription:
+        self.given.append(len(sound) / samples.RATE)
+        return Transcription("en", [said("word")])
+
+
+@pytest.fixture
+def listening(monkeypatch: pytest.MonkeyPatch) -> Listening:
+    engine = Listening()
+    short_parts(monkeypatch)
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    return engine
+
+
+def starts(api: TestClient) -> list[int]:
+    transcript = transcript_of(api, only_recording(api))
+    assert transcript["status"] == "ready"
+    return [segment["start_ms"] for segment in transcript["segments"]]
+
+
+def test_a_recording_that_grows_is_transcribed_from_its_last_finished_part_on(
+    api: TestClient, conn: Connection, owner: str, work: Work, listening: Listening
+) -> None:
+    pages = audio_pages(speech() * 6)
+    first = {index: body for index, body in pages.items() if index < 135}
+    # The pendant was still writing its last page, which comes again when it is full.
+    unfinished = page(STARTED + 35 * 72 * 20, (speech() * 6)[35 * 72 :][:30])
+    store(conn, owner, first | {135: unfinished})
+    work()
+    before, given = starts(api), listening.given.copy()
+    assert len(given) == len(before) >= 4
+    assert sum(given) == pytest.approx(35 * 1.44 + 0.6)
+
+    listening.given.clear()
+    store(conn, owner, {index: body for index, body in pages.items() if index >= 135})
+    work()
+    after = starts(api)
+    assert after[: len(before)] == before
+    # All of it once, without the parts that were finished before.
+    assert sum(listening.given) == pytest.approx(6 * 11.74 - before[-1] / 1000)
+    assert len(listening.given) == len(after) - len(before) + 1
+
+
+def test_a_page_that_changes_has_its_part_and_those_after_it_transcribed_again(
+    api: TestClient, conn: Connection, owner: str, work: Work, listening: Listening
+) -> None:
+    packets = speech() * 6
+    pages = audio_pages(packets)
+    # Page 120 begins 28.8 seconds in, which is in the second or third part.
+    unfinished = page(STARTED + 20 * 72 * 20, packets[20 * 72 :][:30])
+    store(conn, owner, pages | {120: unfinished})
+    work()
+    before = starts(api)
+    kept = [start for start in before if start <= 28_800]
+
+    listening.given.clear()
+    store(conn, owner, {120: pages[120]})
+    work()
+    assert starts(api)[: len(kept)] == kept
+    assert sum(listening.given) == pytest.approx(6 * 11.74 - kept[-1] / 1000)
+
+
+@pytest.mark.parametrize("ending", ["stopped", "killed"])
+def test_a_transcript_that_is_cut_off_goes_on_from_its_last_finished_part(
+    api: TestClient, conn: Connection, owner: str, work: Work, listening: Listening, ending: str
+) -> None:
+    store(conn, owner, audio_pages(speech() * 6))
+    hear = listening.transcribe
+
+    def cut_off(sound: np.ndarray, vocabulary: list[str]) -> Transcription:
+        if len(listening.given) == 2:
+            if ending == "killed":
+                # What a dead worker leaves behind: its job still running, with a lock that ends.
+                conn.execute(
+                    "UPDATE job SET locked_by = 'dead', locked_until = now() WHERE status = 'running'"
+                )
+            raise Stopping
+        return hear(sound, vocabulary)
+
+    listening.transcribe = cut_off
+    with pytest.raises(Stopping):
+        work()
+    job = "SELECT status, attempts FROM job WHERE kind = 'transcribe'"
+    left = conn.execute(job).fetchone()
+    assert left == (
+        {"status": "queued", "attempts": 0} if ending == "stopped" else {"status": "running", "attempts": 1}
+    )
+
+    listening.transcribe = hear
+    work()
+    assert sum(listening.given) == pytest.approx(6 * 11.74)
+    assert len(starts(api)) == len(listening.given)
+    # The try that was cut off no longer counts once the next one has finished a part.
+    assert conn.execute(job).fetchall() == [{"status": "done", "attempts": 1}]
+
+
+def test_a_transcript_is_never_put_together_from_two_models(
+    api: TestClient, conn: Connection, owner: str, work: Work, listening: Listening
+) -> None:
+    pages = audio_pages(speech() * 6)
+    store(conn, owner, {index: body for index, body in pages.items() if index < 135})
+    work()
+    listening.given.clear()
+    listening.model = "larger"
+    store(conn, owner, pages)
+    work()
+    assert sum(listening.given) == pytest.approx(6 * 11.74)
+    assert transcript_of(api, only_recording(api))["model"] == "larger"
+
+
+@pytest.mark.parametrize("asked_in_part", [None, 1, 3, 6])
+def test_a_transcript_asked_for_again_is_made_from_nothing_heard_before(
+    api: TestClient, conn: Connection, owner: str, work: Work, listening: Listening, asked_in_part: int | None
+) -> None:
+    """Also when it is asked for during a run that has parts with the vocabulary of before."""
+
+    store(conn, owner, audio_pages(speech() * 6))
+    work()
+    recording = only_recording(api)
+    before, parts = transcript_of(api, recording)["text"], len(listening.given)
+    assert parts == 6
+    listening.given.clear()
+
+    def know(word: str) -> None:
+        assert api.put("/v1/vocabulary", json={"words": [word]}).status_code == 200
+        assert api.post(f"/v1/recordings/{recording['id']}/transcript").status_code == 202
+
+    def hear(sound: np.ndarray, vocabulary: list[str]) -> Transcription:
+        assert transcript_of(api, recording)["text"] == before, "it lost words before the new ones were ready"
+        listening.given.append(len(sound) / samples.RATE)
+        if len(listening.given) == asked_in_part:
+            know("newest")
+        return Transcription("en", [said("-".join(["heard", *vocabulary]))])
+
+    listening.transcribe = hear
+    know("newer")
+    work()
+    transcript = transcript_of(api, recording)
+    word = "heard-newest" if asked_in_part else "heard-newer"
+    assert (transcript["text"], transcript["again"]) == (" ".join([word] * parts), None)
+    assert len(listening.given) == parts + (asked_in_part or 0)
+
+
+def test_a_stretch_from_the_middle_sounds_as_it_does_in_the_whole() -> None:
+    whole = samples.stretch(speech(), 0)
+    part = samples.stretch(speech()[250 - samples.WARM_UP : 400], samples.WARM_UP)
+    assert len(part) == 150 * 320
+    # Its last few milliseconds lack the sound after them.
+    np.testing.assert_allclose(part[:-320], whole[250 * 320 : 399 * 320], atol=0.02)
 
 
 def test_a_packet_that_cannot_be_decoded_does_not_move_the_words_after_it() -> None:

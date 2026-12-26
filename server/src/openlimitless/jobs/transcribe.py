@@ -1,6 +1,7 @@
 """Turns a recording's audio into text with a time for every word.
 
-Payload: recording_id.
+Payload: recording_id. Each run does one part of a few minutes and keeps it, and the last one puts
+the parts together. When the recording grows, or a worker stops, the finished parts still hold.
 """
 
 from collections import Counter
@@ -14,15 +15,22 @@ from openlimitless import vocabulary
 from openlimitless.db import Connection
 from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job, enqueue
-from openlimitless.recordings.engine import Engine, Segment, load_engine
-from openlimitless.recordings.samples import windows
+from openlimitless.recordings.engine import Engine, Segment, Transcription, Word, load_engine
+from openlimitless.recordings.grouping import PACKET_MS, Recording
+from openlimitless.recordings.samples import RATE, WARM_UP, quietest, stretch
 from openlimitless.recordings.store import find_recording, read_packets
 from openlimitless.summaries.store import queue_summary
 
 slow = True
 
+# In packets. A shorter part loses less when it is cut off or its recording grows, and a longer one
+# gives the engine more to tell the language from. What is left at the end can be a minute longer,
+# so that it is never just a few words.
+_PART = 5 * 60 * 1000 // PACKET_MS
+_SHORTEST_END = 60 * 1000 // PACKET_MS
 
-def run(conn: Connection, job: Job) -> None:
+
+def run(conn: Connection, job: Job) -> bool:
     with conn.transaction():
         row = conn.execute(
             """
@@ -36,10 +44,10 @@ def run(conn: Connection, job: Job) -> None:
             [job.payload["recording_id"], job.owner_id],
         ).fetchone()
     if not row:
-        return
+        return False
     mine = {"id": row["transcript_id"], "owner_id": job.owner_id}
     try:
-        transcribe(conn, row, mine)
+        return transcribe(conn, row, mine)
     except BaseException:
         conn.rollback()
         with conn.transaction():
@@ -63,16 +71,148 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
     )
 
 
-def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> None:
-    """Puts what an engine hears in a recording in the place of the words its transcript has, if any."""
+def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> bool:
+    """Does the next part. The last one puts all that was heard in the place of the words there are, if any.
+
+    Returns whether there is more to do.
+    """
+    engine = load_engine()
     with conn.transaction():
         found = find_recording(conn, row)
         if not found:
             raise RuntimeError("The recording's pages do not match it")
-        packets = read_packets(conn, *found)
-        words = vocabulary.read(conn, mine["owner_id"])
-    engine = load_engine()
-    language, text, segments = _listen(engine, packets, words, row["duration_ms"])
+        source, recording = found
+        start = _done_until(conn, row, recording, engine)
+        left = row["duration_ms"] // PACKET_MS - start
+        is_last = left <= _PART + _SHORTEST_END
+        stop = start + (left if is_last else _PART)
+        before = min(start, WARM_UP)
+        pages, skip = recording.holding(start - before, stop)
+        words = vocabulary.read(conn, row["owner_id"])
+        packets = read_packets(conn, source, pages)[skip : skip + before + stop - start] if left else []
+    if packets:
+        samples = stretch(packets, before)
+        if not is_last:
+            samples = samples[: quietest(samples)]
+        heard = engine.transcribe(samples, words)
+        if not is_last:
+            stop = start + len(samples) * 1000 // RATE // PACKET_MS
+            _keep(conn, row, recording, start, stop, engine, heard)
+            return True
+    else:
+        heard = Transcription(None, [])
+    _hold_parts(conn, row)
+    if _done_until(conn, row, recording, engine) != start:
+        # The parts before this one were deleted or replaced meanwhile, so there would be a gap.
+        return True
+    _finish(conn, row, mine, engine, start * PACKET_MS, heard)
+    return False
+
+
+def _done_until(conn: Connection, row: dict[str, Any], recording: Recording, engine: Engine) -> int:
+    """How many packets the parts cover that were made from the pages the recording has now."""
+    parts = conn.execute(
+        """
+        SELECT start_ms, end_ms, content_sha256 FROM transcribed_part
+        WHERE owner_id = %s AND recording_id = %s AND engine = %s AND model = %s ORDER BY start_ms
+        """,
+        [row["owner_id"], row["id"], engine.name, engine.model],
+    )
+    done = 0
+    for part in parts:
+        start, stop = part["start_ms"] // PACKET_MS, part["end_ms"] // PACKET_MS
+        pages, _ = recording.holding(start, stop)
+        if start != done or not pages.pages or pages.content_sha256 != part["content_sha256"]:
+            break
+        done = stop
+    return done
+
+
+def _hold_parts(conn: Connection, row: dict[str, Any]) -> bool:
+    """Keeps everyone else from changing the recording's parts until the caller commits.
+
+    Returns whether somebody asked for the transcript once more since this run began.
+    """
+    # Before the transcript, as when a recording is deleted. The other way around, the two could
+    # wait for each other.
+    conn.execute(
+        "SELECT FROM recording WHERE owner_id = %s AND id = %s FOR KEY SHARE", [row["owner_id"], row["id"]]
+    )
+    transcript = conn.execute(
+        "SELECT again FROM transcript WHERE owner_id = %s AND recording_id = %s FOR UPDATE",
+        [row["owner_id"], row["id"]],
+    ).fetchone()
+    return bool(transcript) and transcript["again"] == "queued"
+
+
+def _keep(
+    conn: Connection, row: dict[str, Any], recording: Recording, start: int, stop: int,
+    engine: Engine, heard: Transcription,
+) -> None:  # fmt: skip
+    """Saves a finished part, in place of any from here on that no longer fit the recording."""
+    if _hold_parts(conn, row):
+        # It may have been heard with an older vocabulary, and the next run would go by it.
+        return
+    here = {"owner_id": row["owner_id"], "recording_id": row["id"], "start_ms": start * PACKET_MS}
+    conn.execute(
+        """
+        DELETE FROM transcribed_part
+        WHERE owner_id = %(owner_id)s AND recording_id = %(recording_id)s AND start_ms >= %(start_ms)s
+        """,
+        here,
+    )
+    pages, _ = recording.holding(start, stop)
+    conn.execute(
+        """
+        INSERT INTO transcribed_part (owner_id, recording_id, start_ms, end_ms, content_sha256, engine,
+            model, language, segments)
+        SELECT owner_id, id, %(start_ms)s, %(end_ms)s, %(content_sha256)s, %(engine)s, %(model)s,
+            %(language)s, %(segments)s
+        -- It can be gone by now, because an earlier page arrived and it became part of another.
+        FROM recording WHERE owner_id = %(owner_id)s AND id = %(recording_id)s FOR KEY SHARE
+        """,
+        here
+        | {
+            "end_ms": stop * PACKET_MS,
+            "content_sha256": pages.content_sha256,
+            "engine": engine.name,
+            "model": engine.model,
+            "language": heard.language,
+            "segments": Jsonb([_written(segment) for segment in heard.segments]),
+        },
+    )
+
+
+def _written(segment: Segment) -> dict[str, Any]:
+    words = [
+        {"w": word.text, "s": word.start_ms, "e": word.end_ms, "p": word.probability}
+        for word in segment.words
+    ]
+    return {"text": segment.text, "start_ms": segment.start_ms, "end_ms": segment.end_ms, "words": words}
+
+
+def _read(segment: dict[str, Any]) -> Segment:
+    words = [Word(word["w"], word["s"], word["e"], word["p"]) for word in segment["words"]]
+    return Segment(segment["text"], segment["start_ms"], segment["end_ms"], words)
+
+
+def _finish(
+    conn: Connection, row: dict[str, Any], mine: dict[str, Any], engine: Engine,
+    start_ms: int, end: Transcription,
+) -> None:  # fmt: skip
+    """Makes the transcript from the parts before start_ms and what was heard from there to the end."""
+    parts = conn.execute(
+        """
+        SELECT start_ms, language, segments FROM transcribed_part
+        WHERE owner_id = %s AND recording_id = %s AND start_ms < %s ORDER BY start_ms
+        """,
+        [row["owner_id"], row["id"], start_ms],
+    )
+    heard = [
+        (part["start_ms"], Transcription(part["language"], [_read(segment) for segment in part["segments"]]))
+        for part in parts
+    ]
+    language, text, segments = _together([*heard, (start_ms, end)], row["duration_ms"])
 
     saved = conn.execute(
         """
@@ -97,10 +237,7 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> N
             [
                 [
                     mine["owner_id"], mine["id"], idx, segment.start_ms, segment.end_ms, segment.text.strip(),
-                    Jsonb([
-                        {"w": word.text, "s": word.start_ms, "e": word.end_ms, "p": word.probability}
-                        for word in segment.words
-                    ]),
+                    Jsonb(_written(segment)["words"]),
                 ]
                 for idx, segment in enumerate(segments)
             ],
@@ -114,14 +251,13 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> N
     queue_embedding(conn, mine["owner_id"])
 
 
-def _listen(
-    engine: Engine, packets: list[bytes], words: list[str], duration_ms: int
+def _together(
+    parts: list[tuple[int, Transcription]], duration_ms: int
 ) -> tuple[str | None, str, list[Segment]]:
     """The language most of it is in, the whole text, and the segments with times that fit the recording."""
     languages: Counter[str | None] = Counter()
     found: list[tuple[int, Segment]] = []
-    for start_ms, samples in windows(packets):
-        heard = engine.transcribe(samples, words)
+    for start_ms, heard in parts:
         segments = [segment for segment in heard.segments if segment.text.strip()]
         languages[heard.language] += sum(len(segment.text) for segment in segments)
         found += [(start_ms, segment) for segment in segments]

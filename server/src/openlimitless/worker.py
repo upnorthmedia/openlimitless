@@ -26,7 +26,7 @@ log = logging.getLogger("openlimitless.worker")
 
 @dataclass(frozen=True)
 class Handler:
-    run: Callable[[Connection, Job], None]
+    run: Callable[[Connection, Job], bool | None]
     gave_up: Callable[[Connection, Job, str], None] | None = None
     slow: int = 0
 
@@ -97,8 +97,8 @@ class Worker:
         try:
             # The handler's last writes and the job's completion commit together or not at all.
             with self._keep(job), self._pool.connection() as conn:
-                self._handlers[job.kind].run(conn, job)
-                if not queue.finish(conn, job):
+                more = self._handlers[job.kind].run(conn, job)
+                if not (queue.put_back(conn, job) if more else queue.finish(conn, job)):
                     conn.rollback()
                     log.warning("%s %s: another worker has it, so this result is dropped", job.kind, job.id)
         except Stopping:

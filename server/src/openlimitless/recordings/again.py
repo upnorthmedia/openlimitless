@@ -25,6 +25,11 @@ def transcribe_again(conn: Connection, owner_id: str, recording_ids: list[str]) 
         """,
         [owner_id, recording_ids],
     ).fetchall()
+    # Otherwise the next run would go by what was heard before.
+    conn.execute(
+        "DELETE FROM transcribed_part WHERE owner_id = %s AND recording_id = ANY(%s::uuid[])",
+        [owner_id, [row["recording_id"] for row in finished + failed]],
+    )
     for kind, rows in (("transcribe_again", finished), ("transcribe", failed)):
         for row in rows:
             recording_id = row["recording_id"]

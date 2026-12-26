@@ -5,10 +5,12 @@ cannot find the transcript of a recording it has.
 """
 
 import hashlib
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from itertools import zip_longest
+from functools import cached_property
+from itertools import accumulate, zip_longest
 
 from openlimitless.recordings.flash_page import PACKET_MS
 
@@ -83,6 +85,17 @@ class Recording:
     @property
     def content_sha256(self) -> bytes:
         return hashlib.sha256(b"".join(page.sha256 for page in self.pages)).digest()
+
+    @cached_property
+    def _packets_until(self) -> list[int]:
+        """For each page, how many packets there are up to its end."""
+        return list(accumulate(page.packet_count for page in self.pages))
+
+    def holding(self, start: int, stop: int) -> tuple["Recording", int]:
+        """The pages that hold the packets from start to stop, and how many they hold before start."""
+        first = bisect_right(self._packets_until, start)
+        pages = self.pages[first : bisect_left(self._packets_until, stop) + 1]
+        return Recording(pages), start - (self._packets_until[first - 1] if first else 0)
 
 
 def fullest(copies: Iterable[PageCopy]) -> list[PageCopy]:

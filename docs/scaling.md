@@ -10,7 +10,7 @@ A worker turns pages into recordings and speech into text. To run three:
 docker compose up --detach --wait --scale worker=3
 ```
 
-They take jobs from the same queue in Postgres, and no two take the same one. More workers help when several recordings wait, such as after a first upload. One recording is still transcribed by one worker.
+They take jobs from the same queue in Postgres, and no two take the same one. More workers help when several recordings wait, such as after a first upload. One recording is still transcribed by one worker at a time.
 
 - **The number is not remembered.** A later `docker compose up` without `--scale worker=3` goes back to one, so give it each time, after an update or a restore too.
 - **Each worker loads its own models.** With the default ones, allow at least 2 GB of memory for each. [Parakeet](transcription.md#choose-an-engine) needs more.

@@ -12,6 +12,9 @@ _BLOCK = 50 * 60
 # The first byte of the pendant's packets, for 20 ms of mono, with no sound after it.
 _SILENT_PACKET = b"\xb8"
 _LONGEST_WINDOW = 30 * 60 * RATE
+# The decoder and the resampler need the sound before a place to be right at it. This many packets
+# are a second.
+WARM_UP = 50
 
 
 def windows(packets: list[bytes]) -> Iterator[tuple[int, np.ndarray]]:
@@ -26,12 +29,21 @@ def windows(packets: list[bytes]) -> Iterator[tuple[int, np.ndarray]]:
         held.append(block)
         if sum(map(len, held)) >= _LONGEST_WINDOW:
             window = np.concatenate(held)
-            cut = _quietest(window)
+            cut = quietest(window)
             yield start * 1000 // RATE, window[:cut]
             start += cut
             held = [window[cut:].copy()]
     if any(map(len, held)):
         yield start * 1000 // RATE, np.concatenate(held)
+
+
+def stretch(packets: list[bytes], before: int) -> np.ndarray:
+    """The sound of a few minutes from anywhere in a recording.
+
+    That of the first packets, as many as before says, is left out. They are the WARM_UP packets
+    ahead of the place, or fewer at the start of a recording.
+    """
+    return np.concatenate(list(_blocks(packets)))[before * _SAMPLES_PER_PACKET :]
 
 
 def _blocks(packets: list[bytes]) -> Iterator[np.ndarray]:
@@ -52,7 +64,7 @@ def _blocks(packets: list[bytes]) -> Iterator[np.ndarray]:
     )
 
 
-def _quietest(samples: np.ndarray) -> int:
+def quietest(samples: np.ndarray) -> int:
     """Where to cut: the middle of the quietest half second in the last minute, between two packets."""
     end = len(samples) // _SAMPLES_PER_PACKET * _SAMPLES_PER_PACKET
     begin = max(end - 60 * RATE, 0)

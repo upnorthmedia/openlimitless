@@ -1,4 +1,5 @@
-"""server/scripts/setup: private settings, kept when it runs again, and the address phones use."""
+"""server/scripts/setup: private settings, kept when it runs again, the address phones use, and
+whether the disks that hold recordings are encrypted."""
 
 import os
 import shutil
@@ -34,10 +35,82 @@ HTTPS_ON = (
 )
 HTTPS_OFF = TAILSCALE % "null"
 
+# What macOS 27 and Debian 13 said about real disks, shortened and with other identifiers. disk3s5
+# has FileVault, disk7s1 is a USB disk without it, disk11s1 is a USB disk for Windows, and disk16s1
+# was read 10 percent into being encrypted. diskutil info calls that one encrypted already.
+MAC_INFO = """
+   Device Identifier:         {disk}
+   Mounted:                   Yes
+   File System Personality:   {format}
+   Protocol:                  {protocol}
+{encrypted}"""
+ENCRYPTED = "   FileVault:                 Yes\n"
+NOT_ENCRYPTED = "   Encrypted:                 No\n   FileVault:                 No\n"
+MAC_DISKS = {
+    "disk3s5": MAC_INFO.format(disk="disk3s5", format="APFS", protocol="Apple Fabric", encrypted=ENCRYPTED),
+    "disk7s1": MAC_INFO.format(disk="disk7s1", format="APFS", protocol="USB", encrypted=NOT_ENCRYPTED),
+    "disk11s1": MAC_INFO.format(disk="disk11s1", format="ExFAT", protocol="USB", encrypted=""),
+    "disk14s1": MAC_INFO.format(
+        disk="disk14s1", format="APFS", protocol="Disk Image", encrypted=NOT_ENCRYPTED
+    ),
+    "disk16s1": MAC_INFO.format(disk="disk16s1", format="APFS", protocol="USB", encrypted=ENCRYPTED),
+}
+MAC_VOLUMES = """APFS Containers (4 found)
+|
++-- Container disk3 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C01
+|   |
+|   +-> Volume disk3s5 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C02
+|   |   ---------------------------------------------------
+|   |   APFS Volume Disk (Role):   disk3s5 (Data)
+|   |   Mount Point:               /System/Volumes/Data
+|   |   FileVault:                 Yes (Unlocked)
+|   |
+|   +-> Volume disk3s6 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C03
+|       ---------------------------------------------------
+|       APFS Volume Disk (Role):   disk3s6 (VM)
+|       FileVault:                 No
+|
++-- Container disk7 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C04
+|   |
+|   +-> Volume disk7s1 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C05
+|       ---------------------------------------------------
+|       APFS Volume Disk (Role):   disk7s1 (No specific role)
+|       FileVault:                 No
+|
++-- Container disk14 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C06
+|   |
+|   +-> Volume disk14s1 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C07
+|       ----------------------------------------------------
+|       APFS Volume Disk (Role):   disk14s1 (No specific role)
+|       FileVault:                 No
+|
++-- Container disk16 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C08
+    |
+    +-> Volume disk16s1 F2B1C1D0-52E7-4C5B-9F0E-0D6E5B7A1C09
+        ----------------------------------------------------
+        APFS Volume Disk (Role):   disk16s1 (No specific role)
+        Encryption Progress:       10.0% (Unlocked)
+"""
+# mixed-across is one volume over two disks, and only one of the two is encrypted. So is the btrfs
+# on second and vdc3, which findmnt names by its first disk alone.
+LINUX_TREES = {
+    "/dev/vda1": "vda1  part\n`-vda disk",
+    "/dev/mapper/mixed-inside": "mixed-inside lvm\n`-recordings crypt\n  `-vdb      disk",
+    "/dev/mapper/mixed-across": (
+        "mixed-across lvm\n|-recordings crypt\n| `-vdb      disk\n`-vdc1       part\n  `-vdc      disk"
+    ),
+    "/dev/mapper/second": "second  crypt\n`-vdc2  part\n  `-vdc disk",
+    "/dev/mapper/second /dev/vdc3": "second  crypt\n`-vdc2  part\n  `-vdc disk\nvdc3    part\n`-vdc   disk",
+}
+BTRFS = "4981a240-4bc1-487e-a728-76aa72ea71d0"
+
 
 @pytest.fixture
 def setup(tmp_path: Path) -> Setup:
-    """Runs setup in a checkout of its own, beside a stand-in for the tailscale command."""
+    """Runs setup in a checkout of its own, beside a stand-in for the tailscale command.
+
+    What it said is in the file `said`.
+    """
     script = tmp_path / "server/scripts/setup"
     script.parent.mkdir(parents=True)
     shutil.copy(ROOT / "server/scripts/setup", script)
@@ -50,15 +123,20 @@ def setup(tmp_path: Path) -> Setup:
         tailscale.chmod(0o755)
         env = os.environ | {"PATH": f"{tailscale.parent}{os.pathsep}{os.environ['PATH']}"}
         if typed is None:
-            subprocess.run([script], check=True, capture_output=True, stdin=subprocess.DEVNULL, env=env)
+            done = subprocess.run(
+                [script], check=True, capture_output=True, stdin=subprocess.DEVNULL, env=env
+            )
         else:
             keyboard, terminal = os.openpty()
             try:
                 os.write(keyboard, typed.encode())
-                subprocess.run([script], check=True, capture_output=True, stdin=terminal, env=env, timeout=20)
+                done = subprocess.run(
+                    [script], check=True, capture_output=True, stdin=terminal, env=env, timeout=20
+                )
             finally:
                 os.close(keyboard)
                 os.close(terminal)
+        (tmp_path / "said").write_bytes(done.stdout)
         lines = (tmp_path / ".env").read_text().splitlines()
         return dict(line.split("=", 1) for line in lines if line and line[0] != "#")
 
@@ -110,3 +188,112 @@ def test_a_backups_folder_is_made_and_belongs_to_the_person(setup: Setup, tmp_pa
     assert settings["OPENLIMITLESS_BACKUP_FOLDER"] == f"'{folder}'"
     assert settings["OPENLIMITLESS_BACKUP_USER"] == f"{os.getuid()}:{os.getgid()}"
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+
+
+def stand_in(tmp_path: Path, command: str, answers: dict[str, str]) -> None:
+    """A command that answers by its arguments, each a shell pattern, and fails on any others."""
+    cases = "".join(f"{asked})\ncat <<'END'\n{answer}\nEND\n;;\n" for asked, answer in answers.items())
+    program = tmp_path / "bin" / command
+    program.write_text(f'#!/bin/sh\ncase "$*" in\n{cases}*) exit 1 ;;\nesac\n')
+    program.chmod(0o755)
+
+
+def said_about(tmp_path: Path, disk: str) -> str:
+    """The first words of what setup said about a disk."""
+    line = next(
+        line
+        for line in (tmp_path / "said").read_text().splitlines()
+        if f"the disk with {disk}" in line.lower()
+    )
+    if line.startswith("Warning: "):
+        return "warned" if "is not encrypted" in line else line
+    if line.startswith("Setup cannot tell"):
+        return line.partition("is encrypted: ")[2]
+    return "encrypted" if line == f"The disk with {disk} is encrypted." else line
+
+
+NO_LOOK = "setup cannot look into this kind of disk."
+
+
+# OPEN-29's plan: say whether both disks are encrypted, warn when one is not, say so when it cannot
+# be told, and never stop.
+@pytest.mark.parametrize(
+    ("data", "backups", "about_data", "about_backups"),
+    [
+        ("disk3s5", "disk7s1", "encrypted", "warned"),
+        ("disk7s1", "disk3s5", "warned", "encrypted"),
+        ("disk16s1", "disk11s1", "macOS is still encrypting or decrypting it.", "warned"),
+        ("disk3s5", "disk14s1", "encrypted", NO_LOOK),
+        (None, "//person@nas/files", "Docker Desktop is not running.", "it is not a disk of this computer."),
+    ],
+)
+def test_a_mac_says_which_disks_are_encrypted(
+    setup: Setup, tmp_path: Path, data: str | None, backups: str, about_data: str, about_backups: str
+) -> None:
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    (tmp_path / ".env").write_text(f"OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    library = "/Users/person/Library"
+    image = f"n{library}/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
+    table = (
+        "Filesystem 512-blocks Used Available Capacity Mounted on\n{} 3906619488 1804275760 2101758112 47% /"
+    )
+    stand_in(tmp_path, "uname", {"-s": "Darwin"})
+    stand_in(tmp_path, "docker", {"context*": "unix:///Users/person/.docker/run/docker.sock"})
+    stand_in(tmp_path, "lsof", {"*": f"p26315\nf19\n{image if data else 'n/dev/null'}"})
+    devices = {f"*{library}": data, f"*{folder}": backups}
+    stand_in(
+        tmp_path,
+        "df",
+        {asked: table.format(d if d.startswith("//") else f"/dev/{d}") for asked, d in devices.items() if d},
+    )
+    stand_in(
+        tmp_path,
+        "diskutil",
+        {"'apfs list'": MAC_VOLUMES} | {f"'info /dev/{disk}'": info for disk, info in MAC_DISKS.items()},
+    )
+    settings = setup()
+    assert said_about(tmp_path, "the server's data") == about_data
+    assert said_about(tmp_path, "your backups") == about_backups
+    assert settings["OPENLIMITLESS_BACKUP_KEEP"] == "7"
+
+
+@pytest.mark.parametrize(
+    ("data", "backups", "about_data", "about_backups"),
+    [
+        ("/dev/mapper/mixed-inside ext4", "/dev/vda1 ext4", "encrypted", "warned"),
+        ("/dev/vda1 ext4", "/dev/mapper/mixed-inside ext4", "warned", "encrypted"),
+        ("/dev/mapper/mixed-across ext4", "tmpfs tmpfs", "warned", NO_LOOK),
+        ("/dev/mapper/second btrfs", "/dev/mapper/second ext4", "warned", "encrypted"),
+        (None, "/dev/mapper/gone ext4", "Docker did not answer.", NO_LOOK),
+    ],
+)
+def test_linux_says_which_disks_are_encrypted(
+    setup: Setup, tmp_path: Path, data: str | None, backups: str, about_data: str, about_backups: str
+) -> None:
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    (tmp_path / ".env").write_text(f"OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    stand_in(tmp_path, "uname", {"-s": "Linux"})
+    # Asking which Docker is used works without it running. Asking it anything does not.
+    docker = {"context*": "unix:///var/run/docker.sock"}
+    if data:
+        docker["info*"] = "/var/lib/docker Debian GNU/Linux 13 (trixie)"
+    stand_in(tmp_path, "docker", docker)
+    stand_in(
+        tmp_path, "findmnt", {"*'--target /var/lib/docker'": data or "", f"*'--target {folder}'": backups}
+    )
+    stand_in(
+        tmp_path,
+        "lsblk",
+        {
+            "*'UUID /dev/mapper/second'": BTRFS,
+            "*NAME,UUID": f"/dev/vda1 66c39f7c-a09e-4d8d-895a-a9c00dbe4066\n/dev/mapper/second {BTRFS}\n"
+            f"/dev/vdc \n/dev/vdc3 {BTRFS}",
+        }
+        | {f"*'NAME,TYPE {devices}'": tree for devices, tree in LINUX_TREES.items()},
+    )
+    settings = setup()
+    assert said_about(tmp_path, "the server's data") == about_data
+    assert said_about(tmp_path, "your backups") == about_backups
+    assert settings["OPENLIMITLESS_BACKUP_KEEP"] == "7"

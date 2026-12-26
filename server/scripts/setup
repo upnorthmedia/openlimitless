@@ -71,6 +71,119 @@ ask_for_folder() {
     done
 }
 
+# Whether a disk is encrypted: these print yes, no, or why it cannot be told. They need no
+# administrator rights, and whatever goes wrong in them, setup goes on.
+
+mac_disk() {
+    disk=$(df -P "$1" | awk 'NR == 2 { print $1 }')
+    case $disk in /dev/disk*) ;; *) echo "it is not a disk of this computer"; return ;; esac
+    about=$(diskutil info "$disk")
+    case $about in
+        '') echo "macOS says nothing about it"; return ;;
+        # A disk image that is encrypted itself has a volume in it that says it is not.
+        *"Disk Image"* | *"Core Storage"*) echo "setup cannot look into this kind of disk"; return ;;
+    esac
+    # While macOS is still encrypting a disk, diskutil info already says that it is encrypted.
+    state=$(diskutil apfs list | awk -v volume="${disk#/dev/}" '
+        / Volume disk/ { here = $0 ~ (" Volume " volume " ") }
+        here && /cryption Progress:/ { print "macOS is still encrypting or decrypting it" }
+        here && /FileVault:/ { print ($0 ~ /Yes/ ? "yes" : "no") }')
+    if [ -z "$state" ]; then
+        case $about in
+            *"Personality:"*APFS*) state="macOS says nothing about its encryption" ;;
+            *) state=no ;;
+        esac
+    fi
+    echo "$state"
+}
+
+linux_disk() {
+    mounted=$(findmnt -vno SOURCE,FSTYPE --target "$1")
+    devices=${mounted%% *}
+    # Without a device, lsblk would answer for every disk there is.
+    case $devices in /dev/*) ;; *) echo "setup cannot look into this kind of disk"; return ;; esac
+    # btrfs can spread over several disks, and only one of them is mounted by name.
+    case $mounted in
+        *btrfs)
+            id=$(lsblk -dno UUID "$devices")
+            devices=$(lsblk -rpno NAME,UUID | awk -v id="$id" 'id != "" && $2 == id { print $1 }' | sort -u)
+            ;;
+    esac
+    # Every disk at the end of the tree has to be under a LUKS layer. A volume can be on two disks
+    # with only one of them encrypted.
+    # shellcheck disable=SC2086
+    lsblk -snio NAME,TYPE $devices | awk '
+        function end_of_branch() {
+            if (covered[depth]) return
+            if (type == "disk") plain = 1; else other = 1
+        }
+        {
+            next_depth = match($0, /[^ `|-]/)
+            if (NR > 1 && next_depth <= depth) end_of_branch()
+            above = 0
+            for (d in covered) if (d + 0 >= next_depth) delete covered[d]; else if (covered[d]) above = 1
+            depth = next_depth; type = $NF
+            covered[depth] = above || type == "crypt"
+        }
+        END {
+            if (NR) end_of_branch()
+            if (plain) print "no"
+            else if (other || !NR) print "setup cannot look into this kind of disk"
+            else print "yes"
+        }'
+}
+
+disk() { if [ "$(uname -s)" = Darwin ]; then mac_disk "$1"; else linux_disk "$1"; fi; }
+
+data_disk() {
+    socket=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+    case $socket in
+        '') echo "Docker did not answer"; return ;;
+        unix://*) socket=${socket#unix://} ;;
+        *) echo "Docker may be running on another computer"; return ;;
+    esac
+    elsewhere="setup does not know where this Docker keeps its data"
+    if [ "$(uname -s)" = Darwin ]; then
+        socket=$(readlink "$socket" || echo "$socket")
+        case $socket in */.docker/run/docker.sock) ;; *) echo "$elsewhere"; return ;; esac
+        # Docker Desktop keeps everything in one file, which can be moved in its settings.
+        file=$(lsof -nPw -u "$(id -u)" -Fn | sed -n 's|^n\(/.*/Docker\.raw\)$|\1|p' | head -n 1)
+        if [ -z "$file" ]; then echo "Docker Desktop is not running"; return; fi
+        # macOS may ask before a terminal looks into another app's folder, so look beside it.
+        disk "${file%/Containers/com.docker.docker/*}"
+    else
+        docker=$(docker info --format '{{.DockerRootDir}} {{.OperatingSystem}}')
+        case $docker in
+            *"Docker Desktop"*) echo "$elsewhere" ;;
+            /*)
+                folder=${docker%% *}
+                # Only root can look into Docker's folder, but anyone can ask whether a disk is
+                # mounted there.
+                if findmnt --mountpoint "$folder/volumes" > /dev/null; then folder=$folder/volumes; fi
+                disk "$folder"
+                ;;
+            *) echo "Docker did not answer" ;;
+        esac
+    fi
+}
+
+backup_disk() { if [ -d "$1" ]; then disk "$1"; else echo "the folder is not there"; fi; }
+
+# say_encryption DISK STATE
+say_encryption() {
+    case $2 in
+        yes) echo "The disk with $1 is encrypted." ;;
+        no)
+            echo "Warning: the disk with $1 is not encrypted, as far as setup can see."
+            echo "Whoever gets hold of it can read your recordings. docs/encryption.md says how to turn encryption on."
+            ;;
+        *)
+            echo "Setup cannot tell whether the disk with $1 is encrypted: ${2:-it got no answer}."
+            echo "docs/encryption.md says how to look."
+            ;;
+    esac
+}
+
 touch .env
 # An .env made by hand may be readable by others on this computer.
 chmod 600 .env
@@ -102,6 +215,11 @@ if ! has OPENLIMITLESS_BACKUP_FOLDER && [ -t 0 ]; then
 fi
 add OPENLIMITLESS_BACKUP_EVERY_HOURS 24 "How often the server backs itself up."
 add OPENLIMITLESS_BACKUP_KEEP 7 "How many backups to keep."
+
+say_encryption "the server's data" "$(data_disk 2> /dev/null || true)"
+# A name without a slash is a Docker volume, which is with the server's data.
+folder=$(sed -n "s/^OPENLIMITLESS_BACKUP_FOLDER=//p" .env | tail -n 1 | sed "s/^['\"]//; s/['\"]\$//")
+case $folder in */*) say_encryption "your backups" "$(backup_disk "$folder" 2> /dev/null || true)" ;; esac
 
 if has OPENLIMITLESS_PUBLIC_URL; then
     echo "Phones will use $(sed -n 's/^OPENLIMITLESS_PUBLIC_URL=//p' .env). docs/private-access.md says how to switch it on."

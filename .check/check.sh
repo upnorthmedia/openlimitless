@@ -1,0 +1,62 @@
+set -uo pipefail
+mkdir -p out; failed=0
+xcode=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+sudo xcode-select -s "$xcode"; xcodebuild -version | head -1
+id=$(xcrun simctl list -j devices available | python3 -c "
+import json, sys
+found = [(r, d['name'], d['udid']) for r, ds in json.load(sys.stdin)['devices'].items() if '.iOS-$ios-' in r for d in ds if d['name'] in ('iPhone 16 Pro', 'iPhone 17 Pro')]
+print(sorted(found)[-1], file=sys.stderr); print(sorted(found)[-1][2])")
+xcrun simctl boot "$id"
+build() { # <folder>
+  (cd "$1" && xcodebuild build-for-testing -project Pendant.xcodeproj -scheme Pendant -destination "id=$id" -derivedDataPath dd ARCHS=arm64 > build.log 2>&1) || { grep -E "error:|\*\*" "$1/build.log" | sort -u | head -30 | tee -a out/log.txt; exit 1; }
+}
+tests() { # <folder> <name> <arguments...>
+  local folder=$1 name=$2; shift 2
+  (cd "$folder" && xcodebuild test-without-building -project Pendant.xcodeproj -scheme Pendant -destination "id=$id" -derivedDataPath dd -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath "$RUNNER_TEMP/$name.xcresult" "$@" > "$RUNNER_TEMP/$name.log" 2>&1)
+  local code=$?
+  { echo "== $name: exit $code"; grep -E "Test [Cc]ase.*(passed|failed)|error: |Executed .* tests" "$RUNNER_TEMP/$name.log" | cut -c1-500; } | tee -a out/log.txt
+  xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$name.xcresult" --output-path "out/$name" > /dev/null 2>&1
+  python3 - "out/$name" <<'P'
+import json,os,sys,re
+d=sys.argv[1]
+if os.path.exists(d+'/manifest.json'):
+  for t in json.load(open(d+'/manifest.json')):
+    for a in t['attachments']:
+      f=d+'/'+a['exportedFileName']; n=re.sub(r'_\d+_[0-9A-F-]{36}','',a['suggestedHumanReadableName'])
+      if os.path.exists(f): os.rename(f,d+'/'+n) if n.endswith('.png') else os.remove(f)
+P
+  return $code
+}
+case "$part" in
+once)
+  build .; tests . summary -only-testing:PendantUITests/SummaryUITests || failed=1
+  tests . transcript -only-testing:PendantUITests/TranscriptUITests || failed=1 ;;
+repeats)
+  build .; tests . repeats -only-testing:PendantUITests/SummaryUITests -only-testing:PendantUITests/TranscriptUITests -test-iterations ${times:-10} || failed=1 ;;
+breaks)
+  build .; tests . whole -only-testing:PendantUITests/SummaryUITests || failed=1
+  for n in $(python3 .check/break.py); do
+    git checkout -q App PendantKit; only=$(python3 .check/break.py "$n"); build .
+    tests . "break-$n" "-only-testing:PendantUITests/SummaryUITests/$only" && { echo "NOT CAUGHT: $n" | tee -a out/log.txt; failed=1; }
+  done ;;
+pictures)
+  git worktree add -q before origin/main
+  for f in . before; do
+    find $f/App/PendantUITests -name '*UITests.swift' -delete;
+    cp .check/PicturesUITests.swift $f/App/PendantUITests/
+  done
+  cp App/PendantUITests/{AppSteps,Examples,StandInServer}.swift before/App/PendantUITests/
+  xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+  for f in ${folders:-before .}; do
+    build $f; w=after; [ $f = before ] && w=before
+    for mode in light dark; do
+      xcrun simctl ui "$id" appearance $mode
+      tests $f "$w-$mode-L" || failed=1
+      TEST_RUNNER_LARGEST=1 tests $f "$w-$mode-XXXL" || failed=1
+    done
+  done ;;
+suite-*)
+  only=(); for c in ${part#suite-}; do for d in ${c//-/ }; do only+=("-only-testing:PendantUITests/$d"); done; done
+  build .; tests . suite "${only[@]}" || failed=1 ;;
+esac
+exit $failed

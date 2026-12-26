@@ -2,7 +2,7 @@
 
 The server backs itself up. The first backup is made when it first starts, and then one a day. Each backup is restored into a second database right away and checked, so you know that it works before you need it.
 
-A backup holds everything in the database: the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the phones that are connected. Playable audio files are not in it, because the server makes them again from the pages.
+A backup holds everything in the database: the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the phones and [tools](mcp.md) that may connect. Playable audio files are not in it, because the server makes them again from the pages.
 
 **A backup is not encrypted.** Whoever can read the file can read your recordings. On the server only the user that runs the backups can. [Encrypt the disk you put them on](encryption.md), and look after it.
 
@@ -92,6 +92,7 @@ Afterwards:
 
 - Phones check all their pages again, and send the ones the server no longer has.
 - A phone that was connected after the backup was made has to be connected again. A phone you revoked stays revoked.
+- A tool's token made after the backup has to be made again. A token you revoked stays revoked.
 - The worker makes any missing audio files again, which takes a while.
 
 If the live database was itself damaged, so that its fresh backup fails the check, the command keeps the old database and says what it is called.
@@ -158,4 +159,4 @@ docker tag <id> openlimitless:before
 3. Start the server with `docker compose up --detach --wait`, then [put the backup back](#put-a-backup-back).
 4. Give it a [private address](private-access.md). If it isn't the old one, connect each phone again.
 
-A phone you revoked after that backup was made is let in again on the new computer. Revoke it there too, with `docker compose exec api openlimitless devices revoke <id>`.
+A phone you revoked after that backup was made is let in again on the new computer. Revoke it there too, with `docker compose exec api openlimitless devices revoke <id>`. The same goes for a tool's token, with `docker compose exec api openlimitless tokens revoke <id>`.

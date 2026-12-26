@@ -7,9 +7,10 @@ info:
     app both test themselves against `openapi.yaml` and the example files beside it.
 
     - Everything is JSON except the pairing page and a recording's audio.
-    - Every signed-in JSON answer carries `restore_id`. It changes when the server's database
-      is restored from a backup. A client that sees a new one checks its pages again before
-      it calls anything backed up.
+    - Every signed-in JSON answer carries `restore_id`, except those of `/mcp`, whose form the
+      Model Context Protocol sets. It changes when the server's database is restored from a
+      backup. A client that sees a new one checks its pages again before it calls anything
+      backed up.
     - Ids are strings. Clients compare them and never look inside. Pendant and storage ids
       are 64-bit numbers written in decimal, because JSON numbers lose digits that large.
     - Times are UTC in whole seconds, such as `2026-12-24T15:04:05Z`. Durations and word times

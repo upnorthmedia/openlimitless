@@ -129,7 +129,7 @@ A revoked phone is refused from its next request on. What it backed up stays on 
 
 ## 5. Look after your backups
 
-The server backs its database up when it first starts and then once a day, keeps the last 7, and restores each one into a second database to prove that it works. A backup holds the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the connected phones.
+The server backs its database up when it first starts and then once a day, keeps the last 7, and restores each one into a second database to prove that it works. A backup holds the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the connected phones and tools.
 
 **A backup is not encrypted.** Whoever can read the file can read your recordings. [Encrypt the disk you put them on](encryption.md).
 
@@ -161,7 +161,7 @@ This replaces everything in the live database with what is in the backup.
    docker compose up --detach --wait
    ```
 
-The live database is backed up first, so you can undo a restore by restoring that file. Afterwards phones check all their pages again and send what the server no longer has. A phone connected after the backup was made has to be connected again.
+The live database is backed up first, so you can undo a restore by restoring that file. Afterwards phones check all their pages again and send what the server no longer has. A phone connected after the backup was made has to be connected again, and a [tool's token](mcp.md) made after it has to be made again.
 
 To move the server to another computer, or for the settings behind all this, see [Back up your server, and put a backup back](backups.md). When you move, choose the file you copied: the new computer has already made a backup of its own, which is newer.
 

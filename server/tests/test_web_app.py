@@ -1677,17 +1677,33 @@ def test_the_words_being_played_leave_somebody_who_is_writing_a_name(
     # Without gliding, the page has stopped once the field has the focus.
     app.emulate_media(reduced_motion="reduce")
     refresh(app)
+    # Delay the page's notification, not the media, so Play and naming focus have a fixed order.
+    app.evaluate("""() => {
+        const listen = HTMLAudioElement.prototype.addEventListener;
+        HTMLAudioElement.prototype.addEventListener = function (type, handle, options) {
+            if (type !== "play") return listen.call(this, type, handle, options);
+            return listen.call(this, type, (event) => {
+                window.tellThePageItIsPlaying = () => handle.call(this, event);
+            }, options);
+        };
+    }""")
     app.get_by_role("link", name="9:04 AM").click()
     app.get_by_role("button", name="Play", exact=True).click()
+    until(app, "typeof tellThePageItIsPlaying === 'function'")
     named(app, "Speaker 1").click()
     field = app.get_by_label("Who is this?")
     expect(field).to_be_focused()
+    field.fill("Emma")
     before = app.evaluate("scrollY")
     app.evaluate("playing.playbackRate = 4")
+    app.evaluate("tellThePageItIsPlaying()")
     until(app, "playing.currentTime > 19")
     assert app.evaluate("scrollY") == before
+    expect(field).to_have_value("Emma")
+    expect(field).to_be_focused()
     player = app.get_by_role("region", name="Player").bounding_box()
     assert field.bounding_box()["y"] >= player["y"] + player["height"]
+    expect(field).to_be_in_viewport(ratio=1)
 
 
 @pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])

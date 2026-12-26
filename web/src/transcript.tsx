@@ -73,7 +73,6 @@ export function Lines({
   const list = useRef<HTMLOListElement>(null);
   const isFollowing = useRef(true);
   const lastOpened = useRef<number | null>(null);
-  const isPlaying = useStore(player.now, (now) => now.isPlaying);
   const asked = useStore(player.now, (now) => now.asked);
   const place = useCallback(
     ({ isPlaced, milliseconds }: Player["now"]["value"]) =>
@@ -113,12 +112,15 @@ export function Lines({
   }, [segments, speakers, lengthMs, language, matches]);
 
   useEffect(() => onScroll(() => (isFollowing.current = false)), []);
-  useEffect(() => {
-    if (isPlaying) isFollowing.current = true;
-  }, [isPlaying]);
-  useEffect(() => {
-    if (asked) isFollowing.current = true;
-  }, [asked]);
+  useLayoutEffect(() => {
+    let lastAsked = player.now.value.asked;
+    return player.now.watch(() => {
+      const next = player.now.value.asked;
+      // Follow when Play is pressed, before a later focus or scroll asks the page to stay put.
+      if (next !== lastAsked) isFollowing.current = true;
+      lastAsked = next;
+    });
+  }, [player]);
   // Once for each time it is opened: the words of a recording that has grown don't take the page back there.
   useLayoutEffect(() => {
     if (at === null || lastOpened.current === visit) return;

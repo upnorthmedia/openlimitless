@@ -8,7 +8,7 @@ interface Now {
   /** Whether anything was played or looked for yet. Before that, no word is the one being spoken. */
   isPlaced: boolean;
   isBroken: boolean;
-  /** Counts the times somebody asked to hear a moment, because it can be the same one twice. */
+  /** Counts explicit requests to play, even from the same moment. */
   asked: number;
 }
 
@@ -51,12 +51,8 @@ export class Player {
   }
 
   play(): void {
-    if (this.now.value.isBroken) this.loadAgain();
-    this.#audio.play().catch((error: Error) => {
-      // Pausing or loading something else before the sound starts is no failure, and neither is a
-      // browser that waits for a press. The error event reports what cannot be played.
-      if (!["AbortError", "NotAllowedError", "NotSupportedError"].includes(error.name)) throw error;
-    });
+    this.#set({ asked: this.now.value.asked + 1 });
+    this.#start();
   }
 
   pause(): void {
@@ -72,7 +68,6 @@ export class Player {
 
   playFrom(milliseconds: number): void {
     this.seek(milliseconds);
-    this.#set({ asked: this.now.value.asked + 1 });
     this.play();
   }
 
@@ -82,7 +77,7 @@ export class Player {
     this.lengthMs = lengthMs;
     const { isPlaying } = this.now.value;
     this.loadAgain();
-    if (isPlaying) this.play();
+    if (isPlaying) this.#start();
   }
 
   close(): void {
@@ -96,6 +91,15 @@ export class Player {
     this.#wanted = this.now.value.milliseconds;
     this.#audio.src = this.#address();
     this.#set({ isBroken: false });
+  }
+
+  #start(): void {
+    if (this.now.value.isBroken) this.loadAgain();
+    this.#audio.play().catch((error: Error) => {
+      // Pausing or loading something else before the sound starts is no failure, and neither is a
+      // browser that waits for a press. The error event reports what cannot be played.
+      if (!["AbortError", "NotAllowedError", "NotSupportedError"].includes(error.name)) throw error;
+    });
   }
 
   /** MP4, because Safari seeks to the wrong place in the Ogg file. Every browser plays this one. */

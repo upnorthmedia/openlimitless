@@ -347,7 +347,7 @@ Lines with a start time at the left. Pressing a word plays from it. Pressing a t
 - **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
 - **A word that is both** keeps the match and gains the underline. This is the first thing you see after opening a search result, so neither mark may hide the other.
 - The spoken mark never changes the space a word takes, so lines don't reflow during playback.
-- The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is.
+- The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is, even if the audio you already asked to play starts late.
 - With no transcript, show "Transcript not ready" or "Could not transcribe" where the words would be, with the player still above.
 
 ### Speakers

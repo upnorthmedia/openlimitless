@@ -12,6 +12,8 @@ import struct
 from openlimitless.recordings.ogg import SAMPLES_PER_PACKET
 
 _RATE = 48_000
+# What a decoder needs to hear before the place it starts at, or the sound there is wrong at first: 80 ms.
+_PACKETS_BEFORE = 80 * _RATE // 1000 // SAMPLES_PER_PACKET
 _UNTURNED = struct.pack(">9I", 1 << 16, 0, 0, 0, 1 << 16, 0, 0, 0, 1 << 30)
 
 
@@ -60,6 +62,8 @@ def _movie(pages: list[tuple[int, list[int]]], sizes: list[int], length: int, st
         _full("stsc", struct.pack(">I", len(per_page)), *(struct.pack(">III", *run) for run in per_page)),
         _full("stsz", struct.pack(f">II{len(sizes)}I", 0, len(sizes), *sizes)),
         _full("stco", struct.pack(f">I{len(pages)}I", len(pages), *(start + at for at, _ in pages))),
+        _full("sgpd", struct.pack(">4sIIh", b"roll", 2, 1, -_PACKETS_BEFORE), version=1),
+        _full("sbgp", struct.pack(">4sIII", b"roll", 1, len(sizes), 1)),
     )
     here = _box("dinf", _full("dref", struct.pack(">I", 1), _full("url ", flags=1)))
     media = _box(

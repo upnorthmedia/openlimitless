@@ -17,7 +17,8 @@ def head_and_rest(
     """rest gives the size bytes behind head, from one place up to another."""
     total = len(head) + size
     start, end, status = 0, total, 200
-    wanted = re.fullmatch(r"bytes=(\d*)-(\d*)", asked.get("Range", ""))
+    # Python refuses to read a number of thousands of digits. No file needs one of more than 18.
+    wanted = re.fullmatch(r"bytes=(\d{0,18})-(\d{0,18})", asked.get("Range", ""))
     # A player that has part of an older file starts over instead of mixing the two.
     same = asked.get("If-Range", headers["ETag"]) == headers["ETag"]
     if wanted and any(wanted.groups()) and same:

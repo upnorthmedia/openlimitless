@@ -38,6 +38,16 @@ def test_the_mp4_has_the_pendants_own_packets_each_at_its_time(api: TestClient, 
         assert starts == pytest.approx([number * 0.02 for number in range(587)])
 
 
+def test_the_mp4_tells_a_player_to_start_80_ms_early(api: TestClient, audio: str) -> None:
+    """Encapsulation of Opus in ISO Base Media File Format, 4.3.6.2: "Opus bitstream requires at least 80
+    millisecond pre-roll after each random access to get correct output." Without it, the sound after a jump
+    starts wrong in a player that goes by the file. FFmpeg writes the same first box for these packets."""
+    whole = api.get(audio, params={"format": "mp4"}).content
+    four_packets_before = b"\0\0\0\x1asgpd\1\0\0\0roll\0\0\0\2\0\0\0\1\xff\xfc"
+    all_587_packets = b"\0\0\0\x1csbgp\0\0\0\0roll\0\0\0\1\0\0\2\x4b\0\0\0\1"
+    assert four_packets_before + all_587_packets in whole
+
+
 def test_the_mp4_can_be_read_in_parts(api: TestClient, audio: str) -> None:
     def ask(wanted: str, **headers: str) -> tuple[int, bytes, str | None]:
         answer = api.get(audio, params={"format": "mp4"}, headers={"Range": wanted, **headers})
@@ -56,6 +66,7 @@ def test_the_mp4_can_be_read_in_parts(api: TestClient, audio: str) -> None:
     assert ask(f"bytes=0-{size * 2}") == (206, whole, f"bytes 0-{size - 1}/{size}")
     assert ask(f"bytes={size}-") == (416, b"", f"bytes */{size}")
     assert ask("bytes=0-1,5-6")[:2] == (200, whole)
+    assert ask(f"bytes={'9' * 5000}-")[:2] == (200, whole)
     tag = answer.headers["ETag"]
     assert ask("bytes=0-1", **{"If-Range": tag})[0] == 206
     assert ask("bytes=0-1", **{"If-Range": '"an older file"'})[:2] == (200, whole)

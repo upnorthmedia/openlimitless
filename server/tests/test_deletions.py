@@ -18,6 +18,7 @@ from description import described
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel
+from test_asking import AskedModel
 from test_pages import page
 
 from openlimitless import deletions
@@ -39,9 +40,10 @@ SAID = {
 
 
 @pytest.fixture
-def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
+def model(choose: Callable[..., None]) -> Iterator[AskedModel]:
     """A model that has been chosen. Whatever it writes repeats the last word it was given."""
-    with StandInModel(repeats) as model:
+    with AskedModel() as model:
+        model.reply = repeats
         choose(provider="local", url=model.url, model="stand-in")
         yield model
 
@@ -111,7 +113,7 @@ def without(found: dict[str, Any], id: str) -> dict[str, Any]:
 
 
 def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
-    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: AskedModel
 ) -> None:
     three_recordings(conn, owner, work, ears)
     before = everything(api)
@@ -130,7 +132,9 @@ def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
     pages_of_it = f"pendant_id={PENDANT}&storage_instance={STORAGE}&first_page=109"
     for method, path in [
         ("GET", f"recordings/{middle}/transcript"),
+        ("GET", f"recordings/{middle}"),
         ("GET", f"recordings/{middle}/audio"),
+        ("GET", f"recordings/{middle}/audio?format=mp4"),
         ("POST", f"recordings/{middle}/transcript"),
         ("PUT", f"recordings/{middle}/speakers/1"),
         ("GET", f"transcript?{pages_of_it}"),
@@ -142,11 +146,14 @@ def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
     model.requests.clear()
     store(conn, owner, {})
     model.reply = lambda _: {"claims": []}
-    ask(api, "POST", "ask", question="What about the dentist?")
+    # The second one is given every line of that day, also those that search would not find.
+    for day in (None, "2026-12-24"):
+        model.meant = {"first_day": day, "last_day": day}
+        ask(api, "POST", "ask", question="What about the dentist?")
     model.reply = repeats
     work()
-    assert len(model.requests) == 2, "a question and the recap"
-    assert "bill" in model.texts[0]
+    assert len(model.texts) == 3, "two questions and the recap"
+    assert all("bill" in text for text in model.texts)
     assert "unicorn" not in "".join(model.texts)
     [recap] = ask(api, "GET", "recaps")["recaps"]
     assert (recap["status"], len(recap["recordings"])) == ("ready", 2)
@@ -177,7 +184,7 @@ def test_a_recording_deleted_before_it_was_transcribed_goes_on_once_that_is_undo
 
 
 def test_an_answer_says_nothing_of_a_recording_that_was_deleted_while_the_model_wrote(
-    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: AskedModel
 ) -> None:
     """A sentence can be from two recordings, and only one of them has to go for it to say too much."""
     three_recordings(conn, owner, work, ears)
@@ -191,7 +198,7 @@ def test_an_answer_says_nothing_of_a_recording_that_was_deleted_while_the_model_
             for line in lines
             if line.startswith("[") and word in line
         ]
-        if len(model.requests) == 1:
+        if len(model.texts) == 1:
             delete(api, *MIDDLE)
         words = " and ".join(source["quote"] for source in sources)
         return {"claims": [{"text": f"It was about a {words}.", "sources": sources}]}

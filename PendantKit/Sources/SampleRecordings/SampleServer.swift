@@ -123,6 +123,7 @@ final class SampleServer: Sendable {
     }
 
     /// The conversations that have every word, or the start of one: people read results while they type.
+    /// Without any, those that answer the words as a question, as a server that searches by meaning does.
     private func search(_ query: String) -> [String: Any] {
         let wanted = Self.words(query)
         func isWanted(_ word: SampleContent.Word) -> Bool {
@@ -139,21 +140,35 @@ final class SampleServer: Sendable {
                 "matches": best.1.map { ["start_ms": $0.s, "end_ms": $0.e, "text": $0.w] as [String: Any] },
             ]
         }
-        return ["query": query, "can_ask": true, "untranscribed": 0, "results": results]
+        return ["query": query, "can_ask": true, "untranscribed": 0, "results": results.isEmpty ? searchByMeaning(query) : results]
     }
 
-    /// The sentences that share the most words with the question. None is an answer too.
-    private func ask(_ question: String) -> [String: Any] {
+    private func searchByMeaning(_ query: String) -> [[String: Any]] {
+        let found = Dictionary(grouping: topics(sharingWordsWith: query), by: \.recording)
+        return found.sorted { $0.key > $1.key }.map { index, topics in
+            let lines = topics.map { entries[index].recording.lines[$0.line] }
+            return ["recording": recording(index), "snippet": lines[0].text, "matches": lines.map(match)]
+        }
+    }
+
+    /// Those with the most words of the question. None is an answer too.
+    private func topics(sharingWordsWith question: String) -> [SampleContent.Topic] {
         let asked = Set(Self.words(question))
         let scores = content.topics.map { $0.words.intersection(asked).count }
         let best = scores.max() ?? 0
-        let claims = zip(content.topics, scores).filter { best > 0 && $0.1 == best }.map { topic, _ -> [String: Any] in
-            let line = entries[topic.recording].recording.lines[topic.line]
-            return [
+        return zip(content.topics, scores).filter { best > 0 && $0.1 == best }.map(\.0)
+    }
+
+    private func match(_ line: SampleContent.Line) -> [String: Any] {
+        ["start_ms": line.startMs, "end_ms": line.endMs, "text": line.text]
+    }
+
+    private func ask(_ question: String) -> [String: Any] {
+        let claims = topics(sharingWordsWith: question).map { topic -> [String: Any] in
+            [
                 "text": topic.answer,
                 "citations": [[
-                    "recording": recording(topic.recording),
-                    "match": ["start_ms": line.startMs, "end_ms": line.endMs, "text": line.text] as [String: Any],
+                    "recording": recording(topic.recording), "match": match(entries[topic.recording].recording.lines[topic.line]),
                 ] as [String: Any]],
             ]
         }

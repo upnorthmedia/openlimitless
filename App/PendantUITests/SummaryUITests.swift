@@ -74,7 +74,8 @@ final class SummaryUITests: XCTestCase {
         wait(for: "the request") { server.isHolding }
         server.release()
         wait(for: "the summary") { self.app.staticTexts[self.title].exists || self.line("Call the dentist").exists }
-        XCTAssertTrue(said.isHittable)
+        // Still where the page puts what is being played, instead of a summary further down.
+        XCTAssertEqual(said.frame.midY, app.windows.firstMatch.frame.midY, accuracy: 100)
         app.attachScreenshot(to: self, named: "Opened from an action item")
     }
 
@@ -98,6 +99,17 @@ final class SummaryUITests: XCTestCase {
         XCTAssertLessThanOrEqual(Double(heard), 9.6 + Date.now.timeIntervalSince(tapped))
         await fulfillment(of: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: line("the project notes"))], timeout: 10)
         app.attachScreenshot(to: self, named: "Playing an action item")
+
+        // Its time plays too. "Buy coffee" is said from 7.32 seconds on.
+        app.buttons["Pause"].tap()
+        let coffee = line("Buy coffee")
+        for _ in 1...4 where !coffee.isHittable { app.swipeDown() }
+        let pressed = Date.now
+        coffee.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        let second = try app.seconds(app.staticTexts["elapsed"].label)
+        XCTAssertGreaterThanOrEqual(second, 7)
+        XCTAssertLessThanOrEqual(Double(second), 7.4 + Date.now.timeIntervalSince(pressed))
     }
 
     /// Someone can be reading when the model is done.

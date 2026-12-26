@@ -189,16 +189,18 @@ def another_server(postgres: dict[str, str], monkeypatch: pytest.MonkeyPatch) ->
 CHANGED = {"backup_run", "job", "server_state"}
 
 
-@pytest.mark.parametrize("has_a_key", [False, True], ids=["no key", "a key of its own"])
+@pytest.mark.parametrize("has", ["no key", "a damaged key", "a key of its own"])
 def test_a_new_server_gets_every_row_from_the_file_and_the_key(
-    folder: Path, key: str, key_file: Path, another_server: Callable[[], None], has_a_key: bool,
+    folder: Path, key: str, key_file: Path, another_server: Callable[[], None], has: str,
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:  # fmt: skip
     file = back_up(folder)
     before = everything()
     key_file.unlink()
     another_server()
-    if has_a_key:
+    if has == "a damaged key":
+        key_file.write_text("half of a key")
+    if has == "a key of its own":
         locks_with(key_file)
     assert backup.listing(folder)[0].endswith("locked with a key that is not on this server")
 
@@ -215,9 +217,14 @@ def test_a_new_server_gets_every_row_from_the_file_and_the_key(
     assert after.keys() == before.keys()
     assert {table for table in before if after[table] != before[table]} == CHANGED
     assert after["server_state"][0]["server_id"] == before["server_state"][0]["server_id"]
-    # A key that was typed to open one backup does not lock the next ones, and that is said.
-    assert ("its next backups are not locked" in caplog.text) == (not has_a_key)
-    assert back_up(folder).name.endswith(".age") == has_a_key
+    # The backup it made first is locked too. A server without a key of its own makes no more until it has
+    # one: what was locked must not lie in the folder readable a day later.
+    assert newest()["file"].endswith(".age")
+    assert ("it makes no more backups" in caplog.text) == (has != "a key of its own")
+    if has != "a key of its own":
+        assert not backup.back_up(folder, keep=7)
+        assert run(monkeypatch, "recovery-key", "enter", typed=key) is None
+    assert back_up(folder).name.endswith(".age")
 
 
 @pytest.mark.parametrize(
@@ -395,9 +402,8 @@ def test_an_upgrade_and_the_way_back_work_with_locked_backups(
     add_pages({7: b"recorded after the upgrade"})
     before = everything()
 
-    # The backup from before the upgrade was locked with a key that the server has lost since.
+    # The server has lost its key since, and only the person still has it.
     key_file.unlink()
-    locks_with(key_file)
     go_back = ("go-back", "--replace-live-database", "--folder", str(backups))
     assert "was locked with another recovery key" in run(
         monkeypatch, *go_back, typed=RecoveryKey.new().secret
@@ -419,7 +425,7 @@ def test_an_upgrade_waits_for_a_lost_key(
     before = everything()
     become(monkeypatch, NEW, NEXT_SQL)
     upgrade.until_ready(backups, 7, OneTry())
-    assert "The server has lost its recovery key" in caplog.text
+    assert "does not have its recovery key, so it makes none" in caplog.text
     assert everything() == before
 
 

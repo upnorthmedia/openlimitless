@@ -77,8 +77,21 @@ def key_file() -> Path:
     return Path(os.environ.get("OPENLIMITLESS_RECOVERY_KEY_FILE") or "/secrets/recovery-key")
 
 
-def read_keys() -> list[RecoveryKey]:
-    """The keys this server has: the one in use, then those that older backups were locked with."""
+def read_keys(typed: RecoveryKey | None = None) -> list[RecoveryKey]:
+    """The keys this server has: the one in use, then those that older backups were locked with.
+
+    One that a person typed comes last, and makes up for a damaged file.
+    """
+    try:
+        keys = _read_file()
+    except DamagedKeys:
+        if not typed:
+            raise
+        keys = []
+    return [*keys, typed] if typed else keys
+
+
+def _read_file() -> list[RecoveryKey]:
     try:
         lines = key_file().read_text().splitlines()
     except FileNotFoundError:
@@ -95,6 +108,14 @@ def read_keys() -> list[RecoveryKey]:
     if not keys:
         raise DamagedKeys(f"The file with the server's recovery key is damaged. {_GIVE_IT_BACK}")
     return keys
+
+
+def keys_at_hand() -> list[RecoveryKey]:
+    """The keys this server has, and none if their file is damaged."""
+    try:
+        return read_keys()
+    except DamagedKeys:
+        return []
 
 
 def as_text(keys: Iterable[RecoveryKey]) -> str:
@@ -130,16 +151,20 @@ def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
         os.close(folder)
 
 
-def key_for_next_backup(conn: Connection) -> RecoveryKey | None:
+def key_for_next_backup(conn: Connection, typed: RecoveryKey | None = None) -> RecoveryKey | None:
     """The key to lock a backup with, or None as long as nobody has kept one.
 
-    A server that has locked a backup never makes a readable one again, whatever became of its key.
+    A server that has locked a backup never makes a readable one again, whatever became of its key. The
+    key that a person typed for a restore stands in for a lost one, or the restore could not begin.
     """
-    if keys := read_keys():
+    if keys := read_keys(typed):
         return keys[0]
     locked = conn.execute("SELECT FROM backup_run WHERE file LIKE %s LIMIT 1", [f"%{SUFFIX}"]).fetchall()
     if locked:
-        raise BackupError(f"The server has lost its recovery key, so it makes no backups. {_GIVE_IT_BACK}")
+        raise BackupError(
+            "This server locks its backups and does not have its recovery key, so it makes none. "
+            f"{_GIVE_IT_BACK}"
+        )
     return None
 
 

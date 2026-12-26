@@ -193,14 +193,17 @@ def _alone(folder: Path) -> Iterator[Connection]:
         yield conn
 
 
-def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
-    """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row."""
+def _back_up(conn: Connection, folder: Path, typed: RecoveryKey | None = None) -> dict[str, Any]:
+    """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row.
+
+    A key that was typed locks it if the server has none.
+    """
     run = conn.execute(
         "INSERT INTO backup_run (made_by) VALUES (%s) RETURNING id, started_at", [this_image()]
     ).fetchone()
     try:
         _clear_unfinished(conn, folder)
-        file, rows = dump(folder, run["started_at"])
+        file, rows = dump(folder, run["started_at"], typed=typed)
     except (BackupError, OSError, psycopg.Error) as error:
         log.error("the backup failed: %s", error)
         return conn.execute(
@@ -218,7 +221,7 @@ def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
         [file.name, file.stat().st_size, run["id"]],
     )
     try:
-        with restored(file, rows):
+        with restored(file, rows, typed):
             pass
         file = _rename(file, file.name.replace(_UNPROVEN, ""))
         passed, detail = "passed", restored_rows(rows)
@@ -277,7 +280,11 @@ def settle_upgrade(conn: Connection, folder: Path) -> None:
 
 
 def dump(
-    folder: Path, started_at: datetime, partly: str = ".partial", unproven: str = f"{_UNPROVEN}.dump"
+    folder: Path,
+    started_at: datetime,
+    partly: str = ".partial",
+    unproven: str = f"{_UNPROVEN}.dump",
+    typed: RecoveryKey | None = None,
 ) -> tuple[Path, dict[str, int]]:
     """Writes the database to a file and flushes it. Returns the file and the rows each table held.
 
@@ -285,7 +292,7 @@ def dump(
     after either.
     """
     with connect() as conn:
-        key = backup_lock.key_for_next_backup(conn)
+        key = backup_lock.key_for_next_backup(conn, typed)
     locked = SUFFIX if key else ""
     partial = folder / f"{_stem(started_at)}{partly}{locked}"
     # Made here so that nobody else on the computer can read it, whatever the umask is.
@@ -330,13 +337,15 @@ def _rename(file: Path, name: str) -> Path:
 
 
 @contextmanager
-def restored(file: Path, rows: dict[str, int] | None = None, key: RecoveryKey | None = None) -> Iterator[str]:
+def restored(
+    file: Path, rows: dict[str, int] | None = None, typed: RecoveryKey | None = None
+) -> Iterator[str]:
     """Loads a dump into a new database, checks everything in it and gives the database's name.
 
     The database is dropped afterwards unless it has been given another name. A locked file is opened
-    with `key`, or else with those this server has.
+    with the keys of this server, or with one that was typed.
     """
-    keys = ([key] if key else backup_lock.read_keys()) if is_locked(file) else []
+    keys = backup_lock.read_keys(typed) if is_locked(file) else []
     if _has_changed(file):
         raise BackupError(f"The file has changed since it was written. {_damage(file, keys)}")
     with _maintenance() as admin:
@@ -583,13 +592,13 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
             # Nothing can be written after the fresh backup, even if the API is started too early.
             lock_out_writers(still, but="backup_run")
             log.info("backing up the live database first")
-            fresh = _back_up(conn, folder)
+            fresh = _back_up(conn, folder, key)
             if fresh["status"] != "ok":
                 raise BackupError(
                     f"Nothing was changed: the live database could not be backed up first. {fresh['detail']}"
                 )
             log.info("loading %s", file.name)
-            with restored(file, key=key) as database:
+            with restored(file, typed=key) as database:
                 with connect(conninfo(dbname=database)) as loaded:
                     finish(loaded, conn)
                 replaced = _swap(database, conn, still)
@@ -603,16 +612,16 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
             fresh["detail"],
         )
     log.info("%s is live", file.name)
-    if key and not backup_lock.read_keys():
+    if key and not backup_lock.keys_at_hand():
         log.warning(
-            "This server has no recovery key, so its next backups are not locked. "
-            "To lock them with the key you typed: docker compose run --rm recovery-key enter"
+            "This server has no recovery key of its own, so it makes no more backups. "
+            "To give it the key you typed: docker compose run --rm recovery-key enter"
         )
 
 
 def _key_to(file: Path) -> RecoveryKey:
     """The key to a locked file: one that this server has, or the one the person types."""
-    if key := backup_lock.key_that_opens(file, backup_lock.read_keys()):
+    if key := backup_lock.key_that_opens(file, backup_lock.keys_at_hand()):
         return key
     if _has_changed(file):
         raise BackupError(f"{file.name} has changed since it was written, so nothing was changed.")
@@ -623,10 +632,7 @@ def listing(folder: Path) -> list[str]:
     """One line for each backup in the folder, newest first."""
     files = _files(folder)
     sizes = [f"{file.stat().st_size / 1e6:,.2f} MB" for file in files]
-    try:
-        keys = backup_lock.read_keys()
-    except backup_lock.DamagedKeys:
-        keys = []
+    keys = backup_lock.keys_at_hand()
     name, size = (max(map(len, column), default=0) for column in ([file.name for file in files], sizes))
     return [
         f"{file.name:<{name}}  {of:>{size}}  {_about(file, keys)}"

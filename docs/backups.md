@@ -21,7 +21,7 @@ docker compose run --rm recovery-key
 ### What a lost key costs
 
 - **You lose your copy.** Nothing is lost as long as the server runs: the command above shows the key again.
-- **The server loses its copy**, as after `docker compose down --volumes`. It goes on recording and transcribing, but makes no more backups, and `/healthz` says `failed`. It does not go back to backups that anyone can read. Give it the key you kept, then make a backup:
+- **The server loses its copy**, or the copy is damaged. The server goes on recording and transcribing, but makes no more backups, and `/healthz` says `failed`. It does not go back to backups that anyone can read. Give it the key you kept, then make a backup:
 
   ```sh
   docker compose run --rm recovery-key enter
@@ -127,7 +127,7 @@ This replaces everything in the live database with what is in the backup.
    docker compose exec backup openlimitless restore <file> --replace-live-database
    ```
 
-   If it is locked with a recovery key that this server does not have, the command asks for that key. A wrong one is refused, and nothing changes.
+   If it is locked with a recovery key that this server does not have, the command asks for that key. A wrong one is refused, and nothing changes. If the server has no key at all, give it that one afterwards with `docker compose run --rm recovery-key enter`: it makes no more backups before that.
 
 4. Start them again.
 

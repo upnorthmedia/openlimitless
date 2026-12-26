@@ -40,6 +40,8 @@ A long recording keeps the GPU fully busy until it is done, and other programs o
 | NVIDIA GeForce GTX 1080, 8 GB, from 2016 | `float32` | 2.3 s, 5.1 times real time | 15.4 s, 3.8 times real time |
 | AMD Ryzen 9 7900X, 4 threads | `int8` | 7.0 s, 1.7 times real time | 30.4 s, 1.9 times real time |
 
+The CPU times are with `OMP_NUM_THREADS=4`. The server uses one thread unless `.env` says otherwise.
+
 Loading the model took 3 to 4 seconds on the GPU and 2 on the CPU, once for each start of the worker. Other programs were using about a tenth of the GPU.
 
 Every run heard coffee, dentist and Friday, and its word times rose from 0 and stayed inside the audio. The recordings went from stored pages to a transcript through `compose.yaml` and `compose.gpu.yaml` as they are here, on driver 580.105 and Container Toolkit 1.20.1.

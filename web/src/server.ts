@@ -26,9 +26,30 @@ export interface Word {
   e: number;
 }
 
+export interface Person {
+  id: string;
+  name: string;
+}
+
+/** Everyone who has a name, in name order. */
+export interface People {
+  people: Person[];
+  /** Who of them the owner is, if they said so. */
+  self_id: string | null;
+}
+
+export interface Speaker {
+  /** Counts within one recording, from 1. */
+  number: number;
+  /** Null until somebody says who it is. */
+  person: Person | null;
+}
+
 export interface Segment {
   start_ms: number;
   end_ms: number;
+  /** The number of who said it. Null when the server can't tell. */
+  speaker: number | null;
   text: string;
   words: Word[];
 }
@@ -37,6 +58,10 @@ export interface Transcript {
   status: "queued" | "running" | "ready" | "failed";
   language: string | null;
   segments: Segment[];
+  /** Who spoke is worked out after the words. */
+  speakers_status: "none" | "queued" | "ready" | "failed";
+  /** In the order they first speak. */
+  speakers: Speaker[];
 }
 
 export interface ActionItem {
@@ -105,7 +130,7 @@ export const session = new Store<Session>({ state: "asking" });
 export const away = new Store(false);
 
 interface Question {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
 }

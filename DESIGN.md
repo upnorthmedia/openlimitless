@@ -346,8 +346,22 @@ Lines with a start time at the left. Pressing a word plays from it. Pressing a t
 - **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
 - **A word that is both** keeps the match and gains the underline. This is the first thing you see after opening a search result, so neither mark may hide the other.
 - The spoken mark never changes the space a word takes, so lines don't reflow during playback.
-- The page follows playback until you scroll. Then it stays where you put it until you press play or a word.
+- The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is.
 - With no transcript, show "Transcript not ready" or "Could not transcribe" where the words would be, with the player still above.
+
+### Speakers
+
+A name above the first line of each turn, in the headline style, over the words and not over the times. It reads "Speaker 1", "Speaker 2" until somebody gives a name.
+
+- A line whose speaker isn't known gets "Unknown speaker", in the secondary style, so it doesn't seem to belong to the one before. It can't be pressed.
+- When no speaker is known, there's no name and no message. Nothing is missing, because the words can be read and played.
+- Names that arrive while you read don't move the words you're reading.
+- **Pressing "Speaker 1"** asks "Who is this?", with a name field and the people you named before. It says that the name is also used in other recordings with this voice.
+- **Pressing a name** offers "This is me", "Change name", "Someone else spoke here" and "Remove Emma". A change of name goes for every recording, and someone else for this one only. Each says so.
+- **Removing a person** asks once more, and says what goes and what stays. The way back is "Keep Emma".
+- "This is me" is a checkbox. One person can have it, so beside anybody else it says who has it now.
+- On the web all of this unfolds under the name, and the words move down to make room.
+- When a name can't be saved, the reason is under the field and what you typed is still in it.
 
 ### Search
 
@@ -399,9 +413,10 @@ These are requirements, not goals.
 
 - **Targets** are at least 44 by 44 px (`--target`). Words in a transcript, and links inside a sentence, are the exceptions. The time beside each line does the same job at full size.
 - **Focus** is always visible: a 3px accent ring with a 2px gap (`--focus-ring`, `--focus-offset`), on `:focus-visible`. It's at least 13.55:1 against the page and the card. The gap keeps it visible around a filled button. Never remove an outline without drawing this one.
-- **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. Don't use `tabindex` above 0.
+- **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
 - Opening a recording moves focus to its title. Going back returns it to the row you came from.
+- Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.
 - In forced-colors mode backgrounds disappear. Filled buttons and the card carry a transparent border, which that mode draws, so they keep their shape. The row of the open recording has a transparent outline for the same reason. The underline and heavier type still mark the spoken word and the match.

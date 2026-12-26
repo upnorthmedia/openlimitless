@@ -71,6 +71,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Timeline, playback and search in any browser. *Web app*
 - [ ] Admin page for devices, storage, jobs and backups. *Admin page*
 - [x] Speaker labels and named people on the server and in its API. *Speaker labels*
+- [x] Speakers and their names in the web app. *Speaker labels*
 - [ ] Speakers and their names in the iPhone app. *Speaker labels*
 - [x] Custom vocabulary, and a choice of two local engines. *Vocabulary and engines*
 - [ ] A cloud engine, for whoever wants one. The server can take it, but none is built.

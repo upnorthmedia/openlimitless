@@ -11,6 +11,7 @@ const segments: Segment[] = JSON.parse(readFileSync(example, "utf8")).transcript
 function segment(text: string, ...words: string[]): Segment {
   return {
     text,
+    speaker: null,
     start_ms: 0,
     end_ms: words.length * 100,
     words: words.map((w, index) => ({ w, s: index * 100, e: index * 100 + 100 })),

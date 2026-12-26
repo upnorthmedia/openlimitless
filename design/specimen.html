@@ -87,12 +87,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
   /* What was written about a day and about a recording. An action item is a line with a time, as in the transcript. */
   .recap, .summary { display: grid; max-width: var(--measure); }
-  .recap summary { display: flex; align-items: center; gap: var(--space-1); width: fit-content; min-height: var(--target); font: var(--type-headline); color: var(--color-accent); list-style: none; cursor: pointer; }
+  .recap summary, .unfold { display: flex; align-items: center; gap: var(--space-1); width: fit-content; min-height: var(--target); font: var(--type-headline); color: var(--color-accent); list-style: none; cursor: pointer; }
   /* The browser's own marker looks like a play button. Safari draws it with this and not as a list's. */
   .recap summary::-webkit-details-marker { display: none; }
-  .recap summary .icon { width: 1rem; height: 1rem; }
-  .recap [open] > summary .icon { transform: scaleY(-1); }
-  .recap summary:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+  .recap summary .icon, .unfold .icon { width: 1rem; height: 1rem; }
+  .recap [open] > summary .icon, .unfold[aria-expanded="true"] .icon { transform: scaleY(-1); }
+  .recap summary:hover, .unfold:hover { text-decoration: underline; text-underline-offset: 0.2em; }
   .summary { gap: var(--space-2); }
   .summary h3 { font: var(--type-section); }
   .summary h4 { margin-top: var(--space-5); font: var(--type-headline); }
@@ -133,9 +133,19 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
   .transcript { display: grid; gap: var(--space-4); max-width: var(--measure); }
   .transcript li { display: grid; grid-template-columns: 3.5rem 1fr; column-gap: var(--space-2); }
-  .transcript p { font: var(--type-reading); padding-block: 0.375rem; }
-  .transcript button, .items button { justify-self: start; align-self: start; min-width: var(--target); min-height: var(--target); padding: 0; border: 0; border-radius: var(--radius-control); background: none; font: var(--type-secondary); font-variant-numeric: tabular-nums; text-align: start; text-decoration: underline; text-underline-offset: 0.2em; color: var(--color-accent); cursor: pointer; }
-  .transcript button:hover, .items button:hover, a:hover .time, a:hover { text-decoration-thickness: 0.125rem; }
+  .transcript li > p { font: var(--type-reading); padding-block: 0.375rem; }
+  .transcript button[data-from], .items button { justify-self: start; align-self: start; min-width: var(--target); min-height: var(--target); padding: 0; border: 0; border-radius: var(--radius-control); background: none; font: var(--type-secondary); font-variant-numeric: tabular-nums; text-align: start; text-decoration: underline; text-underline-offset: 0.2em; color: var(--color-accent); cursor: pointer; }
+  .transcript button[data-from]:hover, .items button:hover, a:hover .time, a:hover { text-decoration-thickness: 0.125rem; }
+  /* Who begins to speak, over the words. The room around what can be pressed is above the name, and not between it and them. */
+  .speaker { grid-column: -2 / -1; overflow-wrap: anywhere; }
+  .speaker.secondary { margin-top: var(--space-2); }
+  .unfold { margin-bottom: calc(-1 * var(--space-2)); padding: 0; border: 0; background: none; text-align: start; }
+  .naming, .naming form { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .naming { gap: var(--space-3); margin-block: var(--space-3) var(--space-5); }
+  .naming form { max-width: 28rem; }
+  .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .naming label { font: var(--type-headline); }
+  .choices input { flex: 1 1 8rem; width: auto; min-width: 0; min-height: var(--target); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-bg); }
   .word { border-radius: var(--radius-word); cursor: pointer; }
   .word:hover { background: var(--color-fill); }
   .row, .result, .word { transition: background-color var(--duration); }
@@ -374,7 +384,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
     <section id="playback">
       <h2>Player and transcript</h2>
-      <p class="note">The word being spoken gets a pale slate background and an underline, so it doesn't depend on color. A search match gets an amber background and heavier type. A word that is both keeps the match and gains the underline. Pressing a word plays from it. The times on the left are underlined because they can be pressed too. With a keyboard, each one plays from its line. On the web, the way back and the recording's time and day stay above the player. What was written about the recording is in the smaller body style above its words.</p>
+      <p class="note">The word being spoken gets a pale slate background and an underline, so it doesn't depend on color. A search match gets an amber background and heavier type. A word that is both keeps the match and gains the underline. Pressing a word plays from it. The times on the left are underlined because they can be pressed too. With a keyboard, each one plays from its line. On the web, the way back and the recording's time and day stay above the player. What was written about the recording is in the smaller body style above its words. A name stands over the first line of each turn, and pressing it unfolds what can be said about who it is.</p>
       <div class="heading">
         <button class="back" type="button"><svg class="icon" aria-hidden="true"><use href="#left"/></svg>Recordings</button>
         <div class="title"><h3>9:05 AM</h3><p class="secondary">Today</p></div>
@@ -401,9 +411,16 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
         <h3>Transcript</h3>
       </div>
       <ol class="transcript">
-        <li><button type="button" aria-label="Play from 0:31">0:31</button><p>I moved the <mark>dentist</mark> to Thursday, so I can pick you up after school instead.</p></li>
-        <li><button type="button" aria-label="Play from 0:44">0:44</button><p><span class="word">Thursday</span> <span class="word">works.</span> <span class="word">Can</span> <span class="word">we</span> <span class="word">stop</span> <span class="word">at</span> <span class="word">the</span> <span class="word spoken">library</span> <span class="word">on</span> <span class="word">the</span> <span class="word">way</span> <span class="word">home?</span> <span class="word">My</span> <span class="word">books</span> <span class="word">are</span> <span class="word">due.</span></p></li>
-        <li><button type="button" aria-label="Play from 0:53">0:53</button><p>Sure. Put them by the door tonight and we won't forget them.</p></li>
+        <li><div class="speaker"><button class="unfold" type="button" aria-expanded="false">Emma<svg class="icon" aria-hidden="true"><use href="#down"/></svg></button></div><button type="button" data-from aria-label="Play from 0:31">0:31</button><p>I moved the <mark>dentist</mark> to Thursday, so I can pick you up after school instead.</p></li>
+        <li><div class="speaker"><button class="unfold" type="button" aria-expanded="true">Speaker 2<svg class="icon" aria-hidden="true"><use href="#down"/></svg></button>
+            <div class="naming">
+              <form><label for="who">Who is this?</label><div class="choices"><input id="who" autocomplete="off"><button class="button primary" type="button">Save name</button></div></form>
+              <div class="choices" role="group" aria-label="People you named"><button class="button" type="button">Emma</button></div>
+              <p class="secondary">Your server also uses the name in other recordings where it hears this voice.</p>
+            </div>
+          </div><button type="button" data-from aria-label="Play from 0:44">0:44</button><p><span class="word">Thursday</span> <span class="word">works.</span> <span class="word">Can</span> <span class="word">we</span> <span class="word">stop</span> <span class="word">at</span> <span class="word">the</span> <span class="word spoken">library</span> <span class="word">on</span> <span class="word">the</span> <span class="word">way</span> <span class="word">home?</span> <span class="word">My</span> <span class="word">books</span> <span class="word">are</span> <span class="word">due.</span></p></li>
+        <li><div class="speaker"><button class="unfold" type="button" aria-expanded="false">Emma<svg class="icon" aria-hidden="true"><use href="#down"/></svg></button></div><button type="button" data-from aria-label="Play from 0:53">0:53</button><p>Sure. Put them by the door tonight and we won't forget them.</p></li>
+        <li><span class="speaker secondary">Unknown speaker</span><button type="button" data-from aria-label="Play from 1:02">1:02</button><p>Is it raining already?</p></li>
       </ol>
       <ul class="legend">
         <li><span class="spoken">Being spoken</span></li>

@@ -28,7 +28,7 @@ The work is split into parts, each one pull request that is useful by itself. A 
 
 **iPhone app**
 
-- [ ] Background sync from the pendant. *Background sync*
+- [x] Background sync from the pendant. *Background sync*
 - [x] Automatic upload, with a clear backed-up status. *iPhone backup*
 - [x] Transcripts and search. *iPhone transcripts and search*
 

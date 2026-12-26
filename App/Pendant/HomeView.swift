@@ -13,7 +13,14 @@ struct HomeView: View {
                     if let problem = model.storageProblem {
                         Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                     }
-                    Section { PendantCard() }
+                    Section {
+                        PendantCard()
+                        NavigationLink {
+                            SyncHistoryView()
+                        } label: {
+                            Label("Sync history", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
                     Section {
                         BackupRow()
                         ServerRow()

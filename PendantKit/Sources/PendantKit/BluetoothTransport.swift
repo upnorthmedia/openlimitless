@@ -17,6 +17,10 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     private static let pairingRetryDelay: TimeInterval = 3
     /// A link shorter than this counts as a fault, and faults slow down reconnecting.
     private static let healthyLinkDuration: TimeInterval = 10
+    /// A backgrounded app runs for about ten seconds after each Bluetooth event. A reconnect
+    /// delayed past that is never asked for, and with no connect request waiting iOS has
+    /// nothing to wake the app for, or to start it again for once it has ended it.
+    private static let maximumReconnectDelay: TimeInterval = 5
 
     private let queue = DispatchQueue(label: "pendant.bluetooth")
     private let continuation: AsyncStream<TransportEvent>.Continuation
@@ -106,7 +110,11 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
 
     private func connect(_ found: CBPeripheral) {
         guard let central else { return }
-        if let peripheral, peripheral.identifier != found.identifier { dropPeripheral() }
+        if let peripheral, peripheral.identifier != found.identifier {
+            // A scan result can arrive after the scan was stopped. It must not end a link that is up.
+            guard peripheral.state != .connected else { return }
+            dropPeripheral()
+        }
         peripheral = found
         found.delegate = self
         central.stopScan()
@@ -122,6 +130,13 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
         connected.discoverServices([serviceUUID])
     }
 
+    /// Ends the connection to a peripheral the app has finished with, or withdraws the request
+    /// for one: the person stopped, pairing failed in a way only they can fix, or a scan found
+    /// the pendant under another identifier. Every other fault goes to `startOver`.
+    ///
+    /// Letting go of the object without this call changes nothing for a waiting request, which
+    /// CoreBluetooth cancels with the object. A link kept after giving up would hold the
+    /// pendant away from the phone it is paired to, with nothing on screen to let it go.
     private func dropPeripheral() {
         if let peripheral, central?.state == .poweredOn { central?.cancelPeripheralConnection(peripheral) }
         peripheral = nil
@@ -165,7 +180,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
             findPendant()
         } else {
             consecutiveFaults += 1
-            let delay = min(60, pow(2, Double(consecutiveFaults - 1)))
+            let delay = min(Self.maximumReconnectDelay, pow(2, Double(consecutiveFaults - 1)))
             queue.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, connectedAt == nil else { return }
                 findPendant()
@@ -183,9 +198,34 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
         return false
     }
 
+    /// Sets a link that is up but unusable going again, on the same link. Ending it would
+    /// leave no link and no connect request until the reconnect is asked for, and in that
+    /// gap iOS has nothing to wake the app for. A link that has dropped is left to `linkEnded`.
+    private func startOver(_ peripheral: CBPeripheral) {
+        let identifier = peripheral.identifier
+        let since = connectedAt
+        queue.asyncAfter(deadline: .now() + Self.pairingRetryDelay) { [weak self] in
+            guard let self, isStarted, let current = self.peripheral, current.identifier == identifier,
+                  current.state == .connected, connectedAt == since else { return }
+            // A session that was told the link is ready has to hear that it starts again.
+            if isPaired { continuation.yield(.disconnected) }
+            didConnect(current)
+        }
+    }
+
     private func subscribe() {
         guard let peripheral, let replyCharacteristic else { return }
         peripheral.setNotifyValue(true, for: replyCharacteristic)
+        // A link iOS hands back after starting the app again can still be subscribed,
+        // and then nothing may come back to say so.
+        if replyCharacteristic.isNotifying { sendPairingProbe() }
+    }
+
+    /// The first write makes iOS pair. Commands wait until it succeeds.
+    private func sendPairingProbe() {
+        guard !isPaired, outbox.isEmpty else { return }
+        outbox = [PendantCommand.pairingProbe]
+        writeNext()
     }
 
     private func writeNext() {
@@ -200,6 +240,7 @@ extension BluetoothTransport: CBCentralManagerDelegate {
         let restored = state[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]
         peripheral = restored?.first
         peripheral?.delegate = self
+        if peripheral != nil { continuation.yield(.restored) }
     }
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -253,7 +294,7 @@ extension BluetoothTransport: CBPeripheralDelegate {
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === self.peripheral else { return }
         guard let service = peripheral.services?.first(where: { $0.uuid == serviceUUID }) else {
-            central?.cancelPeripheralConnection(peripheral)
+            startOver(peripheral)
             return
         }
         peripheral.discoverCharacteristics([commandsUUID, repliesUUID], for: service)
@@ -265,7 +306,7 @@ extension BluetoothTransport: CBPeripheralDelegate {
         guard peripheral === self.peripheral else { return }
         guard let commands = service.characteristics?.first(where: { $0.uuid == commandsUUID }),
               let replies = service.characteristics?.first(where: { $0.uuid == repliesUUID }) else {
-            central?.cancelPeripheralConnection(peripheral)
+            startOver(peripheral)
             return
         }
         commandCharacteristic = commands
@@ -281,10 +322,7 @@ extension BluetoothTransport: CBPeripheralDelegate {
             retryWhilePairing(peripheral, error: error) { [weak self] in self?.subscribe() }
             return
         }
-        // The first write makes iOS pair. Commands wait until it succeeds.
-        guard !isPaired, outbox.isEmpty else { return }
-        outbox = [PendantCommand.pairingProbe]
-        writeNext()
+        sendPairingProbe()
     }
 
     public func peripheral(
@@ -324,7 +362,7 @@ extension BluetoothTransport: CBPeripheralDelegate {
         }
         let code = (error as? CBATTError)?.code
         guard code == .insufficientEncryption || code == .insufficientAuthentication else {
-            central?.cancelPeripheralConnection(peripheral)
+            startOver(peripheral)
             return
         }
         pairingAttempts += 1

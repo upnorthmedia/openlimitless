@@ -51,6 +51,10 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var freeing: FreeingFault?
         /// Replies that leave out which request they answer.
         public var unnamedReplies: Set<Reply> = []
+        /// Requests it hears and never answers.
+        public var unansweredRequests: Set<Reply> = []
+        /// Starts writing a new page just before sending each of these, and says so unasked.
+        public var newPageBeforePages: Set<Int> = []
 
         public init() {}
     }
@@ -65,16 +69,23 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     private var faults: Faults
     private var instance: UInt64
     private var isConnected = false
+    private var restoresLink: Bool
     private var messageIndex: UInt64 = 0
     private var transfer = 0
     private var received: [Data] = []
     private var deleted: [Deletion] = []
 
-    public init(pages: [Page], faults: Faults = Faults(), pageInterval: TimeInterval = 0, storageInstance: UInt64 = 7) {
+    /// - Parameter restoresLink: The first `start()` hands back a link the system kept while
+    ///   the app was not running, the way iOS does after it starts the app again.
+    public init(
+        pages: [Page], faults: Faults = Faults(), pageInterval: TimeInterval = 0, storageInstance: UInt64 = 7,
+        restoresLink: Bool = false
+    ) {
         self.pages = pages
         self.faults = faults
         instance = storageInstance
         self.pageInterval = pageInterval
+        self.restoresLink = restoresLink
         (events, continuation) = AsyncStream.makeStream()
     }
 
@@ -110,10 +121,45 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         }
     }
 
+    /// Says how it is doing without being asked, as a pendant does now and then.
+    /// - Parameter withStorage: False leaves out what it holds, as some updates do.
+    public func reportStatus(withStorage: Bool = true) {
+        queue.sync {
+            guard isConnected else { return }
+            reply { $0.message(5) { self.writeStatus(&$0, withStorage: withStorage) } }
+        }
+    }
+
+    /// Loses the connection, as when the pendant goes out of range. It is back in range
+    /// at the next `start()`.
+    public func dropLink() {
+        queue.sync {
+            guard isConnected else { return }
+            isConnected = false
+            transfer += 1
+            continuation.yield(.disconnected)
+        }
+    }
+
+    /// Goes on recording: every `interval` it finishes the page it is writing, starts the
+    /// next and, while connected, reports its status without being asked.
+    public func keepRecording(every interval: TimeInterval) {
+        queue.asyncAfter(deadline: .now() + interval) { [weak self] in
+            guard let self else { return }
+            startNewPage()
+            keepRecording(every: interval)
+        }
+    }
+
     public func start() {
         queue.async { [self] in
             guard !isConnected else { return }
-            continuation.yield(.searching)
+            if restoresLink {
+                restoresLink = false
+                continuation.yield(.restored)
+            } else {
+                continuation.yield(.searching)
+            }
             continuation.yield(.connecting)
             isConnected = true
             continuation.yield(.ready)
@@ -134,7 +180,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
             received.append(packet.payload)
             let request = (try? command.message(30))?.varint(1)
             if command.bytes(14) != nil { reply(.info, to: request) { $0.message(1, self.writeInfo) } }
-            if command.bytes(21) != nil { reply(.status, to: request) { $0.message(5, self.writeStatus) } }
+            if command.bytes(21) != nil { reply(.status, to: request) { $0.message(5) { self.writeStatus(&$0) } } }
             if let freeing = try? command.message(7) { free(through: freeing.int(1) ?? 0, request: request) }
             if let mode = try? command.message(8) {
                 transfer += 1
@@ -151,6 +197,12 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
 
     // MARK: - On queue
 
+    /// Finishes the page being written by starting the next, and says so if anyone hears.
+    private func startNewPage() {
+        if let newest = pages.last { pages.append(Self.telemetryPage(newest.index + 1, at: .now)) }
+        if isConnected { reply { $0.message(5) { self.writeStatus(&$0) } } }
+    }
+
     private func writeInfo(_ info: inout ProtobufWriter) {
         info.varint(1, 0x51)
         info.bytes(2, Data("SIMULATED".utf8))
@@ -158,14 +210,16 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         info.varint(5, instance)
     }
 
-    private func writeStatus(_ status: inout ProtobufWriter) {
+    private func writeStatus(_ status: inout ProtobufWriter, withStorage: Bool = true) {
         let total = 95_232
-        status.message(5) {
-            $0.nonzero(1, UInt64(pages.first?.index ?? 0))
-            // Empty storage is reported as page -1 in 32 bits.
-            $0.nonzero(2, UInt64(pages.last?.index ?? 0xffff_ffff))
-            $0.nonzero(4, UInt64(total - pages.count))
-            $0.varint(5, UInt64(total))
+        if withStorage {
+            status.message(5) {
+                $0.nonzero(1, UInt64(pages.first?.index ?? 0))
+                // Empty storage is reported as page -1 in 32 bits.
+                $0.nonzero(2, UInt64(pages.last?.index ?? 0xffff_ffff))
+                $0.nonzero(4, UInt64(total - pages.count))
+                $0.varint(5, UInt64(total))
+            }
         }
         status.message(7) { $0.varint(1, 1) }
         status.message(9) {
@@ -202,6 +256,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         guard isConnected, transfer == self.transfer,
               let page = pages.dropLast().first(where: { $0.index > previous ?? .min }) else { return }
         if faults.stallBeforePage == page.index { return }
+        if faults.newPageBeforePages.remove(page.index) != nil { startNewPage() }
         if faults.disconnectBeforePage == page.index {
             faults.disconnectBeforePage = nil
             isConnected = false
@@ -232,6 +287,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         _ kind: Reply? = nil, to request: UInt64? = nil, error: String? = nil, losingAFragment: Bool = false,
         _ build: (inout ProtobufWriter) -> Void
     ) {
+        if let kind, faults.unansweredRequests.contains(kind) { return }
         var writer = ProtobufWriter()
         build(&writer)
         if let request, let kind, !faults.unnamedReplies.contains(kind) {

@@ -28,8 +28,11 @@ struct PendantApp: App {
         .onChange(of: scenePhase) {
             // Coming to the front starts a backup, which also asks whether the server still accepts this iPhone.
             model.backup?.isInForeground = scenePhase != .background
-            guard scenePhase == .active else { return }
-            model.syncIfConnected()
+            switch scenePhase {
+            case .active: model.cameToTheFront()
+            case .background: model.wentToTheBackground()
+            default: break
+            }
         }
         .onChange(of: server.state) { model.backup?.start() }
         .backgroundTask(.urlSession(AppModel.uploadsIdentifier)) { [model] in await model.backup?.finishBackgroundUploads() }

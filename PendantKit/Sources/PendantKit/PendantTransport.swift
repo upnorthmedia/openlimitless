@@ -13,6 +13,9 @@ public enum LinkProblem: Equatable, Sendable {
 public enum TransportEvent: Equatable, Sendable {
     case searching
     case connecting
+    /// The system started the app again and is handing back the pendant it kept connected,
+    /// or kept waiting for, meanwhile. `ready` follows once commands can be sent.
+    case restored
     /// Connected and paired. Commands can be sent.
     case ready
     case received(Data)

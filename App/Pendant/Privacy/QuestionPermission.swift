@@ -6,11 +6,12 @@ struct QuestionPermission: View {
     let send: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         IconColumn {
             VStack(alignment: .leading, spacing: 12) {
-                HostName("Send your questions to \(host)?").font(.headline)
+                HostName("Send your questions to\n\(host)?").font(.headline)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("The company behind this address would get this question, the lines that may answer it and the names you gave their speakers. Audio is never sent.")
                     Text("It already gets the words of every transcript, because your server's own settings send them.")
@@ -31,6 +32,9 @@ struct QuestionPermission: View {
 
     @ViewBuilder private var buttons: some View {
         Button("Send question", action: send).filledButton()
-        Button("Don't send") { dismiss() }.buttonStyle(.bordered)
+        Button("Don't send") { dismiss() }
+            .buttonStyle(.bordered)
+            // The shape that `filledButton` has beside it.
+            .buttonBorderShape(textSize.isAccessibilitySize ? .roundedRectangle(radius: 16) : .automatic)
     }
 }

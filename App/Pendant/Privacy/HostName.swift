@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Text with a company's host name in it, which goes to a new line only before a dot.
+/// Text with a company's host name on a line of its own. When it doesn't fit there, it goes on before a dot.
 ///
 /// iOS would write "api.openai.-com" at the largest text size, and that is another name.
 struct HostName: View {
@@ -10,6 +10,6 @@ struct HostName: View {
 
     var body: some View {
         // A zero-width space, which allows a line to end and draws nothing.
-        Text(text.replacing(".", with: "\u{200B}.")).accessibilityLabel(text)
+        Text(text.replacing(".", with: "\u{200B}.")).accessibilityLabel(text.replacing("\n", with: " "))
     }
 }

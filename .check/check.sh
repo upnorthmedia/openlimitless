@@ -1,7 +1,7 @@
 set -uo pipefail
 mkdir -p out; failed=0
 xcode=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
-sudo xcode-select -s "$xcode"; xcodebuild -version | head -1
+sudo xcode-select -s "$xcode"; xcodebuild -version | cat
 id=$(xcrun simctl list -j devices available | python3 -c "
 import json, sys
 found = [(r, d['name'], d['udid']) for r, ds in json.load(sys.stdin)['devices'].items() if '.iOS-$ios-' in r for d in ds if d['name'] in ('iPhone 16 Pro', 'iPhone 17 Pro')]

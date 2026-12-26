@@ -11,6 +11,7 @@ import pytest
 from conftest import ROOT
 from fastapi.testclient import TestClient
 from pendant import captured_page, page, store
+from test_deletions import delete
 
 from openlimitless.db import Connection
 from openlimitless.recordings.flash_page import DamagedPage, read_page
@@ -52,6 +53,10 @@ def test_makes_the_recordings_the_phone_makes(
         packets = [b"\xb8"] * item["packets"]
         body = page(item["started_at_ms"], packets, item.get("encrypted", 0), item.get("audio_at_ms"))
         store(conn, owner, {item["page_index"]: body}, *source(item))
+    for item in case.get("deleted", []):
+        pendant_id, storage_instance = source(item)
+        delete(api, item["first_page"], item["last_page"], pendant_id=pendant_id,
+               storage_instance=storage_instance)  # fmt: skip
     work("derive_recordings")
 
     made = api.get("/v1/recordings").json()["recordings"]

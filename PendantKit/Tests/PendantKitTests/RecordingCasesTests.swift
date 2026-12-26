@@ -33,6 +33,13 @@ struct RecordingCases: Decodable {
             let storageInstance: String?
         }
 
+        struct Deleted: Decodable {
+            let firstPage: Int
+            let lastPage: Int
+            let pendantId: String?
+            let storageInstance: String?
+        }
+
         struct Expected: Decodable {
             let firstPage: Int
             let lastPage: Int
@@ -45,6 +52,7 @@ struct RecordingCases: Decodable {
 
         let name: String
         let pages: [Page]
+        let deleted: [Deleted]?
         let recordings: [Expected]
 
         var testDescription: String { name }
@@ -91,6 +99,12 @@ struct RecordingCasesTests {
     func makesTheRecordingsTheServerMakes(grouping: RecordingCases.Grouping) async throws {
         let cases = RecordingCases.shared
         let store = try PageStore(url: nil)
+        // The store keeps no list of deletions. These cases have one copy of each page, in order, which
+        // is how the store hands pages to the builder.
+        var builder = RecordingBuilder()
+        for range in grouping.deleted ?? [] {
+            builder.deleted[cases.source(range.pendantId, range.storageInstance), default: []].append(range.firstPage...range.lastPage)
+        }
         for page in grouping.pages {
             var writer = ProtobufWriter()
             writer.varint(1, page.startedAtMs)
@@ -108,7 +122,13 @@ struct RecordingCasesTests {
                 }
             }
             let copy = StoredPage(session: 1, run: 1, index: page.pageIndex, body: writer.data)
-            try await store.save([copy], from: cases.source(page.pendantId, page.storageInstance))
+            let source = cases.source(page.pendantId, page.storageInstance)
+            try await store.save([copy], from: source)
+            let read = try FlashPage(writer.data)
+            builder.add(RecordingBuilder.Page(
+                source: source, index: page.pageIndex, startedAt: Int64(page.startedAtMs), packets: read.opusPackets.count,
+                encryptedChunks: read.encryptedChunks, audio: read.audio
+            ))
         }
 
         let expected = grouping.recordings.map { recording in
@@ -120,7 +140,8 @@ struct RecordingCasesTests {
                 "encrypted: \(recording.hasEncryptedAudio)",
             ]
         }
-        let made = try await store.recordings().map { recording in
+        let recordings = grouping.deleted == nil ? try await store.recordings() : builder.finish()
+        let made = recordings.map { recording in
             [
                 "\(recording.source)",
                 "\(recording.pages)",

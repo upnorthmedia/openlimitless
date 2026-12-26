@@ -64,13 +64,20 @@ struct RecordingBuilder {
     /// further apart than this had the clock changed between them, or the pendant off.
     private static let clockJump: Int64 = 60 * 60 * 1000
 
+    /// Pages someone deleted. They are left out, and the recording before them ends there, also once
+    /// they are gone. The server does the same, so both still find the recordings around them alike.
+    var deleted: [PageStore.Source: [ClosedRange<Int>]] = [:]
+
     private var finished: [Recording] = []
     private var current: [Page] = []
 
     mutating func add(_ page: Page) {
+        let deleted = deleted[page.source] ?? []
+        if deleted.contains(where: { $0.contains(page.index) }) { return }
         if let last = current.last {
             let pause = page.audioStartsAt - last.audioEndsAt
-            if last.source != page.source || abs(pause) > Self.maximumPause { close(before: page) }
+            if last.source != page.source || abs(pause) > Self.maximumPause
+                || deleted.contains(where: { $0.overlaps(last.index...page.index) }) { close(before: page) }
         }
         current.append(page)
     }

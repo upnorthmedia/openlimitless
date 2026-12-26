@@ -2,7 +2,8 @@
   "about": [
     "What the phone (PendantKit) and the server both have to make of the same pages. The phone asks for a transcript by pendant, storage instance and first page, so if they group pages differently it cannot find it.",
     "pages: `fixture` names a page captured from a real pendant, in PendantKit/Tests/PendantKitTests/Fixtures. `body` is a page in hex. `audio_from_ms` and `audio_to_ms` are how far into the page its first sound starts and its last one ends, 0 without any. `packets_sha256` covers the Opus packets joined together, where there are any. A page with `damaged` cannot be read.",
-    "recordings: each page is made with that many Opus packets and encrypted chunks. Its pendant and storage instance are the ones below unless it names others. `audio_at_ms` lists how far into its page each packet, and then each encrypted chunk, was recorded. Without it they follow each other from the start of the page. The recordings are listed newest first, with those without a time at the end."
+    "recordings: each page is made with that many Opus packets and encrypted chunks. Its pendant and storage instance are the ones below unless it names others. `audio_at_ms` lists how far into its page each packet, and then each encrypted chunk, was recorded. Without it they follow each other from the start of the page. The recordings are listed newest first, with those without a time at the end.",
+    "deleted: page ranges someone deleted, first and last page included. Their pages may still be there or not."
   ],
   "pendant_id": "17293822569102707538",
   "storage_instance": "1733774400123",
@@ -244,6 +245,62 @@
         { "first_page": 300, "last_page": 300, "started_at": "2026-12-12T18:26:40Z", "duration_ms": 980, "has_encrypted_audio": false },
         { "first_page": 200, "last_page": 200, "started_at": "2026-12-11T14:40:00Z", "duration_ms": 1000, "has_encrypted_audio": false },
         { "first_page": 601, "last_page": 601, "started_at": null, "duration_ms": 1440, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "deleted pages are left out, and what was before them ends there",
+      "pages": [
+        { "page_index": 100, "started_at_ms": 1798000000000, "packets": 72 },
+        { "page_index": 101, "started_at_ms": 1798000001440, "packets": 72 },
+        { "page_index": 102, "started_at_ms": 1798000002880, "packets": 72 },
+        { "page_index": 103, "started_at_ms": 1798000004320, "packets": 72 },
+        { "page_index": 104, "started_at_ms": 1798000005760, "packets": 72 }
+      ],
+      "deleted": [{ "first_page": 102, "last_page": 103 }],
+      "recordings": [
+        { "first_page": 104, "last_page": 104, "started_at": "2026-12-23T04:26:45Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 100, "last_page": 101, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 2880, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "a recording still ends at deleted pages once they are gone",
+      "pages": [
+        { "page_index": 101, "started_at_ms": 1798000001440, "packets": 72 },
+        { "page_index": 104, "started_at_ms": 1798000005760, "packets": 72 }
+      ],
+      "deleted": [{ "first_page": 102, "last_page": 103 }],
+      "recordings": [
+        { "first_page": 104, "last_page": 104, "started_at": "2026-12-23T04:26:45Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 101, "last_page": 101, "started_at": "2026-12-23T04:26:41Z", "duration_ms": 1440, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "deleted ranges can overlap, and touch the pages around them",
+      "pages": [
+        { "page_index": 100, "started_at_ms": 1798000000000, "packets": 72 },
+        { "page_index": 105, "started_at_ms": 1798000001440, "packets": 72 },
+        { "page_index": 111, "started_at_ms": 1798000002880, "packets": 72 },
+        { "page_index": 112, "started_at_ms": 1798000004320, "packets": 72 }
+      ],
+      "deleted": [{ "first_page": 101, "last_page": 110 }, { "first_page": 102, "last_page": 103 }, { "first_page": 113, "last_page": 113 }],
+      "recordings": [
+        { "first_page": 111, "last_page": 112, "started_at": "2026-12-23T04:26:42Z", "duration_ms": 2880, "has_encrypted_audio": false },
+        { "first_page": 100, "last_page": 100, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 1440, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "pages deleted from another pendant or storage instance change nothing",
+      "pages": [
+        { "page_index": 100, "started_at_ms": 1798000000000, "packets": 72 },
+        { "page_index": 101, "started_at_ms": 1798000001440, "packets": 72 },
+        { "page_index": 102, "started_at_ms": 1798000002880, "packets": 72 }
+      ],
+      "deleted": [
+        { "first_page": 101, "last_page": 101, "pendant_id": "81" },
+        { "first_page": 101, "last_page": 101, "storage_instance": "1733774400124" }
+      ],
+      "recordings": [
+        { "first_page": 100, "last_page": 102, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 4320, "has_encrypted_audio": false }
       ]
     }
   ]

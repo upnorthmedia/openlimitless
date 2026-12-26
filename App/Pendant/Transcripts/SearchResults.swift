@@ -41,7 +41,7 @@ struct SearchView: View {
         }
     }
 
-    /// The menu opens the field on iOS 26. Before it, the field would hide until the page is pulled down.
+    /// The menu holds the field from iOS 26 on. Before it, the field would hide until the page is pulled down.
     private static var fieldPlacement: SearchFieldPlacement {
         if #available(iOS 26, *) { .automatic } else { .navigationBarDrawer(displayMode: .always) }
     }

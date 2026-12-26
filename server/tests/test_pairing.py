@@ -159,7 +159,7 @@ def page_link(client: TestClient, code: str) -> dict[str, list[str]]:
     links = [unescape(link) for link in re.findall(r'<a [^>]*href="([^"]*)"', answer.text)]
     assert len(links) == 1
     link = urlsplit(links[0])
-    assert (link.scheme, link.netloc, link.path) == ("openlimitless", "pair", "")
+    assert (link.scheme, link.netloc, link.path) == ("wordfob", "pair", "")
     return parse_qs(link.query)
 
 

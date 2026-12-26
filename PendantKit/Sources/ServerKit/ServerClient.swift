@@ -13,7 +13,7 @@ public enum ServerError: Error, Equatable {
     case notFound
     case tooLarge
     case refused(status: Int, code: String, message: String)
-    /// Not the answer of an OpenLimitless server.
+    /// Not the answer of a Wordfob server.
     case unexpectedAnswer(status: Int)
     case notPaired
     /// There may be a pairing, but it can't be read now.
@@ -34,7 +34,7 @@ extension ServerError: LocalizedError {
         case .tooLarge: "That was too much to send at once."
         case .refused(_, _, let message): "Your server couldn't do that. It said: \(message)"
         case .unexpectedAnswer(let status) where status >= 500: "Your server had a problem. Check it, then try again."
-        case .unexpectedAnswer: "This address didn't answer like an OpenLimitless server. Check the address."
+        case .unexpectedAnswer: "This address didn't answer like a Wordfob server. Check the address."
         case .notPaired: "This iPhone isn't connected to a server."
         case .pairingUnreadable: "The saved connection can't be read right now."
         case .notSaved: "This iPhone couldn't save the connection. Make a new code and try again."

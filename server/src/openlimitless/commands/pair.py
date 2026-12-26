@@ -42,6 +42,7 @@ def run(args: argparse.Namespace) -> None:
     print("\nTo type it in the app instead:")
     print(f"Address  {address}")
     print(f"Code     {code}")
+    print("\nTo use a web browser, open the address in it and enter the code.")
     print(f"\nThe code works once, within {minutes} minutes. Making another one ends it.")
 
 

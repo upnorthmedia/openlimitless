@@ -1,6 +1,6 @@
 # Reach your server privately
 
-The server listens only on the computer it runs on, at `http://127.0.0.1:8080`. The iPhone app connects over HTTPS, so something on that computer has to give the server a private `https` address. Use one of these:
+The server listens only on the computer it runs on, at `http://127.0.0.1:8080`. The iPhone app and browsers connect over HTTPS, so something on that computer has to give the server a private `https` address. Use one of these:
 
 - [Tailscale](#tailscale): the least to set up, and it works away from home.
 - [Your own HTTPS proxy](#your-own-https-proxy): if you already run one, or don't want another service.
@@ -85,6 +85,8 @@ Then check it, and connect the app with `docker compose exec api openlimitless p
 ## Check it
 
 Open `https://<your address>/healthz` in Safari on the iPhone. It should show `"status":"ok"`.
+
+On a computer, open `https://<your address>` in a browser. It asks for a code to sign in, from `docker compose exec api openlimitless pair`. With Tailscale, that computer needs it too, signed in to the same tailnet. With a certificate from Caddy's own authority, the computer has to trust `root.crt` as well.
 
 Then make sure there is no other way in. From another computer on the same network, this has to fail:
 

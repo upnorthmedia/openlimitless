@@ -26,6 +26,7 @@ SCHEMA_KEYS = {
     "$ref", "allOf", "oneOf", "type", "format", "enum", "description", "properties", "required", "items",
     "default", "minimum", "maximum", "minLength", "maxLength", "maxItems", "pattern", "contentEncoding",
 }  # fmt: skip
+SIGN_IN = {"device": "a device token", "tool": "a tool token", "browser": "a browser's session"}
 
 
 def known(node: dict, keys: set[str], where: str) -> dict:
@@ -142,9 +143,9 @@ class Reference:
             {"operationId", "summary", "description", "security", "parameters", "requestBody", "responses"},
             f"{method} {path}",
         )
-        signed_in = operation.get("security", self.spec.get("security"))
+        ways = [SIGN_IN[name] for one in operation.get("security", self.spec["security"]) for name in one]
         out = [f"### {method.upper()} {path}", "", f"{operation['summary']}.", ""]
-        out += [f"Needs a {' and '.join(signed_in[0])} token." if signed_in else "Needs no token.", ""]
+        out += [f"Needs {' or '.join(ways) or 'no token'}.", ""]
         if "description" in operation:
             out += [operation["description"].strip(), ""]
 
@@ -163,8 +164,11 @@ class Reference:
             out += ["#### Request", "", *self.content(body, "Required")]
 
         for status, response in operation["responses"].items():
-            response = known(self.resolve(response), {"description", "content"}, "a response")
+            response = known(self.resolve(response), {"description", "headers", "content"}, "a response")
             out += [f"#### Answer {status}", "", response["description"].strip(), ""]
+            for name, header in response.get("headers", {}).items():
+                known(header, {"schema", "description"}, "a header")
+                out += [f"Header `{name}`: {self.about(header['schema'], header['description'])}", ""]
             out += self.content(response, "Always there")
         return out
 
@@ -187,11 +191,12 @@ class Reference:
         ]
         for server in self.spec["servers"]:
             out += [f"Base address: `{server['url']}`. {server['description']}", ""]
-        for scheme in self.spec["components"]["securitySchemes"].values():
-            out += [
-                f"A token goes in the header `Authorization: Bearer <token>`. {scheme['description']}",
-                "",
-            ]
+        schemes = known(self.spec["components"]["securitySchemes"], set(SIGN_IN), "the ways to sign in")
+        for name, scheme in schemes.items():
+            place = "A token goes in the header `Authorization: Bearer <token>`."
+            if name == "browser":
+                place = f"A browser's session is in the cookie `{scheme['name']}`."
+            out += [f"{place} {scheme['description']}", ""]
 
         routes, details = [], []
         for path, item in self.spec["paths"].items():

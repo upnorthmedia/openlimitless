@@ -11,7 +11,7 @@ A tool you let in can:
 
 It can change nothing.
 
-Every moment comes with a link such as `https://recorder.example.com/recordings/<id>?t=8680`, where `t` is in milliseconds. It is the address of that moment in the web app, which is not part of the server yet: see `ROADMAP.md`. Until it is, the title, the date and the time in the answer say where to listen in the iPhone app.
+Every moment comes with a link such as `https://recorder.example.com/recordings/<id>?t=8680`, where `t` is in milliseconds. It opens the web app at that moment, in a browser that you [signed in](setup.md#use-it-in-a-browser). The title, the date and the time in the answer say where to listen in the iPhone app.
 
 ## What leaves your server
 

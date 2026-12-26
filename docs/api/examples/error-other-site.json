@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}

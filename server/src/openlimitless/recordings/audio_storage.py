@@ -24,6 +24,7 @@ from starlette.responses import FileResponse, Response, StreamingResponse
 from openlimitless.settings import settings
 
 _MEDIA_TYPE = "audio/ogg"
+_CHUNK = 64 * 1024
 
 
 class Unavailable(Exception):
@@ -42,6 +43,10 @@ class AudioStorage(Protocol):
         ...
 
     def delete(self, name: str) -> None: ...
+
+    def read(self, name: str, start: int = 0, end: int | None = None) -> Iterator[bytes]:
+        """The bytes of a file that is there, from start up to end."""
+        ...
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
         """Sends the file, or the range of it the request's headers ask for. None if there is none."""
@@ -96,6 +101,14 @@ class LocalStorage:
 
     def delete(self, name: str) -> None:
         (self._root / name).unlink(missing_ok=True)
+
+    def read(self, name: str, start: int = 0, end: int | None = None) -> Iterator[bytes]:
+        with (self._root / name).open("rb") as file:
+            file.seek(start)
+            left = (os.fstat(file.fileno()).st_size if end is None else end) - start
+            while left > 0 and (chunk := file.read(min(left, _CHUNK))):
+                left -= len(chunk)
+                yield chunk
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
         # FileResponse reads the range from the request itself.
@@ -155,6 +168,12 @@ class S3Storage:
         with _reaching():
             self._client.delete_object(Bucket=self._bucket, Key=name)
 
+    def read(self, name: str, start: int = 0, end: int | None = None) -> Iterator[bytes]:
+        # Asked now and not at the first byte, so a store that is away is known before an answer starts.
+        wanted = f"bytes={start}-{'' if end is None else end - 1}"
+        with _reaching():
+            return _chunks(self._client.get_object(Bucket=self._bucket, Key=name, Range=wanted)["Body"])
+
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
         # A name changes with its content, so it serves to tell one version from another.
         etag = f'"{hashlib.sha256(name.encode()).hexdigest()[:32]}"'
@@ -197,7 +216,8 @@ class S3Storage:
 
 def _chunks(body: Any) -> Iterator[bytes]:
     try:
-        yield from body.iter_chunks(64 * 1024)
+        with _reaching():
+            yield from body.iter_chunks(_CHUNK)
     finally:
         body.close()
 

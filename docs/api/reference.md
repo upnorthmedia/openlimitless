@@ -7,7 +7,11 @@ OpenLimitless server, API version 0.1.0. [How to get a token and make a first ca
 The one description of the API between the server and its apps. The server and the iPhone
 app both test themselves against `openapi.yaml` and the example files beside it.
 
-- Everything is JSON except the pairing page and a recording's audio.
+A phone signs in with its token. A browser signs in with a cookie, which works only for
+requests that the server's own pages make: they carry `Sec-Fetch-Site: same-origin`, which
+browsers write themselves. A cookie that another page sends is refused with `other_site`.
+
+- Everything is JSON except the pages, their files and a recording's audio.
 - Every signed-in JSON answer carries `restore_id`, except those of `/mcp`, whose form the
   Model Context Protocol sets. It changes when the server's database is restored from a
   backup. A client that sees a new one checks its pages again before it calls anything
@@ -27,17 +31,25 @@ A token goes in the header `Authorization: Bearer <token>`. The token a device g
 A token goes in the header `Authorization: Bearer <token>`. The token `openlimitless tokens create` made for a tool. It opens `/mcp` and nothing else, and
 works until it is revoked.
 
+A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/session`, and accepted only from the server's own pages.
+
 ## Routes
 
 | Route | What it does |
 | --- | --- |
+| [`GET /`](#get-) | The web app |
+| [`GET /recordings/{id}`](#get-recordingsid) | The web app, opened at a recording |
+| [`GET /assets/{name}`](#get-assetsname) | A file the web app's page needs |
 | [`GET /healthz`](#get-healthz) | Whether the server works, and when it was last backed up |
 | [`GET /pair`](#get-pair) | The page a pairing QR code opens |
 | [`POST /v1/pair`](#post-v1pair) | Trade a pairing code for a device token |
+| [`POST /v1/session`](#post-v1session) | Trade a pairing code for a browser session |
+| [`DELETE /v1/session`](#delete-v1session) | End the session |
 | [`GET /v1/me`](#get-v1me) | The paired device, its owner and the server |
 | [`POST /v1/pages/check`](#post-v1pagescheck) | Ask which pages the server does not hold |
 | [`POST /v1/pages`](#post-v1pages) | Store pages |
 | [`GET /v1/recordings`](#get-v1recordings) | Recordings, newest first |
+| [`GET /v1/recordings/{id}`](#get-v1recordingsid) | One recording |
 | [`GET /v1/transcript`](#get-v1transcript) | The transcript of a recording the phone knows by its pages |
 | [`GET /v1/recordings/{id}/transcript`](#get-v1recordingsidtranscript) | The transcript of a recording |
 | [`POST /v1/recordings/{id}/transcript`](#post-v1recordingsidtranscript) | Transcribe a recording once more, with the engine and the vocabulary of now |
@@ -47,11 +59,91 @@ works until it is revoked.
 | [`GET /v1/people`](#get-v1people) | Everyone who has been named, by name |
 | [`PATCH /v1/people/{id}`](#patch-v1peopleid) | Change someone's name in every recording |
 | [`DELETE /v1/people/{id}`](#delete-v1peopleid) | Forget someone's name and voice |
-| [`GET /v1/recordings/{id}/audio`](#get-v1recordingsidaudio) | A recording's audio, as Opus in an Ogg file |
+| [`GET /v1/recordings/{id}/audio`](#get-v1recordingsidaudio) | A recording's audio, as Opus in an Ogg or MP4 file |
 | [`GET /v1/search`](#get-v1search) | Find recordings by their words and by what they mean |
 | [`POST /v1/ask`](#post-v1ask) | Answer a question from what was said |
 | [`GET /v1/recaps`](#get-v1recaps) | What happened on each day, newest first |
 | [`POST /mcp`](#post-mcp) | How Claude and other tools search and read recordings |
+
+### GET /
+
+The web app.
+
+Needs no token.
+
+#### Answer 200
+
+The web app's page. It is the same for everyone, and it signs in by itself.
+
+Sent as `text/html`.
+
+Body: string.
+
+#### Answer 404
+
+`not_found`. There is no such file, or the server was built without the web app.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+### GET /recordings/{id}
+
+The web app, opened at a recording.
+
+Needs no token.
+
+The page does not depend on `id`, so it does not say whether there is such a recording.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Answer 200
+
+The web app's page. It is the same for everyone, and it signs in by itself.
+
+Sent as `text/html`.
+
+Body: string.
+
+#### Answer 404
+
+`not_found`. There is no such file, or the server was built without the web app.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+### GET /assets/{name}
+
+A file the web app's page needs.
+
+Needs no token.
+
+A name stands for one content for good, so browsers keep these files.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | path | string | yes |  |
+
+#### Answer 200
+
+The script, style, font or picture.
+
+Sent as `*/*`.
+
+#### Answer 404
+
+`not_found`. There is no such file, or the server was built without the web app.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
 
 ### GET /healthz
 
@@ -365,11 +457,275 @@ Body: [Error](#error).
 
 </details>
 
+### POST /v1/session
+
+Trade a pairing code for a browser session.
+
+Needs no token.
+
+For the server's own page only. The code is the one that pairs a phone, with the same
+limits. The browser becomes a device, and its token is in the cookie alone, where no
+script can read it. The session ends when somebody signs out or revokes the device, and
+when the browser has not been used for 90 days.
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `code` | string | yes |  |
+| `device_name` | string | yes | At least 1 character, at most 200 characters, matches `^[^\x00-\x1f\x7f-\x9f]*$`. |
+
+<details>
+<summary>Example: browser</summary>
+
+```json
+{
+  "code": "Zk3vQ0d7mXr1sT9uYwB2cA",
+  "device_name": "Safari on Mac"
+}
+```
+
+</details>
+
+#### Answer 201
+
+The browser is signed in.
+
+Header `Set-Cookie`: `__Host-openlimitless`, with HttpOnly, Secure, SameSite=Strict and Path=/.
+
+Sent as `application/json`.
+
+Body: [Me](#me).
+
+<details>
+<summary>Example: signed in</summary>
+
+```json
+{
+  "device": {
+    "id": "019b56c4-77b0-7d21-8e6f-2f9b1c5a4d38",
+    "name": "Safari on Mac"
+  },
+  "owner": {
+    "id": "019b569f-81d2-7c8f-8a3b-62d1f5f0c9aa",
+    "name": "Owner"
+  },
+  "server": {
+    "id": "c2a8f6f0-9d1e-4f3c-b0a7-5be1f8f7d3e2",
+    "name": "OpenLimitless",
+    "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+    "version": "0.1.0"
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`code_invalid`. The code is unknown, used or expired; the answer does not say which.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: code invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "code_invalid",
+    "message": "This pairing code does not work. Make a new one on the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 413
+
+`too_large`. A sign-in request is at most 16 KiB.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 429
+
+`too_many_attempts`. As for pairing a phone, after 10 wrong tries.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too many attempts</summary>
+
+```json
+{
+  "error": {
+    "code": "too_many_attempts",
+    "message": "Too many wrong codes. Make a new one on the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### DELETE /v1/session
+
+End the session.
+
+Needs a device token or a browser's session.
+
+Revokes the device that asks, so its cookie or token is refused from now on.
+
+#### Answer 204
+
+Signed out. The cookie is removed as well.
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
 ### GET /v1/me
 
 The paired device, its owner and the server.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 #### Answer 200
 
@@ -377,11 +733,7 @@ The token is valid. `restore_id` is inside `server`.
 
 Sent as `application/json`.
 
-| Field | Type | Always there | Meaning |
-| --- | --- | --- | --- |
-| `device` | [Device](#device) | yes |  |
-| `owner` | [Owner](#owner) | yes |  |
-| `server` | [Server](#server) | yes |  |
+Body: [Me](#me).
 
 <details>
 <summary>Example: me</summary>
@@ -429,6 +781,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 503
 
 `unavailable`. The server cannot reach its database. Try again shortly.
@@ -455,7 +830,7 @@ Body: [Error](#error).
 
 Ask which pages the server does not hold.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 At most 5,000 pages, in a request of at most 4 MiB.
 
@@ -538,6 +913,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 413
 
 `too_large`. Send fewer pages at a time.
@@ -608,7 +1006,7 @@ Body: [Error](#error).
 
 Store pages.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 Safe to send again: the same request gets the same answer. At most 256 pages, in a
 request of at most 4 MiB (4,194,304 bytes of JSON).
@@ -734,6 +1132,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 413
 
 `too_large`. Send fewer pages at a time.
@@ -804,7 +1225,7 @@ Body: [Error](#error).
 
 Recordings, newest first.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 Recordings without a time come last.
 
@@ -887,6 +1308,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 422
 
 `invalid_request`. The request does not have the described shape.
@@ -931,11 +1375,148 @@ Body: [Error](#error).
 
 </details>
 
+### GET /v1/recordings/{id}
+
+One recording.
+
+Needs a device token or a browser's session.
+
+Also answers for one without audio, which has no transcript to ask for.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Answer 200
+
+The recording.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `recording` | [Recording](#recording) | yes |  |
+
+<details>
+<summary>Example: recording</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recording": {
+    "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "started_at": "2026-12-24T15:04:05Z",
+    "duration_ms": 11740,
+    "has_encrypted_audio": false,
+    "transcript_status": "ready",
+    "title": "Test recording and three reminders"
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such recording, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
 ### GET /v1/transcript
 
 The transcript of a recording the phone knows by its pages.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 #### Parameters
 
@@ -1364,6 +1945,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 404
 
 `not_found`. The server has no such recording, or nothing for it yet.
@@ -1434,7 +2038,7 @@ Body: [Error](#error).
 
 The transcript of a recording.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 #### Parameters
 
@@ -1861,6 +2465,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 404
 
 `not_found`. The server has no such recording, or nothing for it yet.
@@ -1931,7 +2558,7 @@ Body: [Error](#error).
 
 Transcribe a recording once more, with the engine and the vocabulary of now.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 A finished transcript stays as it is until the new one replaces it, and `again` says how
 that goes. One that failed is tried again. One that is still `queued` or `running` is left
@@ -2287,6 +2914,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 404
 
 `not_found`. The server has no such recording, or nothing for it yet.
@@ -2335,7 +2985,7 @@ Body: [Error](#error).
 
 The words the server should know, such as names.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 #### Answer 200
 
@@ -2382,6 +3032,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 503
 
 `unavailable`. The server cannot reach its database. Try again shortly.
@@ -2408,7 +3081,7 @@ Body: [Error](#error).
 
 Replace the list.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 Counts for recordings transcribed from now on. To use it on an older one, ask for its
 transcript again.
@@ -2471,6 +3144,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```
@@ -2547,7 +3243,7 @@ Body: [Error](#error).
 
 Say who a speaker is.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 The name of someone in `/v1/people` means that person, whatever its capitals. Any other
 name adds a person. The server learns their voice, and the name appears wherever it
@@ -3279,6 +3975,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 404
 
 `not_found`. The server has no such recording, or nothing for it yet.
@@ -3371,7 +4090,7 @@ Body: [Error](#error).
 
 Everyone who has been named, by name.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 #### Answer 200
 
@@ -3427,6 +4146,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 503
 
 `unavailable`. The server cannot reach its database. Try again shortly.
@@ -3453,7 +4195,7 @@ Body: [Error](#error).
 
 Change someone's name in every recording.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 #### Parameters
 
@@ -3522,6 +4264,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```
@@ -3642,7 +4407,7 @@ Body: [Error](#error).
 
 Forget someone's name and voice.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 Their recordings and words stay, labeled "Speaker 1" or whichever number they have.
 
@@ -3672,6 +4437,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```
@@ -3724,15 +4512,20 @@ Body: [Error](#error).
 
 ### GET /v1/recordings/{id}/audio
 
-A recording's audio, as Opus in an Ogg file.
+A recording's audio, as Opus in an Ogg or MP4 file.
 
-Needs a device token.
+Needs a device token or a browser's session.
+
+Both hold the same packets, so word times fit both. Safari plays the Ogg file but seeks
+to the wrong place in it, up to minutes off in a long recording. The MP4 file is right in
+every browser.
 
 #### Parameters
 
 | Name | In | Type | Required | Meaning |
 | --- | --- | --- | --- | --- |
 | `id` | path | [Id](#id) | yes |  |
+| `format` | query | one of `ogg`, `mp4` | no | `ogg` unless given. |
 | `Range` | header | string | no | Such as `bytes=0-65535`. |
 
 #### Answer 200
@@ -3741,11 +4534,15 @@ The whole file.
 
 Sent as `audio/ogg`.
 
+Sent as `audio/mp4`.
+
 #### Answer 206
 
 The range that was asked for.
 
 Sent as `audio/ogg`.
+
+Sent as `audio/mp4`.
 
 #### Answer 401
 
@@ -3763,6 +4560,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```
@@ -3795,6 +4615,28 @@ Body: [Error](#error).
 
 The range is outside the file.
 
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
 #### Answer 503
 
 `unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
@@ -3821,7 +4663,7 @@ Body: [Error](#error).
 
 Find recordings by their words and by what they mean.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 Recordings that contain every word of `q` come first, in any order and anywhere in them.
 Capitals and punctuation make no difference. Only whole words match. Then come
@@ -3849,6 +4691,7 @@ Sent as `application/json`.
 | `restore_id` | [Id](#id) | yes |  |
 | `query` | string | yes |  |
 | `can_ask` | boolean | yes | Whether a language model is set up, so that `/v1/ask` can answer. |
+| `untranscribed` | integer | yes | How many recordings with audio have no transcript, so nothing in them can be found. At least 0. |
 | `results` | array of [SearchResult](#searchresult) | yes |  |
 
 <details>
@@ -3859,6 +4702,7 @@ Sent as `application/json`.
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "query": "dentist",
   "can_ask": true,
+  "untranscribed": 2,
   "results": [
     {
       "recording": {
@@ -3896,6 +4740,7 @@ Sent as `application/json`.
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "query": "that talk about the teeth appointment",
   "can_ask": true,
+  "untranscribed": 0,
   "results": [
     {
       "recording": {
@@ -3941,6 +4786,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```
@@ -3995,7 +4863,7 @@ Body: [Error](#error).
 
 Answer a question from what was said.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 Finds what was said about the question by meaning and by words, and has the language model
 the person chose answer from that alone. Each claim comes with the words it is based on.
@@ -4119,6 +4987,29 @@ Body: [Error](#error).
 
 </details>
 
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
 #### Answer 413
 
 `too_large`. Send fewer pages at a time.
@@ -4229,7 +5120,7 @@ Body: [Error](#error).
 
 What happened on each day, newest first.
 
-Needs a device token.
+Needs a device token or a browser's session.
 
 A day is listed once one of its recordings has a summary. A recording belongs to the day it
 started, in the server's time zone. One without a time belongs to no day.
@@ -4325,6 +5216,29 @@ Body: [Error](#error).
   "error": {
     "code": "token_invalid",
     "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
   }
 }
 ```
@@ -4617,6 +5531,14 @@ String (date-time), matches `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]
 | `name` | string | yes |  |
 | `restore_id` | [Id](#id) | yes |  |
 | `version` | string | yes |  |
+
+### Me
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `device` | [Device](#device) | yes |  |
+| `owner` | [Owner](#owner) | yes |  |
+| `server` | [Server](#server) | yes |  |
 
 ### PageKey
 

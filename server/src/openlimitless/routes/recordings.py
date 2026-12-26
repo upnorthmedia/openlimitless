@@ -1,17 +1,21 @@
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from functools import lru_cache, partial
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
+from starlette.datastructures import Headers
 
 from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
+from openlimitless.ranges import head_and_rest
 from openlimitless.recordings.again import transcribe_again
 from openlimitless.recordings.audio_storage import Unavailable, audio_storage
+from openlimitless.recordings.mp4 import mp4_header
 from openlimitless.recordings.store import (
     DamagedCopies,
     audio_path,
@@ -71,6 +75,16 @@ def _read_cursor(cursor: str) -> tuple[datetime | None, UUID]:
         return _EPOCH + timedelta(milliseconds=int(time)) if time else None, UUID(last_id)
     except (ValueError, OverflowError):
         raise ApiError(422, "invalid_request", "query.before: Pass next_before as it was given.") from None
+
+
+@router.get("/v1/recordings/{id}")
+def get_recording(caller: SignedIn, conn: Database, id: str) -> dict[str, Any]:
+    row = conn.execute(
+        f"{RECORDING} WHERE recording.owner_id = %s AND recording.id = %s", [caller.owner_id, _known(id)]
+    ).fetchone()
+    if not row:
+        raise _not_found()
+    return {"restore_id": restore_id(conn), "recording": wire_recording(row)}
 
 
 @router.get("/v1/transcript")
@@ -157,7 +171,7 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
 
 
 @router.get("/v1/recordings/{id}/audio")
-def get_audio(caller: SignedIn, request: Request, id: str) -> Response:
+def get_audio(caller: SignedIn, request: Request, id: str, format: Literal["ogg", "mp4"] = "ogg") -> Response:
     # Not Database, which holds a connection until the route returns: a bucket that does not answer
     # would have a few requests hold them all, and every other route would fail with them.
     database = request.app.state.pool.connection
@@ -168,9 +182,8 @@ def get_audio(caller: SignedIn, request: Request, id: str) -> Response:
     if not row or not row["duration_ms"]:
         raise _not_found()
     name = audio_path(source_of(row), row["first_page"], row["content_sha256"])
-    storage = audio_storage()
     try:
-        answer = storage.response(name, request.headers)
+        answer = _send(name, format, request.headers)
         if not answer:
             # Backups hold pages and no audio files, so after a restore one is made when it is asked for.
             with database() as conn:
@@ -178,7 +191,7 @@ def get_audio(caller: SignedIn, request: Request, id: str) -> Response:
                 packets = read_packets(conn, *found) if found else None
             if found and packets is not None:
                 write_audio(name, found[1], packets)
-                answer = storage.response(name, request.headers)
+                answer = _send(name, format, request.headers)
     except DamagedCopies:
         raise _not_found() from None
     except Unavailable as error:
@@ -197,7 +210,28 @@ def get_audio(caller: SignedIn, request: Request, id: str) -> Response:
                 """,
                 [name, caller.owner_id, row["id"], row["content_sha256"]],
             )
+    answer.headers["Cache-Control"] = "no-store"
     return answer
+
+
+def _send(name: str, format: str, asked: Headers) -> Response | None:
+    """The audio file in the format asked for, or None if the storage has no such file."""
+    storage = audio_storage()
+    if format == "ogg":
+        return storage.response(name, asked)
+    if not storage.exists(name):
+        return None
+    head, size = _mp4_header(name)
+    headers = {"Content-Type": "audio/mp4", "ETag": f'"{name.rpartition("/")[2]}"'}
+    return head_and_rest(asked, head, size, partial(storage.read, name), headers)
+
+
+# A name stands for one content for good, so what was read from it stays true. An hour's header is 0.7 MB.
+@lru_cache(maxsize=4)
+def _mp4_header(name: str) -> tuple[bytes, int]:
+    """What goes in front of the file, and the file's own size."""
+    ogg = b"".join(audio_storage().read(name))
+    return mp4_header(ogg), len(ogg)
 
 
 def _known(id: str) -> UUID:

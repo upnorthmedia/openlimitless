@@ -6,7 +6,11 @@ info:
     The one description of the API between the server and its apps. The server and the iPhone
     app both test themselves against `openapi.yaml` and the example files beside it.
 
-    - Everything is JSON except the pairing page and a recording's audio.
+    A phone signs in with its token. A browser signs in with a cookie, which works only for
+    requests that the server's own pages make: they carry `Sec-Fetch-Site: same-origin`, which
+    browsers write themselves. A cookie that another page sends is refused with `other_site`.
+
+    - Everything is JSON except the pages, their files and a recording's audio.
     - Every signed-in JSON answer carries `restore_id`, except those of `/mcp`, whose form the
       Model Context Protocol sets. It changes when the server's database is restored from a
       backup. A client that sees a new one checks its pages again before it calls anything
@@ -26,8 +30,47 @@ servers:
     description: On the server's own computer. A phone uses the server's private HTTPS address.
 security:
   - device: []
+  - browser: []
 
 paths:
+  /:
+    get:
+      operationId: getWebApp
+      summary: The web app
+      security: []
+      responses: &web_app
+        "200":
+          description: The web app's page. It is the same for everyone, and it signs in by itself.
+          content:
+            text/html:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/NoWebApp" }
+
+  /recordings/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RecordingId"
+    get:
+      operationId: getWebAppAtRecording
+      summary: The web app, opened at a recording
+      description: The page does not depend on `id`, so it does not say whether there is such a recording.
+      security: []
+      responses: *web_app
+
+  /assets/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getWebAppFile
+      summary: A file the web app's page needs
+      description: A name stands for one content for good, so browsers keep these files.
+      security: []
+      responses:
+        "200":
+          description: The script, style, font or picture.
+          content:
+            "*/*": {}
+        "404": { $ref: "#/components/responses/NoWebApp" }
+
   /healthz:
     get:
       operationId: getHealth
@@ -145,6 +188,73 @@ paths:
                 too_many_attempts: { externalValue: examples/error-too-many-attempts.json }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /v1/session:
+    post:
+      operationId: signIn
+      summary: Trade a pairing code for a browser session
+      description: |
+        For the server's own page only. The code is the one that pairs a phone, with the same
+        limits. The browser becomes a device, and its token is in the cookie alone, where no
+        script can read it. The session ends when somebody signs out or revokes the device, and
+        when the browser has not been used for 90 days.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, device_name]
+              properties:
+                code: { type: string }
+                device_name: { type: string, minLength: 1, maxLength: 200, pattern: *printable }
+            examples:
+              browser: { externalValue: examples/session-request.json }
+      responses:
+        "201":
+          description: The browser is signed in.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: "`__Host-openlimitless`, with HttpOnly, Secure, SameSite=Strict and Path=/."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              examples:
+                signed_in: { externalValue: examples/session-response.json }
+        "401":
+          description: "`code_invalid`. The code is unknown, used or expired; the answer does not say which."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                code_invalid: { externalValue: examples/error-code-invalid.json }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "413":
+          description: "`too_large`. A sign-in request is at most 16 KiB."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "429":
+          description: "`too_many_attempts`. As for pairing a phone, after 10 wrong tries."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                too_many_attempts: { externalValue: examples/error-too-many-attempts.json }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: signOut
+      summary: End the session
+      description: Revokes the device that asks, so its cookie or token is refused from now on.
+      responses:
+        "204":
+          description: Signed out. The cookie is removed as well.
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
   /v1/me:
     get:
       operationId: getMe
@@ -154,16 +264,11 @@ paths:
           description: The token is valid. `restore_id` is inside `server`.
           content:
             application/json:
-              schema:
-                type: object
-                required: [device, owner, server]
-                properties:
-                  device: { $ref: "#/components/schemas/Device" }
-                  owner: { $ref: "#/components/schemas/Owner" }
-                  server: { $ref: "#/components/schemas/Server" }
+              schema: { $ref: "#/components/schemas/Me" }
               examples:
                 me: { externalValue: examples/me.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/pages/check:
@@ -201,6 +306,7 @@ paths:
               examples:
                 second_missing: { externalValue: examples/pages-check-response.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -256,6 +362,7 @@ paths:
                 stored: { externalValue: examples/pages-response.json }
                 one_of_each: { externalValue: examples/pages-response-refused.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -290,7 +397,33 @@ paths:
               examples:
                 recordings: { externalValue: examples/recordings.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/recordings/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RecordingId"
+    get:
+      operationId: getRecording
+      summary: One recording
+      description: Also answers for one without audio, which has no transcript to ask for.
+      responses:
+        "200":
+          description: The recording.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, recording]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  recording: { $ref: "#/components/schemas/Recording" }
+              examples:
+                recording: { externalValue: examples/recording.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/transcript:
@@ -327,6 +460,7 @@ paths:
                 not_ready: { externalValue: examples/transcript-queued.json }
                 failed: { externalValue: examples/transcript-failed.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -357,6 +491,7 @@ paths:
               examples:
                 again: { externalValue: examples/transcript-again.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
@@ -378,6 +513,7 @@ paths:
               examples:
                 vocabulary: { externalValue: examples/vocabulary.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "503": { $ref: "#/components/responses/Unavailable" }
     put:
       operationId: putVocabulary
@@ -399,6 +535,7 @@ paths:
       responses:
         "200": *vocabulary
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -442,6 +579,7 @@ paths:
               examples:
                 named: { externalValue: examples/transcript-speakers.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
@@ -467,6 +605,7 @@ paths:
               examples:
                 people: { externalValue: examples/people.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/people/{id}:
@@ -493,6 +632,7 @@ paths:
               examples:
                 renamed: { externalValue: examples/person.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: "`name_taken`. Someone else already has that name."
@@ -512,6 +652,7 @@ paths:
         "204":
           description: The name and the voice are gone from the database.
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
@@ -520,22 +661,31 @@ paths:
       - $ref: "#/components/parameters/RecordingId"
     get:
       operationId: getAudio
-      summary: A recording's audio, as Opus in an Ogg file
+      summary: A recording's audio, as Opus in an Ogg or MP4 file
+      description: |
+        Both hold the same packets, so word times fit both. Safari plays the Ogg file but seeks
+        to the wrong place in it, up to minutes off in a long recording. The MP4 file is right in
+        every browser.
       parameters:
+        - { name: format, in: query, schema: { enum: [ogg, mp4], default: ogg } }
         - { name: Range, in: header, schema: { type: string }, description: "Such as `bytes=0-65535`." }
       responses:
         "200":
           description: The whole file.
           content:
             audio/ogg: {}
+            audio/mp4: {}
         "206":
           description: The range that was asked for.
           content:
             audio/ogg: {}
+            audio/mp4: {}
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "416":
           description: The range is outside the file.
+        "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/AudioUnavailable" }
 
   /v1/search:
@@ -565,13 +715,17 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [restore_id, query, can_ask, results]
+                required: [restore_id, query, can_ask, untranscribed, results]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
                   query: { type: string }
                   can_ask:
                     type: boolean
                     description: Whether a language model is set up, so that `/v1/ask` can answer.
+                  untranscribed:
+                    type: integer
+                    minimum: 0
+                    description: How many recordings with audio have no transcript, so nothing in them can be found.
                   results:
                     type: array
                     items: { $ref: "#/components/schemas/SearchResult" }
@@ -579,6 +733,7 @@ paths:
                 dentist: { externalValue: examples/search.json }
                 by_meaning: { externalValue: examples/search-by-meaning.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
@@ -630,6 +785,7 @@ paths:
                 answered: { externalValue: examples/ask.json }
                 nothing_found: { externalValue: examples/ask-nothing-found.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "424":
@@ -680,6 +836,7 @@ paths:
               examples:
                 recaps: { externalValue: examples/recaps.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
@@ -748,6 +905,11 @@ components:
       description: |-
         The token `openlimitless tokens create` made for a tool. It opens `/mcp` and nothing else, and
         works until it is revoked.
+    browser:
+      type: apiKey
+      in: cookie
+      name: __Host-openlimitless
+      description: Set by `POST /v1/session`, and accepted only from the server's own pages.
 
   parameters:
     Limit:
@@ -775,6 +937,20 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
           examples:
             not_found: { externalValue: examples/error-not-found.json }
+    OtherSite:
+      description: |
+        `other_site`. A browser says that another page made this request, or does not say that the
+        server's own page did. Never for a request with a token.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            other_site: { externalValue: examples/error-other-site.json }
+    NoWebApp:
+      description: "`not_found`. There is no such file, or the server was built without the web app."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     TooLarge:
       description: "`too_large`. Send fewer pages at a time."
       content:
@@ -922,6 +1098,14 @@ components:
         name: { type: string }
         restore_id: { $ref: "#/components/schemas/Id" }
         version: { type: string }
+
+    Me:
+      type: object
+      required: [device, owner, server]
+      properties:
+        device: { $ref: "#/components/schemas/Device" }
+        owner: { $ref: "#/components/schemas/Owner" }
+        server: { $ref: "#/components/schemas/Server" }
 
     PageKey:
       type: object

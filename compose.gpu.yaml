@@ -7,12 +7,15 @@ services:
   # too, because parts of two versions must not share a database.
   api: &built
     image: !reset null
-    build: server
+    build: &build
+      context: server
+      # The web app, which the image includes, and the colors and font it uses.
+      additional_contexts: { web: web, design: design }
   backup: *built
   worker:
     image: !reset null
     build:
-      context: server
+      <<: *build
       args:
         UV_EXTRAS: --extra gpu
     environment:

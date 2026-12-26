@@ -8,9 +8,11 @@ on:
       - .gitignore
       - '**/*compose*.y*ml'
       - contracts/**
+      - design/**
       - docs/api/**
       - PendantKit/**
       - server/**
+      - web/**
   push:
     branches: [main]
     paths: *paths
@@ -28,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       server: ${{ steps.changed.outputs.server }}
+      web: ${{ steps.changed.outputs.web }}
       package: ${{ steps.changed.outputs.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,6 +48,7 @@ jobs:
             # The server's tests read the simulated pendant's speech and the captured pages.
             echo "server=$(changed "${shared[@]}" .gitignore '*compose*.y*ml' server \
               PendantKit/Sources/PendantSimulator/Resources PendantKit/Tests/PendantKitTests/Fixtures)"
+            echo "web=$(changed "${shared[@]}" .gitignore design server web)"
             echo "package=$(changed "${shared[@]}" PendantKit)"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -62,8 +66,34 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
-          key: whisper-tiny-parakeet-v3-bekko-a8m-voices
+          key: &models whisper-tiny-parakeet-v3-bekko-a8m-voices
       - run: server/scripts/test
+
+  web:
+    name: Web app
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: corepack enable
+      # Linux keeps the libraries a browser needs apart from the browser.
+      - run: uv run --directory server playwright install-deps chromium firefox webkit
+      # Firefox doesn't play at all on a computer without a sound output. This gives it one that nobody hears.
+      - run: sudo apt-get install --yes --no-install-recommends pulseaudio && pulseaudio --start --exit-idle-time=-1
+      # The server's job keeps the models. Of them, these tests load only the one for search by meaning.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: *models
+      - run: web/scripts/test
+      # The image builds the app from these two folders alone.
+      - run: docker buildx build server --build-context web=web --build-context design=design --target web-build
 
   package:
     name: Swift package

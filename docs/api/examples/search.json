@@ -2,6 +2,7 @@
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "query": "dentist",
   "can_ask": true,
+  "untranscribed": 2,
   "results": [
     {
       "recording": {

@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useState } from "preact/hooks";
+import { Icon } from "./icon.tsx";
+import { Link } from "./link.tsx";
+import { ServerProblem, Waiting } from "./message.tsx";
+import { type Page, withNewest } from "./page.ts";
+import { ask, type Recording, Refused, useAnswer, useEvery } from "./server.ts";
+import { day, length, nameOf } from "./text.ts";
+
+export interface Timeline {
+  /** Newest first. Null until the server has answered. */
+  recordings: Recording[] | null;
+  problem: boolean;
+  askAgain: () => void;
+  /** Takes over what is newer about one of them, so that its row and its page never disagree. */
+  update: (recording: Recording) => void;
+  older: { get: () => void; isAsking: boolean; problem: boolean } | null;
+}
+
+export function useTimeline(): Timeline {
+  const [page, setPage] = useState<Page | null>(null);
+  const [newest, askAgain] = useAnswer<Page>("/v1/recordings");
+  const [isAsking, setAsking] = useState(false);
+  const [problem, setProblem] = useState(false);
+  useEvery(30, askAgain);
+  useEffect(() => {
+    if (newest.state === "ready") setPage((old) => withNewest(old, newest.value));
+  }, [newest]);
+
+  const before = page?.next_before ?? null;
+  const get = useCallback(async () => {
+    if (before === null) return;
+    setAsking(true);
+    setProblem(false);
+    try {
+      const older = await ask<Page>(`/v1/recordings?before=${encodeURIComponent(before)}`);
+      setPage((old) =>
+        old?.next_before === before
+          ? { ...older, recordings: [...old.recordings, ...older.recordings] }
+          : old,
+      );
+    } catch (error) {
+      setProblem(error instanceof Refused);
+    }
+    setAsking(false);
+  }, [before]);
+
+  const update = useCallback((newer: Recording) => {
+    setPage(
+      (old) =>
+        old && { ...old, recordings: old.recordings.map((one) => (one.id === newer.id ? newer : one)) },
+    );
+  }, []);
+
+  return {
+    recordings: page?.recordings ?? null,
+    problem: newest.state === "refused",
+    askAgain,
+    update,
+    older: before === null ? null : { get, isAsking, problem },
+  };
+}
+
+function State({ recording }: { recording: Recording }) {
+  if (!recording.duration_ms || recording.transcript_status === "ready") return null;
+  const failed = recording.transcript_status === "failed";
+  return (
+    <span class="mark secondary">
+      <Icon name={failed ? "alert" : "clock"} />
+      {failed ? "Could not transcribe" : "Transcript not ready"}
+    </span>
+  );
+}
+
+function Row({ recording, isCurrent }: { recording: Recording; isCurrent: boolean }) {
+  return (
+    <Link class="row" to={{ recording: recording.id }} isCurrent={isCurrent}>
+      <span class="body">
+        <span class="when">
+          {nameOf(recording)}
+          <State recording={recording} />
+        </span>
+        <span class="length time">
+          {recording.duration_ms ? (
+            length(recording.duration_ms)
+          ) : (
+            <>
+              <Icon name="lock" />
+              Encrypted
+            </>
+          )}
+        </span>
+      </span>
+      <Icon name="right" />
+    </Link>
+  );
+}
+
+export function Recordings({ timeline, current }: { timeline: Timeline; current: string | null }) {
+  const { recordings, older } = timeline;
+  if (!recordings) {
+    if (timeline.problem)
+      return <ServerProblem title="Can't show your recordings" askAgain={timeline.askAgain} />;
+    return <Waiting>Loading recordings</Waiting>;
+  }
+  const days = Map.groupBy(recordings, ({ started_at }) =>
+    started_at ? day(new Date(started_at)) : "Date unknown",
+  );
+  return (
+    <>
+      {[...days].map(([name, recordings]) => (
+        <section key={name}>
+          <h2 class="day">{name}</h2>
+          <ul class="rows">
+            {recordings.map((recording) => (
+              <li key={recording.id}>
+                <Row recording={recording} isCurrent={recording.id === current} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {older?.problem && <ServerProblem title="Can't show older recordings" askAgain={older.get} />}
+      {older && !older.problem && (
+        <button type="button" class="button" onClick={older.get} aria-disabled={older.isAsking}>
+          {older.isAsking ? "Loading recordings" : "Show older recordings"}
+        </button>
+      )}
+    </>
+  );
+}

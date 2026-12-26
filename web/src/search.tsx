@@ -1,0 +1,154 @@
+import { useEffect, useRef } from "preact/hooks";
+import { Icon } from "./icon.tsx";
+import { Link } from "./link.tsx";
+import { Message, ServerProblem, Waiting } from "./message.tsx";
+import { searchFor } from "./place.ts";
+import { type Result, useAnswer } from "./server.ts";
+import { clock, fullNameOf, recordings } from "./text.ts";
+import { snippetPieces } from "./words.ts";
+
+/** The most that the server gives. */
+const MOST = 100;
+
+interface Found {
+  query: string;
+  untranscribed: number;
+  results: Result[];
+}
+
+export function useSearch(query: string) {
+  return useAnswer<Found>(query ? `/v1/search?q=${encodeURIComponent(query)}&limit=${MOST}` : null);
+}
+
+export function SearchField({ query }: { query: string }) {
+  const field = useRef<HTMLInputElement>(null);
+  const applied = useRef(query);
+  const timer = useRef(0);
+
+  // The address can change without typing, by going back. What is being typed stays.
+  useEffect(() => {
+    if (field.current && query !== applied.current) field.current.value = applied.current = query;
+  }, [query]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  function apply(): void {
+    window.clearTimeout(timer.current);
+    const typed = field.current?.value.trim() ?? "";
+    if (typed === applied.current) return;
+    applied.current = typed;
+    searchFor(typed);
+  }
+
+  function clear(): void {
+    if (!field.current) return;
+    field.current.value = "";
+    field.current.focus();
+    apply();
+  }
+
+  return (
+    <search>
+      <form
+        class="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          apply();
+        }}
+      >
+        <div class="label">
+          <label for="search">Search recordings</label>
+          {query && (
+            <button type="button" class="link" onClick={clear}>
+              Clear search
+            </button>
+          )}
+        </div>
+        <div class="field">
+          <Icon name="search" />
+          <input
+            id="search"
+            ref={field}
+            type="search"
+            defaultValue={query}
+            maxLength={500}
+            autocomplete="off"
+            enterkeyhint="search"
+            onInput={() => {
+              window.clearTimeout(timer.current);
+              timer.current = window.setTimeout(apply, 300);
+            }}
+          />
+        </div>
+      </form>
+    </search>
+  );
+}
+
+function NoResults({ query, untranscribed }: Found) {
+  return (
+    <Message icon="search" title={`No results for "${query}"`}>
+      <p>
+        {untranscribed === 0 && "Try other words for what was said."}
+        {untranscribed === 1 &&
+          "1 recording doesn't have a transcript yet, so search can't find words in it."}
+        {untranscribed > 1 &&
+          `${recordings(untranscribed)} don't have a transcript yet, so search can't find words in them.`}
+      </p>
+    </Message>
+  );
+}
+
+export function Results({
+  search: [answer, askAgain],
+  query,
+  current,
+}: {
+  search: ReturnType<typeof useSearch>;
+  query: string;
+  current: string | null;
+}) {
+  if (answer.state === "refused") return <ServerProblem title="Can't search" askAgain={askAgain} />;
+  if (answer.state === "asking") return <Waiting>Searching</Waiting>;
+  const { value } = answer;
+  const count = value.results.length;
+  return (
+    <>
+      <div role="status">
+        {value.query !== query ? (
+          <p class="secondary">Searching</p>
+        ) : count ? (
+          <p class="secondary">{count === MOST ? `The ${MOST} best matches` : recordings(count)}</p>
+        ) : (
+          <NoResults {...value} />
+        )}
+      </div>
+      {count > 0 && (
+        <ul class="rows">
+          {value.results.map(({ recording, snippet, matches }) => {
+            const at = matches[0]?.start_ms ?? 0;
+            return (
+              <li key={recording.id}>
+                <Link
+                  class="result"
+                  to={{ recording: recording.id, query: value.query, at }}
+                  isCurrent={recording.id === current}
+                >
+                  <span>
+                    <span class="when">{fullNameOf(recording)}</span>
+                    <span>
+                      {snippetPieces(snippet, matches).map(({ text, found }) =>
+                        found ? <mark>{text}</mark> : text,
+                      )}
+                    </span>
+                    <span class="secondary time">At {clock(at, recording.duration_ms)}</span>
+                  </span>
+                  <Icon name="right" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}

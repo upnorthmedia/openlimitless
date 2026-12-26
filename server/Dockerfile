@@ -1,3 +1,14 @@
+# The web app is the same files on every kind of computer, so it is built once, on the one that builds.
+# `web` and `design` are the folders of those names, which compose.build.yaml passes beside this one.
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS web-build
+RUN corepack enable
+WORKDIR /build/web
+COPY --from=web package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY --from=design . /build/design
+COPY --from=web . .
+RUN pnpm build
+
 FROM python:3.13-slim-trixie
 
 # pg_dump has to be at least as new as the Postgres in compose.yaml, and Debian's is older.
@@ -23,6 +34,7 @@ RUN .venv/bin/python embedding.py && rm embedding.py
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable $UV_EXTRAS
 ENV PATH="/app/.venv/bin:$PATH"
+COPY --from=web-build /build/web/dist ./web
 
 # Speech recognition's threads wait for each other, so on a busy computer more than one can bring
 # it close to a stop. .env can ask for more.

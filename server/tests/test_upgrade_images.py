@@ -26,6 +26,7 @@ def versions(tmp_path: Path) -> Iterator[tuple[str, str]]:
         ENV OPENLIMITLESS_THIS_IMAGE={newer}""")
     try:
         docker("build", "--quiet", "--build-arg", f"OPENLIMITLESS_THIS_IMAGE={older}", "--tag", older,
+               "--build-context", f"web={ROOT / 'web'}", "--build-context", f"design={ROOT / 'design'}",
                str(ROOT / "server"))  # fmt: skip
         docker("build", "--quiet", "--tag", newer, str(tmp_path))
         yield older, newer

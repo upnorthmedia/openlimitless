@@ -1,0 +1,960 @@
+"""The web app in the browsers people use, against the real server over https.
+
+Each test names the sentence it comes from: the web app's brief, "shows a timeline of recordings by day,
+plays a recording with its transcript (tap a word to hear it, the spoken word highlighted) and searches
+across recordings", or a rule in DESIGN.md.
+
+web/scripts/test builds the app and runs these. server/scripts/test leaves them out.
+"""
+
+import json
+import re
+import socket
+import ssl
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
+from pathlib import Path
+
+import numpy as np
+import pytest
+import uvicorn
+from conftest import ROOT
+from pendant import STARTED, audio_pages, page, speech, store
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Locator,
+    Page,
+    Playwright,
+    Route,
+    expect,
+    sync_playwright,
+)
+
+from openlimitless.app import create_app
+from openlimitless.commands import devices
+from openlimitless.db import Connection
+from openlimitless.jobs import label_speakers, transcribe
+from openlimitless.pairing import make_code
+from openlimitless.recordings.engine import Segment, Transcription, Word
+from openlimitless.recordings.speakers import Turn
+
+pytestmark = pytest.mark.browser
+
+type Work = Callable[..., None]
+
+# The page looks for a lost server every 5 seconds.
+expect.set_options(timeout=15_000)
+
+MINUTE, HOUR, DAY = 60_000, 3_600_000, 86_400_000
+SPEECH_MS = 11_740
+HEARD = json.loads((ROOT / "docs/api/examples/transcript.json").read_text())["transcript"]
+
+
+class Hears:
+    """What a large model heard in the simulated pendant's speech, once for each time it is said."""
+
+    name, model = HEARD["engine"], HEARD["model"]
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        said = []
+        for at in range(0, len(samples) // 16, SPEECH_MS):
+            for segment in HEARD["segments"]:
+                words = [
+                    Word(word["w"], word["s"] + at, word["e"] + at, word["p"]) for word in segment["words"]
+                ]
+                times = segment["start_ms"] + at, segment["end_ms"] + at
+                said.append(Segment(f" {segment['text']}", *times, words))
+        return Transcription(HEARD["language"], said)
+
+
+class HearsTheDentistOnce(Hears):
+    """The others leave nothing to search for that is said only near the end."""
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        language, said = HEARD["language"], super().transcribe(samples, vocabulary).segments
+        last = said[-len(HEARD["segments"]) :]
+        return Transcription(language, [line for line in said if "dentist" not in line.text or line in last])
+
+
+class HearsNothing(Hears):
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        return Transcription(None, [])
+
+
+class Breaks(Hears):
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        raise MemoryError("the model does not fit")
+
+
+class HearsNoVoices:
+    """The app does not show who spoke, and the real model takes longer than everything else in these tests
+    together."""
+
+    voice_model = "none"
+
+    def turns(self, samples: np.ndarray) -> list[Turn]:
+        return []
+
+
+@dataclass
+class Server:
+    """The API in this process, on a port that it keeps when it is stopped and started again."""
+
+    certificate: Path | None
+    port: int = 0
+
+    @property
+    def address(self) -> str:
+        return f"{'https' if self.certificate else 'http'}://127.0.0.1:{self.port}"
+
+    def start(self) -> None:
+        listening = socket.create_server(("127.0.0.1", self.port))
+        self.port = listening.getsockname()[1]
+        config = uvicorn.Config(
+            create_app(), log_level="warning", ssl_certfile=self.certificate, timeout_graceful_shutdown=1
+        )
+        self._running = uvicorn.Server(config)
+        self._thread = threading.Thread(target=self._running.run, args=[[listening]])
+        self._thread.start()
+        while not self._running.started:
+            assert self._thread.is_alive(), "the server did not start"
+            time.sleep(0.01)
+
+    def stop(self) -> None:
+        self._running.should_exit = True
+        self._thread.join()
+
+
+@pytest.fixture(scope="session")
+def certificate(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A key and a certificate that nobody trusts. A browser gives its cookie only over https."""
+    file = tmp_path_factory.mktemp("https") / "server.pem"
+    subject = ("-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1")
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+         "-days", "2", *subject, "-keyout", file, "-out", file.with_suffix(".crt")],
+        check=True, capture_output=True,
+    )  # fmt: skip
+    file.write_text(file.read_text() + file.with_suffix(".crt").read_text())
+    return file
+
+
+@pytest.fixture
+def server(
+    conn: Connection, data_dir: Path, certificate: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Server]:
+    built = ROOT / "web" / "dist"
+    assert (built / "index.html").exists(), "The web app is not built. web/scripts/test does that."
+    monkeypatch.setenv("OPENLIMITLESS_WEB_DIR", str(built))
+    monkeypatch.setattr(transcribe, "load_engine", Hears)
+    monkeypatch.setattr(label_speakers, "load_listener", HearsNoVoices)
+    server = Server(certificate)
+    server.start()
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def other_site(certificate: Path) -> Iterator[str]:
+    """An empty page from another program on the same computer."""
+
+    class Empty(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(certificate)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Empty) as other:
+        other.socket = context.wrap_socket(other.socket, server_side=True)
+        threading.Thread(target=other.serve_forever).start()
+        yield f"https://127.0.0.1:{other.server_port}/"
+        other.shutdown()
+
+
+@pytest.fixture(scope="session")
+def playwright() -> Iterator[Playwright]:
+    with sync_playwright() as playwright:
+        yield playwright
+
+
+@pytest.fixture(scope="session")
+def still_network(postgres: dict[str, str]) -> None:
+    """Waits until the container of Postgres changes nothing more about this computer's network.
+
+    On Linux it adds an interface, whose own address can be used 1 to 2 seconds later. At that moment
+    Chromium drops the connections it is making, and a page whose script needed one stays blank.
+    """
+    addresses, being_checked = Path("/proc/net/if_inet6"), 0x40
+    # An address of a network that nothing is connected to is never done, and changes nothing either.
+    deadline = time.monotonic() + 3
+    while addresses.exists() and time.monotonic() < deadline:
+        flags = [int(line.split()[4], 16) for line in addresses.read_text().splitlines()]
+        if not any(flag & being_checked for flag in flags):
+            break
+        time.sleep(0.02)
+
+
+@pytest.fixture(scope="session", params=["chromium", "firefox", "webkit"])
+def engine(request: pytest.FixtureRequest, playwright: Playwright, still_network: None) -> Iterator[Browser]:
+    """WebKit is Safari's engine, and on a Mac it plays audio with the same system code."""
+    browser = getattr(playwright, request.param).launch()
+    yield browser
+    browser.close()
+
+
+@pytest.fixture
+def browser(engine: Browser, server: Server) -> Iterator[BrowserContext]:
+    """Somebody in Chicago, who is six hours behind the server's times, on a laptop."""
+    context = engine.new_context(
+        ignore_https_errors=True,
+        locale="en-US",
+        timezone_id="America/Chicago",
+        viewport={"width": 1280, "height": 800},
+    )
+    context.set_default_timeout(10_000)
+    broken: list[str] = []
+    context.on("weberror", lambda error: broken.append(str(error.error)))
+    context.on(
+        "console",
+        lambda message: "Content Security Policy" in message.text and broken.append(message.text),
+    )
+    # The page's audio element is not in the document. This puts it where a test can ask it.
+    context.add_init_script("""
+        const Real = Audio;
+        window.Audio = function () { return window.playing = new Real(); };
+    """)
+    yield context
+    context.close()
+    assert broken == []
+
+
+@pytest.fixture
+def app(browser: BrowserContext, server: Server, conn: Connection, owner: str) -> Page:
+    """The app, signed in, on Christmas Day at noon."""
+    tab = browser.new_page()
+    tab.clock.set_fixed_time((STARTED + DAY + 2 * HOUR + 55 * MINUTE + 55_000) / 1000)
+    tab.goto(server.address)
+    sign_in(tab, make_code(conn, owner))
+    expect(tab.get_by_role("button", name="Sign out")).to_be_visible()
+    return tab
+
+
+def sign_in(tab: Page, code: str) -> None:
+    tab.get_by_label("Code").fill(code)
+    tab.get_by_role("button", name="Sign in").click()
+
+
+def record(conn: Connection, owner: str, started_at: int = STARTED, times: int = 1, first: int = 100) -> None:
+    """The simulated pendant's speech, said so many times without a pause."""
+    store(conn, owner, audio_pages(speech() * times, first, started_at))
+
+
+def refresh(tab: Page) -> None:
+    """Coming back to a tab asks the server at once, and nobody has to wait for the next time."""
+    tab.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def until(tab: Page, condition: str) -> None:
+    """Playwright's own way of waiting for this needs eval, and the page's security policy forbids it."""
+    deadline = time.monotonic() + 15
+    while not tab.evaluate(condition):
+        assert time.monotonic() < deadline, condition
+        time.sleep(0.02)
+
+
+def heard_at(tab: Page) -> int:
+    return round(tab.evaluate("playing.currentTime") * 1000)
+
+
+def said_at(milliseconds: int) -> str | None:
+    """The word that the simulated pendant's speech has there. Between two words, none."""
+    words = [word for segment in HEARD["segments"] for word in segment["words"]]
+    now = milliseconds % SPEECH_MS
+    return next((word["w"] for word in words if word["s"] <= now < word["e"]), None)
+
+
+def word(tab: Page, text: str, time: int) -> Locator:
+    """The word said at this time. The same words are said many times."""
+    return tab.locator(f'.word[data-from="{time}"]', has_text=text)
+
+
+def test_a_code_signs_a_browser_in_and_a_wrong_one_says_what_to_do(
+    browser: BrowserContext, server: Server, conn: Connection, owner: str
+) -> None:
+    """ "a person signs in with a one-time code from the server's pair command" """
+    tab = browser.new_page()
+    tab.goto(f"{server.address}/?q=dentist")
+    expect(tab.get_by_text("docker compose exec api openlimitless pair")).to_be_visible()
+    sign_in(tab, "not-a-code")
+    expect(tab.get_by_role("alert")).to_contain_text("That code didn't work.")
+
+    # The command prints a link for the phone. Copied whole, the code in it works too.
+    sign_in(tab, f" https://server.example.ts.net/pair?code={make_code(conn, owner)} ")
+    expect(tab.get_by_role("heading", name="No recordings yet")).to_be_visible()
+    tab.reload()
+    expect(tab.get_by_role("heading", name="No recordings yet")).to_be_visible()
+    assert conn.execute("SELECT platform FROM device").fetchall() == [{"platform": "web"}]
+
+
+@pytest.mark.parametrize("engine", ["webkit"], indirect=True)
+def test_safari_is_told_to_use_https_before_a_code_is_used_up(
+    browser: BrowserContext, server: Server, conn: Connection, owner: str
+) -> None:
+    """ "a session cookie (HttpOnly, Secure, SameSite=Strict)", which Safari takes over https only."""
+    server.stop()
+    server.certificate = None
+    server.start()
+    tab = browser.new_page()
+    tab.goto(server.address)
+    sign_in(tab, make_code(conn, owner))
+    expect(tab.get_by_role("alert")).to_contain_text("Open your server's https address instead.")
+    assert conn.execute("SELECT used_at FROM pairing_code").fetchall() == [{"used_at": None}]
+
+
+def test_signing_out_ends_every_tab(app: Page) -> None:
+    """ "browser tests for sign-in, sign-out" """
+    other = app.context.new_page()
+    other.goto(app.url)
+    expect(other.get_by_role("button", name="Sign out")).to_be_visible()
+    app.get_by_role("button", name="Sign out").click()
+    for tab in (app, other):
+        expect(tab.get_by_role("heading", name="Sign in to your server")).to_be_visible()
+        expect(tab.get_by_text("You were signed out here")).to_have_count(0)
+    app.reload()
+    expect(app.get_by_role("heading", name="Sign in to your server")).to_be_visible()
+
+
+def test_a_revoked_browser_is_told_and_can_come_back_to_the_same_place(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """ "a device row that devices revoke can end" """
+    record(conn, owner)
+    work()
+    app.goto(f"{app.url}?q=coffee")
+    app.get_by_role("link", name=re.compile("coffee")).click()
+    expect(app.locator("mark", has_text="coffee")).to_have_count(2)
+    device = conn.execute("SELECT id::text FROM device").fetchone()["id"]
+    devices.revoke(type("Asked", (), {"id": device}))
+
+    refresh(app)
+    expect(app.get_by_text("You were signed out here.")).to_be_visible()
+    expect(app.locator("mark")).to_have_count(0)
+    sign_in(app, make_code(conn, owner))
+    expect(app.get_by_role("heading", name="9:04 AM")).to_be_visible()
+
+
+def test_another_site_cannot_use_the_session_or_a_code(
+    app: Page, server: Server, other_site: str, conn: Connection, owner: str
+) -> None:
+    """ "state-changing requests are protected against cross-site use"
+
+    The page is on another port of the same computer. Browsers call that the same site and send it the
+    cookie, although SameSite is Strict.
+    """
+    code = make_code(conn, owner)
+    evil = app.context.new_page()
+    evil.goto(other_site)
+    evil.evaluate(
+        """async (server) => {
+            for (let i = 0; i < 12; i++) {
+                await fetch(`${server}/v1/session`, {
+                    method: "POST", mode: "no-cors", credentials: "include",
+                    body: JSON.stringify({code: "wrong", device_name: "Evil"}),
+                });
+            }
+            await fetch(`${server}/v1/session`, {method: "DELETE", credentials: "include"}).catch(() => {});
+        }""",
+        server.address,
+    )
+    app.reload()
+    expect(app.get_by_role("button", name="Sign out")).to_be_visible()
+    app.get_by_role("button", name="Sign out").click()
+    sign_in(app, code)
+    expect(app.get_by_role("button", name="Sign out")).to_be_visible()
+
+
+def test_recordings_are_listed_by_day_with_what_is_missing(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "shows a timeline of recordings by day", and DESIGN.md, Recording row."""
+    record(conn, owner, STARTED - DAY, times=6)
+    work()
+    monkeypatch.setattr(transcribe, "load_engine", Breaks)
+    # 11:34 PM on the 23rd in Chicago, and already the 24th for the server.
+    record(conn, owner, STARTED - 9 * HOUR - 30 * MINUTE, first=200)
+    for _ in range(5):
+        work()
+        conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    store(conn, owner, {300: page(STARTED + DAY, [], encrypted=3)})
+    record(conn, owner, STARTED + DAY + HOUR, first=400)
+    work("derive_recordings")
+    refresh(app)
+
+    expect(app.get_by_role("link")).to_have_text(
+        [
+            "10:04 AMTranscript not ready12 sec",
+            "9:04 AMEncrypted",
+            "11:34 PMCould not transcribe12 sec",
+            "9:04 AM1 min, 10 sec",
+        ]
+    )
+    days = app.get_by_role("navigation").get_by_role("heading")
+    expect(days).to_have_text(["Today", "Wednesday, December 23, 2026"])
+    first, second = (days.nth(index).locator("xpath=..") for index in range(2))
+    expect(first.get_by_role("link")).to_have_count(2)
+    expect(second.get_by_role("link")).to_have_count(2)
+
+
+def test_older_recordings_come_when_asked_for(app: Page, conn: Connection, owner: str, work: Work) -> None:
+    """ "shows a timeline of recordings by day", also when there are more than one answer holds."""
+    for number in range(60):
+        store(conn, owner, {number * 10: page(STARTED - number * HOUR, speech()[:72])})
+    work("derive_recordings")
+    refresh(app)
+    rows = app.get_by_role("navigation").get_by_role("link")
+    expect(rows).to_have_count(50)
+    app.get_by_role("button", name="Show older recordings").click()
+    expect(rows).to_have_count(60)
+    expect(app.get_by_role("button", name="Show older recordings")).to_have_count(0)
+
+    store(conn, owner, {700: page(STARTED + HOUR, speech()[:72])})
+    work("derive_recordings")
+    refresh(app)
+    expect(rows).to_have_count(61)
+    times = [row.split("AM")[0].split("PM")[0] for row in rows.all_inner_texts()]
+    assert times[:3] == ["10:04 ", "9:04 ", "8:04 "]
+
+
+def test_pressing_a_word_plays_from_it_and_marks_each_word_as_it_is_said(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """ "tap a word to hear it, the spoken word highlighted" """
+    record(conn, owner, times=30)
+    work()
+    app.set_viewport_size({"width": 390, "height": 844})
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+
+    # Safari guesses the length of the Ogg file, and then plays the wrong moment. docs/api says more.
+    expect(app.get_by_role("slider", name="Position")).to_have_attribute("max", "352")
+    until(app, "playing.duration > 0")
+    assert app.evaluate("playing.duration") == pytest.approx(30 * SPEECH_MS / 1000, abs=0.05)
+
+    said = 25 * SPEECH_MS + 8680
+    word(app, "dentist,", said).click()
+    seen = app.evaluate(
+        """async (until) => {
+            const seen = [];
+            const giveUp = performance.now() + 20_000;
+            while (playing.currentTime * 1000 < until && performance.now() < giveUp) {
+                await new Promise(requestAnimationFrame);
+                const marked = [...document.querySelectorAll(".spoken")].map((word) => word.textContent);
+                seen.push([Math.round(playing.currentTime * 1000), marked]);
+            }
+            return seen;
+        }""",
+        said + 2500,
+    )
+    assert seen[0] == [pytest.approx(said, abs=500), ["dentist,"]]
+    assert seen[-1][0] >= said + 2500
+    # What is drawn belongs to a time that the page read since the frame before.
+    late = [
+        (before, at, marked) for (before, _), (at, marked) in pairwise(seen)
+        if marked not in [[word] if word else [] for word in map(said_at, range(before, at + 1))]
+    ]  # fmt: skip
+    assert late == []
+    app.get_by_role("button", name="Pause").click()
+
+    app.get_by_role("button", name="Play from 0:11").click()
+    app.get_by_role("button", name="Pause").click()
+    assert SPEECH_MS <= heard_at(app) < SPEECH_MS + 2000
+
+
+def test_the_player_skips_and_goes_where_the_slider_is_put(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Player: "back 15 seconds, play or pause, forward 15 seconds" and "a native range input that
+    announces the time"."""
+    record(conn, owner, times=6)
+    work()
+    refresh(app)
+    slider = app.get_by_role("slider", name="Position")
+    expect(slider).to_have_attribute("aria-valuetext", "0:00")
+    app.get_by_role("button", name="Forward 15 seconds").click()
+    app.get_by_role("button", name="Forward 15 seconds").click()
+    expect(slider).to_have_attribute("aria-valuetext", "0:30")
+    app.get_by_role("button", name="Back 15 seconds").click()
+    expect(slider).to_have_attribute("aria-valuetext", "0:15")
+    slider.focus()
+    app.keyboard.press("ArrowRight")
+    expect(slider).to_have_attribute("aria-valuetext", "0:16")
+    until(app, "playing.currentTime === 16")
+    for _ in range(5):
+        app.get_by_role("button", name="Forward 15 seconds").click()
+    expect(slider).to_have_attribute("aria-valuetext", "1:10")
+
+
+def test_search_opens_a_recording_at_the_exact_second(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """ "search to the exact second" """
+    record(conn, owner, times=1)
+    record(conn, owner, STARTED - 3 * DAY, first=200)
+    work()
+    refresh(app)
+    app.get_by_role("searchbox", name="Search recordings").fill("dentist")
+    expect(app.get_by_role("status")).to_have_text("2 recordings")
+    result = app.get_by_role("link", name=re.compile("Monday, December 21, 2026, 9:04 AM"))
+    expect(result.locator("mark")).to_have_text("dentist,")
+    expect(result).to_contain_text("At 0:08")
+    result.click()
+
+    expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?q=dentist&t=8680$"))
+    expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+    expect(app.get_by_role("main").locator("mark")).to_have_text("dentist,")
+    until(app, "playing.currentTime === 8.68")
+
+    # Somebody can keep or share the address.
+    app.reload()
+    expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+
+
+def test_a_result_in_the_recording_that_is_open_goes_to_its_moment(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DESIGN.md, Search: "Pressing it opens the recording at that moment." On a wide page the newest
+    recording is open before anything is pressed."""
+    monkeypatch.setattr(transcribe, "load_engine", HearsTheDentistOnce)
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    expect(word(app, "Hello", SPEECH_MS)).to_be_attached()
+    app.mouse.move(800, 600)
+    app.mouse.wheel(0, 300)
+    until(app, "scrollY > 0")
+    app.get_by_role("searchbox", name="Search recordings").fill("dentist")
+    result = app.get_by_role("link", name=re.compile("dentist"))
+    for _ in range(2):
+        result.click()
+        expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+        expect(app.get_by_role("main").locator("mark")).to_be_in_viewport()
+
+
+def test_a_search_by_meaning_opens_and_marks_the_whole_line(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Search: "When the words you typed were not said, it is the sentence that means about the
+    same." """
+    record(conn, owner)
+    work()
+    refresh(app)
+    app.get_by_role("searchbox", name="Search recordings").fill("that talk about the teeth appointment")
+    result = app.get_by_role("link", name=re.compile("Yesterday, 9:04 AM"))
+    expect(result).to_contain_text("call the dentist")
+    result.click()
+    [line] = [segment["text"] for segment in HEARD["segments"] if "dentist" in segment["text"]]
+    expect(app.get_by_role("main").locator("mark")).to_have_text(line)
+    app.get_by_role("main").locator(".word", has_text="dentist,").click()
+    expect(app.locator("mark .spoken")).to_have_text("dentist,")
+
+
+def test_a_search_without_results_says_what_it_could_not_look_through(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Search: "A search with no results says how many recordings don't have a transcript yet." """
+    record(conn, owner)
+    work()
+    record(conn, owner, STARTED + HOUR, first=200)
+    work("derive_recordings")
+    refresh(app)
+    field = app.get_by_role("searchbox", name="Search recordings")
+    field.fill("unicorn")
+    expect(app.get_by_role("heading", name='No results for "unicorn"')).to_be_visible()
+    expect(app.get_by_role("status")).to_contain_text("1 recording doesn't have a transcript yet")
+    work()
+    field.fill("unicorns")
+    expect(app.get_by_role("status")).to_contain_text("Try other words for what was said.")
+    app.get_by_role("button", name="Clear search").click()
+    expect(app.get_by_role("heading", name="Yesterday")).to_be_visible()
+    expect(field).to_have_value("")
+    expect(app.get_by_role("button", name="Clear search")).to_have_count(0)
+
+
+def test_the_words_appear_when_the_server_finishes_them(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DESIGN.md, Transcript: "show "Transcript not ready" or "Could not transcribe" where the words would be,
+    with the player still above"."""
+    pages = audio_pages(speech())
+    store(conn, owner, {index: body for index, body in pages.items() if index < 105})
+    work("derive_recordings")
+    refresh(app)
+    main = app.get_by_role("main")
+    expect(main.get_by_role("heading", name="Transcript not ready")).to_be_visible()
+    app.get_by_role("button", name="Play", exact=True).click()
+    until(app, "playing.currentTime > 0.2")
+    app.get_by_role("button", name="Pause").click()
+    monkeypatch.setattr(transcribe, "load_engine", HearsNothing)
+    work()
+    refresh(app)
+    expect(main.get_by_role("heading", name="No words found")).to_be_visible()
+
+    # The pendant was still recording it. The rest has arrived now.
+    monkeypatch.setattr(transcribe, "load_engine", Hears)
+    store(conn, owner, pages)
+    work()
+    refresh(app)
+    expect(main.get_by_text("the project notes on Friday.")).to_be_visible()
+    # The browser knows the longer file's length a moment before the page takes it back to its place.
+    until(app, "playing.duration > 11.7 && playing.currentTime > 0.2")
+    assert heard_at(app) < 2000
+
+
+def test_what_cannot_be_shown_says_why(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """ "empty and error states", in the words of DESIGN.md."""
+    expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
+    for unknown in ("019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4", "%E0%A4"):
+        app.goto(f"{server.address}/recordings/{unknown}")
+        expect(app.get_by_role("heading", name="Recording not found")).to_be_visible()
+    app.get_by_role("button", name="Recordings").click()
+    expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
+
+    store(conn, owner, {300: page(STARTED, [], encrypted=3)})
+    work()
+    app.goto(server.address)
+    main = app.get_by_role("main")
+    expect(main.get_by_role("heading", name="Can't play this recording")).to_be_visible()
+    expect(main).to_contain_text("only Limitless had the key")
+    expect(app.get_by_role("region", name="Player")).to_have_count(0)
+
+
+def test_a_server_that_goes_away_is_said_once_and_ends_by_itself(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Fixed status words: "it appears once per screen", and the page keeps trying."""
+    record(conn, owner)
+    work()
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    expect(app.get_by_text("the project notes on Friday.")).to_be_visible()
+    server.stop()
+    refresh(app)
+    expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(1)
+    expect(app.get_by_text("the project notes on Friday.")).to_be_visible()
+
+    record(conn, owner, STARTED + HOUR, first=200)
+    work()
+    server.start()
+    expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0)
+    expect(app.get_by_role("link", name="10:04 AM")).to_be_visible()
+
+
+def test_a_server_that_never_answers_is_not_reachable_either(app: Page, server: Server) -> None:
+    """DESIGN.md, Fixed status words: "the server didn't answer". A computer that is asleep doesn't refuse
+    a request, and the page has to stop waiting by itself."""
+    expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
+    server.stop()
+    with socket.create_server(("127.0.0.1", server.port)):
+        refresh(app)
+        expect(app.get_by_role("heading", name="Server not reachable")).to_be_visible(timeout=25_000)
+    server.start()
+    expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0, timeout=25_000)
+
+
+def test_an_answer_that_takes_longer_than_the_page_waits_to_ask_again_still_comes(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A bug the review found: each new question ended the one before it, and a slow server's answer was
+    never used."""
+    record(conn, owner)
+    work("derive_recordings")
+    held: list[Route] = []
+    app.route("**/v1/recordings", lambda route: held.append(route))
+    with app.expect_request("**/v1/recordings"):
+        refresh(app)
+    refresh(app)
+    refresh(app)
+    held[0].continue_()
+    expect(app.get_by_role("link", name="9:04 AM")).to_be_visible()
+
+
+def test_coming_back_while_an_answer_is_on_its_way_asks_again_after_it(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A bug this found: the page dropped the question, and showed what was new half a minute later."""
+    empty = app.get_by_role("heading", name="No recordings yet")
+    expect(empty).to_be_visible()
+    held: list[Route] = []
+    app.route("**/v1/recordings", lambda route: held.append(route), times=1)
+    with app.expect_request("**/v1/recordings"):
+        refresh(app)
+    expect(empty).to_be_visible()
+    old = held[0].fetch()
+    record(conn, owner)
+    work("derive_recordings")
+    refresh(app)
+    held[0].fulfill(response=old)
+    expect(app.get_by_role("link", name="9:04 AM")).to_be_visible()
+
+
+def test_a_problem_at_the_first_answer_is_said_and_can_be_tried_again(app: Page) -> None:
+    """DESIGN.md, Empty and error states: "what happened, then what still works or what to do"."""
+    app.route("**/v1/me", lambda route: route.fulfill(status=500, body="Internal Server Error"), times=1)
+    app.reload()
+    expect(app.get_by_role("heading", name="Can't show your recordings")).to_be_visible()
+    app.get_by_role("button", name="Try again").click()
+    expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
+
+
+def test_an_answer_that_breaks_off_is_asked_for_again(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A bug in Safari's engine: leaving the page cut an answer off, and the page took the rest for one."""
+    record(conn, owner)
+    work()
+    app.route(
+        "**/v1/recordings",
+        lambda route: route.fulfill(content_type="application/json", body='{"restore_id": "9e6f4a5c'),
+        times=1,
+    )
+    refresh(app)
+    expect(app.get_by_role("heading", name="Server not reachable")).to_be_visible()
+    expect(app.get_by_role("link", name="9:04 AM")).to_be_visible()
+    expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0)
+
+
+def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Accessibility: "Opening a recording moves focus to its title. Going back returns it to
+    the row you came from." """
+    for number in range(30):
+        store(conn, owner, {number * 10: page(STARTED - number * HOUR, speech()[:72])})
+    work("derive_recordings")
+    app.set_viewport_size({"width": 390, "height": 844})
+    refresh(app)
+    row = app.get_by_role("link").nth(25)
+    row.focus()
+    app.keyboard.press("Enter")
+    expect(app.get_by_role("heading", level=1)).to_be_focused()
+    assert app.evaluate("scrollY") == 0
+    app.get_by_role("button", name="Recordings").press("Enter")
+    expect(row).to_be_focused()
+    expect(row).to_be_in_viewport()
+
+
+def test_the_way_back_leads_to_the_list_from_a_second_recording_too(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Accessibility: "Going back returns it to the row you came from", also for somebody who
+    opened two recordings beside the list and then turned the tablet."""
+    record(conn, owner)
+    record(conn, owner, STARTED - HOUR, first=200)
+    work("derive_recordings")
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    app.get_by_role("link", name="8:04 AM").click()
+    app.set_viewport_size({"width": 390, "height": 844})
+    app.get_by_role("button", name="Recordings").click()
+    expect(app).to_have_url(f"{server.address}/")
+    expect(app.get_by_role("link", name="8:04 AM")).to_be_focused()
+
+
+def test_on_a_phone_the_name_the_way_back_and_the_player_stay_above_the_words(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Player: "It stays in view while a long transcript scrolls under it. On the web so do the
+    recording's time and day above it, and on a narrow page the way back beside them." And Status card:
+    "under the player instead, where it stays in view"."""
+    record(conn, owner, times=30)
+    work()
+    app.set_viewport_size({"width": 390, "height": 844})
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    expect(app.get_by_role("button", name="Play from 5:40")).to_be_attached()
+    app.evaluate("scrollTo(0, document.body.scrollHeight)")
+    server.stop()
+    refresh(app)
+    for role, name in {
+        "button": "Recordings",
+        "region": "Player",
+        "heading": "Server not reachable",
+    }.items():
+        expect(app.get_by_role(role, name=name)).to_be_in_viewport(ratio=1)
+    expect(app.get_by_role("heading", level=1)).to_be_in_viewport(ratio=1)
+    expect(app.get_by_role("button", name="Play from 5:40")).to_be_in_viewport(ratio=1)
+    server.start()
+
+
+def test_the_page_follows_the_words_until_somebody_scrolls(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "The page follows playback until you scroll. Then it stays where you put it
+    until you press play or a word." """
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    later = word(app, "Hello", 20 * SPEECH_MS)
+    slider = app.get_by_role("slider", name="Position")
+    app.get_by_role("button", name="Play", exact=True).click()
+    app.evaluate("addEventListener('scrollend', () => { window.arrived = true })")
+    slider.fill(str(20 * SPEECH_MS // 1000 + 1))
+    until(app, "window.arrived")
+    expect(later).to_be_in_viewport()
+
+    app.mouse.move(800, 600)
+    app.mouse.wheel(0, -20_000)
+    until(app, "scrollY === 0")
+    until(app, f"playing.currentTime * 1000 > {20 * SPEECH_MS + 5000}")
+    assert app.evaluate("scrollY") == 0
+    app.get_by_role("button", name="Pause").click()
+    app.get_by_role("button", name="Play", exact=True).click()
+    expect(app.locator(".spoken")).to_be_in_viewport()
+
+
+def test_the_page_still_follows_after_it_went_a_long_way(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "The page follows playback until you scroll." Chrome takes longer than a second
+    to go far, and the end of that isn't somebody scrolling."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    slider = app.get_by_role("slider", name="Position")
+    app.get_by_role("button", name="Play", exact=True).click()
+    # Slowly, because the next word would send the page off again, for a shorter time.
+    app.evaluate("playing.playbackRate = 0.1")
+    app.evaluate("addEventListener('scrollend', () => { window.arrived = true })")
+    slider.fill(str(28 * SPEECH_MS // 1000 + 1))
+    until(app, "window.arrived")
+    expect(word(app, "Hello", 28 * SPEECH_MS)).to_be_in_viewport()
+
+    slider.fill(str(5 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 5 * SPEECH_MS)).to_be_in_viewport()
+
+
+def test_a_browser_that_stalls_on_the_way_is_not_somebody_scrolling(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "The page follows playback until you scroll." On a slow computer the browser
+    stopped for over a second while the page went far, and the page took the rest of the way for somebody's.
+    A key scrolls without a wheel or a finger, and that is somebody."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    slider = app.get_by_role("slider", name="Position")
+    app.get_by_role("button", name="Play", exact=True).click()
+    # Slowly, because the next word would send the page off again.
+    app.evaluate("playing.playbackRate = 0.1")
+    app.evaluate("""addEventListener('scroll', () => {
+        const from = performance.now();
+        while (performance.now() - from < 1200);
+    }, { once: true })""")
+    slider.fill(str(20 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 20 * SPEECH_MS)).to_be_in_viewport()
+    slider.fill(str(28 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 28 * SPEECH_MS)).to_be_in_viewport()
+
+    app.wait_for_timeout(1500)
+    app.get_by_role("heading", level=1).focus()
+    app.keyboard.press("Home")
+    until(app, "scrollY === 0")
+    app.evaluate("playing.playbackRate = 1")
+    until(app, f"playing.currentTime * 1000 > {28 * SPEECH_MS + 5000}")
+    assert app.evaluate("scrollY") == 0
+
+
+def test_the_page_keeps_following_when_the_focus_moves_over_the_player(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "The page follows playback until you scroll." Going from one of the player's
+    controls to the next isn't scrolling, but Chrome and Safari scrolled then."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    slider = app.get_by_role("slider", name="Position")
+    app.get_by_role("button", name="Play", exact=True).click()
+    slider.fill(str(20 * SPEECH_MS // 1000 + 1))
+    # For a second after it moves the page itself, it doesn't take a scroll for somebody's.
+    until(app, f"playing.currentTime * 1000 > {20 * SPEECH_MS + 3000}")
+    expect(word(app, "Hello", 20 * SPEECH_MS)).to_be_in_viewport()
+
+    for name in ("Back 15 seconds", "Pause", "Forward 15 seconds"):
+        app.get_by_role("button", name=name).focus()
+    expect(word(app, "Hello", 20 * SPEECH_MS)).to_be_in_viewport()
+    slider.fill(str(28 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 28 * SPEECH_MS)).to_be_in_viewport()
+
+
+def test_a_recording_that_grows_leaves_the_page_where_somebody_put_it(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "Then it stays where you put it until you press play or a word." The rest of a
+    recording can come while somebody reads its beginning."""
+    pages = audio_pages(speech() * 30)
+    store(conn, owner, {index: body for index, body in pages.items() if index < 100 + len(pages) // 2})
+    work()
+    id = conn.execute("SELECT id::text FROM recording").fetchone()["id"]
+    app.goto(f"{server.address}/recordings/{id}?t={10 * SPEECH_MS}")
+    expect(word(app, "Hello", 10 * SPEECH_MS)).to_be_in_viewport()
+    app.mouse.move(800, 600)
+    app.mouse.wheel(0, -20_000)
+    until(app, "scrollY === 0")
+
+    store(conn, owner, pages)
+    work()
+    refresh(app)
+    expect(word(app, "Hello", 29 * SPEECH_MS)).to_be_attached()
+    assert app.evaluate("scrollY") == 0
+
+
+def test_a_line_that_gets_the_focus_is_not_behind_the_player(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Accessibility: "Focus is always visible"."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    line = app.get_by_role("button", name="Play from 3:31")
+    line.evaluate("(line) => scrollBy(0, line.getBoundingClientRect().top - 20)")
+    line.focus()
+    player = app.get_by_role("region", name="Player").bounding_box()
+    assert line.bounding_box()["y"] >= player["y"] + player["height"]
+
+
+@pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])
+def test_nothing_scrolls_sideways(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work, width: int, text: str
+) -> None:
+    """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
+    record(conn, owner, times=6)
+    work()
+    app.set_viewport_size({"width": width, "height": 844})
+    [recording] = conn.execute("SELECT id FROM recording").fetchall()
+    for path, sign in {
+        "/": "9:04 AM",
+        "/?q=recording": "simulated",
+        f"/recordings/{recording['id']}?q=dentist&t=8680": "Friday",
+    }.items():
+        app.goto(server.address + path)
+        app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
+        expect(app.get_by_text(re.compile(sign)).first).to_be_visible()
+        assert app.evaluate("document.documentElement.scrollWidth") == width, path
+        if path == "/":
+            # "No word may break in the middle": it goes to a line of its own first.
+            lines = "(name) => name.offsetHeight / parseFloat(getComputedStyle(name).lineHeight)"
+            assert round(app.locator(".server").evaluate(lines)) == 1
+    app.get_by_role("button", name="Recordings").or_(app.get_by_role("button", name="Results")).click()
+    app.get_by_role("button", name="Sign out").click()
+    expect(app.get_by_label("Code")).to_be_visible()
+    assert app.evaluate("document.documentElement.scrollWidth") == width

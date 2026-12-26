@@ -1,0 +1,24 @@
+{
+  "name": "openlimitless-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.26.2",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "biome check --error-on-warnings . && tsc && node --test 'src/**/*.test.ts'",
+    "format": "biome check --write ."
+  },
+  "dependencies": {
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "^24.19.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

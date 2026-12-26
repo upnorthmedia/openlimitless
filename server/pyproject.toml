@@ -33,6 +33,7 @@ dev = [
     "pyyaml>=6.0",
     "ruff>=0.17",
     "zxing-cpp>=3.2",
+    "playwright>=1.66",
 ]
 
 [build-system]
@@ -41,7 +42,9 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers"
+# Browser tests need the web app built and browsers installed. web/scripts/test runs them.
+addopts = "-q --strict-markers -m 'not browser'"
+markers = ["browser: needs the built web app and Playwright's browsers"]
 
 [tool.ruff]
 line-length = 110

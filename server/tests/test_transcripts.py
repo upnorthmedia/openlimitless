@@ -119,6 +119,7 @@ def test_speech_becomes_a_transcript_that_search_finds(
     }
     transcript = found["transcript"]
     assert transcript == transcript_of(api, recording)
+    assert ask(api, f"/v1/recordings/{recording['id']}")["recording"] == found["recording"]
     assert (transcript["engine"], transcript["model"], transcript["language"]) == (engine, model, language)
     for word in ("coffee", "dentist", "Friday"):
         assert word in transcript["text"]
@@ -168,6 +169,23 @@ def test_search_needs_every_word_whole_and_nothing_else(
     work()
     results = ask(api, "/v1/search", q=query, mode="words")["results"]
     assert [match["text"].strip(",.") for result in results for match in result["matches"]] == matches
+
+
+def test_a_search_says_how_many_recordings_it_could_not_look_through(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    """DESIGN.md, Search: "A search with no results says how many recordings don't have a transcript yet." """
+    use_engine(lambda: said("dentist"))
+    store(conn, owner, audio_pages(speech()))
+    work()
+    # Nobody can transcribe an encrypted one, so waiting for it would be in vain.
+    store(conn, owner, {200: page(STARTED + 3_600_000, [], encrypted=3)})
+    work()
+    assert ask(api, "/v1/search", q="unicorn")["untranscribed"] == 0
+    for hours in (2, 3):
+        store(conn, owner, audio_pages(speech(), 100 + hours * 100, STARTED + hours * 3_600_000))
+    work("derive_recordings")
+    assert ask(api, "/v1/search", q="unicorn")["untranscribed"] == 2
 
 
 def test_the_audio_file_holds_the_pendants_own_packets_and_can_be_read_in_parts(
@@ -483,6 +501,9 @@ def test_nobody_sees_another_owners_recordings(
     store(conn, owner, audio_pages(speech()))
     work()
     recording = only_recording(api)
+    # One without a transcript, because search counts those too.
+    store(conn, owner, {200: page(STARTED + 3_600_000, speech()[:5])})
+    work("derive_recordings")
     conn.execute(
         """
         WITH other AS (INSERT INTO owner (name) VALUES ('Someone else') RETURNING id)
@@ -492,9 +513,11 @@ def test_nobody_sees_another_owners_recordings(
     )
     api.headers["Authorization"] = "Bearer another owner's token"
     assert ask(api, "/v1/recordings")["recordings"] == []
-    assert ask(api, "/v1/search", q="dentist")["results"] == []
+    search = ask(api, "/v1/search", q="dentist")
+    assert (search["results"], search["untranscribed"]) == ([], 0)
     source = f"pendant_id={PENDANT}&storage_instance={STORAGE}&first_page=100"
     for path in (
+        f"recordings/{recording['id']}",
         f"recordings/{recording['id']}/transcript",
         f"recordings/{recording['id']}/audio",
         f"transcript?{source}",
@@ -537,6 +560,7 @@ def test_the_list_can_be_read_a_page_at_a_time(
         ("transcript?pendant_id=-1&storage_instance=1&first_page=0", 422),
         ("transcript?pendant_id=1&storage_instance=1&first_page=0", 404),
         ("recordings/not-an-id/transcript", 404),
+        ("recordings/not-an-id", 404),
         ("recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4/audio", 404),
     ],
 )

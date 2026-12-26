@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import type { Player } from "./player.ts";
+import { onScroll, show } from "./scroll.ts";
+import type { Match, Segment, Transcript } from "./server.ts";
+import { useStore } from "./store.ts";
+import { clock } from "./text.ts";
+import { isPartOf, pieces, spokenAt } from "./words.ts";
+
+interface LineProperties {
+  segment: Segment;
+  lengthMs: number;
+  language: string | undefined;
+  matches: Match[];
+  /** Which of its words is being spoken. */
+  spoken: number | null;
+}
+
+function Line({ segment, lengthMs, language, matches, spoken }: LineProperties) {
+  const at = clock(segment.start_ms, lengthMs);
+  const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
+  // A search by meaning finds a whole line and not a word of it.
+  const isWhole = here.some(
+    ({ start_ms, end_ms }) => start_ms === segment.start_ms && end_ms === segment.end_ms,
+  );
+  const words = pieces(segment).map(({ text, word: index }) => {
+    const word = index === null ? undefined : segment.words[index];
+    if (!word) return text;
+    const Tag = !isWhole && here.some((match) => isPartOf(match, word.s, word.e)) ? "mark" : "span";
+    return (
+      <Tag class={index === spoken ? "word spoken" : "word"} data-from={word.s}>
+        {text}
+      </Tag>
+    );
+  });
+  return (
+    <li>
+      <button type="button" data-from={segment.start_ms} aria-label={`Play from ${at}`}>
+        {at}
+      </button>
+      <p lang={language}>{isWhole ? <mark>{words}</mark> : words}</p>
+    </li>
+  );
+}
+
+export function Lines({
+  transcript: { segments, language },
+  matches,
+  lengthMs,
+  player,
+  at,
+  visit,
+}: {
+  transcript: Transcript;
+  matches: Match[];
+  lengthMs: number;
+  player: Player;
+  /** The moment to open at, and which opening this is. */
+  at: number | null;
+  visit: number;
+}) {
+  const list = useRef<HTMLOListElement>(null);
+  const isFollowing = useRef(true);
+  const lastOpened = useRef<number | null>(null);
+  const isPlaying = useStore(player.now, (now) => now.isPlaying);
+  const place = useCallback(
+    ({ isPlaced, milliseconds }: Player["now"]["value"]) =>
+      isPlaced ? spokenAt(segments, milliseconds) : null,
+    [segments],
+  );
+  const line = useStore(
+    player.now,
+    useCallback((now) => place(now)?.line ?? null, [place]),
+  );
+  const word = useStore(
+    player.now,
+    useCallback((now) => place(now)?.word ?? null, [place]),
+  );
+
+  // Preact skips an element it has drawn before, so a new word redraws one line and not a day of talk.
+  const drawn = useMemo(
+    () =>
+      segments.map((segment) => (
+        <Line
+          key={segment.start_ms}
+          segment={segment}
+          lengthMs={lengthMs}
+          language={language ?? undefined}
+          matches={matches}
+          spoken={null}
+        />
+      )),
+    [segments, lengthMs, language, matches],
+  );
+
+  useEffect(() => onScroll(() => (isFollowing.current = false)), []);
+  useEffect(() => {
+    if (isPlaying) isFollowing.current = true;
+  }, [isPlaying]);
+  // Once for each time it is opened: the words of a recording that has grown don't take the page back there.
+  useLayoutEffect(() => {
+    if (at === null || lastOpened.current === visit) return;
+    const element = list.current?.children[spokenAt(segments, at)?.line ?? 0];
+    if (!element) return;
+    show(element, "instant");
+    lastOpened.current = visit;
+  }, [segments, at, visit]);
+  useEffect(() => {
+    if (line === null || !isFollowing.current) return;
+    const element = list.current?.children[line];
+    if (element) show(element.querySelector(".spoken") ?? element, "smooth");
+  }, [line, word]);
+
+  function press(event: MouseEvent): void {
+    const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-from]") : null;
+    // Letting go after selecting words to copy is also a click on one.
+    if (!pressed || (pressed.matches(".word") && !getSelection()?.isCollapsed)) return;
+    isFollowing.current = true;
+    player.playFrom(Number(pressed.dataset.from));
+  }
+
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: with a keyboard, the time beside each line does this.
+    <ol class="transcript" ref={list} onClick={press}>
+      {drawn.map((element, index) =>
+        index === line && word !== null ? (
+          <Line {...element.props} key={element.key} spoken={word} />
+        ) : (
+          element
+        ),
+      )}
+    </ol>
+  );
+}

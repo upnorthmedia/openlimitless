@@ -1,0 +1,239 @@
+/** Asks the server. Its answers are described in docs/api/openapi.yaml. */
+
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { Store, useStore } from "./store.ts";
+
+export interface Me {
+  device: { id: string; name: string };
+  server: { id: string; name: string };
+}
+
+export interface Recording {
+  id: string;
+  first_page: number;
+  last_page: number;
+  started_at: string | null;
+  duration_ms: number;
+  has_encrypted_audio: boolean;
+  transcript_status: "none" | "queued" | "running" | "ready" | "failed";
+}
+
+export interface Word {
+  w: string;
+  s: number;
+  e: number;
+}
+
+export interface Segment {
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  words: Word[];
+}
+
+export interface Transcript {
+  status: "queued" | "running" | "ready" | "failed";
+  language: string | null;
+  segments: Segment[];
+}
+
+export interface Match {
+  start_ms: number;
+  end_ms: number;
+  text: string;
+}
+
+export interface Result {
+  recording: Recording;
+  snippet: string;
+  matches: Match[];
+}
+
+/** The server answered, and the answer is no. */
+export class Refused extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** Nobody answered, or only a proxy did. */
+export class NoAnswer extends Error {}
+
+export type Session =
+  | { state: "asking" }
+  /** The first answer was not about signing in: the server has a problem, or a proxy does. */
+  | { state: "refused" }
+  | { state: "in"; me: Me }
+  /** `ended` when it was not this browser that signed out. */
+  | { state: "out"; ended: boolean };
+
+export const session = new Store<Session>({ state: "asking" });
+
+/** Whether the server is out of reach. Whoever waits for an answer asks again once this is false. */
+export const away = new Store(false);
+
+interface Question {
+  method?: "GET" | "POST" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+/**
+ * How long an answer may take to begin and then to end, in milliseconds. A computer that is asleep doesn't
+ * refuse a request, so without a limit it would stay open. A long transcript takes a while on a slow line.
+ */
+const TO_BEGIN = 15_000;
+const TO_END = 60_000;
+
+/** Throws when there is no answer, or only a part of one. */
+async function reach(path: string, { method = "GET", body, signal }: Question) {
+  const late = new AbortController();
+  let timer = setTimeout(() => late.abort(), TO_BEGIN);
+  try {
+    const answer = await fetch(path, {
+      method,
+      signal: signal ? AbortSignal.any([signal, late.signal]) : late.signal,
+      ...(body !== undefined && {
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      }),
+    });
+    clearTimeout(timer);
+    timer = setTimeout(() => late.abort(), TO_END);
+    const { ok, status } = answer;
+    // 503 is the server without its database. The other two are a proxy without the server.
+    if ([502, 503, 504].includes(status)) throw new Error(`${status}`);
+    if (status === 204) return { ok, status };
+    const said = await answer.json().catch((error) => {
+      // A proxy may refuse with a page. Any other answer that isn't JSON has broken off.
+      if (ok || late.signal.aborted) throw error;
+    });
+    return { ok, status, said };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function ask<T>(path: string, question: Question = {}): Promise<T> {
+  const { signal } = question;
+  const { ok, status, said } = await reach(path, question).catch((error) => {
+    signal?.throwIfAborted();
+    away.set(true);
+    throw new NoAnswer("no answer", { cause: error });
+  });
+  signal?.throwIfAborted();
+  away.set(false);
+  if (ok) return said;
+  const refused = new Refused(status, said?.error?.code ?? "unknown");
+  if (refused.code === "token_invalid") signedOut(true);
+  throw refused;
+}
+
+// Tells a browser that was never signed in from one whose session has ended. The cookie cannot be read here.
+const REMEMBERED = "signed-in";
+const otherTabs = new BroadcastChannel("session");
+otherTabs.onmessage = () => session.set({ state: "out", ended: false });
+
+function signedOut(refused: boolean): void {
+  const ended = refused && localStorage.getItem(REMEMBERED) !== null;
+  localStorage.removeItem(REMEMBERED);
+  if (session.value.state !== "out") session.set({ state: "out", ended });
+}
+
+function signedIn(me: Me): void {
+  localStorage.setItem(REMEMBERED, "yes");
+  session.set({ state: "in", me });
+}
+
+let opening: Promise<void> | null = null;
+
+/** Who is signed in. Asks once at a time, or a late "no answer" would come after a newer answer. */
+export function openSession(): Promise<void> {
+  opening ??= askWho().finally(() => {
+    opening = null;
+  });
+  return opening;
+}
+
+async function askWho(): Promise<void> {
+  try {
+    signedIn(await ask<Me>("/v1/me"));
+  } catch (error) {
+    // Without an answer there is nothing to add, because `away` says so.
+    if (error instanceof NoAnswer) return;
+    if (!(error instanceof Refused)) throw error;
+    if (session.value.state === "asking") session.set({ state: "refused" });
+  }
+}
+
+export async function signIn(code: string, name: string): Promise<void> {
+  signedIn(await ask<Me>("/v1/session", { method: "POST", body: { code, device_name: name } }));
+}
+
+export async function signOut(): Promise<void> {
+  await ask("/v1/session", { method: "DELETE" });
+  signedOut(false);
+  otherTabs.postMessage("signed out");
+}
+
+export type Answer<T> =
+  { state: "asking" } | { state: "ready"; value: T } | { state: "refused"; error: Refused };
+
+/**
+ * The answer to one question, asked again when the server is back or `about` changes. The last answer stays
+ * while a new one is on its way, so give a component that shows different things a `key`. `askAgain` waits
+ * for an answer that is on its way: asking more often than the server answers would never get one, and that
+ * answer can be older than what somebody has come back to see.
+ */
+export function useAnswer<T>(path: string | null, about: unknown = null): [Answer<T>, askAgain: () => void] {
+  const [answer, setAnswer] = useState<Answer<T>>({ state: "asking" });
+  const [times, setTimes] = useState(0);
+  const isAway = useStore(away);
+  const isOnItsWay = useRef(false);
+  const isAskedAgain = useRef(false);
+  // `about` and `times` are here only to ask again.
+  useEffect(() => {
+    if (path === null || isAway) return;
+    const leaving = new AbortController();
+    isOnItsWay.current = true;
+    isAskedAgain.current = false;
+    ask<T>(path, { signal: leaving.signal })
+      .then(
+        (value) => setAnswer({ state: "ready", value }),
+        (error) => {
+          if (error instanceof Refused) setAnswer({ state: "refused", error });
+        },
+      )
+      .finally(() => {
+        if (leaving.signal.aborted) return;
+        isOnItsWay.current = false;
+        if (isAskedAgain.current) setTimes((times) => times + 1);
+      });
+    return () => leaving.abort();
+  }, [path, isAway, about, times]);
+  const askAgain = useCallback(() => {
+    if (isOnItsWay.current) isAskedAgain.current = true;
+    else setTimes((times) => times + 1);
+  }, []);
+  return [answer, askAgain];
+}
+
+/** Calls back every so often, but only while somebody can see the page, and at once when they return to it. */
+export function useEvery(seconds: number, act: () => void): void {
+  useEffect(() => {
+    const visible = () => {
+      if (document.visibilityState === "visible") act();
+    };
+    const timer = setInterval(visible, seconds * 1000);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [seconds, act]);
+}

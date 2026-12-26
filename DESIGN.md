@@ -269,6 +269,8 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Server not reachable, Could not transcribe | `exclamationmark.triangle` | `triangle-alert` |
 | Encrypted | `lock` | `lock` |
 | Opens a recording | drawn by `NavigationLink` | `chevron-right` |
+| Back to the list | drawn by `NavigationStack` | `chevron-left` |
+| No recordings, no words in one | `waveform` | `audio-lines` |
 | Search | `magnifyingglass` | `search` |
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
 | Skip 15 seconds | `gobackward.15`, `goforward.15` | `rotate-ccw`, `rotate-cw` with "15" inside |
@@ -289,6 +291,7 @@ An icon and a title, one line of detail, progress if something is running, then 
 - Storage over 80% adds "It stops recording when it's full." in the act-now style.
 - When the app connects without the iPhone's accessory setup, the card ends with what that costs, and "Finish setup".
 - The web app has no Bluetooth link to the pendant. It uses the same card for your server and your phones.
+- On the web, "Server not reachable" sits between the search field and the days. On a narrow page with a recording open it's under the player instead, where it stays in view. It has no button, because the page tries again by itself.
 
 ### Recording row
 
@@ -298,6 +301,7 @@ Start time, length, backup state. The whole row opens the recording, and a chevr
 - A backed-up recording gets a gray check, with "Backed up" as its spoken label. Any other state is spelled out under the time, with its icon: "Waiting to back up", "Backing up". Those mean the only copy is still on the phone, and a clock beside "2 min, 56 sec" would read as part of the length.
 - An encrypted recording says "Encrypted" with a lock where the length would be.
 - With no server set up, there's no backup state.
+- There's none on the web either, because every recording there is on your server. A row whose words can't be read yet says "Transcript not ready" or "Could not transcribe" under its time instead.
 - On the web, rows stop at `--measure`, so the length stays near the time it belongs to.
 
 ### Player
@@ -307,7 +311,7 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 - Play is the one filled control, and the largest.
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
 - Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
-- It stays in view while a long transcript scrolls under it. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so it's in the middle of the page.
+- It stays in view while a long transcript scrolls under it. On the web so do the recording's time and day above it, and on a narrow page the way back beside them. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so there it's in the middle of the page.
 
 ### Transcript
 
@@ -325,7 +329,8 @@ Lines with a start time at the left. Pressing a word plays from it. Pressing a t
 
 A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, and `.searchable` puts the field where each iOS has it.
 
-- A result is the recording's day and time, then where in the recording the match is, beside the words around it. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
+- A result is the recording's day and time, the words around the match, and where in the recording it is: beside the words on iPhone, under them on the web. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
+- On the web, "Clear search" ends the label's line while there is a search, because not every browser puts a clear button in the field.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.
 
 ### Empty and error states
@@ -362,7 +367,7 @@ These are requirements, not goals.
 - Opening a recording moves focus to its title. Going back returns it to the row you came from.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.
-- In forced-colors mode backgrounds disappear. Filled buttons carry a transparent border, which that mode draws, so they keep their shape. The underline and heavier type still mark the spoken word and the match.
+- In forced-colors mode backgrounds disappear. Filled buttons and the card carry a transparent border, which that mode draws, so they keep their shape. The row of the open recording has a transparent outline for the same reason. The underline and heavier type still mark the spoken word and the match.
 
 ## Where the iPhone app falls short today
 

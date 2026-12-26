@@ -53,8 +53,8 @@ struct MiddleOfPage<Content: View>: View {
 
     var body: some View {
         content
-            // The list has a margin of its own above this.
-            .frame(maxWidth: .infinity, minHeight: pageHeight * 0.95)
+            // The rest is the list's own margins. More, and iOS 18 puts the menu on a bar as if there were more to scroll to.
+            .frame(maxWidth: .infinity, minHeight: pageHeight * 0.9)
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
     }

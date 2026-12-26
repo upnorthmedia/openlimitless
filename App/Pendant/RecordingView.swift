@@ -107,6 +107,8 @@ private struct PlayerControls: View {
                 .foregroundStyle(Color(.onAccent), .tint)
                 Button("Forward 15 seconds", systemImage: "goforward.15") { player.seek(to: player.time + 15) }.font(.title2)
             }
+            // Any larger, and these would outgrow the play button, which has one size.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .labelStyle(.iconOnly)
         }
     }

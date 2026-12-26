@@ -42,10 +42,11 @@ A server you connect gets every recording, always over https. It turns them into
 - the words you taught it to know
 - the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token
 - a daily [backup](backups.md) of the database, the newest 7 unless you change that
+- the [recovery key](backups.md#lock-backups-with-a-recovery-key) that locks those backups, if you made one
 
 It does not keep what you search for, your questions or the answers.
 
-**Neither what the server keeps nor its backups are encrypted.** They are as private as [the disks they are on](encryption.md).
+**The server does not encrypt what it keeps, except its backups once you make a [recovery key](backups.md#lock-backups-with-a-recovery-key).** Everything else, and a backup made before that, is as private as [the disk it is on](encryption.md).
 
 ## Who else can get your words or audio
 

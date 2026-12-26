@@ -76,6 +76,9 @@ final class HeldUpAudioUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(detail.frame.minX, app.frame.minX)
         XCTAssertLessThanOrEqual(detail.frame.maxX, app.frame.maxX)
         app.attachScreenshot(to: self, named: "Largest text, Settings")
+        app.swipeUp()
+        assertNewestSyncSays("1 page didn't arrive. About 1 second is held up, missed in 3 syncs. Everything else is saved on this iPhone.")
+        app.attachScreenshot(to: self, named: "Largest text, Sync history")
     }
 
     // MARK: Steps

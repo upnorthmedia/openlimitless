@@ -77,6 +77,21 @@ final class HeldUpAudioUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Held up with an empty copy, Sync history")
     }
 
+    /// "The app says what is held up" is also right when the page comes once its sync is over and nobody
+    /// syncs again: 11 pages of audio are then saved, not 10, and nothing counts as held up.
+    func testSaysThatNothingIsHeldUpOnceAPageCameLate() {
+        open("audioComesLate")
+        assertRecordingsSay("Some audio didn't arrive", "Sync again to retry.")
+        XCTAssertTrue(app.staticTexts["16 sec"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        app.attachScreenshot(to: self, named: "Came late, Recordings")
+        app.show("Settings")
+        XCTAssertTrue(app.staticTexts["Some audio didn't arrive. Sync again to retry."].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Came late, Settings")
+        let newest = assertNewestSyncSays("11 pages copied")
+        XCTAssertFalse(newest.contains("held up"), newest)
+        app.attachScreenshot(to: self, named: "Came late, Sync history")
+    }
+
     /// "Red stays for storage above 80%", and Settings says both. The storage is known before the sync
     /// ends, and only its end says what is held up.
     func testANearlyFullPendantComesFirst() {

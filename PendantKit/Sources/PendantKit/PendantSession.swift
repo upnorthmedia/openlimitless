@@ -29,6 +29,9 @@ public struct PendantSnapshot: Equatable, Sendable {
     public var sync = Sync.idle
     /// What the pendant kept leaving out, as of the last download that ended.
     public var heldUp: HeldUpAudio?
+    /// Counts pages saved after their sync had ended. A new number means that what is saved
+    /// changed although no sync ended.
+    public var pagesSavedLate = 0
     /// iOS keeps ending the link, and only restarting the iPhone stops that.
     public var isInterrupted = false
 
@@ -209,6 +212,8 @@ public actor PendantSession {
     private var download: Download?
     /// The last download on this connection, for pages that come after it.
     private var endedDownload: Download?
+    /// Where a page came from that came late and could not be saved, until the store knows.
+    private var lostArrivals: Set<PageStore.Source> = []
     private var freeing: FreeingRound?
     /// The last page the pendant was told to free on this connection. Its storage report
     /// can lag behind, and the same request is never sent twice.
@@ -422,7 +427,10 @@ public actor PendantSession {
             let saved = try await store.savedPageIndexes(from: source)
             let offered = storage.pages.map { $0.lowerBound..<$0.upperBound } ?? 0..<0
             let needed = IndexSet(integersIn: offered).subtracting(try await store.provenPageIndexes(from: source, in: offered))
-            if !needed.isEmpty { try await store.downloadBegins(from: source) }
+            if !needed.isEmpty {
+                try await store.downloadBegins(from: source, afterLostArrival: lostArrivals.contains(source))
+                lostArrivals.remove(source)
+            }
             // The store was awaited. If the link went or the person disconnected in the
             // meantime, that ended this sync and noted why.
             guard let waiting = request, waiting.isBeginning else { return }
@@ -467,6 +475,8 @@ public actor PendantSession {
     }
 
     private func receive(_ page: StoredPage) async {
+        // A page is proof for one pendant only, and only until that pendant is erased.
+        guard let source = (download ?? endedDownload)?.source, isConnected(to: source) else { return }
         guard var current = download, !current.isCopied else { return await receiveLate(page) }
         restartWatchdog()
         current.hasStarted = true
@@ -490,20 +500,52 @@ public actor PendantSession {
         }
     }
 
+    /// By what the pendant itself said last on this link.
+    private func isConnected(to source: PageStore.Source) -> Bool {
+        guard snapshot.link == .connected, let info = snapshot.info else { return false }
+        return PageStore.Source(deviceID: info.deviceID, storageInstance: info.storageInstance) == source
+    }
+
     /// A page can come once its download no longer waits for it. It has arrived then, so it must not
-    /// count as missed, and saving it ends the misses noted before.
+    /// count as missed.
     private func receiveLate(_ page: StoredPage) async {
         guard var late = download ?? endedDownload, late.needed.contains(page.index),
               late.received.insert(page.index).inserted else { return }
-        guard download == nil || late.hasNotedMisses else {
-            // `endDownload` saves this before it notes what is missing.
-            late.unsaved.append(page)
-            return download = late
-        }
-        if download == nil { endedDownload = late } else { download = late }
-        do { try await store.save([page], from: late.source, finishedBefore: late.openPage) } catch {
+        late.unsaved.append(page)
+        // `endDownload` still has to run, or to finish, and saves it.
+        guard download == nil else { return download = late }
+        endedDownload = late
+        await saveLatePages()
+    }
+
+    /// Saves pages that came after their sync was noted, and corrects what that sync said.
+    private func saveLatePages() async {
+        guard let late = endedDownload, !late.unsaved.isEmpty else { return }
+        endedDownload?.unsaved = []
+        var outcome = late.outcome, saved = late.unsaved, heldUp: HeldUpAudio?
+        do {
+            heldUp = try await store.saveLate(
+                late.unsaved, from: late.source, finishedBefore: late.openPage, offered: late.offered, arrived: late.received
+            )
+        } catch {
             Self.syncLog.error("Could not save a page that came late: \(error.localizedDescription, privacy: .public)")
+            lostArrivals.insert(late.source)
+            outcome = .failed(error.localizedDescription)
+            saved = []
         }
+        if let record = late.record {
+            history?.update(record) {
+                $0.pagesCopied += saved.count { !late.saved.contains($0.index) }
+                guard case .finished = $0.ending else { return }
+                $0.ending = Self.ending(of: outcome)
+                $0.heldUp = heldUp
+            }
+        }
+        snapshot.pagesSavedLate += saved.count
+        // The store was awaited, so the link can be gone, or another sync can have ended.
+        guard isConnected(to: late.source), endedDownload?.clockStart == late.clockStart else { return }
+        snapshot.heldUp = heldUp
+        if case .finished = snapshot.sync { snapshot.sync = outcome }
     }
 
     /// Stops the watchdog, because a slow disk is not the pendant going quiet. Callers
@@ -636,14 +678,17 @@ public actor PendantSession {
         if snapshot.link == .connected { send(.setTransferMode(.record)) }
         snapshot.sync = outcome
         syncEnded(since: current.clockStart)
-        guard let record = current.record else { return }
-        let freed = pagesFreed(since: current), heldUp = snapshot.heldUp
-        history?.update(record) {
-            $0.pagesFreed = max($0.pagesFreed, freed)
-            $0.endedAt = .now
-            $0.ending = Self.ending(of: outcome)
-            if case .finished = outcome { $0.heldUp = heldUp }
+        if let record = current.record {
+            let freed = pagesFreed(since: current), heldUp = snapshot.heldUp
+            history?.update(record) {
+                $0.pagesFreed = max($0.pagesFreed, freed)
+                $0.endedAt = .now
+                $0.ending = Self.ending(of: outcome)
+                if case .finished = outcome { $0.heldUp = heldUp }
+            }
         }
+        // One can have come while the misses were noted.
+        await saveLatePages()
     }
 
     /// Notes once for each download which pages it left behind, whatever ended it. Only one

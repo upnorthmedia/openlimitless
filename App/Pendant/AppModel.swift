@@ -174,7 +174,8 @@ final class AppModel {
     /// `-PendantTrouble storageFull`, or another of these, for a pendant that needs somebody.
     /// Two at once are written `audioHeldUp,storageFull`.
     private enum Trouble: String {
-        case storageFull, recordingOff, audioMissing, audioHeldUp, moreAudioHeldUp, audioStops, audioUnreadable, pairingRefused, bluetoothOff, interrupted
+        case storageFull, recordingOff, audioMissing, audioHeldUp, moreAudioHeldUp, audioStops, audioComesLate, audioUnreadable
+        case pairingRefused, bluetoothOff, interrupted
     }
     /// `-SavedIn <name>` starts with nothing saved, and what is saved is there again at the next
     /// launch with the same name.
@@ -229,6 +230,7 @@ final class AppModel {
             case .audioHeldUp: faults.withheldPages = [110]
             case .moreAudioHeldUp: faults.withheldPages = [110, 130]
             case .audioStops: faults.stopsAtPage = 110
+            case .audioComesLate: (faults.stopsAtPage, faults.sendsStoppedPage) = (110, .afterDownload)
             // An empty copy of a page counts only once it has come twice.
             case .audioUnreadable: pendant.setPages(pendant.storedPages.map { $0.index == 110 ? .init(index: 110, body: Data()) : $0 })
             case .pairingRefused: faults.linkProblem = .pairingRefused
@@ -268,8 +270,8 @@ final class AppModel {
         var snapshot = snapshot
         // The link ends for the system's sheet and comes back after it, so nobody has to connect anything.
         if snapshot.link == .stopped, let setup, setup.isRunning, setup.hasPendant { snapshot.link = .searching }
-        let syncEnded = switch (pendant.sync, snapshot.sync) {
-        case (let old, .finished), (let old, .failed): old != snapshot.sync
+        let hasNewPages = switch (pendant.sync, snapshot.sync) {
+        case (let old, .finished), (let old, .failed): old != snapshot.sync || pendant.pagesSavedLate != snapshot.pagesSavedLate
         default: false
         }
         if snapshot.link == .connected, pendant.link != .connected { setup?.refresh() }
@@ -278,7 +280,7 @@ final class AppModel {
             for waiter in syncWaiters { waiter.resume() }
             syncWaiters = []
         }
-        if syncEnded {
+        if hasNewPages {
             await reloadRecordings()
             backup?.start()
         } else if case .running = snapshot.sync, case .backedUp = backup?.status(of: recordings) {

@@ -297,6 +297,7 @@ extension Harness {
     /// "The pendant answered the app's next status request with the same oldest page."
     @Test(arguments: Change.allCases) func aPendantThatIsGoneOrErasedDidNotStopAtAPage(change: Change) async throws {
         var faults = stopping(at: 3)
+        faults.sendsStoppedPage = .afterDownload
         // The change has to come before the app asks why no more pages come.
         let harness = try Harness(twoConversations(), faults: faults, timeout: .seconds(1))
         await harness.session.connect()
@@ -304,14 +305,34 @@ extension Harness {
         switch change {
         case .silent:
             faults.unansweredRequests = [.info, .status]
+            faults.sendsStoppedPage = nil
             harness.pendant.setFaults(faults)
         case .erased:
-            harness.pendant.wipe(leaving: twoConversations())
+            harness.pendant.wipe(leaving: idlePages(0..<24))
         }
         #expect(await harness.outcome {} == .finished(SyncSummary(newPages: 3, missingPages: 20)))
         #expect(harness.heldUp == nil)
         #expect(try harness.notes("kind <> 0") == 0)
         #expect(try harness.notes() == 20)
+
+        // By the next answers page 3 of the erased pendant has come, which is not the one missing here.
+        _ = await harness.syncAgain()
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...2))
+    }
+
+    /// "This iPhone holds a verified copy" only of what came over the link it asked on.
+    @Test func aPageThatComesAfterItsLinkIsNotSaved() async throws {
+        var faults = stopping(at: 3)
+        faults.sendsStoppedPage = .linkLost
+        let harness = try Harness(twoConversations(), faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(harness.heldUp?.syncs == 1)
+        _ = await harness.syncWhenReady {
+            harness.pendant.dropLink()
+            harness.pendant.start()
+        }
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...2))
+        #expect(harness.heldUp?.syncs == 2)
     }
 
     /// "At least 2 connections, so one bad link cannot count three times." iOS can end the app and
@@ -460,11 +481,10 @@ extension Harness {
         pages[3] = SimulatedPendant.Page(index: 3, body: Data())
         faults.sendsStoppedPage = moment
         let harness = try Harness(pages, faults: faults)
-        _ = await harness.outcome { await harness.session.connect() }
+        await harness.session.connect()
+        await harness.outcome(.finished(SyncSummary(newPages: 4, missingPages: 19)))
+        #expect(harness.heldUp == nil)
         #expect(harness.pendant.storedPages.first?.index == 3)
-        for _ in 0..<200 where try await !harness.store.savedPageIndexes(from: source).contains(3) {
-            try await Task.sleep(for: .milliseconds(5))
-        }
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...3))
 
         harness.pendant.setFaults(stopping(at: 3))
@@ -472,6 +492,64 @@ extension Harness {
         #expect(harness.heldUp?.shape == .stoppedThere)
         #expect(harness.heldUp?.syncs == 1)
         try harness.expectNothingLost()
+    }
+
+    /// "A page that later arrives and is verified deletes its records", and what the app says goes with
+    /// them, although no other sync ran.
+    @Test func aPageThatComesAfterItsSyncCorrectsWhatThatSyncSaid() async throws {
+        var faults = stopping(at: 22)
+        faults.sendsStoppedPage = .afterDownload
+        let store = try PageStore(url: nil), history = SyncHistory(url: nil)
+        let session = PendantSession(
+            transport: SimulatedPendant(pages: twoConversations(), faults: faults), store: store,
+            replyTimeout: .milliseconds(300), quietTimeout: .milliseconds(300), history: history
+        )
+        let running = Task { await session.run() }
+        defer { running.cancel() }
+        await session.connect()
+        for await snapshot in session.snapshots {
+            guard case .finished(let summary) = snapshot.sync, summary.missingPages == 0 else { continue }
+            #expect(summary.newPages == 23)
+            #expect(snapshot.pagesSavedLate == 1)
+            #expect(snapshot.heldUp == nil)
+            #expect(snapshot.alert == nil)
+            break
+        }
+        #expect(try await store.provenPageIndexes(from: source) == IndexSet(0...22))
+        let record = try #require(history.records.first)
+        #expect(record.ending == .finished(missingPages: 0))
+        #expect(record.pagesCopied == 23)
+        #expect(record.heldUp == nil)
+    }
+
+    /// The same when such a page can't be saved, also when what was noted about it can't be deleted
+    /// either. After the app is closed only the drive remembers, so that case needs one of the two.
+    @Test(arguments: [
+        (["INSERT ON page"], false), (["INSERT ON page"], true),
+        (["INSERT ON page", "DELETE ON missed_page WHEN old.kind <> 0"], false),
+    ])
+    func aLatePageThatCannotBeSavedResetsTheCount(refused: [String], isClosed: Bool) async throws {
+        var faults = stopping(at: 3)
+        var harness = try Harness(twoConversations(), faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 2)
+
+        let database = Database(try #require(harness.database))
+        for (number, action) in refused.enumerated() {
+            #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
+        }
+        faults.sendsStoppedPage = .afterDownload
+        harness.pendant.setFaults(faults)
+        _ = await harness.reconnect(hoursLater: 1)
+        await harness.outcome(.failed("Could not save recordings: full"))
+        #expect(harness.heldUp == nil)
+        for number in refused.indices { #expect(database.execute("DROP TRIGGER full_\(number)")) }
+
+        if isClosed { harness = try await harness.relaunched() }
+        harness.pendant.setFaults(stopping(at: 3))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 1)
     }
 
     /// "No arrival in between" holds when neither the page nor any note about its sync could be written,

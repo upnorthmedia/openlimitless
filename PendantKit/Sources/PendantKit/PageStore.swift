@@ -271,10 +271,11 @@ public actor PageStore {
 
     /// Has to be on the drive before the pendant is asked for pages. If the app ends, or can write
     /// nothing more, before `noteMisses`, a page can have arrived and left no other trace.
-    func downloadBegins(from source: Source) throws {
+    /// - Parameter lostArrival: True if that happened since the last download was noted.
+    func downloadBegins(from source: Source, afterLostArrival lostArrival: Bool = false) throws {
         let statement = try prepare("""
-            INSERT INTO unnoted_download VALUES (?, ?, 1)
-            ON CONFLICT (device_id, storage_instance) DO UPDATE SET count = count + 1
+            INSERT INTO unnoted_download VALUES (?, ?, \(lostArrival ? 2 : 1))
+            ON CONFLICT (device_id, storage_instance) DO UPDATE SET count = count + excluded.count
             """)
         defer { sqlite3_finalize(statement) }
         bind(source, to: statement)
@@ -304,19 +305,12 @@ public actor PageStore {
             bind(source, to: over)
             _ = try step(over)
 
-            let unsaved = try prepare("DELETE FROM missed_page WHERE device_id = ? AND storage_instance = ? AND page_index = ?")
-            defer { sqlite3_finalize(unsaved) }
             let miss = try prepare("INSERT INTO missed_page VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, \(Self.copies(of: "?3")))")
             defer { sqlite3_finalize(miss) }
             for page in missed {
                 let hasArrived = download.arrived.contains(page)
-                if hasArrived {
-                    // Saving it can have failed, and then no copy shows that it came.
-                    sqlite3_reset(unsaved)
-                    bind(source, to: unsaved)
-                    sqlite3_bind_int64(unsaved, 3, Int64(page))
-                    _ = try step(unsaved)
-                }
+                // Saving it can have failed, and then no copy shows that it came.
+                if hasArrived { try forgetMisses(of: page, from: source) }
                 let kind = if !download.isConclusive || hasArrived { Miss.unclear }
                     else if page < download.arrived.last ?? .min { Miss.passedOver }
                     else if page == download.stoppedAt { Miss.stoppedThere }
@@ -339,6 +333,25 @@ public actor PageStore {
             throw error
         }
         return try heldUpAudio(in: missed.subtracting(download.arrived), of: source)
+    }
+
+    /// Saves pages that came after `noteMisses`, and returns what the notes add up to now. What was
+    /// noted about these pages goes first, so it is gone even if they cannot be saved.
+    func saveLate(
+        _ pages: [StoredPage], from source: Source, finishedBefore openPage: Int, offered: Range<Int>, arrived: IndexSet
+    ) throws -> HeldUpAudio? {
+        for page in pages { try forgetMisses(of: page.index, from: source) }
+        try save(pages, from: source, finishedBefore: openPage)
+        let missed = IndexSet(integersIn: offered).subtracting(try provenPageIndexes(from: source, in: offered))
+        return try heldUpAudio(in: missed.subtracting(arrived), of: source)
+    }
+
+    private func forgetMisses(of page: Int, from source: Source) throws {
+        let statement = try prepare("DELETE FROM missed_page WHERE device_id = ? AND storage_instance = ? AND page_index = ?")
+        defer { sqlite3_finalize(statement) }
+        bind(source, to: statement)
+        sqlite3_bind_int64(statement, 3, Int64(page))
+        _ = try step(statement)
     }
 
     /// A number that grows whenever a finished page arrives, whether or not that proves it. A miss

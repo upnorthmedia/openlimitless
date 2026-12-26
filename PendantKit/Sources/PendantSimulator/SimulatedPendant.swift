@@ -46,6 +46,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         case freeing
         /// Told that the download is over.
         case afterDownload
+        /// Out of range, with the page already on its way.
+        case linkLost
     }
 
     public struct Faults: Sendable {
@@ -168,6 +170,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
             isConnected = false
             transfer += 1
             continuation.yield(.disconnected)
+            sendStoppedPage(at: .linkLost)
         }
     }
 

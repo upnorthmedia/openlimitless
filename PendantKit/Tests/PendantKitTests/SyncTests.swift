@@ -154,6 +154,11 @@ final class Harness {
         return .idle
     }
 
+    /// Waits until the last sync has this result. The one before a correction can go by unseen.
+    func outcome(_ expected: PendantSnapshot.Sync, isolation: isolated (any Actor)? = #isolation) async {
+        while lastOutcome != expected, !Task.isCancelled { _ = await outcome {} }
+    }
+
     /// Connects from scratch and waits for the sync that follows, whatever its result.
     func reconnect(isolation: isolated (any Actor)? = #isolation) async -> PendantSnapshot.Sync {
         await session.disconnect()

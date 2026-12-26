@@ -77,6 +77,9 @@ final class SampleRecordingsTests {
         ("plumber", ["Kitchen sink and garden tap"], ["plumber"]),
         ("dent", ["Three reminders"], ["dentist,"]),
         ("CAR lunch", ["Engine light, and a time at the garage"], ["car", "lunch."]),
+        ("When is the mechanic free?", ["Engine light, and a time at the garage"], [
+            "Okay, no problem. Bring it in tomorrow at nine and we will take a look at it for you.",
+        ]),
         ("submarine", [], []),
     ])
     func searchFindsWhatWasSaid(query: String, titles: [String], words: [String]) async throws {
@@ -88,6 +91,7 @@ final class SampleRecordingsTests {
 
     @Test(arguments: [
         ("What did the garage say about the car?", ["The garage will look at the car tomorrow at nine.", "If they have the part, you can pick the car up after lunch."]),
+        ("When can I pick up the car?", ["If they have the part, you can pick the car up after lunch."]),
         ("What do I need to buy?", ["You wanted to buy coffee, call the dentist and send the project notes on Friday."]),
         ("Who won the match?", []),
     ])
@@ -126,6 +130,21 @@ final class SampleRecordingsTests {
         await #expect { try await answers.session.data(from: URL(string: "http://127.0.0.1:9/v1/me")!) } throws: {
             ($0 as? URLError)?.code == .cannotFindHost
         }
+    }
+
+    @Test func aSampleIsSharedWithItsWordsAndDeletedOnLeaving() async throws {
+        let samples = try await open()
+        let recording = try #require(try await sync(samples).first)
+        let sharing = RecordingSharing(
+            connection: samples.server, cache: samples.transcripts, folder: samples.folder, timeZone: calendar.timeZone
+        )
+        let files = try await sharing.files(for: [recording]) { try await samples.store.opusPackets(in: $0) }
+        #expect(files.urls.map(\.lastPathComponent) == ["2026-12-26_10-10-00.m4a", "2026-12-26_10-10-00.txt"])
+        #expect((files.encrypted, files.withoutWords) == (0, 0))
+        #expect(try String(contentsOf: files.urls[1], encoding: .utf8).contains("call the dentist"))
+
+        samples.close()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty)
     }
 
     @Test func leavingDeletesEverything() async throws {

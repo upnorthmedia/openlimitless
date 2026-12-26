@@ -36,6 +36,10 @@ final class SampleUITests: XCTestCase {
         let heard = try app.seconds(elapsed.label)
         XCTAssertGreaterThanOrEqual(heard, 7)
         XCTAssertLessThanOrEqual(Double(heard), 7.44 + Date.now.timeIntervalSince(tapped))
+        app.buttons["Share"].tap()
+        XCTAssertTrue(app.shareSheet.waitForExistence(timeout: 20))
+        app.attachScreenshot(to: self, named: "Sharing a sample")
+        app.closeShareSheet()
         app.goBack()
 
         app.show("Search")
@@ -51,6 +55,23 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(line("Remember to buy coffee").waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "0:08")
         assertSaysTheyAreSamples()
+        app.goBack()
+
+        let question = "When can I pick up the car?"
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "dentist".count) + question)
+        let ask = app.buttons["Ask “\(question)”"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 recording"].waitForExistence(timeout: 5))
+        ask.tap()
+        XCTAssertTrue(app.staticTexts["If they have the part, you can pick the car up after lunch."].waitForExistence(timeout: 5))
+        assertSaysTheyAreSamples()
+        app.attachScreenshot(to: self, named: "Sample answer")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'It depends on the part'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        app.buttons["Pause"].tap()
+        assertSaysTheyAreSamples()
+        app.goBack()
         app.goBack()
 
         app.show("Settings")
@@ -95,10 +116,26 @@ final class SampleUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Backed up"].exists)
         app.staticTexts["19 sec"].tap()
         XCTAssertTrue(line("Okay, no problem.").waitForExistence(timeout: 5))
+        app.goBack()
+
+        // Files made to share samples are among the samples too, and go with them.
+        app.buttons["Select recordings"].tap()
+        app.staticTexts["19 sec"].tap()
+        app.staticTexts["12 sec"].tap()
+        XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
+        assertSaysTheyAreSamples()
+        app.attachScreenshot(to: self, named: "Selecting samples")
+        app.buttons["Share"].tap()
+        XCTAssertTrue(app.shareSheet.waitForExistence(timeout: 20))
+        let shared = try app.temporaryFiles(in: "Samples").filter { ["m4a", "txt"].contains($0.pathExtension) }
+        XCTAssertEqual(shared.map(\.pathExtension), ["m4a", "txt", "m4a", "txt"])
+        XCTAssertEqual(try app.temporaryFiles(in: "Shared"), [])
+        app.closeShareSheet()
 
         app.buttons["Leave samples"].tap()
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
+        XCTAssertEqual(try app.temporaryFiles(in: "Samples"), [])
         app.swipeDown()
         app.buttons["Sync now"].tap()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 20))

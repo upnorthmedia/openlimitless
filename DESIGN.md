@@ -227,6 +227,7 @@ Someone without a pendant or a server can open made-up recordings, with a button
 - The line is part of the page and not glass, because nothing scrolls under it. Its text stops growing at the second accessibility size, or it would take the room the samples need.
 - Leaving needs no confirmation. Nothing of yours is in there.
 - Settings has no server there, only a sentence on where transcripts come from.
+- Everything the app can do works there, asking and sharing too. The answers are written in advance.
 
 ### Glass
 

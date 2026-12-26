@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Automatic reviews kept running into the review limit, so a review is asked for by comment:
+# `@coderabbitai review`. Inheritance keeps the settings saved in CodeRabbit's web app, which this
+# file would otherwise replace with the defaults.
+inheritance: true
+reviews:
+  auto_review:
+    enabled: false

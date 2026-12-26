@@ -94,7 +94,7 @@ In practice:
 - What was said goes to a language model only through `llm.py`. With the local provider that connects to private addresses only, and the key is in the server's environment and nowhere else.
 - Nothing is published on any address but `127.0.0.1`, and Postgres is not published at all.
 - Every table that holds someone's data has `owner_id NOT NULL`, and every query filters by it. A reference to another record carries the owner, as in the first migration, so Postgres refuses a mix-up.
-- A new migration takes the next free number. Never edit a merged one: databases that have run it will not run it again.
+- A new migration gets its number when you start on it, one that no open pull request holds, and keeps it whatever merges first. Never edit a merged one: databases that have run it will not run it again.
 - A job handler has to be safe to repeat. A failed job is tried again, and a job whose worker died goes to another.
 
 [AGENTS.md](AGENTS.md) has more on how jobs run.

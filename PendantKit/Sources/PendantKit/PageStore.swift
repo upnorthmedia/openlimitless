@@ -134,6 +134,13 @@ public actor PageStore {
                 copies INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS missed_page_page ON missed_page (device_id, storage_instance, page_index);
+            -- Downloads that may have brought a page `missed_page` was never told of.
+            CREATE TABLE IF NOT EXISTS unnoted_download (
+                device_id INTEGER NOT NULL,
+                storage_instance INTEGER NOT NULL,
+                count INTEGER NOT NULL,
+                PRIMARY KEY (device_id, storage_instance)
+            ) WITHOUT ROWID;
             """
         // Version 1 had no evidence column. Its pages count as unproven until they arrive again.
         let upgrade = """
@@ -199,23 +206,31 @@ public actor PageStore {
     }
 
     public func savedPageIndexes(from source: Source) throws -> IndexSet {
-        try pageIndexes(from: source, withEvidence: Evidence.none)
+        let statement = try prepare("SELECT DISTINCT page_index FROM page WHERE device_id = ? AND storage_instance = ?")
+        defer { sqlite3_finalize(statement) }
+        bind(source, to: statement)
+        var indexes = IndexSet()
+        while try step(statement) { indexes.insert(Int(sqlite3_column_int64(statement, 0))) }
+        return indexes
     }
 
-    /// Pages the pendant does not need to send again before it can free them.
-    public func provenPageIndexes(from source: Source) throws -> IndexSet {
-        try pageIndexes(from: source, withEvidence: Evidence.enough)
-    }
-
-    private func pageIndexes(from source: Source, withEvidence evidence: Int) throws -> IndexSet {
+    /// Pages the pendant does not need to send again before it can free them: those with a proven
+    /// copy whose bytes are still what arrived. Reads every such copy in the range.
+    public func provenPageIndexes(from source: Source, in range: Range<Int> = 0..<Int.max) throws -> IndexSet {
         let statement = try prepare("""
-            SELECT DISTINCT page_index FROM page WHERE device_id = ? AND storage_instance = ? AND evidence >= ?
+            SELECT page_index, sha256, body FROM page
+            WHERE device_id = ? AND storage_instance = ? AND page_index >= ? AND page_index < ? AND evidence >= ?
             """)
         defer { sqlite3_finalize(statement) }
         bind(source, to: statement)
-        sqlite3_bind_int64(statement, 3, Int64(evidence))
+        sqlite3_bind_int64(statement, 3, Int64(range.lowerBound))
+        sqlite3_bind_int64(statement, 4, Int64(range.upperBound))
+        sqlite3_bind_int64(statement, 5, Int64(Evidence.enough))
         var indexes = IndexSet()
-        while try step(statement) { indexes.insert(Int(sqlite3_column_int64(statement, 0))) }
+        while try step(statement) {
+            guard data(statement, 1) == Data(SHA256.hash(data: data(statement, 2))) else { continue }
+            indexes.insert(Int(sqlite3_column_int64(statement, 0)))
+        }
         return indexes
     }
 
@@ -254,22 +269,36 @@ public actor PageStore {
         return next > held.lowerBound ? VerifiedPages(source: source, pages: held.lowerBound...next - 1) : nil
     }
 
+    /// Has to be on the drive before the pendant is asked for pages. If the app ends, or can write
+    /// nothing more, before `noteMisses`, a page can have arrived and left no other trace.
+    func downloadBegins(from source: Source) throws {
+        let statement = try prepare("""
+            INSERT INTO unnoted_download VALUES (?, ?, 1)
+            ON CONFLICT (device_id, storage_instance) DO UPDATE SET count = count + 1
+            """)
+        defer { sqlite3_finalize(statement) }
+        bind(source, to: statement)
+        _ = try step(statement)
+    }
+
     /// Notes every finished page the pendant holds that has no proven copy here after a
     /// download, and returns what the notes add up to, or nil if no miss counts.
     ///
     /// These notes only describe. Nothing about freeing reads them.
     func noteMisses(of download: DownloadReport, from source: Source) throws -> HeldUpAudio? {
         guard download.offered.count <= Self.mostPagesNoted else { return nil }
-        let missed = IndexSet(integersIn: download.offered).subtracting(try intactPageIndexes(in: download.offered, from: source))
+        let missed = IndexSet(integersIn: download.offered).subtracting(try provenPageIndexes(from: source, in: download.offered))
         let endedAt = Int64(download.endedAt.timeIntervalSince1970 * 1000)
         try execute("BEGIN IMMEDIATE")
         do {
             let connection = try download.connection.map(Int64.init) ?? lastConnection(to: source) ?? endedAt
-            // A page that arrived starts over. A pendant that stops at a page leaves thousands
-            // unclear in every download, and only the last download's are kept, because they never count.
+            // A page that arrived starts over, and so does every page when an earlier download was never
+            // noted. A pendant that stops at a page leaves thousands unclear in every download, and
+            // only the last download's are kept, because they never count.
             let over = try prepare("""
                 DELETE FROM missed_page WHERE device_id = ?1 AND storage_instance = ?2
-                AND (kind = \(Miss.unclear) OR copies <> \(Self.copies(of: "missed_page.page_index")))
+                AND (kind = \(Miss.unclear) OR copies <> \(Self.copies(of: "missed_page.page_index"))
+                    OR (SELECT count FROM unnoted_download WHERE device_id = ?1 AND storage_instance = ?2) > 1)
                 """)
             defer { sqlite3_finalize(over) }
             bind(source, to: over)
@@ -300,6 +329,10 @@ public actor PageStore {
                 sqlite3_bind_int64(miss, 6, Int64(kind))
                 _ = try step(miss)
             }
+            let noted = try prepare("DELETE FROM unnoted_download WHERE device_id = ? AND storage_instance = ?")
+            defer { sqlite3_finalize(noted) }
+            bind(source, to: noted)
+            _ = try step(noted)
             try execute("COMMIT")
         } catch {
             sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
@@ -312,26 +345,6 @@ public actor PageStore {
     /// noted under a smaller one was before an arrival, even if it could not be deleted then.
     private static func copies(of page: String) -> String {
         "(SELECT coalesce(sum(evidence + 1), 0) FROM page WHERE device_id = ?1 AND storage_instance = ?2 AND page_index = \(page))"
-    }
-
-    /// Pages with a proven copy that is still what arrived. A damaged one keeps the pendant from
-    /// freeing the page, so it is as good as missing.
-    private func intactPageIndexes(in range: Range<Int>, from source: Source) throws -> IndexSet {
-        let statement = try prepare("""
-            SELECT page_index, sha256, body FROM page
-            WHERE device_id = ? AND storage_instance = ? AND page_index >= ? AND page_index < ? AND evidence >= ?
-            """)
-        defer { sqlite3_finalize(statement) }
-        bind(source, to: statement)
-        sqlite3_bind_int64(statement, 3, Int64(range.lowerBound))
-        sqlite3_bind_int64(statement, 4, Int64(range.upperBound))
-        sqlite3_bind_int64(statement, 5, Int64(Evidence.enough))
-        var indexes = IndexSet()
-        while try step(statement) {
-            guard data(statement, 1) == Data(SHA256.hash(data: data(statement, 2))) else { continue }
-            indexes.insert(Int(sqlite3_column_int64(statement, 0)))
-        }
-        return indexes
     }
 
     private func heldUpAudio(in missed: IndexSet, of source: Source) throws -> HeldUpAudio? {

@@ -41,6 +41,9 @@ extension HeldUpAudio {
     }
 
     private var firstDay: String {
-        Calendar.current.isDateInYesterday(firstMissedAt) ? "yesterday" : firstMissedAt.formatted(.dateTime.month(.wide).day())
+        let calendar = Calendar.current
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: AppModel.now())
+        return yesterday.map { calendar.isDate(firstMissedAt, inSameDayAs: $0) } == true
+            ? "yesterday" : firstMissedAt.formatted(.dateTime.month(.wide).day())
     }
 }

@@ -181,10 +181,10 @@ final class AppModel {
     private static let savedIn = UserDefaults.standard.string(forKey: "SavedIn").map { URL.temporaryDirectory.appending(path: $0) }
     #endif
 
-    /// `-MissedAt 2026-03-14T10:00:00Z` lets a UI test miss audio on another day.
-    private static let now: @Sendable () -> Date = {
+    /// The time missed audio is noted at and shown by. `-Now 2026-03-14T10:00:00Z` stops it there for a UI test.
+    nonisolated static let now: @Sendable () -> Date = {
         #if targetEnvironment(simulator)
-        if let time = UserDefaults.standard.string(forKey: "MissedAt").flatMap({ try? Date($0, strategy: .iso8601) }) { return { time } }
+        if let time = UserDefaults.standard.string(forKey: "Now").flatMap({ try? Date($0, strategy: .iso8601) }) { return { time } }
         #endif
         return { .now }
     }()

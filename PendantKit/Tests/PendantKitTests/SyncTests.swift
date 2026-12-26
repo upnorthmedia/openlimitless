@@ -175,12 +175,14 @@ final class Harness {
         return await outcome {}
     }
 
-    /// Waits for the pendant to have been told to send what it holds.
+    /// How often the pendant was told to send what it holds.
+    var downloads: Int {
+        pendant.receivedCommands.count { (try? ProtobufMessage($0).message(8))??.varint(1) == 1 }
+    }
+
+    /// Waits for the pendant to have been told so for the first time.
     func downloadBegins() async throws {
-        func hasBegun() -> Bool {
-            pendant.receivedCommands.contains { (try? ProtobufMessage($0).message(8))??.varint(1) == 1 }
-        }
-        while !hasBegun() { try await Task.sleep(for: .milliseconds(5)) }
+        while downloads == 0 { try await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// Fails unless every page the pendant freed is saved on disk, byte for byte, and was
@@ -272,15 +274,11 @@ final class Harness {
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...4))
     }
 
-    @Test func failsWhenNothingArrivesAndThePendantStopsAnswering() async throws {
+    @Test func failsWhenNoPagesArriveAtAll() async throws {
         var faults = SimulatedPendant.Faults()
         faults.stallBeforePage = 0
         let harness = try Harness(twoConversations(), faults: faults)
-        await harness.session.connect()
-        try await harness.downloadBegins()
-        faults.unansweredRequests = [.info, .status]
-        harness.pendant.setFaults(faults)
-        guard case .failed = await harness.outcome({}) else {
+        guard case .failed = await harness.outcome({ await harness.session.connect() }) else {
             Issue.record("expected a failed sync")
             return
         }

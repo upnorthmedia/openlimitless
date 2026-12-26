@@ -157,7 +157,43 @@ extension Harness {
         #expect(harness.pendant.storedPages.first?.index == 16)
     }
 
+    /// "Each page that this iPhone holds no verified copy of" is also what a sync waits for, so a copy
+    /// that went bad is fetched again although the pendant has recorded nothing new.
+    @Test(arguments: [0, 10]) func aDamagedCopyIsFetchedAgain(newPages: Int) async throws {
+        let harness = try Harness(twoConversations())
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(Database(try #require(harness.database)).execute("UPDATE page SET body = x'00' WHERE page_index = 16"))
+        harness.pendant.append(idlePages(24..<24 + newPages))
+        harness.pendant.setFaults(withholding([16]))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.oldestPage == 16)
+
+        harness.pendant.setFaults(.init())
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp == nil)
+        #expect(try await harness.store.provenPageIndexes(from: source).contains(16))
+        #expect(harness.pendant.storedPages.map(\.index) == Array(15 + newPages...23 + newPages))
+        try harness.expectNothingLost()
+    }
+
     // MARK: What never counts
+
+    /// "Stopped there: the download ended at the page." One that never began ended nowhere, and a
+    /// pendant that no longer answers can be gone.
+    @Test(arguments: [true, false]) func aDownloadThatBringsNothingIsNotCounted(isAnswering: Bool) async throws {
+        var faults = stopping(at: 0)
+        if isAnswering { faults.stallBeforePage = 0 }
+        // The pendant has to go quiet before the app asks why no pages come.
+        let harness = try Harness(twoConversations(), faults: faults, timeout: .seconds(1))
+        await harness.session.connect()
+        try await harness.downloadBegins()
+        if !isAnswering { faults.unansweredRequests = [.info, .status] }
+        harness.pendant.setFaults(faults)
+        #expect(await harness.outcome {} == .failed("The pendant stopped responding. Try syncing again."))
+        #expect(harness.heldUp == nil)
+        #expect(try harness.notes() == 23)
+        #expect(try harness.notes("kind <> 0") == 0)
+    }
 
     /// "A lost fragment is never counted." Page 20 is the last one sent here, so losing part of it
     /// looks like a pendant that stopped there.
@@ -261,7 +297,8 @@ extension Harness {
     /// "The pendant answered the app's next status request with the same oldest page."
     @Test(arguments: Change.allCases) func aPendantThatIsGoneOrErasedDidNotStopAtAPage(change: Change) async throws {
         var faults = stopping(at: 3)
-        let harness = try Harness(twoConversations(), faults: faults)
+        // The change has to come before the app asks why no more pages come.
+        let harness = try Harness(twoConversations(), faults: faults, timeout: .seconds(1))
         await harness.session.connect()
         try await harness.downloadBegins()
         switch change {
@@ -415,6 +452,71 @@ extension Harness {
         #expect(harness.heldUp?.syncs == 1)
     }
 
+    /// The same for a page that comes when the sync no longer waits for it: while the pendant is asked
+    /// what it may clear, or once the sync is over.
+    @Test(arguments: [SimulatedPendant.Moment.freeing, .afterDownload])
+    func aPageThatComesLateResetsTheCount(moment: SimulatedPendant.Moment) async throws {
+        var pages = twoConversations(), faults = stopping(at: 3)
+        pages[3] = SimulatedPendant.Page(index: 3, body: Data())
+        faults.sendsStoppedPage = moment
+        let harness = try Harness(pages, faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(harness.pendant.storedPages.first?.index == 3)
+        for _ in 0..<200 where try await !harness.store.savedPageIndexes(from: source).contains(3) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...3))
+
+        harness.pendant.setFaults(stopping(at: 3))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.shape == .stoppedThere)
+        #expect(harness.heldUp?.syncs == 1)
+        try harness.expectNothingLost()
+    }
+
+    /// "No arrival in between" holds when neither the page nor any note about its sync could be written,
+    /// and when the app was closed right after.
+    @Test(arguments: [false, true]) func anArrivalThatLeftNoTraceResetsTheCount(isClosed: Bool) async throws {
+        var harness = try Harness(twoConversations(), faults: withholding([3]))
+        _ = await harness.outcome { await harness.session.connect() }
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 2)
+
+        let database = Database(try #require(harness.database))
+        let refused = ["INSERT ON page", "DELETE ON unnoted_download"]
+        for (number, action) in refused.enumerated() {
+            #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
+        }
+        harness.pendant.setFaults(.init())
+        #expect(await harness.reconnect(hoursLater: 1) == .failed("Could not save recordings: full"))
+        #expect(try await !harness.store.savedPageIndexes(from: source).contains(3))
+        #expect(try harness.notes("page_index = 3") == 2)
+        for number in refused.indices { #expect(database.execute("DROP TRIGGER full_\(number)")) }
+
+        if isClosed { harness = try await harness.relaunched() }
+        harness.pendant.setFaults(withholding([3]))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 1)
+    }
+
+    /// When nothing can be written before the pendant is asked for pages, it isn't asked. No page came,
+    /// so what was counted still stands.
+    @Test func aPhoneThatCanSaveNothingAsksForNothing() async throws {
+        let harness = try Harness(twoConversations(), faults: withholding([3]))
+        _ = await harness.outcome { await harness.session.connect() }
+        let downloads = harness.downloads
+        let database = Database(try #require(harness.database))
+        #expect(database.execute("BEGIN IMMEDIATE"))
+        guard case .failed = await harness.reconnect(hoursLater: 1) else {
+            Issue.record("expected the sync to fail")
+            return
+        }
+        #expect(harness.downloads == downloads)
+        #expect(database.execute("ROLLBACK"))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 2)
+    }
+
     /// "An erased pendant starts from zero."
     @Test func anErasedPendantStartsFromZero() async throws {
         let harness = try Harness(twoConversations(), faults: withholding([3]))
@@ -457,6 +559,7 @@ extension Harness {
             var faults = SimulatedPendant.Faults()
             faults.withheldPages = Set(held.filter { _ in Int.random(in: 0..<15, using: &random) == 0 })
             if Bool.random(using: &random) { faults.stopsAtPage = held.randomElement(using: &random) }
+            faults.sendsStoppedPage = [nil, .freeing, .afterDownload].randomElement(using: &random)!
             if Bool.random(using: &random) { faults.damagedPages = Set(held.filter { _ in Int.random(in: 0..<30, using: &random) == 0 }) }
             if Int.random(in: 0..<4, using: &random) == 0 { faults.disconnectBeforePage = held.randomElement(using: &random) }
             harness.pendant.setFaults(faults)

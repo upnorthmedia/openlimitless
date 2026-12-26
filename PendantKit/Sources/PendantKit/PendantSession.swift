@@ -110,6 +110,8 @@ public actor PendantSession {
         var isCopied = false
         /// Why freeing stopped during this download, to report when it ends.
         var freeingProblem: String?
+        /// Set once the pendant has sent any page for it, even the early copy of its newest.
+        var hasStarted = false
         /// What the app had dropped before the download began.
         let droppedBefore: Int
         /// Set when pages stop coming too soon, until another one comes.
@@ -205,6 +207,8 @@ public actor PendantSession {
     private var messageIndex: UInt64 = 0
     private var requestID = PendantCommand.pairingRequestID
     private var download: Download?
+    /// The last download on this connection, for pages that come after it.
+    private var endedDownload: Download?
     private var freeing: FreeingRound?
     /// The last page the pendant was told to free on this connection. Its storage report
     /// can lag behind, and the same request is never sent twice.
@@ -320,6 +324,7 @@ public actor PendantSession {
             hasLink = true
             freedThrough = nil
             lastOpenPage = nil
+            endedDownload = nil
             if freeingPause == .untilReconnected { freeingPause = nil }
             // Without the time, the pendant cannot date recordings and may refuse to record.
             send(.setCurrentTime(milliseconds: UInt64(Date.now.timeIntervalSince1970 * 1000)))
@@ -415,13 +420,13 @@ public actor PendantSession {
         let source = PageStore.Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
         do {
             let saved = try await store.savedPageIndexes(from: source)
-            let proven = try await store.provenPageIndexes(from: source)
+            let offered = storage.pages.map { $0.lowerBound..<$0.upperBound } ?? 0..<0
+            let needed = IndexSet(integersIn: offered).subtracting(try await store.provenPageIndexes(from: source, in: offered))
+            if !needed.isEmpty { try await store.downloadBegins(from: source) }
             // The store was awaited. If the link went or the person disconnected in the
             // meantime, that ended this sync and noted why.
             guard let waiting = request, waiting.isBeginning else { return }
             request = nil
-            let offered = storage.pages.map { $0.lowerBound..<$0.upperBound } ?? 0..<0
-            let needed = IndexSet(integersIn: offered).subtracting(proven)
             // With nothing to fetch, the pendant may still hold saved pages it can free.
             guard !needed.isEmpty || (offered.count > PageStore.pagesKeptOnPendant && freeingPause == nil) else {
                 watchdog?.cancel()
@@ -462,8 +467,10 @@ public actor PendantSession {
     }
 
     private func receive(_ page: StoredPage) async {
-        guard var current = download, !current.isCopied else { return }
+        guard var current = download, !current.isCopied else { return await receiveLate(page) }
         restartWatchdog()
+        current.hasStarted = true
+        download = current
         guard !current.isEarlyCopy(page.index), current.received.insert(page.index).inserted else { return }
         // A finished page is saved even when a copy exists: the store only vouches for copies
         // that arrived after the pendant had finished the page. Pages finished since the
@@ -480,6 +487,22 @@ public actor PendantSession {
             guard let download, !download.isCopied else { return }
             restartWatchdog()
             if download.savedSinceFreeing >= Self.pagesPerFreeing { beginFreeing() }
+        }
+    }
+
+    /// A page can come once its download no longer waits for it. It has arrived then, so it must not
+    /// count as missed, and saving it ends the misses noted before.
+    private func receiveLate(_ page: StoredPage) async {
+        guard var late = download ?? endedDownload, late.needed.contains(page.index),
+              late.received.insert(page.index).inserted else { return }
+        guard download == nil || late.hasNotedMisses else {
+            // `endDownload` saves this before it notes what is missing.
+            late.unsaved.append(page)
+            return download = late
+        }
+        if download == nil { endedDownload = late } else { download = late }
+        do { try await store.save([page], from: late.source, finishedBefore: late.openPage) } catch {
+            Self.syncLog.error("Could not save a page that came late: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -602,10 +625,13 @@ public actor PendantSession {
         var outcome = outcome
         // A page that comes while the store is awaited must not start the download's ending again.
         download?.isCopied = true
-        do { try await savePages() } catch { outcome = .failed(error.localizedDescription) }
+        do {
+            while download?.unsaved.isEmpty == false { try await savePages() }
+        } catch { outcome = .failed(error.localizedDescription) }
         await noteMisses(after: outcome)
         // The store was awaited, so another caller may have ended this sync, and a new one can have begun.
         guard download?.clockStart == current.clockStart else { return }
+        endedDownload = download
         download = nil
         if snapshot.link == .connected { send(.setTransferMode(.record)) }
         snapshot.sync = outcome
@@ -625,6 +651,7 @@ public actor PendantSession {
     private func noteMisses(after outcome: PendantSnapshot.Sync) async {
         guard let current = download, !current.hasNotedMisses else { return }
         download?.hasNotedMisses = true
+        guard !current.needed.isEmpty else { return snapshot.heldUp = nil }
         let broken = undecodable + assembler.dropped + assembler.unfinished - current.droppedBefore
         if broken > 0 { Self.syncLog.notice("\(broken) messages of this download were incomplete or could not be decoded") }
         let isFinished = if case .finished = outcome { true } else { false }
@@ -685,7 +712,7 @@ public actor PendantSession {
             // Everything is copied. The pendant did not answer about freeing, so that waits.
             freeingPause = freeingPause ?? .untilReconnected
             await endDownload(download.outcome)
-        } else if let download, download.nextPage != nil, download.stop == nil {
+        } else if let download, download.hasStarted, download.nextPage != nil, download.stop == nil {
             let stop = Stop(infoRequest: send(.getDeviceInfo), statusRequest: send(.getDeviceStatus))
             self.download?.stop = stop
             restartWatchdog()

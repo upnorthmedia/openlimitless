@@ -26,14 +26,10 @@ final class HeldUpAudioUITests: XCTestCase {
     }
 
     /// Three syncs over two connections and a day. The counts are the iPhone's own, so they
-    /// outlive the app. Yesterday began at least 24 hours ago, whatever the time is.
-    func testSaysThatThePendantIsNotSendingAfterThreeMissesOverADay() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: today))
-        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: today))
-        try XCTSkipIf(tomorrow.timeIntervalSinceNow < 300, "At midnight yesterday becomes another day, and this test takes two minutes.")
-        missTwice("audioHeldUp", at: yesterday.ISO8601Format())
-        open("audioHeldUp")
+    /// outlive the app.
+    func testSaysThatThePendantIsNotSendingAfterThreeMissesOverADay() {
+        missTwice("audioHeldUp")
+        open("audioHeldUp", and: ["-Now", "2026-03-15T10:00:00Z"])
         let detail = "About 1 second, missed in 3 syncs since yesterday. Everything else is saved on this iPhone. The pendant can't make room past it."
         assertRecordingsSay("The pendant isn't sending some audio", detail)
         app.attachScreenshot(to: self, named: "Lasting, Recordings")
@@ -128,9 +124,9 @@ final class HeldUpAudioUITests: XCTestCase {
         connect.tap()
     }
 
-    /// - Parameter time: 10:00 in London is on the same day from Hawaii to New Zealand.
-    private func missTwice(_ trouble: String, at time: String = "2026-03-14T10:00:00Z") {
-        open(trouble, and: ["-MissedAt", time])
+    /// On March 14: 10:00 in London is on the same day from Hawaii to New Zealand.
+    private func missTwice(_ trouble: String) {
+        open(trouble, and: ["-Now", "2026-03-14T10:00:00Z"])
         XCTAssertTrue(app.staticTexts["Some audio hasn't arrived"].firstMatch.waitForExistence(timeout: 40))
         app.buttons["Sync now"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'missed in 2 syncs'")).firstMatch.waitForExistence(timeout: 40))

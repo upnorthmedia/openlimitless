@@ -304,6 +304,14 @@ def test_a_server_that_lost_its_key_says_so_and_makes_no_readable_backup(
     assert backup.listing(folder)[1].endswith("  restore checked, locked")
 
 
+@pytest.mark.parametrize("damage", ["empty", "mistyped", "unreadable"])
+def test_a_damaged_key_is_not_taken_for_no_key(folder: Path, key: str, key_file: Path, damage: str) -> None:
+    """Not even before the first locked backup, when no record says that there was a key."""
+    LOSSES[damage](key_file)
+    assert not backup.back_up(folder, keep=7)
+    assert list(folder.iterdir()) == []
+
+
 def test_older_backups_open_with_older_keys_until_they_expire(
     folder: Path, key_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

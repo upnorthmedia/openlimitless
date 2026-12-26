@@ -64,9 +64,10 @@ final class SummaryUITests: XCTestCase {
 
         // The words this iPhone kept come first, and what was written about them after.
         server.hold("GET /v1/transcript")
-        item.tap()
-        // "call the dentist" starts at 8.28 seconds, and plays without another press.
+        // "call the dentist" starts at 8.28 seconds, and plays without another press. On a slow Mac the press
+        // returns seconds after the app has begun to play, so the time counts from before it.
         let pressed = Date.now
+        item.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         app.buttons["Pause"].tap()
         let heard = try app.seconds(app.staticTexts["elapsed"].label)

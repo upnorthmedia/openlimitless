@@ -6,6 +6,7 @@ for it: the live list is applied before anyone connects, and old backups expire 
 
 import argparse
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,18 +20,27 @@ from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from test_backup import databases, live, lose_power, newest, one, stored_pages
 from test_deleting_a_part import PACKETS, go_to_the_kitchen, lines, name_both, recordings, said
 from test_deletions import HOUR, MIDDLE
-from test_erasing import audio_files, erase, status_of, tables_that_say
+from test_erasing import (
+    audio_files,
+    erase,
+    is_away,
+    status_of,
+    tables_that_say,
+    try_again,
+    until_stopped_or_done,
+)
 from test_locked_backups import new_key, volumes_of
 from test_speakers import name
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
 from test_upgrade import everything as rows_of_every_table
 
-from openlimitless import backup, migrate, upgrade
+from openlimitless import backup, erasing, migrate, upgrade
 from openlimitless.app import create_app
 from openlimitless.auth import token_hash
 from openlimitless.commands import worker as worker_command
-from openlimitless.db import connect
-from openlimitless.recordings.audio_storage import LocalStorage, Unavailable
+from openlimitless.db import Connection, connect
+from openlimitless.recordings.audio_storage import LocalStorage
+from openlimitless.recordings.store import Source
 from openlimitless.worker import Worker, load_handlers
 
 pytestmark = pytest.mark.usefixtures("backups", "data_dir")
@@ -239,10 +249,6 @@ def test_what_was_erased_does_not_come_back_when_the_clock_is_set_back(
 ) -> None:  # fmt: skip
     """The time to undo it lies ahead again then. Its pages are gone, and with a bucket that is away the audio
     is not, which the next worker has to finish."""
-
-    def is_away(*_: Any) -> None:
-        raise Unavailable("The bucket cannot be reached.")
-
     make_server()
     worker()
     put_back = make_backup(way, backups, monkeypatch) if way != "start" else lambda: None
@@ -661,21 +667,25 @@ def last_copy(phone: TestClient) -> datetime | None:
     return until and datetime.fromisoformat(until)
 
 
+def holding(backups: Path) -> int:
+    """How many of the backups have the recording that is deleted."""
+    found = 0
+    for file in backups.iterdir():
+        with backup.restored(file) as copy, connect(backup.conninfo(dbname=copy)) as conn:
+            found += conn.execute("SELECT FROM page WHERE page_index = 109").rowcount > 0
+    return found
+
+
+@pytest.mark.parametrize("storage", ["is there", "is away"])
 @pytest.mark.parametrize("locked", [False, True], ids=["readable", "locked"])
 def test_the_last_backup_with_a_recording_goes_when_the_list_says(
     backups: Path, worker: Callable[[], None], two_backups: None, tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch, locked: bool,
+    monkeypatch: pytest.MonkeyPatch, locked: bool, storage: str,
 ) -> None:  # fmt: skip
-    """Real backups, with two kept. The date is null exactly when no file has the recording any more."""
+    """Real backups, with two kept. The date is null exactly when no file has the recording any more, also
+    while its audio waits for a bucket: that is in no backup."""
     # Those of a small database can begin in the same second, which is all that this part of a name says.
     monkeypatch.setattr(backup, "_stem", lambda _: "openlimitless-20261224-150405")
-
-    def holding() -> int:
-        found = 0
-        for file in backups.iterdir():
-            with backup.restored(file) as copy, connect(backup.conninfo(dbname=copy)) as conn:
-                found += conn.execute("SELECT FROM page WHERE page_index = 109").rowcount > 0
-        return found
 
     if locked:
         volumes_of("this server", tmp_path, monkeypatch)
@@ -685,19 +695,62 @@ def test_the_last_backup_with_a_recording_goes_when_the_list_says(
         assert backup.back_up(backups, keep=2)
     assert {file.suffix for file in backups.iterdir()} == {".age" if locked else ".dump"}
     with Phone() as phone:
-        erase(phone, *MIDDLE)
-    worker()
+        id = erase(phone, *MIDDLE)
     seen = []
-    for _ in range(3):
-        with Phone() as phone:
-            seen.append((holding(), last_copy(phone) is None))
-        assert backup.back_up(backups, keep=2)
+    with monkeypatch.context() as patch:
+        if storage == "is away":
+            patch.setattr(LocalStorage, "erase", is_away)
+        for _ in range(3):
+            with live() as conn:
+                try_again(conn)
+            worker()
+            with Phone() as phone:
+                assert status_of(phone, id) == ("erased" if storage == "is there" else "erasing")
+                seen.append((holding(backups), last_copy(phone) is None))
+            assert backup.back_up(backups, keep=2)
     assert seen == [(2, False), (1, False), (0, True)]
+    with live() as conn:
+        try_again(conn)
+    worker()
     # Another phone deletes it too, long after. No backup made since has it either.
     with Phone() as phone:
+        assert status_of(phone, id) == "erased"
         delete(phone, *MIDDLE)
         listed = ask(phone, "GET", "deletions")["deletions"]
         assert [one["in_backups_until"] for one in listed] == [None, None]
+
+
+def test_a_backup_that_begins_while_a_recording_is_erased_counts_if_it_has_it(
+    backups: Path, worker: Callable[[], None], one_backup: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is the first one, and it begins when the pages are gone but not yet for others. Their audio goes
+    later, because the bucket is away."""
+    make_server()
+    worker()
+    with Phone() as phone:
+        erase(phone, *MIDDLE)
+    erase_rows = erasing.erase_rows
+    made: list[Future] = []
+
+    def erase_rows_while_a_backup_begins(conn: Connection, source: Source, *pages: int) -> int:
+        gone = erase_rows(conn, source, *pages)
+        if not made:
+            made.append(beside.submit(backup.back_up, backups, 1))
+            with live() as other:
+                until_stopped_or_done(other, made[0])
+        return gone
+
+    monkeypatch.setattr(erasing, "erase_rows", erase_rows_while_a_backup_begins)
+    with ThreadPoolExecutor(1) as beside:
+        with monkeypatch.context() as patch:
+            patch.setattr(LocalStorage, "erase", is_away)
+            worker()
+        assert made[0].result()
+    with live() as conn:
+        try_again(conn)
+    worker()
+    with Phone() as phone:
+        assert (holding(backups) == 0) == (last_copy(phone) is None)
 
 
 def test_a_backup_from_when_the_clock_was_ahead_counts_until_its_file_is_gone(

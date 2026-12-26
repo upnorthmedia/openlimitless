@@ -157,11 +157,11 @@ def _in_backups_until(row: dict[str, Any], now: datetime, runs: list[dict[str, A
     if row["undone_at"]:
         return None
     newest = next((run["started_at"] for run in runs if run["finished"]), now - schedule.every)
-    if not row["erased_at"]:
+    last = row["last_backup"]
+    if not last:
         over = now if row["erasing_since"] else row["erase_after"]
         return max(over, newest) + schedule.keep * schedule.every
-    last = row["last_backup"]
-    left = [run for run in runs if last and run["there"] and run["started_at"] <= last]
+    left = [run for run in runs if run["there"] and run["started_at"] <= last]
     if not left:
         return None
     # Counted from now when the next one is late, so while backups fail this moves on day by day.

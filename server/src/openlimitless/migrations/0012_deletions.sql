@@ -21,15 +21,17 @@ CREATE TABLE IF NOT EXISTS deletion (
     -- even if the clock is set back and erase_after lies ahead again.
     erasing_since timestamptz,
     erased_at timestamptz,
-    -- When the newest backup there was by then had begun. Only that one and those before it can have the
-    -- pages. The clock may have been set since, so erased_at does not say which those are.
+    -- When the newest backup had begun that there was when the pages went from the database, or 1970 if there
+    -- was none. Only that one and those before it can have them. Their audio can take days longer to erase,
+    -- and the clock may be set meanwhile, so erased_at does not say which backups those are.
     last_backup timestamptz,
     undone_at timestamptz,
     -- Higher than that of every change the owner's list had before, so a phone can ask for what is new.
     change bigint NOT NULL,
     PRIMARY KEY (owner_id, id),
     FOREIGN KEY (owner_id, asked_by) REFERENCES device (owner_id, id),
-    CHECK (erased_at IS NULL OR erasing_since IS NOT NULL),
+    CHECK (last_backup IS NULL OR erasing_since IS NOT NULL),
+    CHECK (erased_at IS NULL OR last_backup IS NOT NULL),
     CHECK (undone_at IS NULL OR erasing_since IS NULL)
 );
 CREATE INDEX IF NOT EXISTS deletion_pages ON deletion (owner_id, pendant_id, storage_instance, first_page)

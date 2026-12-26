@@ -29,7 +29,7 @@ from conftest import docker
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
 from test_deletions import MIDDLE
-from test_erasing import erase, status_of
+from test_erasing import erase, status_of, try_again
 from test_transcripts import only_recording, packets_in, transcript_of
 
 from openlimitless.app import create_app
@@ -563,7 +563,7 @@ def test_a_recording_is_not_called_erased_until_the_bucket_can_be_reached(
 
 
 def tried_again(conn: Connection, work: Work) -> None:
-    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted' AND status = 'queued'")
+    try_again(conn)
     work("erase_deleted")
 
 

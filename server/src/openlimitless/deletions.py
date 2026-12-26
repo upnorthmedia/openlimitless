@@ -103,12 +103,13 @@ def ask(
             %(device_id)s, now() + CASE WHEN erasing_since IS NULL THEN %(time)s ELSE interval '0' END,
             erasing_since, erased_at, last_backup, {NEXT_CHANGE}
         -- Another phone can have deleted the same recording long ago. Then this one cannot be undone either,
-        -- and once it was erased no newer backup has it.
-        FROM (SELECT) AS this LEFT JOIN (
-            SELECT erasing_since, erased_at, last_backup FROM deletion
+        -- and no backup from after its pages went has it. With none, each of the three is null.
+        FROM (
+            SELECT min(erasing_since) AS erasing_since, min(erased_at) AS erased_at,
+                min(last_backup) AS last_backup
+            FROM deletion
             WHERE {SAME_SOURCE} AND scope = 'all' AND erasing_since IS NOT NULL
-                AND first_page <= %(first_page)s AND last_page >= %(last_page)s
-            ORDER BY erased_at IS NULL, change LIMIT 1) AS gone ON true
+                AND first_page <= %(first_page)s AND last_page >= %(last_page)s) AS gone
         RETURNING *
         """,
         vars(source) | pages | {"id": id, "device_id": device_id, "time": TIME_TO_UNDO},

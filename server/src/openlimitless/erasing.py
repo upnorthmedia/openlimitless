@@ -108,7 +108,25 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     _learn_voices_again(conn, pages)
     # What is left has no audio file yet, and pages can have come that nobody has looked into.
     queue_derive(conn, **vars(source))
+    _note_last_backup(conn, pages)
     return gone
+
+
+def _note_last_backup(conn: Connection, pages: dict[str, Any]) -> None:
+    """Notes which backups can have these pages: none that begins once the caller's transaction is committed.
+
+    Erasing can be done again for days before the audio is gone, with backups made meanwhile. So the first
+    time stands.
+    """
+    # The next backup waits for that commit. A dump that began before it would still have the pages.
+    conn.execute("LOCK TABLE backup_run IN SHARE MODE")
+    conn.execute(
+        f"""
+        UPDATE deletion SET last_backup = (SELECT coalesce(max(started_at), 'epoch') FROM backup_run)
+        WHERE {SAME_SOURCE} AND undone_at IS NULL AND last_backup IS NULL AND {WITHIN}
+        """,
+        pages,
+    )
 
 
 def _keep_the_rest(conn: Connection, source: Source, pages: dict[str, Any]) -> None:
@@ -223,8 +241,7 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
     for row in done:
         conn.execute(
             f"""
-            UPDATE deletion SET erased_at = now(), change = {NEXT_CHANGE},
-                last_backup = (SELECT max(started_at) FROM backup_run)
+            UPDATE deletion SET erased_at = now(), change = {NEXT_CHANGE}
             WHERE owner_id = %(owner_id)s AND id = %(id)s
             """,
             {"owner_id": source.owner_id, "id": row["id"]},

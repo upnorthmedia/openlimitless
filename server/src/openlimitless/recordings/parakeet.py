@@ -53,9 +53,10 @@ class Parakeet:
 
     @cached_property
     def _listing(self) -> Any:
-        """The model once more, decoded in the only way that takes a vocabulary. Loaded only once somebody has one.
+        """The model once more, decoded in the only way that takes a vocabulary.
 
-        This way leaves out speech now and then, up to a whole piece, so it never decides alone.
+        It is loaded only once somebody has one. This way leaves out speech now and then, up to a
+        whole piece, so it never decides alone.
         """
         return self._load(
             **self._settings,

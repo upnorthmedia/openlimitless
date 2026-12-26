@@ -15,7 +15,7 @@ This page says what the software does. It is not a privacy policy, which has yet
 
 The pendant records the speech around whoever wears it. That includes other people, on the phone or in the room, whether or not they know about it. It goes on until you turn recording off with the pendant's own button.
 
-With each piece of audio the pendant keeps when it was recorded. It has no location.
+With each piece of audio the pendant keeps when it was recorded. The app reads no location, from the pendant or from the iPhone.
 
 ## On your iPhone
 
@@ -32,12 +32,12 @@ The app sends recordings to nothing but a server you connect it to. Connecting t
 
 ## On your server
 
-A server you connect gets every recording, over https or on your own network. It turns them into text, and works out how many people speak and who is who. It does all of that on its own computer. It keeps:
+A server you connect gets every recording, always over https. It turns them into text, and works out how many people speak and who is who. It does all of that on its own computer. It keeps:
 
 - the audio as the pendant recorded it, and a playable copy
 - transcripts with the time of every word
 - numbers that stand for the meaning of each line, for search
-- speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), and the names you give them
+- speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
 - titles, summaries, action items and recaps, if you chose [a language model](summaries.md)
 - the words you taught it to know
 - the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token
@@ -45,7 +45,7 @@ A server you connect gets every recording, over https or on your own network. It
 
 It does not keep what you search for, your questions or the answers.
 
-**The server encrypts none of this, and neither are its backups.** They are as private as [the disks they are on](encryption.md).
+**Neither what the server keeps nor its backups are encrypted.** They are as private as [the disks they are on](encryption.md).
 
 ## Who else can get your words or audio
 
@@ -53,7 +53,7 @@ Nobody, until you choose one of these. The app's Settings, under Who gets your w
 
 | Who | What they get | When |
 | --- | --- | --- |
-| The company that runs a [hosted language model](summaries.md#a-hosted-model-with-your-own-key) | The words of every transcript, also of recordings from before you chose it. Your questions, with the lines that may answer them, their day and time and the names you gave their speakers. Never audio. | Once the server's settings name it. Transcripts then go by themselves. The iPhone app sends a question only after you said yes to that company, and asks again when the server names another. |
+| The company that runs a [hosted language model](summaries.md#a-hosted-model-with-your-own-key) | The words of every transcript, also of recordings from before you chose it. Your questions, with the lines that may answer them, their day and time and the names you gave their speakers. Never audio. | Once the server's settings name it. Transcripts then go by themselves. The iPhone app sends a question only after you said yes to that company, and asks again when the server names another. A program of your own that uses [the server's API](api/README.md) sends them without that. |
 | A [tool such as Claude](mcp.md), and the company that runs its model | The transcripts, speakers' names and summaries it asks for. Never audio or voices. | While it has a token you made for it |
 | Whoever runs a [bucket](scaling.md#keep-audio-in-an-s3-compatible-bucket) for the playable audio | That audio, not encrypted by the server | Once the server's settings name it |
 | Whoever you [share or export](export.md) a recording to | The audio and its transcript, not encrypted | When you share it |

@@ -32,7 +32,7 @@ def me(api: TestClient) -> dict[str, Any]:
         (HOSTED, {"provider": "hosted", "host": "api.openai.com"}),
         # An address can carry a password, which is nobody's business either.
         (
-            HOSTED | {"url": "https://cody:hunter2@models.example.com:8443/v1"},
+            HOSTED | {"url": "https://someone:hunter2@models.example.com:8443/v1"},
             {"provider": "hosted", "host": "models.example.com"},
         ),
     ],

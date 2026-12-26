@@ -40,6 +40,7 @@ from test_web_app import (  # noqa: F401
 from openlimitless import backup, queue
 from openlimitless.db import Connection
 from openlimitless.jobs import transcribe
+from openlimitless.pairing import make_code
 
 pytestmark = pytest.mark.browser
 
@@ -141,10 +142,16 @@ def test_a_phone_pairs_with_the_code_that_is_shown_on_request(
     expect(drawn).to_have_count(0)
 
 
-def test_a_code_stays_when_another_device_has_just_paired(
-    app: Page, conn: Connection, owner: str, monkeypatch: pytest.MonkeyPatch
+def test_a_code_is_shown_for_as_long_as_it_works(
+    app: Page,
+    server: Server,
+    playwright: Playwright,
+    conn: Connection,
+    owner: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The brief: "It shows a new pairing QR code on request", which is no use once the page has hidden it."""
+    """The brief: "It shows a new pairing QR code on request", which is no use once the page has hidden it,
+    or once another code has ended it."""
     monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.ts.net")
     open_page(app)
     devices = part(app, "Devices")
@@ -154,8 +161,19 @@ def test_a_code_stays_when_another_device_has_just_paired(
     add_device(conn, owner, "Kitchen iPad", "a token")
     devices.get_by_role("button", name="Pair a device").click()
     expect(rows).to_have_count(2)
-    expect(devices.get_by_role("img", name="QR code")).to_be_visible()
+    drawn = devices.get_by_role("img", name="QR code")
+    expect(drawn).to_be_visible()
     expect(devices.get_by_role("status")).to_have_text("")
+
+    # Somebody makes another code in a terminal, and pairs a phone with that one.
+    phone = {"code": make_code(conn, owner), "device_name": "New iPhone", "platform": "ios"}
+    assert ask(playwright, server, "/v1/pair", **phone, app_version="1.0") == 201
+    expect(devices.get_by_role("heading", name="This code has ended")).to_be_visible()
+    expect(drawn).to_have_count(0)
+    expect(devices.get_by_role("status")).to_have_text("")
+    devices.get_by_role("button", name="Make a new code").click()
+    expect(drawn).to_be_visible()
+    expect(devices.get_by_role("heading", name="Pair a device")).to_be_focused()
 
 
 def picture(drawn: Locator, engine: Browser) -> memoryview:
@@ -360,13 +378,21 @@ def test_a_keyboard_goes_to_the_page_and_back(
 def test_going_back_returns_to_the_link_that_was_left_by(
     app: Page, server: Server, conn: Connection, owner: str, work: Work
 ) -> None:
-    """DESIGN.md, Accessibility: "Going back returns it to the row or link you came from." """
+    """DESIGN.md, Accessibility: "Going back returns it to the row or link you came from." And on the page:
+    "the focus goes to that heading when the button is gone." """
     # One more than the list holds at first, so the oldest is drawn only once the server has answered.
     for number in range(51):
         store(conn, owner, {number * 10: page(STARTED - number * HOUR, speech()[:72])})
     work("derive_recordings")
     for job in conn.execute("SELECT id::text FROM job WHERE kind = 'transcribe' LIMIT 6").fetchall():
         fail(conn, job["id"])
+        conn.execute(
+            """
+            INSERT INTO server_change (owner_id, device_id, device_name, action)
+            VALUES (%s, uuidv7(), 'Kitchen iPad', 'code_made')
+            """,
+            [owner],
+        )
     oldest = conn.execute("SELECT id FROM recording ORDER BY started_at LIMIT 1").fetchone()["id"]
     app.goto(f"{server.address}/recordings/{oldest}")
     title = app.get_by_role("main").get_by_role("heading", level=1)
@@ -382,9 +408,12 @@ def test_going_back_returns_to_the_link_that_was_left_by(
 
     link.press("Enter")
     failed = part(app, "Jobs").get_by_role("listitem")
-    expect(failed).to_have_count(3)
-    app.get_by_role("button", name="Show all 6 failed jobs").press("Enter")
-    expect(failed).to_have_count(6)
+    for part_title, button in (("Recent changes", "Show all 6 changes"), ("Jobs", "Show all 6 failed jobs")):
+        rows = part(app, part_title).get_by_role("listitem")
+        expect(rows).to_have_count(3)
+        app.get_by_role("button", name=button).press("Enter")
+        expect(rows).to_have_count(6)
+        expect(app.get_by_role("heading", name=part_title, exact=True)).to_be_focused()
     last = failed.last.get_by_role("link")
     named = last.inner_text()
     last.press("Enter")

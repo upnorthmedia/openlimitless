@@ -70,6 +70,7 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`GET /v1/devices`](#get-v1devices) | The devices that are let in, the one used last first |
 | [`DELETE /v1/devices/{id}`](#delete-v1devicesid) | Refuse a device from its next request on |
 | [`POST /v1/pairing-codes`](#post-v1pairing-codes) | Make a code that pairs one more device |
+| [`GET /v1/pairing-codes/{id}`](#get-v1pairing-codesid) | Which device has used a code |
 | [`GET /v1/storage`](#get-v1storage) | How much room the recordings take on the server |
 | [`GET /v1/jobs`](#get-v1jobs) | The work that waits, runs or has failed |
 | [`POST /v1/jobs/{id}/retry`](#post-v1jobsidretry) | Queue one failed job again |
@@ -682,7 +683,8 @@ End the session.
 
 Needs a device token or a browser's session.
 
-Revokes the device that asks, so its cookie or token is refused from now on.
+Revokes the device that asks, so its cookie or token is refused from now on. A pairing code
+that it made and nobody has used ends too.
 
 #### Answer 204
 
@@ -5892,8 +5894,8 @@ Refuse a device from its next request on.
 
 Needs a device token or a browser's session.
 
-What it backed up stays. A pairing code that nobody has used ends too, because the device
-may have made it. Noted in `/v1/changes`.
+What it backed up stays. A pairing code that nobody has used ends too, because whoever has
+the device may have seen it. Noted in `/v1/changes`.
 
 #### Parameters
 
@@ -6039,6 +6041,7 @@ Body: [PairingCode](#pairingcode).
 ```json
 {
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "id": "019b5af4-90d6-7b0a-8c31-5e2f7a9d1b64",
   "code": "Zk3nT8wQ1yXb5uLrVh2sPA",
   "address": "https://recorder.example.com",
   "link": "https://recorder.example.com/pair?code=Zk3nT8wQ1yXb5uLrVh2sPA",
@@ -6084,11 +6087,6 @@ Body: [PairingCode](#pairingcode).
     "00000000000000000000000000000000000000000",
     "00000000000000000000000000000000000000000",
     "00000000000000000000000000000000000000000"
-  ],
-  "device_ids": [
-    "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
-    "019b57c2-0a11-7d3f-b7a4-9e8d7c6b5a43",
-    "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e"
   ],
   "expires_in_seconds": 600
 }
@@ -6158,6 +6156,157 @@ Body: [Error](#error).
   "error": {
     "code": "no_address",
     "message": "The server does not know the address other devices reach it at. Set OPENLIMITLESS_PUBLIC_URL in its .env, such as https://recorder.example.com"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/pairing-codes/{id}
+
+Which device has used a code.
+
+Needs a device token or a browser's session.
+
+For a page that shows a code. Any of the owner's devices can ask, and the code itself is not
+in the answer.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes | An `id` from the list. Anything that no list could hold is refused with 422. |
+
+#### Answer 200
+
+The code still works, or a device has paired with it.
+
+Sent as `application/json`.
+
+Body: [PairingCodeUse](#pairingcodeuse).
+
+<details>
+<summary>Example: used</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "id": "019b5af4-90d6-7b0a-8c31-5e2f7a9d1b64",
+  "device": {
+    "id": "019b57c2-0a11-7d3f-b7a4-9e8d7c6b5a43",
+    "name": "Kitchen iPad"
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The code has ended: its 10 minutes are over, the owner has a newer one, a device
+was revoked, the device that made it signed out, or there were 10 wrong tries.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
   }
 }
 ```
@@ -7187,12 +7336,20 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
+| `id` | [Id](#id) | yes |  |
 | `code` | string | yes | To type by hand. |
 | `address` | string (uri) | yes | Where the device finds the server. |
 | `link` | string (uri) | yes | The address with the code, which the QR code holds. |
 | `qr` | array of string | yes | The QR code's rows, with `1` for a dark square and the light edge that scanners need. Draw it dark on light in dark mode too. Matches `^[01]+$`. |
-| `device_ids` | array of [Id](#id) | yes | Every device there was when the code was made. One in `/v1/devices` that is not among them has used the code. |
 | `expires_in_seconds` | integer | yes | At least 1. |
+
+### PairingCodeUse
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `id` | [Id](#id) | yes |  |
+| `device` | object or null | yes | The device that has paired with the code. Null while nobody has used it. |
 
 ### Storage
 

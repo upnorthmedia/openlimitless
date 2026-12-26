@@ -23,15 +23,7 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
   const pair = useRef<HTMLButtonElement>(null);
   const { act, problem, setProblem, silence } = useAction();
   const devices = answer.state === "ready" ? answer.value.devices : null;
-  useEvery(code ? 3 : 30, askAgain);
-
-  const paired = code && devices?.find(({ id }) => !code.device_ids.includes(id));
-  useEffect(() => {
-    if (!paired) return;
-    setCode(null);
-    setSaid(`${paired.name} is paired.`);
-    heading.current?.focus();
-  }, [paired?.id]);
+  useEvery(30, askAgain);
 
   async function show(): Promise<void> {
     const outcome = await act<Omit<Code, "ends">>("POST", "/v1/pairing-codes");
@@ -43,6 +35,13 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
     } else if (outcome?.state === "refused") {
       setProblem(outcome.code === "no_address" ? "no_address" : "Can't make a pairing code.");
     }
+  }
+
+  function welcome(name: string): void {
+    setCode(null);
+    setSaid(`${name} is paired.`);
+    heading.current?.focus();
+    askAgain();
   }
 
   function hide(): void {
@@ -82,7 +81,7 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
       {silence}
       {problem === "no_address" ? <NoAddress /> : problem && <Problem>{problem}</Problem>}
       {code ? (
-        <Pairing code={code} renew={show} hide={hide} />
+        <Pairing key={code.id} code={code} welcome={welcome} renew={show} hide={hide} />
       ) : (
         devices && (
           <button type="button" class="button" ref={pair} onClick={show}>

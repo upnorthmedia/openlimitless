@@ -254,7 +254,9 @@ paths:
     delete:
       operationId: signOut
       summary: End the session
-      description: Revokes the device that asks, so its cookie or token is refused from now on.
+      description: |
+        Revokes the device that asks, so its cookie or token is refused from now on. A pairing code
+        that it made and nobody has used ends too.
       responses:
         "204":
           description: Signed out. The cookie is removed as well.
@@ -1026,8 +1028,8 @@ paths:
       operationId: revokeDevice
       summary: Refuse a device from its next request on
       description: |
-        What it backed up stays. A pairing code that nobody has used ends too, because the device
-        may have made it. Noted in `/v1/changes`.
+        What it backed up stays. A pairing code that nobody has used ends too, because whoever has
+        the device may have seen it. Noted in `/v1/changes`.
       responses:
         "204":
           description: The device is refused from now on.
@@ -1063,6 +1065,37 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
               examples:
                 no_address: { externalValue: examples/error-no-address.json }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/pairing-codes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ListedId"
+    get:
+      operationId: getPairingCode
+      summary: Which device has used a code
+      description: |
+        For a page that shows a code. Any of the owner's devices can ask, and the code itself is not
+        in the answer.
+      responses:
+        "200":
+          description: The code still works, or a device has paired with it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairingCodeUse" }
+              examples:
+                used: { externalValue: examples/pairing-code-use.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404":
+          description: |
+            `not_found`. The code has ended: its 10 minutes are over, the owner has a newer one, a device
+            was revoked, the device that made it signed out, or there were 10 wrong tries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                not_found: { externalValue: examples/error-not-found.json }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/storage:
@@ -1676,9 +1709,10 @@ components:
 
     PairingCode:
       type: object
-      required: [restore_id, code, address, link, qr, device_ids, expires_in_seconds]
+      required: [restore_id, id, code, address, link, qr, expires_in_seconds]
       properties:
         restore_id: { $ref: "#/components/schemas/Id" }
+        id: { $ref: "#/components/schemas/Id" }
         code: { type: string, description: To type by hand. }
         address: { type: string, format: uri, description: Where the device finds the server. }
         link: { type: string, format: uri, description: "The address with the code, which the QR code holds." }
@@ -1688,13 +1722,23 @@ components:
             The QR code's rows, with `1` for a dark square and the light edge that scanners need. Draw
             it dark on light in dark mode too.
           items: { type: string, pattern: "^[01]+$" }
-        device_ids:
-          type: array
-          description: |
-            Every device there was when the code was made. One in `/v1/devices` that is not among them
-            has used the code.
-          items: { $ref: "#/components/schemas/Id" }
         expires_in_seconds: { type: integer, minimum: 1 }
+
+    PairingCodeUse:
+      type: object
+      required: [restore_id, id, device]
+      properties:
+        restore_id: { $ref: "#/components/schemas/Id" }
+        id: { $ref: "#/components/schemas/Id" }
+        device:
+          description: The device that has paired with the code. Null while nobody has used it.
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                name: { type: string }
+            - type: "null"
 
     Storage:
       type: object

@@ -35,6 +35,8 @@ from openlimitless.recordings.speakers import Heard
 
 type Work = Callable[..., None]
 
+# What the device "Lost iPhone" sends in these tests.
+THIEF = {"Authorization": "Bearer a lost token"}
 TOKEN_INVALID = json.loads((API / "examples/error-token-invalid.json").read_text())
 
 
@@ -92,6 +94,7 @@ def test_one_owner_cannot_see_or_change_what_is_anothers(
     [derive] = conn.execute("SELECT id::text FROM job").fetchall()
     fail(conn, derive["id"])
     waiting = make_code(conn, owner)
+    [shown] = conn.execute("SELECT id FROM pairing_code").fetchall()
     conn.execute("INSERT INTO backup_run (finished_at, status) VALUES (now(), 'failed')")
     mine = ("device", "job", "pairing_code", "backup_run", "server_state", "server_change")
     # Their own first request notes when they were seen.
@@ -105,6 +108,7 @@ def test_one_owner_cannot_see_or_change_what_is_anothers(
     assert (storage["page_bytes"], storage["audio_bytes"], storage["database_bytes"]) == (0, 0, None)
     assert ask(other, "GET", "/v1/backups", 403)["error"]["code"] == "not_server_owner"
     assert ask(other, "POST", "/v1/backups", 403)["error"]["code"] == "not_server_owner"
+    ask(other, "GET", f"/v1/pairing-codes/{shown['id']}", 404)
     ask(other, "DELETE", f"/v1/devices/{phone}", 404)
     ask(other, "POST", f"/v1/jobs/{derive['id']}/retry", 404)
     assert everything(conn, *mine) == before
@@ -120,14 +124,13 @@ def test_one_owner_cannot_see_or_change_what_is_anothers(
 
 def test_a_revoked_devices_next_request_fails(api: TestClient, conn: Connection, owner: str) -> None:
     lost = add_device(conn, owner, "Lost iPhone", "a lost token")
-    thief = {"Authorization": "Bearer a lost token"}
     # Whoever has the lost phone can make a code with it, and would come back with that.
-    code = ask(api, "POST", "/v1/pairing-codes", 201, headers=thief)["code"]
+    code = ask(api, "POST", "/v1/pairing-codes", 201, headers=THIEF)["code"]
     assert {one["name"] for one in ask(api, "GET", "/v1/devices")["devices"]} == {"iPhone", "Lost iPhone"}
 
     ask(api, "DELETE", f"/v1/devices/{lost}", 204)
 
-    assert ask(api, "GET", "/v1/me", 401, headers=thief) == TOKEN_INVALID
+    assert ask(api, "GET", "/v1/me", 401, headers=THIEF) == TOKEN_INVALID
     asked = {"code": code, "device_name": "Lost iPhone", "platform": "ios", "app_version": "1.0"}
     assert ask(api, "POST", "/v1/pair", 401, json=asked)["error"]["code"] == "code_invalid"
     assert [one["name"] for one in ask(api, "GET", "/v1/devices")["devices"]] == ["iPhone"]
@@ -135,13 +138,15 @@ def test_a_revoked_devices_next_request_fails(api: TestClient, conn: Connection,
     assert changes(api) == [("iPhone", "device_revoked", "Lost iPhone"), ("Lost iPhone", "code_made", None)]
 
 
-@pytest.fixture(params=["page", "terminal"])
+@pytest.fixture(params=["page", "terminal", "signing out"])
 def revoke(request: pytest.FixtureRequest, api: TestClient, command: Command) -> Callable[[str], None]:
     def revoke(device: str) -> None:
         if request.param == "page":
             ask(api, "DELETE", f"/v1/devices/{device}", 204)
-        else:
+        elif request.param == "terminal":
             command("devices", "revoke", device)
+        else:
+            ask(api, "DELETE", "/v1/session", 204, headers=THIEF)
 
     return revoke
 
@@ -151,10 +156,9 @@ def test_a_device_that_is_being_revoked_gets_no_code_that_works(
     api: TestClient, conn: Connection, owner: str, revoke: Callable[[str], None], first: str
 ) -> None:
     """ "a revoked device's next request fails". Its token was good when it asked, and with the code it
-    would come back as another device."""
+    would come back as another device. A device that signs out revokes itself."""
     lost = add_device(conn, owner, "Lost iPhone", "a lost token")
-    thief = {"Authorization": "Bearer a lost token"}
-    ask(api, "GET", "/v1/me", headers=thief)
+    ask(api, "GET", "/v1/me", headers=THIEF)
 
     def until_it_waits_or_is_done(second: Future) -> None:
         until = time.monotonic() + 20
@@ -165,7 +169,7 @@ def test_a_device_that_is_being_revoked_gets_no_code_that_works(
     with ThreadPoolExecutor(2) as hands, connect() as holding:
         if first == "code":
             holding.execute("SELECT FROM owner FOR NO KEY UPDATE")
-            code = hands.submit(api.post, "/v1/pairing-codes", headers=thief)
+            code = hands.submit(api.post, "/v1/pairing-codes", headers=THIEF)
             until_stopped(conn, 1)
             revoking = hands.submit(revoke, lost)
             until_it_waits_or_is_done(revoking)
@@ -174,7 +178,7 @@ def test_a_device_that_is_being_revoked_gets_no_code_that_works(
             holding.execute("SELECT FROM device WHERE id = %s FOR UPDATE", [lost])
             revoking = hands.submit(revoke, lost)
             until_stopped(conn, 1)
-            code = hands.submit(api.post, "/v1/pairing-codes", headers=thief)
+            code = hands.submit(api.post, "/v1/pairing-codes", headers=THIEF)
             until_it_waits_or_is_done(code)
         holding.commit()
         revoking.result()
@@ -182,7 +186,7 @@ def test_a_device_that_is_being_revoked_gets_no_code_that_works(
     if first == "revoking":
         assert (answer.status_code, answer.json()) == (401, TOKEN_INVALID)
     assert everything(conn, "pairing_code") == {"pairing_code": []}
-    assert ask(api, "GET", "/v1/me", 401, headers=thief) == TOKEN_INVALID
+    assert ask(api, "GET", "/v1/me", 401, headers=THIEF) == TOKEN_INVALID
 
 
 def test_nothing_is_changed_that_cannot_be_recorded(api: TestClient, conn: Connection, owner: str) -> None:
@@ -232,14 +236,43 @@ def test_a_code_made_in_the_browser_pairs_one_device(
     asked = {"code": made["code"], "device_name": "New iPhone", "platform": "ios", "app_version": "1.0"}
     new = ask(api, "POST", "/v1/pair", 201, json=asked)["device"]["id"]
     ask(api, "POST", "/v1/pair", 401, json=asked)
-    # How the page tells that this code was used, and not one before it.
-    now = {one["id"] for one in ask(api, "GET", "/v1/devices")["devices"]}
-    assert now - set(made["device_ids"]) == {new}
+    assert ask(api, "GET", f"/v1/pairing-codes/{made['id']}")["device"] == {"id": new, "name": "New iPhone"}
     kept = json.dumps(everything(conn, "pairing_code", "server_change"), default=str)
     assert made["code"] not in kept
 
     monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.com")
     assert ask(api, "POST", "/v1/pairing-codes", 201)["address"] == "https://recorder.example.com"
+
+
+@pytest.mark.parametrize("why", ["a newer one", "a revoking", "its maker left", "its time", "wrong tries"])
+def test_a_code_is_said_to_have_ended_once_it_pairs_nothing(
+    api: TestClient, conn: Connection, owner: str, why: str
+) -> None:
+    """The brief: "It shows a new pairing QR code on request". The page that shows one asks for this, so
+    that nobody scans a code that is dead."""
+    add_device(conn, owner, "Old iPhone", "an old token")
+    add_device(conn, owner, "Lost iPhone", "a lost token")
+    made = ask(api, "POST", "/v1/pairing-codes", 201, headers=THIEF | {"Host": "recorder.example.ts.net"})
+
+    def pair(code: str) -> int:
+        phone = {"code": code, "device_name": "New iPhone", "platform": "ios", "app_version": "1.0"}
+        return api.post("/v1/pair", json=phone).status_code
+
+    # It made no code, so none ends with it.
+    ask(api, "DELETE", "/v1/session", 204, headers={"Authorization": "Bearer an old token"})
+    assert ask(api, "GET", f"/v1/pairing-codes/{made['id']}")["device"] is None
+    if why == "a newer one":
+        make_code(conn, owner)
+    elif why == "a revoking":
+        ask(api, "DELETE", f"/v1/devices/{add_device(conn, owner, 'Kitchen iPad', 'a token')}", 204)
+    elif why == "its maker left":
+        ask(api, "DELETE", "/v1/session", 204, headers=THIEF)
+    elif why == "its time":
+        conn.execute("UPDATE pairing_code SET expires_at = now()")
+    else:
+        assert [pair("a wrong code") for _ in range(10)] == [401] * 10
+    ask(api, "GET", f"/v1/pairing-codes/{made['id']}", 404)
+    assert pair(made["code"]) == (429 if why == "wrong tries" else 401)
 
 
 @pytest.mark.parametrize(
@@ -297,7 +330,7 @@ def test_a_retry_queues_exactly_the_one_job(api: TestClient, conn: Connection, o
     def retry() -> int:
         return api.post(f"/v1/jobs/{chosen}/retry").status_code
 
-    # Eight that all reach the job before any of them is through with it, as from an impatient hand.
+    # Eight that overlap, as from an impatient hand: the first waits for the job, and seven for the first.
     with ThreadPoolExecutor(8) as hands, connect() as holding:
         holding.execute("SELECT FROM job FOR UPDATE")
         tries = [hands.submit(retry) for _ in range(8)]

@@ -398,7 +398,7 @@ Only on the web. It has a part each for devices, storage, backups and jobs, then
 - A name and its value stand on one line, the name at the left and the value at the right in the headline type. A line with nothing but a value and no name doesn't exist.
 - **Revoking asks first, in the row itself.** The question takes the row's place, says what the device can't do afterwards and what stays, and has "Revoke device", which is filled, and "Keep device". The focus goes to "Keep device", and the button that revokes isn't where the first one was, so pressing twice changes nothing. Nothing floats over the page.
 - The browser somebody is using is marked "This browser" and has no "Revoke". "Sign out" does that.
-- **The QR code appears when somebody asks for it**, dark on light in dark mode too, or many cameras can't read it. The address and the code stand beside it as text, or under it on a phone.
+- **The QR code appears when somebody asks for it**, dark on light in dark mode too, or many cameras can't read it. The address and the code stand beside it as text, or under it on a phone. Once the code pairs nothing any more, for whatever reason, the drawing goes and the part says that it has ended.
 - A failed job says what couldn't be made, for which recording and when, with "Try again". The server's own error is behind "What went wrong".
 - What a button did is said under the part's heading, and the focus goes to that heading when the button is gone. When the server doesn't answer, the part says so where the button is, and what that means: "Your server didn't answer. Kitchen iPad may still have access."
 - After a failed backup the line says "Last good backup", because that's the one to count on.

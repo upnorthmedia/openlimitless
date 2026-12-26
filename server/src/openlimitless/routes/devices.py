@@ -10,6 +10,7 @@ from openlimitless.deps import Database
 from openlimitless.errors import ApiError
 from openlimitless.pairing import (
     CODE_LIFETIME,
+    WRONG_TRIES,
     configured_address,
     end_codes,
     is_this_computer,
@@ -58,21 +59,37 @@ def revoke_device(caller: SignedIn, conn: Change, id: UUID) -> None:
 @router.post("/v1/pairing-codes", status_code=201)
 def make_pairing_code(caller: SignedIn, request: Request, conn: Change) -> dict[str, Any]:
     address = _address(request)
-    code = make_code(conn, caller.owner_id)
+    code = make_code(conn, caller.owner_id, made_by=caller.device_id)
     note(conn, caller, "code_made")
     link = f"{address}/pair?code={code}"
-    # Every other code has ended, so a device that is not among these has used this one.
-    devices = conn.execute("SELECT id::text FROM device WHERE owner_id = %s ORDER BY id", [caller.owner_id])
+    # Making it has removed every other code of the owner.
+    made = conn.execute("SELECT id::text FROM pairing_code WHERE owner_id = %s", [caller.owner_id]).fetchone()
     drawn = segno.make(link, error="m", micro=False).matrix_iter()
     return {
         "restore_id": restore_id(conn),
+        "id": made["id"],
         "code": code,
         "address": address,
         "link": link,
         "qr": ["".join(map(str, row)) for row in drawn],
-        "device_ids": [device["id"] for device in devices],
         "expires_in_seconds": int(CODE_LIFETIME.total_seconds()),
     }
+
+
+@router.get("/v1/pairing-codes/{id}")
+def get_pairing_code(caller: SignedIn, conn: Database, id: UUID) -> dict[str, Any]:
+    code = conn.execute(
+        """
+        SELECT device.id::text, device.name FROM pairing_code AS code
+        LEFT JOIN device ON device.owner_id = code.owner_id AND device.id = code.used_by
+        WHERE code.owner_id = %s AND code.id = %s
+            AND (code.used_at IS NOT NULL OR code.expires_at > now() AND code.attempts < %s)
+        """,
+        [caller.owner_id, id, WRONG_TRIES],
+    ).fetchone()
+    if not code:
+        raise ApiError(404, "not_found", "This pairing code has ended.")
+    return {"restore_id": restore_id(conn), "id": str(id), "device": code if code["id"] else None}
 
 
 def _address(request: Request) -> str:

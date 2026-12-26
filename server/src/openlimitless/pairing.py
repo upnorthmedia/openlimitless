@@ -49,28 +49,39 @@ def server_owner(conn: Connection) -> str:
 
 
 def one_at_a_time(conn: Connection, owner_id: str) -> None:
-    """Holds the owner until the caller commits. For before a code is made or a device is revoked: a code
-    that is made while its device is being revoked would otherwise outlive the revoking."""
+    """Holds the owner until the caller commits. For before a code is made, and before a device is revoked
+    or signs out: a code that the device makes at that moment would otherwise outlive its access."""
     conn.execute("SELECT FROM owner WHERE id = %s FOR NO KEY UPDATE", [owner_id])
 
 
-def make_code(conn: Connection, owner_id: str) -> str:
-    """A code that replaces the owner's last one. Only its hash is kept, so it is shown once."""
+def make_code(conn: Connection, owner_id: str, made_by: str | None = None) -> str:
+    """A code that replaces the owner's last one. Only its hash is kept, so it is shown once. made_by is the
+    device that asked, or None for the server's own command."""
     code = secrets.token_urlsafe(16)
     with conn.transaction():
         # Two codes made at once would each miss the other's row, and both would stay alive.
         one_at_a_time(conn, owner_id)
         conn.execute("DELETE FROM pairing_code WHERE owner_id = %s", [owner_id])
         conn.execute(
-            "INSERT INTO pairing_code (owner_id, code_hash, expires_at) VALUES (%s, %s, now() + %s)",
-            [owner_id, _code_hash(code), CODE_LIFETIME],
+            """
+            INSERT INTO pairing_code (owner_id, code_hash, expires_at, made_by)
+            VALUES (%s, %s, now() + %s, %s)
+            """,
+            [owner_id, _code_hash(code), CODE_LIFETIME, made_by],
         )
     return code
 
 
-def end_codes(conn: Connection, owner_id: str) -> None:
-    """For when a device is revoked. It may have made the code, and would come back with it."""
-    conn.execute("DELETE FROM pairing_code WHERE owner_id = %s AND used_at IS NULL", [owner_id])
+def end_codes(conn: Connection, owner_id: str, made_by: str | None = None) -> None:
+    """For when a device loses its access, or it would come back with a code. A device that signs out ends
+    those it made. One that is revoked ends them all, because whoever has it may have seen any."""
+    conn.execute(
+        """
+        DELETE FROM pairing_code
+        WHERE owner_id = %(owner)s AND used_at IS NULL AND (%(by)s::uuid IS NULL OR made_by = %(by)s)
+        """,
+        {"owner": owner_id, "by": made_by},
+    )
 
 
 def pair_device(conn: Connection, code: str, name: str, platform: str) -> tuple[str, str, str]:
@@ -94,7 +105,6 @@ def pair_device(conn: Connection, code: str, name: str, platform: str) -> tuple[
         # The error rolls back what is not committed, and the count has to stay.
         conn.commit()
         raise ApiError(401, "code_invalid", "This pairing code does not work. Make a new one on the server.")
-    conn.execute("UPDATE pairing_code SET used_at = now() WHERE id = %s", [found["id"]])
     token = secrets.token_urlsafe(32)
     device = conn.execute(
         """
@@ -103,6 +113,9 @@ def pair_device(conn: Connection, code: str, name: str, platform: str) -> tuple[
         """,
         [found["owner_id"], name, platform, token_hash(token)],
     ).fetchone()
+    conn.execute(
+        "UPDATE pairing_code SET used_at = now(), used_by = %s WHERE id = %s", [device["id"], found["id"]]
+    )
     return token, device["id"], found["owner_id"]
 
 

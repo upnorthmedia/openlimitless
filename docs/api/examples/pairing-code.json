@@ -1,5 +1,6 @@
 {
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "id": "019b5af4-90d6-7b0a-8c31-5e2f7a9d1b64",
   "code": "Zk3nT8wQ1yXb5uLrVh2sPA",
   "address": "https://recorder.example.com",
   "link": "https://recorder.example.com/pair?code=Zk3nT8wQ1yXb5uLrVh2sPA",
@@ -45,11 +46,6 @@
     "00000000000000000000000000000000000000000",
     "00000000000000000000000000000000000000000",
     "00000000000000000000000000000000000000000"
-  ],
-  "device_ids": [
-    "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
-    "019b57c2-0a11-7d3f-b7a4-9e8d7c6b5a43",
-    "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e"
   ],
   "expires_in_seconds": 600
 }

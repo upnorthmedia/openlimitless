@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useAnswer, useEvery } from "../server.ts";
 import { timeOfDay } from "../text.ts";
 
 export interface Code {
+  /** Tells it from the owner's other codes. It is no secret, as `code` is. */
+  id: string;
   code: string;
   address: string;
   /** A row of the QR code in each, with 1 for a dark square. The light edge is part of it. */
@@ -9,19 +12,30 @@ export interface Code {
   expires_in_seconds: number;
   /** When that is, on this device's own clock. */
   ends: number;
-  /** Every device there was when it was made. */
-  device_ids: string[];
 }
 
-export function Pairing({ code, renew, hide }: { code: Code; renew: () => void; hide: () => void }) {
+interface Properties {
+  code: Code;
+  /** Called with the name of the device that has used the code. */
+  welcome: (name: string) => void;
+  renew: () => void;
+  hide: () => void;
+}
+
+/** Give it the code's id as its `key`. */
+export function Pairing({ code, welcome, renew, hide }: Properties) {
   const title = useRef<HTMLHeadingElement>(null);
   const [isOver, setOver] = useState(false);
+  // Only the server knows: another code or a revoked device ends this one before its time.
+  const [answer, askAgain] = useAnswer<{ device: { name: string } | null }>(
+    isOver ? null : `/v1/pairing-codes/${encodeURIComponent(code.id)}`,
+  );
+  useEvery(3, askAgain);
+  useEffect(() => title.current?.focus(), []);
   useEffect(() => {
-    setOver(false);
-    title.current?.focus();
-    const timer = setTimeout(() => setOver(true), code.ends - Date.now());
-    return () => clearTimeout(timer);
-  }, [code]);
+    if (answer.state === "ready" && answer.value.device) welcome(answer.value.device.name);
+    if (answer.state === "refused" && answer.error.code === "not_found") setOver(true);
+  }, [answer]);
 
   return (
     <div class="pairing">
@@ -31,7 +45,7 @@ export function Pairing({ code, renew, hide }: { code: Code; renew: () => void; 
       {!isOver && <QrCode rows={code.qr} />}
       <div>
         {isOver ? (
-          <p>A code works for 10 minutes.</p>
+          <p>A code works once, for 10 minutes. Making another one ends it, and so does revoking a device.</p>
         ) : (
           <>
             <p>In the iPhone app, open Settings, tap the row under Server, then tap Scan QR code.</p>

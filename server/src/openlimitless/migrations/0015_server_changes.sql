@@ -15,5 +15,13 @@ CREATE TABLE server_change (
 );
 CREATE INDEX server_change_newest ON server_change (owner_id, changed_at DESC, id DESC);
 
+-- Which device made a code, so that the code ends when the device signs out, and which one has used it.
+-- A code from the server's own command was made by none.
+ALTER TABLE pairing_code
+    ADD COLUMN made_by uuid,
+    ADD COLUMN used_by uuid,
+    ADD FOREIGN KEY (owner_id, made_by) REFERENCES device (owner_id, id),
+    ADD FOREIGN KEY (owner_id, used_by) REFERENCES device (owner_id, id);
+
 -- When someone asked for a backup. Null again once one has begun.
 ALTER TABLE server_state ADD COLUMN backup_asked_at timestamptz;

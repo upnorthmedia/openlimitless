@@ -21,16 +21,25 @@ struct RecordingsView: View {
                     Section { AlertRow(alert: alert).tint(Color(.accent)) }
                 }
                 ForEach(days, id: \.title) { day in
-                    Section {
-                        ForEach(day.recordings.flatMap { recaps[$0.key] ?? [] }, id: \.day) { recap in
-                            DayRecap(recap: recap, recordings: model.recordings, isOpen: isOpen(recap))
+                    let dayRecaps = day.recordings.flatMap { recaps[$0.key] ?? [] }
+                    // In a section of its own, or an unfolded action item reads as one more recording.
+                    if !dayRecaps.isEmpty {
+                        Section {
+                            ForEach(dayRecaps, id: \.day) { recap in
+                                DayRecap(recap: recap, recordings: model.recordings, isOpen: isOpen(recap))
+                                    .selectionDisabled()
+                            }
+                        } header: {
+                            title(of: day.title)
                         }
+                    }
+                    Section {
                         ForEach(day.recordings) { recording in
                             NavigationLink(value: recording) { RecordingRow(recording: recording) }
                                 .selectionDisabled(recording.duration == 0)
                         }
                     } header: {
-                        DayTitle(title: day.title, selecting: day.title == days.first?.title ? selecting : nil)
+                        if dayRecaps.isEmpty { title(of: day.title) }
                     }
                 }
                 if isEmpty { MiddleOfPage { NoRecordings() } }
@@ -41,6 +50,10 @@ struct RecordingsView: View {
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
             .navigationDestination(for: RecordingMoment.self) { RecordingView(recording: $0.recording, start: $0.milliseconds) }
         }
+    }
+
+    private func title(of day: String) -> DayTitle {
+        DayTitle(title: day, selecting: day == days.first?.title ? selecting : nil)
     }
 
     private func isOpen(_ recap: Recap) -> Binding<Bool> {

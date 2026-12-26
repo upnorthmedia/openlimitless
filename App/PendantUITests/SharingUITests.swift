@@ -1,4 +1,5 @@
 import AVFoundation
+import SQLite3
 import XCTest
 
 /// The intent is the roadmap's "Export from the iPhone and the server": the system's share sheet gets
@@ -9,8 +10,9 @@ final class SharingUITests: XCTestCase {
     /// 15 repeats of the simulated pendant's speech, and 3.
     private let long = "2 min, 56 sec", short = "35 sec"
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func setUp() async throws { continueAfterFailure = false }
+
+    private func openRecordings() {
         app.launch()
         app.forgetServer()
         app.goBack()
@@ -22,6 +24,7 @@ final class SharingUITests: XCTestCase {
     }
 
     func testSharesAnOpenRecordingAndKeepsNoCopy() async throws {
+        openRecordings()
         let server = try await StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         connect(to: server)
@@ -53,6 +56,7 @@ final class SharingUITests: XCTestCase {
     }
 
     func testSharesSeveralRecordings() async throws {
+        openRecordings()
         app.buttons["Select recordings"].tap()
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Share"].isEnabled)
@@ -76,6 +80,7 @@ final class SharingUITests: XCTestCase {
     }
 
     func testSaysWhatIsLeftOutBeforeItShares() async throws {
+        openRecordings()
         // It has the recordings and no transcript of them yet.
         let server = try await StandInServer()
         connect(to: server)
@@ -95,6 +100,44 @@ final class SharingUITests: XCTestCase {
         question.buttons["Share anyway"].tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 20))
         XCTAssertEqual(try sharedFiles().map(\.pathExtension), ["m4a", "m4a"])
+    }
+
+    func testSaysWhatToDoWhenSavedAudioCantBeRead() throws {
+        let storeID = UUID()
+        app.launchArguments = ["-NothingSaved", "-EmptyStoreID", storeID.uuidString]
+        app.launch()
+        app.syncPendant()
+        app.show("Recordings")
+        app.buttons["Select recordings"].tap()
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
+
+        let store = try temporaryPageStore(id: storeID)
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_open_v2(store.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        sqlite3_busy_timeout(db, 2000)
+        // Leave the listed recordings in memory, but make the next read of their pages fail.
+        XCTAssertEqual(sqlite3_exec(db, "ALTER TABLE page RENAME TO unreadable_page", nil, nil, nil), SQLITE_OK)
+        defer { XCTAssertEqual(sqlite3_exec(db, "ALTER TABLE unreadable_page RENAME TO page", nil, nil, nil), SQLITE_OK) }
+        app.buttons["Share"].tap()
+        let alert = app.alerts["Can't share this now"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        app.attachScreenshot(to: self, named: "Can't share this now")
+        XCTAssertTrue(alert.staticTexts["Your recordings are still here. Reopen the app, then try sharing again."].exists, alert.debugDescription)
+        XCTAssertFalse(sheet.exists)
+        XCTAssertEqual(try sharedFiles(), [])
+        alert.buttons["Close"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 selected"].exists)
+    }
+
+    private func temporaryPageStore(id: UUID) throws -> URL {
+        let manager = FileManager.default
+        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
+        let folders = try manager.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
+        return try XCTUnwrap(folders.lazy.map { $0.appending(path: "tmp/\(id.uuidString)/pages.sqlite") }
+            .first { manager.fileExists(atPath: $0.path) })
     }
 
     private var sheet: XCUIElement { app.otherElements["ActivityListView"].firstMatch }

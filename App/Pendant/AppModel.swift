@@ -159,7 +159,8 @@ final class AppModel {
         #if targetEnvironment(simulator)
         // For a UI test that needs the app as it is before anything was ever synced.
         if ProcessInfo.processInfo.arguments.contains("-NothingSaved") {
-            let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            let id = UserDefaults.standard.string(forKey: "EmptyStoreID").flatMap(UUID.init(uuidString:)) ?? UUID()
+            let folder = URL.temporaryDirectory.appending(path: id.uuidString)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return folder
         }

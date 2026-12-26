@@ -63,6 +63,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public init() {}
     }
 
+    public static let deviceID: UInt64 = 0x51
+
     public let events: AsyncStream<TransportEvent>
 
     private let continuation: AsyncStream<TransportEvent>.Continuation
@@ -216,7 +218,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     }
 
     private func writeInfo(_ info: inout ProtobufWriter) {
-        info.varint(1, 0x51)
+        info.varint(1, Self.deviceID)
         info.bytes(2, Data("SIMULATED".utf8))
         info.bytes(3, Data("1.1.20".utf8))
         info.varint(5, instance)

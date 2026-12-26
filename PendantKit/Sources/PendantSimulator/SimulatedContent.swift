@@ -2,10 +2,15 @@ import Foundation
 import PendantKit
 
 extension SimulatedPendant {
+    /// How much audio a full page holds, 1.44 seconds.
+    public static let packetsPerPage = 72
+
     /// About 12 seconds of computer-generated speech in the pendant's audio format.
-    public static let speech: [Data] = {
-        guard let url = Bundle.module.url(forResource: "speech", withExtension: "opuspackets"),
-              let file = try? Data(contentsOf: url) else { return [] }
+    public static let speech = Bundle.module.url(forResource: "speech", withExtension: "opuspackets").map(packets) ?? []
+
+    /// The Opus packets in a file that holds each one after its length, two bytes with the low one first.
+    public static func packets(in url: URL) -> [Data] {
+        guard let file = try? Data(contentsOf: url) else { return [] }
         var packets: [Data] = []
         var cursor = 0
         while cursor + 2 <= file.count {
@@ -14,11 +19,10 @@ extension SimulatedPendant {
             cursor += 2 + length
         }
         return packets
-    }()
+    }
 
     /// Pages holding the given audio, laid out the way the pendant stores it.
     public static func audioPages(_ packets: [Data], firstIndex: Int, startingAt start: Date) -> [Page] {
-        let packetsPerPage = 72
         return stride(from: 0, to: packets.count, by: packetsPerPage).enumerated().map { page, first in
             let milliseconds = start.timeIntervalSince1970 * 1000 + Double(first * 20)
             return self.page(firstIndex + page, startedAt: UInt64(milliseconds)) { writer in

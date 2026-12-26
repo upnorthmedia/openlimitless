@@ -13,7 +13,7 @@ docker compose up --detach --wait --scale worker=3
 They take jobs from the same queue in Postgres, and no two take the same one. More workers help when several recordings wait, such as after a first upload. One recording is still transcribed by one worker.
 
 - **The number is not remembered.** A later `docker compose up` without `--scale worker=3` goes back to one, so give it each time, after an update or a restore too.
-- **Each worker loads its own models.** With the default ones, allow about 2 GB of memory for each.
+- **Each worker loads its own models.** With the default ones, allow at least 2 GB of memory for each.
 - **They share the processor.** Each uses one thread to recognize speech unless `OMP_NUM_THREADS` says otherwise. More workers help most on a computer with cores to spare.
 - With a GPU, each worker takes its own share of the GPU's memory. Running more than one there has not been tried.
 

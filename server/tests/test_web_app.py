@@ -39,9 +39,10 @@ from playwright.sync_api import (
 from openlimitless.app import create_app
 from openlimitless.commands import devices
 from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
+from openlimitless.jobs import label_speakers, transcribe
 from openlimitless.pairing import make_code
 from openlimitless.recordings.engine import Segment, Transcription, Word
+from openlimitless.recordings.speakers import Turn
 
 pytestmark = pytest.mark.browser
 
@@ -89,6 +90,16 @@ class HearsNothing(Hears):
 class Breaks(Hears):
     def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         raise MemoryError("the model does not fit")
+
+
+class HearsNoVoices:
+    """The app does not show who spoke, and the real model takes longer than everything else in these tests
+    together."""
+
+    voice_model = "none"
+
+    def turns(self, samples: np.ndarray) -> list[Turn]:
+        return []
 
 
 @dataclass
@@ -142,6 +153,7 @@ def server(
     assert (built / "index.html").exists(), "The web app is not built. web/scripts/test does that."
     monkeypatch.setenv("OPENLIMITLESS_WEB_DIR", str(built))
     monkeypatch.setattr(transcribe, "load_engine", Hears)
+    monkeypatch.setattr(label_speakers, "load_listener", HearsNoVoices)
     server = Server(certificate)
     server.start()
     yield server

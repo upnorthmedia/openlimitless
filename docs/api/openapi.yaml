@@ -658,7 +658,7 @@ components:
           examples:
             invalid_request: { externalValue: examples/error-invalid-request.json }
     Unavailable:
-      description: "`unavailable`. The server cannot reach its database. Try again shortly."
+      description: "`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

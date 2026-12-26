@@ -223,7 +223,8 @@ def test_three_workers_share_the_queue_and_do_each_job_once(compose: Compose) ->
                 SELECT id, 'derive_recordings', jsonb_build_object('pendant_id', n::text,
                     'storage_instance', '1'), n::text FROM owner, generate_series(1001, 1030) AS n""",
             )
-            until(compose, "SELECT count(DISTINCT locked_by) FROM job WHERE status = 'running'", "3")
+            until(compose, "SELECT count(DISTINCT locked_by) FROM job "
+                  "WHERE kind = 'derive_recordings' AND status = 'running'", "3")  # fmt: skip
             lock.stdin.write("COMMIT;\n")
         until(compose, "SELECT count(*) FROM job WHERE status IN ('queued', 'running')", "0")
 

@@ -9,7 +9,7 @@ public struct Recording: Identifiable, Hashable, Sendable {
 
     public let source: PageStore.Source
     public let pages: ClosedRange<Int>
-    /// Nil when the pendant did not know the time.
+    /// When its first sound was recorded. Nil when the pendant did not know the time.
     public let startedAt: Date?
     /// Playable audio, not counting pauses the pendant skipped.
     public let duration: TimeInterval
@@ -26,8 +26,11 @@ struct RecordingBuilder {
         let startedAt: Int64
         let packets: Int
         let encryptedChunks: Int
+        /// `FlashPage.audio`.
+        let audio: Range<Int64>
 
-        var endsAt: Int64 { startedAt + Int64(Double(packets) * FlashPage.packetDuration * 1000) }
+        var audioStartsAt: Int64 { startedAt + audio.lowerBound }
+        var audioEndsAt: Int64 { startedAt + audio.upperBound }
     }
 
     /// The pendant stops storing audio when nobody is speaking. A pause longer than this
@@ -44,7 +47,7 @@ struct RecordingBuilder {
 
     mutating func add(_ page: Page) {
         if let last = current.last {
-            let pause = page.startedAt - last.endsAt
+            let pause = page.audioStartsAt - last.audioEndsAt
             if last.source != page.source || abs(pause) > Self.maximumPause { close(before: page) }
         }
         current.append(page)
@@ -76,8 +79,8 @@ struct RecordingBuilder {
         finished.append(Recording(
             source: first.source,
             pages: first.index...last.index,
-            startedAt: first.startedAt >= Self.earliestDate && !unsetClock
-                ? Date(timeIntervalSince1970: Double(first.startedAt) / 1000) : nil,
+            startedAt: first.audioStartsAt >= Self.earliestDate && !unsetClock
+                ? Date(timeIntervalSince1970: Double(first.audioStartsAt) / 1000) : nil,
             duration: Double(current.reduce(0) { $0 + $1.packets }) * FlashPage.packetDuration,
             hasEncryptedAudio: current.contains { $0.encryptedChunks > 0 }
         ))

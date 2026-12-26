@@ -95,6 +95,17 @@ public actor PageStore {
             );
             CREATE INDEX IF NOT EXISTS page_audio ON page (device_id, storage_instance, page_index)
                 WHERE packet_count > 0 OR encrypted_count > 0;
+            -- `FlashPage.audio` of each page with audio, noted when the list first needs it. A table of
+            -- its own, so noting it never writes to a saved page.
+            CREATE TABLE IF NOT EXISTS page_sound (
+                device_id INTEGER NOT NULL,
+                storage_instance INTEGER NOT NULL,
+                page_index INTEGER NOT NULL,
+                sha256 BLOB NOT NULL,
+                from_ms INTEGER NOT NULL,
+                to_ms INTEGER NOT NULL,
+                PRIMARY KEY (device_id, storage_instance, page_index, sha256)
+            ) WITHOUT ROWID;
             """
         // Version 1 had no evidence column. Its pages count as unproven until they arrive again.
         let upgrade = """
@@ -219,14 +230,32 @@ public actor PageStore {
     public func recordings() throws -> [Recording] {
         let statement = try prepare("""
             SELECT device_id, storage_instance, page_index, started_at_ms, packet_count, encrypted_count,
-                max(packet_count + encrypted_count)
-            FROM page WHERE packet_count > 0 OR encrypted_count > 0
+                from_ms, to_ms, page.rowid, max(packet_count + encrypted_count)
+            FROM page LEFT JOIN page_sound USING (device_id, storage_instance, page_index, sha256)
+            WHERE packet_count > 0 OR encrypted_count > 0
             GROUP BY device_id, storage_instance, page_index
             ORDER BY device_id, storage_instance, page_index
             """)
         defer { sqlite3_finalize(statement) }
+        let body = try prepare("SELECT body FROM page WHERE rowid = ?")
+        defer { sqlite3_finalize(body) }
         var builder = RecordingBuilder()
+        var unnoted: [(row: Int64, audio: Range<Int64>)] = []
         while try step(statement) {
+            var audio: Range<Int64> = 0..<0
+            if sqlite3_column_type(statement, 6) != SQLITE_NULL {
+                audio = sqlite3_column_int64(statement, 6)..<sqlite3_column_int64(statement, 7)
+            } else {
+                let row = sqlite3_column_int64(statement, 8)
+                sqlite3_reset(body)
+                sqlite3_bind_int64(body, 1, row)
+                // A copy damaged since it was saved counts from the page's start, and is read again
+                // next time in case it has been repaired.
+                if try step(body), let page = try? FlashPage(data(body, 0)) {
+                    audio = page.audio
+                    unnoted.append((row, audio))
+                }
+            }
             builder.add(RecordingBuilder.Page(
                 source: Source(
                     deviceID: UInt64(bitPattern: sqlite3_column_int64(statement, 0)),
@@ -235,10 +264,36 @@ public actor PageStore {
                 index: Int(sqlite3_column_int64(statement, 2)),
                 startedAt: sqlite3_column_int64(statement, 3),
                 packets: Int(sqlite3_column_int64(statement, 4)),
-                encryptedChunks: Int(sqlite3_column_int64(statement, 5))
+                encryptedChunks: Int(sqlite3_column_int64(statement, 5)),
+                audio: audio
             ))
         }
+        // The notes only save reading the pages again. A full phone still has to show its recordings.
+        try? note(unnoted)
         return builder.finish()
+    }
+
+    private func note(_ sounds: [(row: Int64, audio: Range<Int64>)]) throws {
+        guard !sounds.isEmpty else { return }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            let statement = try prepare("""
+                INSERT OR REPLACE INTO page_sound
+                SELECT device_id, storage_instance, page_index, sha256, ?, ? FROM page WHERE rowid = ?
+                """)
+            defer { sqlite3_finalize(statement) }
+            for (row, audio) in sounds {
+                sqlite3_reset(statement)
+                sqlite3_bind_int64(statement, 1, audio.lowerBound)
+                sqlite3_bind_int64(statement, 2, audio.upperBound)
+                sqlite3_bind_int64(statement, 3, row)
+                _ = try step(statement)
+            }
+            try execute("COMMIT")
+        } catch {
+            sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
+            throw error
+        }
     }
 
     public func opusPackets(in recording: Recording) throws -> [Data] {

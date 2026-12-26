@@ -44,3 +44,18 @@ For a candidate, `checks` requires at least 90% correct moments in five, at most
 Timings cover sequential, authenticated `/v1/search` calls through FastAPI's in-process test client, including serialization, with `limit=100` and one excluded warm-up per mode. They exclude network and phone time. Each mode runs in a fresh process. Peak resident bytes include the Python client and API, not Postgres, the file cache or indexing. The index peak is the largest single worker, not their sum.
 
 The loader uses the worker's actual line and neighboring-text vector calculation, bulk inserts and checks one current vector per line. The index time includes inference, insertion and database statistics, not model download or queue scheduling. Database byte deltas include table and index storage, not WAL. The word index is part of the text delta. The model files are separate. The temporary database lives in memory, so these are storage sizes, not disk throughput measurements.
+
+## Reference run
+
+On the frozen comparison, both modes searched the same 788,400 lines. These are counts of searches, not distinct conversations across the whole set. Several questions can have the same target.
+
+| Mode | Recording first | Recording in five | Moment first | Moment in five | False alarms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Combined | 144/168 | 149/168 | 144/168 | 149/168 | 24/24 |
+| Words | 48/168 | 64/168 | 46/168 | 62/168 | 0/24 |
+
+Combined found all eight common words and all eight timed phrases first. Its top five found only seven of 16 paraphrases, three of eight life events and four of eight cross-language searches. Words found all eight timed recordings but missed two openings. Neither mode clears the release checks.
+
+On a Ryzen 9 7900X with PostgreSQL 18.7, pgvector 1.0.0, 128 MiB of shared buffers and JIT off, combined took 106 ms at the median and 729 ms at the 95th percentile. Peak API memory was 654 MiB. Four processes built the line vectors in 838 seconds. They added 780 MB including indexes, plus 164 MB of model files. These costs vary by machine and concurrent work. Compare both modes on the same run rather than gating on a past timing.
+
+An earlier exploratory set gave combined 111 of 128 correct moments in five and 18 false alarms on 24 absent searches. Those are not expected counts for these new topics. The older intervals followed three-line groups. This set also adds shortened queries, ambiguous days, cross-language queries and timed controls. The background still uses repeating templates, not a sample of anyone's search habits.

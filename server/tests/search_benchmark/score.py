@@ -125,7 +125,7 @@ def score(report: dict[str, Any]) -> dict[str, Any]:
         if set(readings) != {case.query for case in questions}:
             raise ValueError("The run does not cover the whole split")
         scores = {case: judge(case, readings[case.query]["hits"], times) for case in questions}
-        median, p95 = np.percentile([row["ms"] for row in readings.values()], [50, 95])
+        median, p95 = np.percentile([row["ms"] for row in readings.values()], [50, 95]).tolist()
         result[run["mode"]] = {
             "median_ms": median,
             "p95_ms": p95,

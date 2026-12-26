@@ -233,7 +233,7 @@ def test_a_new_server_gets_every_row_from_the_file_and_the_key(
 def test_a_damaged_file_is_refused_and_changes_nothing(
     folder: Path, key: str, monkeypatch: pytest.MonkeyPatch, change: Callable, why: str, name_fits: bool
 ) -> None:
-    # Enough that does not compress for several blocks.
+    # Random bytes do not compress, so the file has several blocks.
     add_pages({100_000 + index: os.urandom(4_000) for index in range(60)})
     file = back_up(folder)
     whole = file.read_bytes()

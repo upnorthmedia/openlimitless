@@ -32,7 +32,9 @@ final class FilledButtonUITests: XCTestCase {
         // and the server's answer moves it.
         let isFilled = NSPredicate { [self] _, _ in MainActor.assumeIsolated { (try? pixelsInFill(of: button).isEmpty) == false } }
         let filled = expectation(for: isFilled, evaluatedWith: nil)
-        filled.expectationDescription = "\(button.label) is filled with the dark mode accent"
+        // Some new iOS 26.5 simulators save the switch to dark, and even report it, but stay light.
+        filled.expectationDescription = "\(button.label) is filled with the dark mode accent. If the app is still light, "
+            + "run `xcrun simctl ui booted appearance dark` and restart the simulator"
         wait(for: [filled], timeout: 10)
         let best = try pixelsInFill(of: button).map { contrast($0, accent) }.max() ?? 0
         XCTAssertGreaterThanOrEqual(best, 4.5, "\(button.label) in dark mode")

@@ -5,6 +5,7 @@ for it: every stored copy and all that was made from it goes, a check follows, a
 """
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -45,7 +46,7 @@ from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, label_speakers, transcribe
 from openlimitless.recordings import parts
 from openlimitless.recordings.audio_storage import LocalStorage
-from openlimitless.recordings.engine import Transcription
+from openlimitless.recordings.engine import Segment, Transcription
 from openlimitless.recordings.speakers import Turn
 from openlimitless.routes import recordings as routes
 
@@ -300,6 +301,65 @@ def test_a_recap_that_is_saved_while_a_recording_is_deleted_goes_too(
         three_recordings(conn, owner, work, ears)
         assert deleting[0].result()["status"] == "waiting"
     assert "recap" not in tables_that_say(conn, "unicorn")
+
+
+class LongTalk(Ears):
+    """Hears more than a model with the smallest context can read at once."""
+
+    def transcribe(self, *args: Any) -> Transcription:
+        [line] = super().transcribe(*args).segments
+        text = " ".join([line.text] * 10)
+        return Transcription("en", [Segment(text, at * 900, at * 900 + 800, line.words) for at in range(10)])
+
+
+@pytest.mark.parametrize("then", ["erased", "undone"])
+@pytest.mark.parametrize("busy", ["summarize", "recap"])
+def test_nothing_more_of_a_recording_goes_to_the_model_once_it_is_deleted(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
+    choose: Callable[..., None], monkeypatch: pytest.MonkeyPatch, busy: str, then: str,
+) -> None:  # fmt: skip
+    """What the model cannot read at once goes there in several requests, and the job has all of it in memory
+    from the first one on. The server shows a deleted recording to nobody, a model on it included."""
+    choose(context_tokens="2048")
+    deleted: list[str] = []
+    since: list[str] = []
+
+    def reply(text: str) -> Reply:
+        since.append(text)
+        if not deleted and re.match(r"\[1\] " if busy == "summarize" else r"\d\d:\d\d, ", text):
+            if then == "erased":
+                deleted.append(erase(api, *MIDDLE))
+                work("erase_deleted")
+            else:
+                deleted.append(delete(api, *MIDDLE)["id"])
+            since.clear()
+        last = text.split()[-1]
+        # The notes for a recap hold these. Two of them fit in one request, and three do not.
+        written = {
+            "title": f"About a {last}", "summary": f"Someone spoke of a {last} " * 32, "action_items": [],
+            "text": f"A day with a {last}",
+        }  # fmt: skip
+        asked = model.requests[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]
+        return {name: written[name] for name in asked}
+
+    model.reply = reply
+    if busy == "summarize":
+        ears = LongTalk()
+        ears.words = SAID[109]
+        monkeypatch.setattr(transcribe, "load_engine", lambda: ears)
+        store(conn, owner, audio_pages(speech(), 109))
+        work()
+    else:
+        three_recordings(conn, owner, work, ears)
+    assert deleted and not [text for text in since if "unicorn" in text]
+    if then == "erased":
+        assert tables_that_say(conn, "unicorn") == set()
+        return
+    ask(api, "POST", f"deletions/{deleted[0]}/undo")
+    work()
+    assert "summary" in tables_that_say(conn, "unicorn")
+    [recap] = ask(api, "GET", "recaps")["recaps"]
+    assert (recap["status"], len(recap["recordings"])) == ("ready", 1 if busy == "summarize" else 3)
 
 
 @pytest.mark.parametrize("busy", ["transcribe", "label_speakers", "summarize", "recap"])

@@ -10,7 +10,7 @@ from openlimitless.db import Connection
 from openlimitless.queue import Job
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.summaries import store
-from openlimitless.summaries.writing import recap
+from openlimitless.summaries.writing import Gone, WhileThere, recap
 
 slow = 3
 
@@ -35,7 +35,16 @@ def run(conn: Connection, job: Job) -> None:
     model = llm.load_model()
     if unfinished or not told or not model:
         return
-    text = recap(model, [_note(row) for row in told])
+
+    def is_there() -> bool:
+        with conn.transaction():
+            return {row["id"] for row in told} <= {row["id"] for row in _told(conn, mine)}
+
+    try:
+        text = recap(WhileThere(model, is_there), [_note(row) for row in told])
+    except Gone:
+        # Whatever took a summary away has the day's recap written again.
+        return
     # Someone can have deleted a recording while the model read about it. That took this job's row, so the
     # worker drops what is saved here. A deletion that comes later waits for the lock, and finds the recap.
     people.lock(conn, job.owner_id)

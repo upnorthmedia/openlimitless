@@ -8,7 +8,7 @@ import json
 from collections.abc import Iterator
 
 import pytest
-from description import API, described
+from description import API, SPEC, described
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
@@ -116,13 +116,18 @@ def test_no_other_page_can_change_anything_with_the_session(
     if came_from:
         browser.headers["Sec-Fetch-Site"] = came_from
     second = make_code(conn, owner)
-    tries = [
-        sign_in(browser, second),
-        browser.delete("/v1/session"),
-        browser.post("/v1/pages", json={"pages": []}),
-        browser.post("/v1/pages/check", json={"pages": []}),
-    ]
-    assert [(one.status_code, described(one)["error"]["code"]) for one in tries] == [(403, "other_site")] * 4
+    assert sign_in(browser, second).status_code == 403
+    # Read from the description, which names every route served, so that a route added later is held to this.
+    # Pairing a phone is left out: it takes no session.
+    tries = {
+        (method, path): browser.request(method, path, json={})
+        for path, item in SPEC["paths"].items()
+        for method in {"post", "put", "patch", "delete"} & item.keys()
+        if path != "/v1/pair"
+    }
+    assert ("post", "/v1/pages") in tries
+    assert {route: one.status_code for route, one in tries.items()} == dict.fromkeys(tries, 403)
+    assert {described(one)["error"]["code"] for one in tries.values()} == {"other_site"}
     assert session_devices(conn) == [("Safari on Mac", "web", False)]
     browser.headers |= OWN_PAGE
     assert sign_in(browser, second).status_code == 201, "the refused try used up the code"

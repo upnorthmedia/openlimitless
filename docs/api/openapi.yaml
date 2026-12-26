@@ -576,6 +576,7 @@ paths:
               examples:
                 named: { externalValue: examples/transcript-speakers.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
@@ -601,6 +602,7 @@ paths:
               examples:
                 people: { externalValue: examples/people.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/people/{id}:
@@ -627,6 +629,7 @@ paths:
               examples:
                 renamed: { externalValue: examples/person.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: "`name_taken`. Someone else already has that name."
@@ -646,6 +649,7 @@ paths:
         "204":
           description: The name and the voice are gone from the database.
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
@@ -825,6 +829,7 @@ paths:
               examples:
                 recaps: { externalValue: examples/recaps.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
 

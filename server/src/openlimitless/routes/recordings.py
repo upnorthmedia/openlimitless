@@ -12,6 +12,7 @@ from openlimitless.errors import ApiError
 from openlimitless.recordings.store import DamagedCopies, audio_path, ensure_audio, find_recording, source_of
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
 from openlimitless.settings import settings
+from openlimitless.summaries.store import wire_summary
 
 router = APIRouter()
 
@@ -103,10 +104,15 @@ def _transcript(conn: Connection, condition: str, values: list[Any]) -> dict[str
         """,
         [values[0], recording["transcript_id"]],
     ).fetchone()
+    summary = conn.execute(
+        "SELECT * FROM summary WHERE owner_id = %s AND transcript_id = %s",
+        [values[0], recording["transcript_id"]],
+    ).fetchone()
     return {
         "restore_id": restore_id(conn),
         "recording": wire_recording(recording),
         "transcript": transcript,
+        "summary": summary and wire_summary(summary),
     }
 
 

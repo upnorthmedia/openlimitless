@@ -9,7 +9,8 @@
     "started_at": null,
     "duration_ms": 840,
     "has_encrypted_audio": true,
-    "transcript_status": "failed"
+    "transcript_status": "failed",
+    "title": null
   },
   "transcript": {
     "status": "failed",
@@ -19,5 +20,6 @@
     "text": "",
     "error": "The worker stopped without finishing it, 5 times",
     "segments": []
-  }
+  },
+  "summary": null
 }

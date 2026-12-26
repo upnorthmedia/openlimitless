@@ -9,7 +9,8 @@
     "started_at": "2026-12-24T15:04:05Z",
     "duration_ms": 11740,
     "has_encrypted_audio": false,
-    "transcript_status": "ready"
+    "transcript_status": "ready",
+    "title": "Test recording and three reminders"
   },
   "transcript": {
     "status": "ready",
@@ -257,5 +258,30 @@
         ]
       }
     ]
+  },
+  "summary": {
+    "status": "ready",
+    "title": "Test recording and three reminders",
+    "summary": "A made-up recording used to test the app without a real device. It ends with three reminders: buy coffee, call the dentist and send the project notes on Friday.",
+    "action_items": [
+      {
+        "text": "Buy coffee",
+        "start_ms": 7320,
+        "end_ms": 7960
+      },
+      {
+        "text": "Call the dentist",
+        "start_ms": 8280,
+        "end_ms": 8980
+      },
+      {
+        "text": "Send the project notes on Friday",
+        "start_ms": 9600,
+        "end_ms": 11240
+      }
+    ],
+    "provider": "local",
+    "model": "gemma4",
+    "error": null
   }
 }

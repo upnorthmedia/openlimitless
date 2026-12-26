@@ -301,15 +301,19 @@ paths:
           description: |
             The recording and its transcript. While `status` is `queued`, `running` or `failed`,
             `text` is empty and there are no segments. `failed` comes with the reason in `error`.
+            `summary` is null until the transcript is ready, and for as long as nobody has chosen
+            a model to write it.
           content:
             application/json:
               schema:
                 type: object
-                required: [restore_id, recording, transcript]
+                required: [restore_id, recording, transcript, summary]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
                   recording: { $ref: "#/components/schemas/Recording" }
                   transcript: { $ref: "#/components/schemas/Transcript" }
+                  summary:
+                    oneOf: [{ $ref: "#/components/schemas/Summary" }, { type: "null" }]
               examples:
                 ready: { externalValue: examples/transcript.json }
                 not_ready: { externalValue: examples/transcript-queued.json }
@@ -376,6 +380,42 @@ paths:
                     items: { $ref: "#/components/schemas/SearchResult" }
               examples:
                 dentist: { externalValue: examples/search.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/recaps:
+    get:
+      operationId: listRecaps
+      summary: What happened on each day, newest first
+      description: |
+        A day is listed once one of its recordings has a summary. A recording belongs to the day it
+        started, in the server's time zone. One without a time belongs to no day.
+      parameters:
+        - name: before
+          in: query
+          description: "`next_before` from the answer before this one. Leave it out for the newest."
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The days.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, time_zone, recaps, next_before]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  time_zone: { type: string, description: "Such as `America/Chicago`." }
+                  recaps:
+                    type: array
+                    items: { $ref: "#/components/schemas/Recap" }
+                  next_before:
+                    description: Pass it as `before` for older days. Null at the end.
+                    oneOf: [{ type: string, format: date }, { type: "null" }]
+              examples:
+                recaps: { externalValue: examples/recaps.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -557,6 +597,7 @@ components:
         - duration_ms
         - has_encrypted_audio
         - transcript_status
+        - title
       properties:
         id: { $ref: "#/components/schemas/Id" }
         pendant_id: { $ref: "#/components/schemas/UInt64" }
@@ -573,6 +614,68 @@ components:
         transcript_status:
           enum: [none, queued, running, ready, failed]
           description: "`none` when all of it is encrypted. It then has no audio or transcript either."
+        title:
+          type: [string, "null"]
+          description: What it is about, in a few words. Null until its summary is ready.
+
+    ActionItem:
+      type: object
+      required: [text, start_ms, end_ms]
+      properties:
+        text: { type: string, description: What to do. }
+        start_ms: { type: integer, minimum: 0, description: "Where it was said, as in a word's `s`." }
+        end_ms: { type: integer, minimum: 0 }
+    Summary:
+      type: object
+      description: Written by the model the server's owner chose. It can be wrong.
+      required: [status, title, summary, action_items, provider, model, error]
+      properties:
+        status: { enum: [queued, running, ready, failed] }
+        title:
+          type: [string, "null"]
+          description: Null until ready, and when nothing was said.
+        summary: { type: [string, "null"], description: Null when `title` is. }
+        action_items:
+          type: array
+          description: In the order they were said.
+          items: { $ref: "#/components/schemas/ActionItem" }
+        provider:
+          enum: [local, hosted, null]
+          description: |
+            `local`: the model ran on the owner's own computer or network. `hosted`: the transcript
+            was sent to a company the owner chose.
+        model: { type: [string, "null"] }
+        error:
+          type: [string, "null"]
+          description: |
+            Why the last try did not work, for people. While `status` is `queued` it is tried again
+            by itself.
+    Recap:
+      type: object
+      required: [day, status, text, error, recordings, action_items]
+      properties:
+        day: { type: string, format: date }
+        status:
+          enum: [queued, ready, failed]
+          description: |
+            `queued` when the day's recordings have changed since the text was written. The older
+            text is still given.
+        text: { type: [string, "null"] }
+        error: { type: [string, "null"], description: "Why it failed, for people." }
+        recordings:
+          type: array
+          description: The day's recordings that have a summary, earliest first.
+          items: { $ref: "#/components/schemas/Recording" }
+        action_items:
+          type: array
+          description: Those of the day's recordings, in the order they were said.
+          items:
+            allOf:
+              - $ref: "#/components/schemas/ActionItem"
+              - type: object
+                required: [recording_id]
+                properties:
+                  recording_id: { $ref: "#/components/schemas/Id" }
 
     Transcript:
       type: object

@@ -26,22 +26,28 @@ class Job:
 
 
 def enqueue(
-    conn: Connection, owner_id: str, kind: str, payload: dict[str, Any], dedup_key: str | None = None
+    conn: Connection,
+    owner_id: str,
+    kind: str,
+    payload: dict[str, Any],
+    dedup_key: str | None = None,
+    delay: timedelta = timedelta(),
 ) -> str:
     """Queues a job in the caller's transaction, so it exists only if that commits. Returns its id.
 
     With a dedup key, a job already waiting under that key is returned instead of a second one.
     That job stays locked until the caller commits, so no worker can start it early and miss
-    what the caller is writing. Queue last in a transaction to keep that wait short.
+    what the caller is writing. Queue last in a transaction to keep that wait short. Of two
+    delays the shorter one counts.
     """
     row = conn.execute(
         """
-        INSERT INTO job (owner_id, kind, payload, dedup_key) VALUES (%s, %s, %s, %s)
+        INSERT INTO job (owner_id, kind, payload, dedup_key, run_at) VALUES (%s, %s, %s, %s, now() + %s)
         ON CONFLICT (owner_id, kind, dedup_key) WHERE status = 'queued'
         DO UPDATE SET run_at = least(job.run_at, excluded.run_at), payload = excluded.payload
         RETURNING id::text
         """,
-        [owner_id, kind, Jsonb(payload), dedup_key],
+        [owner_id, kind, Jsonb(payload), dedup_key, delay],
     ).fetchone()
     return row["id"]
 
@@ -52,7 +58,7 @@ def claim(
     """Takes the next job that is due, or one whose worker went silent, and counts the try.
 
     Only the named kinds are taken: a kind this worker does not know waits for one that does.
-    Slow kinds wait until no other kind has a job due.
+    Slow kinds wait until no other kind has a job due, nor a slow kind named before them.
     """
     row = conn.execute(
         """
@@ -66,7 +72,7 @@ def claim(
                     SELECT FROM job AS running
                     WHERE running.status = 'running' AND running.owner_id = next.owner_id
                         AND running.kind = next.kind AND running.dedup_key = next.dedup_key))
-            ORDER BY kind = ANY(%(slow)s), run_at, id
+            ORDER BY coalesce(array_position(%(slow)s::text[], kind), 0), run_at, id
             LIMIT 1
             FOR UPDATE SKIP LOCKED)
         RETURNING id::text, owner_id::text, kind, payload, attempts, max_attempts, locked_by

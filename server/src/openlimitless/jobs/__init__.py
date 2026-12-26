@@ -14,4 +14,5 @@ Optional. Called in the transaction that marks the job failed after its last try
     slow = True
 
 Optional. For jobs that take minutes: they wait until no other kind has a job due.
+A higher number waits for the lower ones too: summaries are 2, so they never hold up transcripts.
 """

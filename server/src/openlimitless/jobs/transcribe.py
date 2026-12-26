@@ -15,6 +15,7 @@ from openlimitless.queue import Job
 from openlimitless.recordings.engine import Engine, Segment, load_engine
 from openlimitless.recordings.samples import windows
 from openlimitless.recordings.store import find_recording, read_packets
+from openlimitless.summaries.store import queue_summary
 
 slow = True
 
@@ -98,6 +99,7 @@ def _transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> 
                 for idx, segment in enumerate(segments)
             ],
         )  # fmt: skip
+    queue_summary(conn, mine["owner_id"], str(mine["id"]))
 
 
 def _listen(engine: Engine, packets: list[bytes], duration_ms: int) -> tuple[str | None, str, list[Segment]]:

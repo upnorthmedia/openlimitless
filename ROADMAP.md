@@ -73,7 +73,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Custom vocabulary, and swappable engines, local or cloud. *Vocabulary and engines*
 - [ ] Titles, summaries and action items. *Summaries and recap*
 - [ ] Daily recap. *Summaries and recap*
-- [ ] Choice of model: local for privacy, or your own API key. *Summaries and recap*
+- [x] Choice of model: local for privacy, or your own API key. *Summaries and recap*
 - [ ] Search by meaning with pgvector, combined with keywords. *Search by meaning*
 - [ ] Ask your recordings, with links to the exact moment. *Ask recordings*
 - [ ] MCP server, so Claude and other tools can search them. *MCP server*

@@ -9,6 +9,10 @@ x-server: &server
   depends_on:
     db:
       condition: service_healthy
+  # Docker Desktop has this name for the computer it runs on. On Linux it needs this line. A model
+  # that runs there writes the summaries, unless .env names another.
+  extra_hosts:
+    - host.docker.internal:host-gateway
   # Settings a part adds to .env reach the server without a change here.
   env_file:
     - path: .env

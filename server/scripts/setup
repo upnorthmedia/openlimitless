@@ -79,6 +79,10 @@ if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
 add POSTGRES_PASSWORD "$(random)" "Read once, when the database is first made. Changing it later does nothing."
 add OPENLIMITLESS_PORT 8080 "The port on this computer. It is never opened to other computers."
 add OPENLIMITLESS_SERVER_NAME OpenLimitless "What phones call this server."
+zone=$(readlink /etc/localtime | sed -n 's|.*/zoneinfo/||p')
+if [ -n "$zone" ]; then
+    add OPENLIMITLESS_TIME_ZONE "$zone" "Where one day ends and the next begins, for the daily recap."
+fi
 
 if ! has OPENLIMITLESS_PUBLIC_URL; then
     address=$(tailnet_address)

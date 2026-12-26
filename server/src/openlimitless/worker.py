@@ -28,13 +28,13 @@ log = logging.getLogger("openlimitless.worker")
 class Handler:
     run: Callable[[Connection, Job], None]
     gave_up: Callable[[Connection, Job, str], None] | None = None
-    slow: bool = False
+    slow: int = 0
 
 
 def load_handlers() -> dict[str, Handler]:
     """The handlers in openlimitless.jobs. Its docstring says how to write one."""
     return {
-        kind: Handler(module.run, getattr(module, "gave_up", None), getattr(module, "slow", False))
+        kind: Handler(module.run, getattr(module, "gave_up", None), int(getattr(module, "slow", 0)))
         for kind, module in modules(openlimitless.jobs).items()
     }
 
@@ -59,7 +59,9 @@ class Worker:
         self._pool = pool
         self._handlers = handlers
         self._kinds = list(handlers)
-        self._slow = [kind for kind, handler in handlers.items() if handler.slow]
+        self._slow = sorted(
+            (kind for kind in handlers if handlers[kind].slow), key=lambda kind: handlers[kind].slow
+        )
         self._lock_seconds = lock_seconds
         self._poll_seconds = poll_seconds
         self._alive_file = alive_file

@@ -1,0 +1,259 @@
+"""The language model that writes about recordings: a local one, or a hosted one with the person's own key.
+
+Off until OPENLIMITLESS_AI_PROVIDER is set. Anything that needs a model describes its answer as a
+Shape and asks for it:
+
+    class Reply(Shape):
+        answer: str
+
+    if model := load_model():
+        reply = model.write("Answer from these lines only.", lines, Reply)
+
+ModelAway is worth another try later. Any other ModelError needs someone to look at it.
+"""
+
+import http.client
+import ipaddress
+import json
+import os
+import socket
+from typing import Any, Protocol
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+_CONNECT_SECONDS = 10
+# A small computer can need many minutes for one answer, and sends nothing until it is whole.
+_ANSWER_SECONDS = 15 * 60
+_LONGEST_ANSWER = 4 * 1024 * 1024
+
+# What only this computer, its own network or its VPN can reach. 100.64.0.0/10 is Tailscale's.
+_PRIVATE = [
+    ipaddress.ip_network(network)
+    for network in (
+        "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
+        "::1/128", "fc00::/7", "fe80::/10",
+    )
+]  # fmt: skip
+
+
+class ModelError(Exception):
+    """The model gave nothing that can be used. The message is for people and never holds the key."""
+
+
+class ModelAway(ModelError):
+    """The model cannot be reached, or is too busy. The same request may work later."""
+
+
+class Shape(BaseModel):
+    """What an answer has to look like. Hosted models refuse a schema that allows other fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class Model(Protocol):
+    provider: str
+    name: str
+    context_tokens: int
+    """How much it reads and writes at once. Ollama drops what does not fit and says nothing."""
+
+    def write[Answer: Shape](self, instructions: str, text: str, answer: type[Answer]) -> Answer: ...
+
+
+def is_on() -> bool:
+    return bool(os.environ.get("OPENLIMITLESS_AI_PROVIDER"))
+
+
+def load_model() -> Model | None:
+    """The model the settings name, or None when the person has not chosen one."""
+    if not is_on():
+        return None
+    provider = os.environ["OPENLIMITLESS_AI_PROVIDER"]
+    if provider not in _PROVIDERS:
+        raise ModelError(f"OPENLIMITLESS_AI_PROVIDER is {provider!r}. It has to be local or hosted.")
+    return _PROVIDERS[provider]()
+
+
+def was_away(error: str) -> bool:
+    """Whether a job that gave up did so because of ModelAway. Takes the error as the worker writes it."""
+    return error.startswith(f"{ModelAway.__name__}: ")
+
+
+class _ChatModel:
+    """Speaks OpenAI's Chat Completions, which local programs and hosted services both answer."""
+
+    provider: str
+    usual_context_tokens: int
+
+    def __init__(self, url: str) -> None:
+        self.name = _setting("MODEL")
+        self.context_tokens = int(
+            os.environ.get("OPENLIMITLESS_AI_CONTEXT_TOKENS") or self.usual_context_tokens
+        )
+        if self.context_tokens < 2048:
+            raise ModelError("OPENLIMITLESS_AI_CONTEXT_TOKENS has to be at least 2048.")
+        self._url = urlsplit(url.rstrip("/"))
+        self._host = self._url.hostname
+        if not self._host or self._url.scheme not in ("http", "https"):
+            raise ModelError("OPENLIMITLESS_AI_URL has to start with http:// or https:// and name a server.")
+
+    def write[Answer: Shape](self, instructions: str, text: str, answer: type[Answer]) -> Answer:
+        body = {
+            "model": self.name,
+            "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": text}],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "answer", "strict": True, "schema": answer.model_json_schema()},
+            },
+        }
+        status, reply = self._post(json.dumps(body | self._more()).encode())
+        if status != 200:
+            raise self._refusal(status, reply)
+        try:
+            choice = json.loads(reply)["choices"][0]
+            content = choice["message"]["content"] or ""
+        except (ValueError, LookupError, TypeError):
+            raise ModelError(f"{self._host} did not answer like a language model.") from None
+        if choice.get("finish_reason") == "length":
+            raise ModelError(
+                f"{self.name} ran out of room before it finished. Give it a longer context, and put its"
+                " length in OPENLIMITLESS_AI_CONTEXT_TOKENS."
+            )
+        try:
+            # Some servers ignore the schema and put the JSON in a code block.
+            return answer.model_validate_json(content[content.find("{") : content.rfind("}") + 1])
+        except ValidationError:
+            raise ModelError(f"{self.name} did not answer in the form it was asked for.") from None
+
+    def _connection(self) -> http.client.HTTPConnection:
+        raise NotImplementedError
+
+    def _headers(self) -> dict[str, str]:
+        return {}
+
+    def _more(self) -> dict[str, Any]:
+        return {}
+
+    def _post(self, body: bytes) -> tuple[int, bytes]:
+        """One request to the one address in the settings: a redirect is not followed, nor a proxy used."""
+        connection = self._connection()
+        try:
+            try:
+                connection.connect()
+            except OSError as error:
+                raise ModelAway(f"{self._host} cannot be reached: {error}") from None
+            connection.sock.settimeout(_ANSWER_SECONDS)
+            headers = {"Content-Type": "application/json"} | self._headers()
+            try:
+                connection.request("POST", f"{self._url.path}/chat/completions", body, headers)
+                answer = connection.getresponse()
+                return answer.status, answer.read(_LONGEST_ANSWER)
+            except TimeoutError:
+                minutes = _ANSWER_SECONDS // 60
+                raise ModelError(f"{self.name} did not answer within {minutes} minutes.") from None
+            except (OSError, http.client.HTTPException) as error:
+                raise ModelAway(f"{self._host} stopped answering: {error!r}") from None
+        finally:
+            connection.close()
+
+    def _refusal(self, status: int, reply: bytes) -> ModelError:
+        if status == 429 or status >= 500:
+            return ModelAway(f"{self._host} is too busy or not working (status {status}).")
+        if status in (401, 403):
+            # What the service says here can repeat part of the key.
+            return ModelError(f"{self._host} refused the key in OPENLIMITLESS_AI_KEY.")
+        if status == 404:
+            return ModelError(
+                f"{self._host} has no model called {self.name} at the address in OPENLIMITLESS_AI_URL."
+            )
+        try:
+            reason = str(json.loads(reply)["error"]["message"])[:300]
+        except (ValueError, LookupError, TypeError):
+            reason = "it did not say why"
+        return ModelError(f"{self._host} refused the request (status {status}): {reason}")
+
+
+class LocalModel(_ChatModel):
+    """A model on this computer or a private network, such as Ollama. It never connects anywhere else."""
+
+    provider = "local"
+    usual_context_tokens = 4096  # Ollama's own, on a computer with less than 24 GB for it.
+
+    def __init__(self) -> None:
+        super().__init__(os.environ.get("OPENLIMITLESS_AI_URL") or "http://host.docker.internal:11434/v1")
+        if self.name.endswith(("-cloud", ":cloud")):
+            raise ModelError(
+                f"{self.name} runs on Ollama's own servers. Name a model that is on your computer, or set"
+                " OPENLIMITLESS_AI_PROVIDER to hosted."
+            )
+
+    def _connection(self) -> http.client.HTTPConnection:
+        kind = _PrivateTlsConnection if self._url.scheme == "https" else _PrivateConnection
+        return kind(self._host, self._url.port, timeout=_CONNECT_SECONDS)
+
+    def _more(self) -> dict[str, Any]:
+        # A model that thinks first can take ten times as long, and its thoughts use up the context.
+        return {"reasoning_effort": "none"}
+
+
+class HostedModel(_ChatModel):
+    """A company's model, over https, with the person's own key."""
+
+    provider = "hosted"
+    usual_context_tokens = 64_000
+
+    def __init__(self) -> None:
+        super().__init__(_setting("URL"))
+        if self._url.scheme != "https":
+            raise ModelError(
+                "A hosted model needs an address that starts with https:// in OPENLIMITLESS_AI_URL."
+            )
+        self._key = _setting("KEY")
+
+    def _connection(self) -> http.client.HTTPConnection:
+        return http.client.HTTPSConnection(self._host, self._url.port, timeout=_CONNECT_SECONDS)
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._key}"}
+
+
+_PROVIDERS = {kind.provider: kind for kind in (LocalModel, HostedModel)}
+
+
+def _setting(name: str) -> str:
+    value = os.environ.get(f"OPENLIMITLESS_AI_{name}", "").strip()
+    if not value:
+        raise ModelError(f"OPENLIMITLESS_AI_{name} is not set.")
+    return value
+
+
+class _PrivateConnection(http.client.HTTPConnection):
+    """Connects to private addresses only, whatever the name in the settings leads to by now."""
+
+    def connect(self) -> None:
+        found = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        private = [address for *_, address in found if _is_private(address[0])]
+        if not private:
+            raise ModelError(
+                f"{self.host} is not on a private network, so nothing was sent. Set"
+                " OPENLIMITLESS_AI_PROVIDER to hosted if you want a model there."
+            )
+        failures = []
+        for address in private:
+            try:
+                self.sock = socket.create_connection(address[:2], self.timeout)
+                return
+            except OSError as error:
+                failures.append(error)
+        # A computer without IPv6 fails on those addresses for a reason that says nothing.
+        raise failures[0]
+
+
+class _PrivateTlsConnection(http.client.HTTPSConnection, _PrivateConnection):
+    """HTTPSConnection.connect begins with that of the next class here, so TLS runs over its socket."""
+
+
+def _is_private(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return any(ip in network for network in _PRIVATE)

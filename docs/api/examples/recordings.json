@@ -10,7 +10,8 @@
       "started_at": "2026-12-24T15:04:05Z",
       "duration_ms": 11740,
       "has_encrypted_audio": false,
-      "transcript_status": "ready"
+      "transcript_status": "ready",
+      "title": "Test recording and three reminders"
     },
     {
       "id": "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77",
@@ -21,7 +22,8 @@
       "started_at": null,
       "duration_ms": 840,
       "has_encrypted_audio": true,
-      "transcript_status": "queued"
+      "transcript_status": "queued",
+      "title": null
     }
   ],
   "next_before": null

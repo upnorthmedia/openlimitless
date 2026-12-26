@@ -145,7 +145,7 @@ def test_a_model_that_is_down_leaves_the_transcript_usable_and_is_tried_until_it
     assert (found["transcript"]["status"], found["transcript"]["text"]) == ("ready", "call the dentist")
     assert [match["recording"]["title"] for match in ask(api, "/v1/search", q="dentist")["results"]] == [None]
     assert found["summary"]["status"] == "queued"
-    assert "localhost cannot be reached" in found["summary"]["error"]
+    assert "127.0.0.1 cannot be reached" in found["summary"]["error"]
     [wait] = conn.execute("SELECT run_at - now() AS time FROM job WHERE status = 'queued'").fetchall()
     assert timedelta(minutes=59) < wait["time"] <= timedelta(hours=1)
 
@@ -246,11 +246,11 @@ def test_a_hosted_model_gets_the_key_and_nobody_else_sees_it(
     api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, choose: Callable,
     postgres_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:  # fmt: skip
-    certificate = tmp_path / "localhost.pem"
+    certificate = tmp_path / "model.pem"
     certificate.write_text(docker(
         "exec", postgres_name, "openssl", "req", "-x509", "-nodes", "-newkey", "ec",
-        "-pkeyopt", "ec_paramgen_curve:P-256", "-subj", "/CN=localhost",
-        "-addext", "subjectAltName=DNS:localhost", "-keyout", "-", "-out", "-",
+        "-pkeyopt", "ec_paramgen_curve:P-256", "-subj", "/CN=127.0.0.1",
+        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", "-", "-out", "-",
     ))  # fmt: skip
     monkeypatch.setenv("SSL_CERT_FILE", str(certificate))
     hears("call the dentist")
@@ -261,7 +261,7 @@ def test_a_hosted_model_gets_the_key_and_nobody_else_sees_it(
         store(conn, owner, audio_pages(speech()))
         fail_for_good(conn, work)
         assert opened(api)["summary"]["status"] == "failed"
-        assert opened(api)["summary"]["error"] == "localhost refused the key in OPENLIMITLESS_AI_KEY."
+        assert opened(api)["summary"]["error"] == "127.0.0.1 refused the key in OPENLIMITLESS_AI_KEY."
         assert "sk-abc" not in caplog.text + str(conn.execute("SELECT * FROM job").fetchall())
 
         hosted.reply = reminders

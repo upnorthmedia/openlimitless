@@ -23,7 +23,9 @@ class StandInModel:
             context.load_cert_chain(certificate)
             self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         scheme = "https" if certificate else "http"
-        self.url = f"{scheme}://localhost:{self.server.server_port}/v1"
+        # localhost can send clients to another listener on ::1.
+        host, port = self.server.server_address
+        self.url = f"{scheme}://{host}:{port}/v1"
 
     def __enter__(self) -> "StandInModel":
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()

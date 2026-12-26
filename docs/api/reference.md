@@ -57,6 +57,7 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`PUT /v1/vocabulary`](#put-v1vocabulary) | Replace the list |
 | [`PUT /v1/recordings/{id}/speakers/{number}`](#put-v1recordingsidspeakersnumber) | Say who a speaker is |
 | [`GET /v1/people`](#get-v1people) | Everyone who has been named, by name |
+| [`PUT /v1/people/self`](#put-v1peopleself) | Mark a named speaker as yourself |
 | [`PATCH /v1/people/{id}`](#patch-v1peopleid) | Change someone's name in every recording |
 | [`DELETE /v1/people/{id}`](#delete-v1peopleid) | Forget someone's name and voice |
 | [`GET /v1/recordings/{id}/audio`](#get-v1recordingsidaudio) | A recording's audio, as Opus in an Ogg or MP4 file |
@@ -4101,6 +4102,7 @@ Sent as `application/json`.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
+| `self_id` | [Id](#id) or null | yes | The id of the person you marked as yourself, or null if nobody. |
 | `people` | array of [Person](#person) | yes |  |
 
 <details>
@@ -4109,6 +4111,7 @@ Sent as `application/json`.
 ```json
 {
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "self_id": "019b56b4-7c1e-7a50-9d3b-52f1c0a9e677",
   "people": [
     {
       "id": "019b56b4-7c1e-7a50-9d3b-52f1c0a9e677",
@@ -4168,6 +4171,141 @@ Body: [Error](#error).
 ```
 
 </details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### PUT /v1/people/self
+
+Mark a named speaker as yourself.
+
+Needs a device token or a browser's session.
+
+Choose one named person from `/v1/people` for questions about your own words.
+This replaces your previous choice on all your devices. A rename keeps the choice.
+Removing that person or sending null clears it. Nothing about the recordings changes.
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `person_id` | string (uuid) or null | yes | The person's id from `/v1/people`, or null to clear your choice. |
+
+<details>
+<summary>Example: anna</summary>
+
+```json
+{
+  "person_id": "019b56b4-7c1e-7a50-9d3b-52f1c0a9e677"
+}
+```
+
+</details>
+
+<details>
+<summary>Example: clear</summary>
+
+```json
+{
+  "person_id": null
+}
+```
+
+</details>
+
+#### Answer 204
+
+The choice is saved. Read `self_id` in `/v1/people` to see it.
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. No named person on your list has that id. Your choice stays as it was.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+#### Answer 413
+
+`too_large`. The request is over 1 KiB.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+#### Answer 422
+
+`invalid_request`. Send `person_id` as a UUID or null.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
 
 #### Answer 503
 
@@ -4872,6 +5010,10 @@ A claim whose words nobody said is left out.
 When the question asks what a named person said, or names a day, only that person's lines and
 only those of that day are quoted. Days are in the server's time zone.
 
+For "What did I say yesterday?", the model gets only yesterday's lines by the person
+marked with `PUT /v1/people/self`. Without a choice the server searches everyone's lines
+that day and says so in `notice`. Show it even when `claims` is empty.
+
 `claims` is empty when nothing that was said answers the question.
 
 The answer comes when the model is done, which can take minutes. The server gives the
@@ -4906,6 +5048,7 @@ Sent as `application/json`.
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
 | `question` | string | yes |  |
+| `notice` | string or null | yes | Why a search for your words included everyone's, or null otherwise. |
 | `claims` | array of [Claim](#claim) | yes | The answer, a sentence at a time. Written by a model, so it can be wrong. |
 | `provider` | one of `local`, `hosted` | yes |  |
 | `model` | string | yes |  |
@@ -4917,6 +5060,7 @@ Sent as `application/json`.
 {
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "question": "What did I want to do about my teeth?",
+  "notice": null,
   "claims": [
     {
       "text": "You wanted to call the dentist.",
@@ -4957,6 +5101,7 @@ Sent as `application/json`.
 {
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "question": "What did I say about scuba diving?",
+  "notice": "You haven't marked a speaker as yourself, so I searched everyone's lines.",
   "claims": [],
   "provider": "local",
   "model": "gemma4"

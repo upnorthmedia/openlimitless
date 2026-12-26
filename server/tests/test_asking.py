@@ -1,7 +1,8 @@
 """A question gets an answer from what was said, with links to the second it was said.
 
 ROADMAP.md, "Ask your recordings, with links to the exact moment". "What did Sam say yesterday?" is
-answered from the lines Sam said on that day. Finding is real: the search's own model, the voices and
+answered from the lines Sam said on that day. For "What did I say?" that takes one speaker marked as
+myself, or the API says that it searched everyone. Finding is real: the search's own model, the voices and
 Postgres. The model that reads the question and writes the answer is a stand-in over HTTP.
 """
 
@@ -50,7 +51,7 @@ class AskedModel(StandInModel):
 
     def reply_to(self, body: dict[str, Any]) -> Reply:
         if _reads_the_question(body):
-            return {"said_by": [], "first_day": None, "last_day": None} | self.meant
+            return {"own_words": False, "said_by": [], "first_day": None, "last_day": None} | self.meant
         return super().reply_to(body)
 
     @property
@@ -208,6 +209,104 @@ def test_what_someone_said_on_a_day_is_answered_from_their_lines_on_it(
     model.meant |= {"first_day": "2026-12-23", "last_day": "2026-12-23"}
     assert answer(api, "What did Sam say on Wednesday?") == []
     assert len(model.texts) == 1
+
+
+def mark(api: TestClient, person_id: str | None) -> None:
+    result = api.put("/v1/people/self", json={"person_id": person_id})
+    assert result.status_code == 204, result.text
+    assert described(api.get("/v1/people"))["self_id"] == person_id
+
+
+def test_i_can_mark_only_one_of_my_own_named_speakers(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None
+) -> None:
+    store_kitchen(conn, owner)
+    work("derive_recordings", "transcribe", "label_speakers")
+    emma = name(api, 100, 1, "Emma")["speakers"][0]["person"]["id"]
+    unnamed = conn.execute(
+        "SELECT id::text FROM person WHERE owner_id = %s AND name IS NULL", [owner]
+    ).fetchone()["id"]
+    other = conn.execute("""
+        WITH another AS (INSERT INTO owner (name) VALUES ('Another owner') RETURNING id)
+        INSERT INTO person (owner_id, name, is_self) SELECT id, 'Emma', true FROM another
+        RETURNING owner_id, id::text
+        """).fetchone()
+    assert described(api.get("/v1/people"))["self_id"] is None
+    mark(api, emma)
+    for refused in (unnamed, other["id"]):
+        result = api.put("/v1/people/self", json={"person_id": refused})
+        assert result.status_code == 404
+        assert described(api.get("/v1/people"))["self_id"] == emma
+    assert api.put("/v1/people/self", json={}).status_code == 422
+    assert api.patch(f"/v1/people/{emma}", json={"name": "Emma B."}).status_code == 200
+    assert described(api.get("/v1/people"))["self_id"] == emma
+    adam = name(api, 100, 2, "Adam")["speakers"][1]["person"]["id"]
+    mark(api, adam)
+    assert api.delete(f"/v1/people/{adam}").status_code == 204
+    assert described(api.get("/v1/people"))["self_id"] is None
+    assert conn.execute(
+        "SELECT is_self FROM person WHERE owner_id = %(owner_id)s AND id = %(id)s", other
+    ).fetchone()["is_self"]
+
+
+@pytest.fixture
+def two_days(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, script: None
+) -> tuple[str, str]:
+    """Emma and Adam in the kitchen, then Adam and Bella in the garage the next day."""
+    store_kitchen(conn, owner)
+    store(conn, owner, audio_pages(conversation("garage")[0], first=200, started_at_ms=STARTED + A_DAY))
+    work("derive_recordings", "transcribe", "label_speakers", "embed_segments")
+    model.meant = {"own_words": True, "first_day": "2026-12-24", "last_day": "2026-12-24"}
+    emma = name(api, 100, 1, "Emma")["speakers"][0]["person"]["id"]
+    adam = name(api, 100, 2, "Adam")["speakers"][1]["person"]["id"]
+    return emma, adam
+
+
+def test_what_i_said_is_answered_only_from_my_lines_on_that_day(
+    api: TestClient, model: AskedModel, two_days: tuple[str, str]
+) -> None:
+    emma, adam = two_days
+    mark(api, adam)
+    model.reply = says("You had to call the plumber.", "call the plumber")
+    result = described(api.post("/v1/ask", json={"question": "What did I say yesterday?"}))
+    assert result["notice"] is None
+    [claim] = result["claims"]
+    [citation] = claim["citations"]
+    assert citation["recording"]["first_page"] == 100
+    assert "call the plumber" in citation["match"]["text"]
+    [given] = model.texts
+    assert "Adam" not in model.questions[0] + given
+    assert re.findall(r"^\[\d+\] (.*)$", given, re.MULTILINE) == [
+        turn["text"] for turn in conversation("kitchen")[1] if turn["voice"] == "Adam"
+    ]
+
+    # Emma was not there in the garage. A silent day is not a reason to look at everyone else.
+    mark(api, emma)
+    model.meant |= {"first_day": "2026-12-25", "last_day": "2026-12-25"}
+    result = described(api.post("/v1/ask", json={"question": "What did I say on Friday?"}))
+    assert result["notice"] is None and result["claims"] == []
+    assert len(model.texts) == 1
+
+
+def test_without_a_mark_the_answer_says_it_searched_everyone_that_day(
+    api: TestClient, model: AskedModel, two_days: tuple[str, str]
+) -> None:
+    emma, _ = two_days
+    mark(api, emma)
+    mark(api, None)
+    model.reply = says("Someone had to call the plumber.", "call the plumber")
+    result = described(api.post("/v1/ask", json={"question": "What did I say yesterday?"}))
+    assert "everyone" in result["notice"]
+    [claim] = result["claims"]
+    assert "call the plumber" in claim["citations"][0]["match"]["text"]
+    [given] = model.texts
+    assert all(turn["text"] in given for turn in conversation("kitchen")[1])
+    assert "engine light" not in given
+
+    model.meant |= {"first_day": "2026-12-23", "last_day": "2026-12-23"}
+    empty = described(api.post("/v1/ask", json={"question": "What did I say on Wednesday?"}))
+    assert empty["claims"] == [] and empty["notice"] == result["notice"]
 
 
 def test_a_recording_that_goes_past_midnight_belongs_to_both_days(

@@ -15,9 +15,13 @@ _DAYS_LISTED = 14
 _READ = """\
 You read a question about recordings of someone's day, to find out where to look. Do not answer it.
 
+"own_words" is true only when the question asks for the questioner's own words. For example,
+"What did I say yesterday?", "What did I tell Sam?" or "Did I promise to call?". Then leave "said_by"
+empty. It is false for "What did Sam tell me?", "Who called me?" or "What is wrong with my car?".
+
 "said_by" is whose own words are asked for, copied from the names you are given. "What did Sam say to
 Anna about Tom?" asks for Sam's. Leave it empty if the question asks about somebody and not for what
-they said, such as "Where does Sam live?" or "What did I tell Sam?", and if none of the names fits.
+they said, such as "Where does Sam live?", or if none of the names fits.
 
 "first_day" and "last_day" are the days on which it was said or happened, both included, if the
 question says when that was. Copy them from the list of days, and work out earlier ones yourself. A
@@ -27,11 +31,12 @@ no day, or only one that was talked about: "What is the plan for Monday?" and "W
 Friday?" do not say when it was said.
 
 Answer as JSON on one line, like this:
-{"said_by": ["Sam"], "first_day": "2025-03-02", "last_day": "2025-03-02"}
+{"own_words": false, "said_by": ["Sam"], "first_day": "2025-03-02", "last_day": "2025-03-02"}
 """
 
 
 class _Meant(Shape):
+    own_words: bool = Field(description="Does the question ask what I myself said?")
     said_by: list[str] = Field(description="Names from the list, or none")
     first_day: date | None
     last_day: date | None
@@ -43,19 +48,30 @@ class Scope:
     """The ids of the people whose words are asked for. None for anyone's."""
     first_day: date | None = None
     last_day: date | None = None
+    own_words: bool = False
+    """True even when the owner has not said which speaker they are."""
+
+    @property
+    def only_me(self) -> bool:
+        return self.own_words and self.people is not None
 
 
-def read_scope(model: Model, question: str, today: date, people: dict[str, str]) -> Scope:
+def read_scope(
+    model: Model, question: str, today: date, people: dict[str, str], self_id: str | None
+) -> Scope:
     """What the question asks for. people has the name of everyone who was named, by id."""
     # Only names that are in the question anyway, because a hosted model is somebody else's computer.
     asked = _words(question)
     named = {id: name for id, name in people.items() if any(_is_in(word, asked) for word in _words(name))}
     meant = model.write(_READ, _written(question, today, named.values()), _Meant, _MOST_SECONDS)
-    ids = {id for name in meant.said_by for id in _called(name, named)}
+    if meant.own_words:
+        ids = [self_id] if self_id else None
+    else:
+        ids = sorted({id for name in meant.said_by for id in _called(name, named)}) or None
     # Nothing was said tomorrow, so that day is what the question is about.
     if meant.first_day and meant.first_day > today:
-        return Scope(sorted(ids) or None)
-    return Scope(sorted(ids) or None, meant.first_day, meant.last_day)
+        return Scope(ids, own_words=meant.own_words)
+    return Scope(ids, meant.first_day, meant.last_day, meant.own_words)
 
 
 def _written(question: str, today: date, names: Iterable[str]) -> str:

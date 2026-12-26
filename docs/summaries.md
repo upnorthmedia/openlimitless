@@ -70,7 +70,8 @@ Without it, days are in UTC. A recap is written again when another recording of 
 
 - Sam has to be a speaker you [gave a name](speakers.md#names-and-voices). A line that was given to the wrong speaker is missed, or answered from by mistake.
 - Without a speaker of that name, the answer comes from what anyone said.
-- The server does not know which speaker is you, so "What did I say yesterday?" looks at what everybody said that day.
+- [Mark which speaker is you](speakers.md#which-speaker-is-you) and "What did I say yesterday?" sends the model only your lines from that day. The model is told they are yours, without your name as a label. If you have no lines that day, there is no answer.
+- Without a mark the server looks at everyone's lines that day, and says so in `notice` even if it finds no answer. "What did Sam tell me?" still asks for Sam's words, not yours.
 - Days are in the time zone in `.env`, as for [the day](#the-day). What was said after midnight belongs to the next day, and a recording without a time to none.
 
 An answer takes a few seconds with a fast model and can take minutes with a slow one. With `OPENLIMITLESS_AI_CONTEXT_TOKENS` higher, the model sees more lines.

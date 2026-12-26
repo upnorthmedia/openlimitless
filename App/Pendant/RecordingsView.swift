@@ -20,15 +20,23 @@ struct RecordingsView: View {
                     Section { AlertRow(alert: alert) }
                 }
                 ForEach(days, id: \.title) { day in
-                    Section {
-                        ForEach(day.recordings.flatMap { recaps[$0.key] ?? [] }, id: \.day) { recap in
-                            DayRecap(recap: recap, recordings: model.recordings, isOpen: isOpen(recap))
+                    let dayRecaps = day.recordings.flatMap { recaps[$0.key] ?? [] }
+                    // In a section of its own, or an unfolded action item reads as one more recording.
+                    if !dayRecaps.isEmpty {
+                        Section {
+                            ForEach(dayRecaps, id: \.day) { recap in
+                                DayRecap(recap: recap, recordings: model.recordings, isOpen: isOpen(recap))
+                            }
+                        } header: {
+                            SectionTitle(day.title)
                         }
+                    }
+                    Section {
                         ForEach(day.recordings) { recording in
                             NavigationLink(value: recording) { RecordingRow(recording: recording) }
                         }
                     } header: {
-                        SectionTitle(day.title)
+                        if dayRecaps.isEmpty { SectionTitle(day.title) }
                     }
                 }
                 if isEmpty { MiddleOfPage { NoRecordings() } }

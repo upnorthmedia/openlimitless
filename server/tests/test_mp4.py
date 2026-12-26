@@ -61,5 +61,12 @@ def test_the_mp4_can_be_read_in_parts(api: TestClient, audio: str) -> None:
     assert ask("bytes=0-1", **{"If-Range": '"an older file"'})[:2] == (200, whole)
 
 
+@pytest.mark.parametrize("format", ["ogg", "mp4"])
+def test_a_browser_keeps_no_audio_that_would_outlast_signing_out(
+    api: TestClient, audio: str, format: str
+) -> None:
+    assert api.get(audio, params={"format": format}).headers["Cache-Control"] == "no-store"
+
+
 def test_an_unknown_format_is_refused(api: TestClient, audio: str) -> None:
     assert api.get(audio, params={"format": "mp3"}).status_code == 422

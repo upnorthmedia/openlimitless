@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import select
+import shlex
 import shutil
 import signal
 import stat
@@ -183,11 +184,11 @@ def test_nothing_readable_reaches_the_folder_while_a_backup_is_written(folder: P
     """What a power cut would leave: the folder's file as it is before pg_dump has ended."""
     add_pages({100_000 + index: os.urandom(4_000) for index in range(200)})
     program = Path(os.environ["PATH"].split(os.pathsep)[0]) / "pg_dump"
-    left = folder.parent / "left"
+    folder = folder.rename(folder.with_name("backups with spaces"))
+    left = folder.parent / "left during backup"
+    copy = f"cp {shlex.quote(str(folder))}/* {shlex.quote(str(left))}"
     program.write_text(
-        program.read_text()
-        .replace("    exec ", "    ")
-        .replace('run "$@" ;;', f'run "$@"; cp {folder}/* {left}; exit ;;')
+        program.read_text().replace("    exec ", "    ").replace('run "$@" ;;', f'run "$@"; {copy}; exit ;;')
     )
     back_up(folder)
     assert left.stat().st_size > 2 * BLOCK

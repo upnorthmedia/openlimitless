@@ -2,6 +2,7 @@
 whether the disks that hold recordings are encrypted."""
 
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -250,7 +251,7 @@ NO_LOOK = "setup cannot look into this kind of disk."
 def test_a_mac_says_which_disks_are_encrypted(
     setup: Setup, tmp_path: Path, data: str | None, backups: str, about_data: str, about_backups: str
 ) -> None:
-    folder = tmp_path / "backups"
+    folder = tmp_path / "backups with spaces"
     folder.mkdir()
     (tmp_path / ".env").write_text(f"OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
     library = "/Users/person/Library"
@@ -261,7 +262,7 @@ def test_a_mac_says_which_disks_are_encrypted(
     stand_in(tmp_path, "uname", {"-s": "Darwin"})
     stand_in(tmp_path, "docker", {"context*": "unix:///Users/person/.docker/run/docker.sock"})
     stand_in(tmp_path, "lsof", {"*": f"p26315\nf19\n{image if data else 'n/dev/null'}"})
-    devices = {f"*{library}": data, f"*{folder}": backups}
+    devices = {f"*{library}": data, f"*{shlex.quote(str(folder))}": backups}
     stand_in(
         tmp_path,
         "df",

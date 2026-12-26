@@ -256,6 +256,25 @@ def test_a_recording_that_grows_is_transcribed_again(
     assert packets_in(api.get(f"/v1/recordings/{grown['id']}/audio").content)[0] == speech()
 
 
+def test_a_stored_recording_from_before_the_pendant_knew_the_time_loses_its_date_and_nothing_else(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    """A recording's date can depend on the page after it, which may only arrive with a later upload."""
+    use_engine(lambda: said("Hello"))
+    store(conn, owner, {99: page(STARTED - 30 * 86_400_000, speech()[:49])})
+    work()
+    stored = only_recording(api)
+    assert (stored["started_at"], stored["transcript_status"]) == ("2026-11-24T15:04:05Z", "ready")
+    transcript = transcript_of(api, stored)
+
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    later, earlier = ask(api, "/v1/recordings")["recordings"]
+    assert (later["first_page"], later["started_at"]) == (100, "2026-12-24T15:04:05Z")
+    assert earlier == stored | {"started_at": None}
+    assert transcript_of(api, earlier) == transcript
+
+
 def test_a_page_that_arrives_while_its_recordings_are_made_is_not_missed(
     api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -8,6 +8,7 @@ import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import zip_longest
 
 PACKET_MS = 20
 # The pendant stops storing audio when nobody is speaking. A longer pause starts a new recording.
@@ -40,6 +41,8 @@ class PageCopy:
 class Recording:
     pages: tuple[PageCopy, ...]
     """The pages with audio, encrypted or not. Pages without any are left out."""
+    unset_clock: bool = False
+    """Its date is what the pendant's clock said before it was told the time."""
 
     @property
     def first_page(self) -> int:
@@ -53,8 +56,10 @@ class Recording:
     def started_at(self) -> datetime | None:
         """None when the pendant did not know the time."""
         started = self.pages[0].started_at_ms
+        if self.unset_clock or started < _EARLIEST_DATE_MS:
+            return None
         try:
-            return _EPOCH + timedelta(milliseconds=started) if started >= _EARLIEST_DATE_MS else None
+            return _EPOCH + timedelta(milliseconds=started)
         except OverflowError:
             return None
 
@@ -89,4 +94,19 @@ def group(copies: Iterable[PageCopy]) -> list[Recording]:
             groups[-1].append(page)
         else:
             groups.append([page])
-    return [Recording(tuple(pages)) for pages in groups]
+    return [
+        Recording(tuple(pages), unset_clock=following is not None and _has_unset_clock(pages, following[0]))
+        for pages, following in zip_longest(groups, groups[1:])
+    ]
+
+
+def _has_unset_clock(pages: list[PageCopy], following: PageCopy) -> bool:
+    """The rule of hasUnsetClock in Recording.swift, which says why."""
+    page = pages[0]
+    return (
+        len(pages) == 1
+        and not page.encrypted_count
+        and page.packet_count * PACKET_MS < 1000
+        and following.index == page.index + 1
+        and following.started_at_ms >= _EARLIEST_DATE_MS
+    )

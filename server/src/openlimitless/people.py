@@ -170,6 +170,63 @@ def said_by(conn: Connection, owner_id: str, recording_id: str) -> dict[str, lis
     return {row["person_id"]: [(span.lower, span.upper) for span in row["spans"]] for row in rows}
 
 
+def carry_names(
+    conn: Connection, owner_id: str, new_id: str, old_id: str, shift_ms: int, duration_ms: int
+) -> bool:
+    """Gives a recording the names in another that has some of the same audio, in place of its own there.
+
+    The old one's audio starts at shift_ms in the new one, which is below 0 when the new one starts later.
+    They have duration_ms in common. The caller has the owner locked. Returns whether any name changed.
+    """
+    before = said_by(conn, owner_id, new_id)
+    start = max(shift_ms, 0)
+    carried = {
+        "owner": owner_id, "new": new_id, "old": old_id, "shift": shift_ms,
+        "start": start, "end": start + duration_ms,
+    }  # fmt: skip
+    conn.execute(
+        """
+        DELETE FROM said_by WHERE owner_id = %(owner)s AND recording_id = %(new)s
+            AND spans <@ int8range(%(start)s, %(end)s)
+        """,
+        carried,
+    )
+    conn.execute(
+        """
+        UPDATE said_by SET spans = spans - int8multirange(int8range(%(start)s, %(end)s))
+        WHERE owner_id = %(owner)s AND recording_id = %(new)s
+        """,
+        carried,
+    )
+    conn.execute(
+        """
+        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
+        SELECT owner_id, %(new)s, person_id, range_agg(span * int8range(%(start)s, %(end)s))
+        FROM (
+            SELECT owner_id, person_id, int8range(lower(old) + %(shift)s, upper(old) + %(shift)s) AS span
+            FROM said_by, unnest(spans) AS old WHERE owner_id = %(owner)s AND recording_id = %(old)s
+        ) AS moved
+        WHERE span && int8range(%(start)s, %(end)s) GROUP BY owner_id, person_id
+        ON CONFLICT (owner_id, recording_id, person_id) DO UPDATE SET spans = said_by.spans + excluded.spans
+        """,
+        carried,
+    )
+    return said_by(conn, owner_id, new_id) != before
+
+
+def label_again(conn: Connection, owner_id: str, recording_id: str) -> None:
+    """Has a worker put the names on a transcript's lines that said_by has now."""
+    ready = conn.execute(
+        """
+        UPDATE transcript SET speakers = 'queued'
+        WHERE owner_id = %s AND recording_id = %s AND status = 'ready' RETURNING id::text
+        """,
+        [owner_id, recording_id],
+    ).fetchone()
+    if ready:
+        enqueue(conn, owner_id, "label_speakers", {"transcript_id": ready["id"]}, dedup_key=ready["id"])
+
+
 def remove(conn: Connection, owner_id: str, person_id: UUID) -> bool:
     """Forgets a person and their voice for good. Their words stay. False without such a person."""
     lock(conn, owner_id)

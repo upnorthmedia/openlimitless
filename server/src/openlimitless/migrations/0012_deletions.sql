@@ -47,3 +47,26 @@ ALTER TABLE IF EXISTS person ADD COLUMN IF NOT EXISTS voice_from jsonb;
 
 -- When the backup service first saw that no file of this backup is in its folder any more.
 ALTER TABLE backup_run ADD COLUMN IF NOT EXISTS removed_at timestamptz;
+
+-- An older version gets only what is above. It could not work with what follows.
+
+-- What is left of a recording that lost its end begins at the same page as the one it was part of, and
+-- that one stays, hidden, until it is erased or brought back.
+ALTER TABLE recording DROP CONSTRAINT recording_owner_id_pendant_id_storage_instance_first_page_key,
+    ADD UNIQUE (owner_id, pendant_id, storage_instance, first_page, last_page);
+
+-- Until now a recording could lose its end and keep its id. What the engines had heard in all of it stayed,
+-- as did names for times it no longer has, and what a job said when it failed could quote any of it.
+-- Erasing goes by the pages a recording has, so it would miss that. The names are cut to size, and the
+-- rest is made again when it is needed.
+DELETE FROM transcribed_part;
+DELETE FROM labeled_part;
+DELETE FROM said_by USING recording
+    WHERE recording.owner_id = said_by.owner_id AND recording.id = recording_id
+        AND NOT spans && int8range(0, duration_ms);
+UPDATE said_by SET spans = spans * int8multirange(int8range(0, duration_ms)) FROM recording
+    WHERE recording.owner_id = said_by.owner_id AND recording.id = recording_id
+        AND NOT spans <@ int8range(0, duration_ms);
+UPDATE job SET last_error = NULL WHERE last_error IS NOT NULL;
+-- A model's refusal could quote a recording that its day no longer has. The worker has these written again.
+DELETE FROM recap WHERE status = 'failed';

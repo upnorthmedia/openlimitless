@@ -17,7 +17,8 @@ from openlimitless import llm, people
 from openlimitless.db import Connection
 from openlimitless.derive_queue import queue_derive
 from openlimitless.queue import enqueue
-from openlimitless.recordings.store import Source, source_of
+from openlimitless.recordings.shown import SHOWN_RECORDING
+from openlimitless.recordings.store import Source, find_recording, source_of
 from openlimitless.summaries.store import TOLD, queue_recaps, queue_summary, time_zone, try_summary
 
 TIME_TO_UNDO = timedelta(days=30)
@@ -88,12 +89,13 @@ def ask(
         INSERT INTO deletion (owner_id, id, pendant_id, storage_instance, first_page, last_page, asked_by,
             erase_after, erased_at, change)
         SELECT %(owner_id)s, %(id)s, %(pendant_id)s, %(storage_instance)s, %(first_page)s, %(last_page)s,
-            %(device_id)s, now() + CASE WHEN gone.already THEN interval '0' ELSE %(time)s END,
-            CASE WHEN gone.already THEN now() END, {NEXT_CHANGE}
-        -- Another phone can have deleted the same recording long ago. Then there is nothing to undo.
-        FROM (SELECT EXISTS (
-            SELECT FROM deletion WHERE {SAME_SOURCE} AND erased_at IS NOT NULL AND scope = 'all'
-                AND first_page <= %(first_page)s AND last_page >= %(last_page)s) AS already) AS gone
+            %(device_id)s, now() + CASE WHEN gone.at IS NULL THEN %(time)s ELSE interval '0' END, gone.at,
+            {NEXT_CHANGE}
+        -- Another phone can have deleted the same recording long ago. Then there is nothing to undo, and no
+        -- backup made since has it.
+        FROM (
+            SELECT min(erased_at) AS at FROM deletion WHERE {SAME_SOURCE} AND scope = 'all'
+                AND first_page <= %(first_page)s AND last_page >= %(last_page)s) AS gone
         RETURNING *
         """,
         vars(source) | pages | {"id": id, "device_id": device_id, "time": TIME_TO_UNDO},
@@ -134,7 +136,7 @@ def undo(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | None:
         "first_page": min(other["first_page"] for other in waiting),
         "last_page": max(other["last_page"] for other in waiting),
     }
-    _bring_back(conn, row | pages)
+    bring_back(conn, row | pages)
     return find(conn, owner_id, id)
 
 
@@ -211,9 +213,11 @@ def leave_out_of_recaps(conn: Connection, owner_id: str) -> None:
     queue_recaps(conn, owner_id)
 
 
-def _bring_back(conn: Connection, row: dict[str, Any]) -> None:
+def bring_back(conn: Connection, row: dict[str, Any]) -> None:
+    """Has what was just taken off the list go on from where it was. The caller has the owner locked."""
     source = source_of(row)
     queue_derive(conn, **vars(source))
+    _join(conn, source)
     # Nothing was transcribed or summarized while it was hidden, and jobs that found it hidden are done.
     found = conn.execute(
         f"""
@@ -238,3 +242,26 @@ def _bring_back(conn: Connection, row: dict[str, Any]) -> None:
         elif one["status"] == "ready" and not one["summary"] and llm.is_on():
             queue_summary(conn, source.owner_id, one["transcript_id"])
     queue_recaps(conn, source.owner_id)
+
+
+def _join(conn: Connection, source: Source) -> None:
+    """Removes what was left of recordings while a part of them was deleted. They have those pages again."""
+    rows = conn.execute(
+        f"""
+        SELECT * FROM {SHOWN_RECORDING} WHERE {SAME_SOURCE} ORDER BY first_page, last_page DESC, id
+        """,
+        vars(source),
+    ).fetchall()
+    whole: dict[str, Any] = {"last_page": -1}
+    for row in rows:
+        if row["last_page"] > whole["last_page"]:
+            whole = row
+            continue
+        # Someone can have named a voice in it meanwhile.
+        if found := find_recording(conn, whole):
+            start = found[1].start_of(row["first_page"])
+            if people.carry_names(
+                conn, source.owner_id, whole["id"], row["id"], shift_ms=start, duration_ms=row["duration_ms"]
+            ):
+                people.label_again(conn, source.owner_id, whole["id"])
+        conn.execute("DELETE FROM recording WHERE owner_id = %s AND id = %s", [source.owner_id, row["id"]])

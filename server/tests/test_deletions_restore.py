@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import Ears
 from deleting import ask, delete
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from test_backup import databases, live, newest, one, stored_pages
 from test_deletions import HOUR, MIDDLE
-from test_erasing import erase, status_of
+from test_erasing import erase, status_of, tables_that_say
+from test_speakers import name
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
 from test_upgrade import everything as rows_of_every_table
 
@@ -49,6 +51,48 @@ def make_server(newest_migration: int = max(REAL)) -> None:
         store(conn, owner, KEPT | DELETED)
 
 
+def make_transcripts() -> None:
+    """The two recordings with a line in each, as the worker of any version leaves them."""
+    with live() as conn:
+        conn.execute("""
+            WITH made AS (
+                INSERT INTO recording (owner_id, pendant_id, storage_instance, first_page, last_page,
+                    duration_ms, has_encrypted_audio, content_sha256)
+                SELECT owner_id, pendant_id, storage_instance, min(page_index), max(page_index), 11740, false,
+                    sha256(string_agg(sha256, '' ORDER BY page_index))
+                FROM page GROUP BY owner_id, pendant_id, storage_instance, page_index < 109 RETURNING *),
+            heard AS (
+                INSERT INTO transcript (owner_id, recording_id, content_sha256, status, speakers)
+                SELECT owner_id, id, content_sha256, 'ready', 'ready' FROM made RETURNING *)
+            INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, speaker)
+            SELECT owner_id, id, 0, 0, 4000, 'Good morning.', 1 FROM heard
+        """)
+
+
+def gives_voice(first_page: int, called: str | None, voice: str) -> None:
+    """Has someone say the line in a recording, or a voice that nobody has named."""
+    with live() as conn:
+        conn.execute(
+            """
+            WITH heard AS (
+                SELECT transcript.* FROM transcript JOIN recording ON recording.id = recording_id
+                WHERE first_page = %(first_page)s),
+            known AS (
+                INSERT INTO person (owner_id, name, heard_in, voice, voice_model)
+                SELECT owner_id, %(name)s::text, CASE WHEN %(name)s::text IS NULL THEN id END,
+                    %(voice)s::vector, 'stand-in'
+                FROM heard RETURNING id)
+            UPDATE segment SET person_id = known.id FROM heard, known WHERE transcript_id = heard.id
+            """,
+            {"first_page": first_page, "name": called, "voice": voice},
+        )
+
+
+def all_there_is(backups: Path) -> tuple[Any, ...]:
+    """All that going back can change."""
+    return rows_of_every_table(), databases(), sorted(backups.iterdir())
+
+
 class Phone:
     """One of the owner's phones. The API runs only while it asks, because a restore needs it stopped."""
 
@@ -65,19 +109,39 @@ class Phone:
 
 
 @pytest.fixture
-def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
-    """What `openlimitless worker` does from its start until nothing is due, without any model."""
+def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """What `openlimitless worker` does from its start until nothing is due. It has only the kinds of jobs
+    that need no model, and those named."""
 
     class UntilNothingIsDue(Worker):
         def run_forever(self) -> None:
             while self.run_one():
                 pass
 
-    kinds = {kind: load_handlers()[kind] for kind in ("derive_recordings", "erase_deleted")}
+    def run(*more: str) -> None:
+        kinds = {kind: load_handlers()[kind] for kind in ("derive_recordings", "erase_deleted", *more)}
+        monkeypatch.setattr(worker_command, "load_handlers", lambda: kinds)
+        worker_command.run(argparse.Namespace())
+
     monkeypatch.setenv("OPENLIMITLESS_WORKER_ALIVE_FILE", str(tmp_path / "alive"))
     monkeypatch.setattr(worker_command, "Worker", UntilNothingIsDue)
-    monkeypatch.setattr(worker_command, "load_handlers", lambda: kinds)
-    return lambda: worker_command.run(argparse.Namespace())
+    return run
+
+
+def make_backup(way: str, backups: Path, patch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """Makes a backup, by itself or right before an upgrade. Returns what puts it back."""
+    if way == "restore":
+        assert backup.back_up(backups, keep=7)
+        file = newest()["file"]
+        return lambda: backup.restore(backups, file)
+    become(patch, NEW, NEXT_SQL)
+    upgrade.until_ready(backups, 7, OneTry())
+
+    def back() -> None:
+        assert go_back(backups, patch, "--replace-live-database") is None
+        become(patch, OLD)
+
+    return back
 
 
 def first_pages() -> list[int]:
@@ -196,58 +260,130 @@ def test_a_new_server_goes_on_with_the_deletions_in_the_backup(
         assert (status_of(phone, due), status_of(phone, waiting)) == ("erased", "waiting")
 
 
+@pytest.mark.parametrize("named", ["before the backup", "since the backup"])
 @pytest.mark.parametrize("way", ["restore", "go back", "go back to before the list"])
 def test_a_removed_person_and_their_voice_do_not_come_back(
-    backups: Path, monkeypatch: pytest.MonkeyPatch, way: str
+    backups: Path, monkeypatch: pytest.MonkeyPatch, way: str, named: str
 ) -> None:
-    if way == "go back to before the list":
-        make_server(BEFORE_THE_LIST)
-    else:
-        make_server()
-        become(monkeypatch, OLD)
-        upgrade.until_ready(backups, 7, OneTry())
+    make_server(BEFORE_THE_LIST if way == "go back to before the list" else max(REAL))
+    make_transcripts()
+    gives_voice(100, "Bella", "[1,0]")
+    gives_voice(109, "Adam" if named == "before the backup" else None, "[0,1]")
     with live() as conn:
-        # A part of a long recording that is being listened to, which holds the voices heard in it.
+        # What is kept of a recording while it is listened to has the voices in it too.
         conn.execute("""
-            WITH heard AS (
-                INSERT INTO recording (owner_id, pendant_id, storage_instance, first_page, last_page,
-                    duration_ms, has_encrypted_audio, content_sha256)
-                SELECT owner_id, pendant_id, storage_instance, 100, 108, 11740, false, sha256
-                FROM page WHERE page_index = 100 RETURNING *)
             INSERT INTO labeled_part (owner_id, recording_id, start_ms, end_ms, content_sha256, voice_model,
                 turns, voices)
             SELECT owner_id, id, 0, 11740, content_sha256, 'stand-in', '[[0, 11740, 0]]',
-                '\\x0000803f00000000'
-            FROM heard
+                '\\x000000000000803f'
+            FROM recording WHERE first_page = 109
         """)
-        conn.execute(
-            """
-            INSERT INTO person (owner_id, name, voice, voice_model)
-            SELECT owner.id, named.name, '[1,0]', 'stand-in'
-            FROM owner, (VALUES ('Adam'), ('Emma')) AS named (name)
-            """
-        )
-    if way == "restore":
-        assert backup.back_up(backups, keep=7)
-    else:
-        become(monkeypatch, NEW, NEXT_SQL)
-        upgrade.until_ready(backups, 7, OneTry())
-    before = newest()["file"]
-    assert one("SELECT count(*) AS found FROM labeled_part")["found"] == 1
-    adam = one("SELECT id::text FROM person WHERE name = 'Adam'")["id"]
+    put_back = make_backup(way, backups, monkeypatch)
     with Phone() as phone:
+        if named == "since the backup":
+            # It was not Bella who spoke there. So Adam is someone new, and gets the voice without a name.
+            name(phone, 100, 1, "Adam")
+            name(phone, 109, 1, "Adam")
+        [adam] = [one["id"] for one in ask(phone, "GET", "people")["people"] if one["name"] == "Adam"]
         ask(phone, "PATCH", f"people/{adam}", name="Adam B.")
         assert phone.delete(f"/v1/people/{adam}").status_code == 204
 
-    if way == "restore":
-        backup.restore(backups, before)
-    else:
-        assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    put_back()
     with live() as conn:
         left = conn.execute("SELECT name, voice::text FROM person").fetchall()
-    assert left == [{"name": "Emma", "voice": "[1,0]"}]
-    # Nothing in it says whose voice it is, so it is listened to again.
-    assert one("SELECT count(*) AS found FROM labeled_part")["found"] == 0
+        assert left == [{"name": "Bella", "voice": "[1,0]"}]
+        # Nothing in it says whose voice it is, so the recording is listened to again.
+        assert conn.execute("SELECT FROM labeled_part").rowcount == 0
+
+
+def test_a_voice_without_a_name_comes_back_with_a_backup_from_after_a_removal(
+    backups: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It cannot be the voice of who was removed, and naming it is what makes it a person."""
+    make_server()
+    make_transcripts()
+    gives_voice(100, "Bella", "[1,0]")
+    gives_voice(109, None, "[0,1]")
+    with Phone() as phone:
+        [bella] = ask(phone, "GET", "people")["people"]
+        assert phone.delete(f"/v1/people/{bella['id']}").status_code == 204
+    make_backup("restore", backups, monkeypatch)()
+    with live() as conn:
+        assert conn.execute("SELECT name, voice::text FROM person").fetchall() == [
+            {"name": None, "voice": "[0,1]"}
+        ]
+
+
+@pytest.mark.parametrize("way", ["restore", "go back"])
+def test_a_recording_undone_since_the_backup_goes_on_after_it_is_put_back(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, worker: Callable[..., None], ears: Ears, way: str
+) -> None:
+    """In the backup it is hidden and has no transcript yet, and the job for that found it hidden and is
+    done."""
+    make_server()
+    worker()
+    with Phone() as phone:
+        id = delete(phone, *MIDDLE)["id"]
+    worker("transcribe")
+    put_back = make_backup(way, backups, monkeypatch)
+    with Phone() as phone:
+        ask(phone, "POST", f"deletions/{id}/undo")
+    put_back()
+    worker("transcribe")
+    with Phone() as phone:
+        recordings = ask(phone, "GET", "recordings")["recordings"]
+    assert [(one["first_page"], one["transcript_status"]) for one in recordings] == [
+        (109, "ready"),
+        (100, "ready"),
+    ]
+
+
+@pytest.mark.parametrize("way", ["upgrade", "restore"])
+def test_nothing_heard_in_a_former_end_of_a_recording_outlives_that_end(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, worker: Callable[..., None], way: str
+) -> None:
+    """A page that came late could split a recording, and a version from before the list kept its row for
+    what came first. What had been heard in the rest stayed there, where erasing the rest does not look."""
+    make_server(BEFORE_THE_LIST)
+    make_transcripts()
+    with live() as conn:
+        # From when both were one, 23.48 seconds long.
+        conn.execute("""
+            INSERT INTO transcribed_part (owner_id, recording_id, start_ms, end_ms, content_sha256, engine,
+                model, segments)
+            SELECT owner_id, id, 0, 23480, content_sha256, 'stand-in', 'none', '[{"text": "A unicorn."}]'
+            FROM recording WHERE first_page = 100;
+            INSERT INTO labeled_part (owner_id, recording_id, start_ms, end_ms, content_sha256, voice_model,
+                turns, voices)
+            SELECT owner_id, id, 0, 23480, content_sha256, 'stand-in', '[[12000, 23480, 0]]',
+                '\\x000000000000803f'
+            FROM recording WHERE first_page = 100;
+            INSERT INTO person (owner_id, name) SELECT id, unnest(ARRAY['Adam', 'Bella']) FROM owner;
+            INSERT INTO said_by (owner_id, recording_id, person_id, spans)
+            SELECT recording.owner_id, recording.id, person.id,
+                (CASE name WHEN 'Adam' THEN '{[0,15000)}' ELSE '{[15000,20000)}' END)::int8multirange
+            FROM recording, person WHERE first_page = 100;
+            INSERT INTO job (owner_id, kind, payload, status, last_error)
+            SELECT owner_id, 'transcribe', jsonb_build_object('recording_id', id), 'failed',
+                'ValueError: unicorn'
+            FROM recording WHERE first_page = 100;
+            INSERT INTO recap (owner_id, day, status, error, summary_ids)
+            SELECT id, '2026-12-24', 'failed', 'Cannot write about: A unicorn.', '{}' FROM owner;
+        """)
+    become(monkeypatch, NEW)
+    upgrade.until_ready(backups, 7, OneTry())
+    before = newest()["file"]
+    with Phone() as phone:
+        erase(phone, *MIDDLE)
+    worker()
+    if way == "restore":
+        backup.restore(backups, before)
+    assert first_pages() == [100]
+    with live() as conn:
+        assert tables_that_say(conn, "unicorn") == set()
+        assert conn.execute("SELECT FROM labeled_part").rowcount == 0
+        said = conn.execute("SELECT name, spans::text FROM said_by JOIN person ON person.id = person_id")
+        assert said.fetchall() == [{"name": "Adam", "spans": "{[0,11740)}"}]
 
 
 def test_going_back_to_a_version_with_the_list_hides_and_erases_as_before(
@@ -298,14 +434,14 @@ def test_no_version_without_the_list_gets_a_database_with_something_on_it(
     with Phone() as phone:
         id = erase(phone, *MIDDLE) if state == "erased" else delete(phone, *MIDDLE)["id"]
     worker()
-    before = rows_of_every_table(), databases(), sorted(backups.iterdir())
+    before = all_there_is(backups)
     for option in ([], ["--replace-live-database"]):
         assert go_back(backups, monkeypatch, *option) == "Nothing was changed."
         said = capsys.readouterr().out
         assert "the version before it does not know which (1)" in said
         assert ("Undo that for every one of them first" in said) == (state == "waiting")
         assert ("the server has to stay on a version that knows them" in said) == (state == "erased")
-    assert (rows_of_every_table(), databases(), sorted(backups.iterdir())) == before
+    assert all_there_is(backups) == before
     if state == "erased":
         return
 
@@ -315,6 +451,13 @@ def test_no_version_without_the_list_gets_a_database_with_something_on_it(
     assert stored_pages() == KEPT | DELETED
     with live() as conn:
         assert BEFORE_THE_LIST + 1 not in migrate.applied(conn)
+        # How that version saves a recording: there is one for each first page.
+        columns = "owner_id, pendant_id, storage_instance, first_page"
+        conn.execute(f"""
+            INSERT INTO recording ({columns}, last_page, duration_ms, has_encrypted_audio, content_sha256)
+            SELECT {columns}, last_page, duration_ms, has_encrypted_audio, content_sha256 FROM recording
+            ON CONFLICT ({columns}) DO UPDATE SET last_page = excluded.last_page
+        """)
     upgrade.until_ready(backups, 7, OneTry())
     worker()
     assert first_pages() == [109, 100]
@@ -330,19 +473,18 @@ def test_what_is_deleted_right_before_going_back_is_not_brought_back_either(
     upgrade.until_ready(backups, 7, OneTry())
     worker()
     goes_back = upgrade.go_back
+    before = []
 
     def after_one_more(folder: Path, way: upgrade.WayBack) -> upgrade.Added:
         with Phone() as phone:
             delete(phone, *MIDDLE)
+        before.append(all_there_is(backups))
         return goes_back(folder, way)
 
     monkeypatch.setattr(upgrade, "go_back", after_one_more)
     refused = go_back(backups, monkeypatch, "--replace-live-database")
     assert refused and refused.startswith("Nothing was changed. Recordings were deleted")
-    with live() as conn:
-        assert BEFORE_THE_LIST + 1 in migrate.applied(conn)
-    assert stored_pages() == KEPT | DELETED
-    assert first_pages() == [100]
+    assert before == [all_there_is(backups)]
 
 
 def test_what_was_deleted_before_a_restore_is_erased_after_it(
@@ -445,6 +587,11 @@ def test_the_last_backup_with_a_recording_goes_when_the_list_says(
             seen.append((holding(), last_copy(phone) is None))
         assert backup.back_up(backups, keep=2)
     assert seen == [(2, False), (1, False), (0, True)]
+    # Another phone deletes it too, long after. No backup made since has it either.
+    with Phone() as phone:
+        delete(phone, *MIDDLE)
+        listed = ask(phone, "GET", "deletions")["deletions"]
+        assert [one["in_backups_until"] for one in listed] == [None, None]
 
 
 def test_the_date_the_last_backup_goes_follows_the_backups(backups: Path) -> None:

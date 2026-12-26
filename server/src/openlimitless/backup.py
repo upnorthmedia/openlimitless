@@ -665,11 +665,18 @@ def restore(folder: Path, name: str) -> None:
     replace_live(folder, name, bring_up_to_date)
 
 
-def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connection], None]) -> None:
+def replace_live(
+    folder: Path,
+    name: str,
+    finish: Callable[[Connection, Connection], None],
+    may: Callable[[Connection], None] = lambda live: None,
+) -> None:
     """Replaces the live database with a backup, once `finish` has changed in it what has to be.
 
     The backup is loaded and checked beside the live database, and the two change names in one step
-    at the end. Until then nothing about the live database changes, whatever goes wrong.
+    at the end. Until then nothing about the live database changes, whatever goes wrong. `may` raises if
+    it should not be replaced. It is asked when nobody can write to it any more, and before anything is
+    backed up.
     """
     file = folder / Path(name).name
     if not file.is_file():
@@ -692,6 +699,7 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
         with connect() as still:
             # Nothing can be written after the fresh backup, even if the API is started too early.
             lock_out_writers(still, but="backup_run")
+            may(conn)
             log.info("backing up the live database first")
             fresh = _back_up(conn, folder, _begin(conn), key)
             if fresh["status"] != "ok":

@@ -189,14 +189,16 @@ def go_back(folder: Path, way: WayBack) -> Added:
     """
     added = Added()
 
-    def finish(restored: Connection, live: Connection) -> None:
+    def may_go_back(live: Connection) -> None:
         # Asked before too, but only now can nothing more be deleted.
-        if not erasing.knows_the_list(restored) and (refusal := erasing.keeps_from_going_back(live)):
+        if erasing.list_is_new(live) and (refusal := erasing.keeps_from_going_back(live)):
             raise BackupError(f"Nothing was changed. {refusal}")
+
+    def finish(restored: Connection, live: Connection) -> None:
         added.pages, added.damaged = _add_new_pages(restored, live)
         backup.carry_over(restored, live)
 
-    backup.replace_live(folder, way.file, finish)
+    backup.replace_live(folder, way.file, finish, may_go_back)
     return added
 
 

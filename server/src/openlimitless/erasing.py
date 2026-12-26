@@ -19,6 +19,7 @@ from openlimitless.deletions import (
     NEXT_CHANGE,
     OVERLAPS,
     SAME_SOURCE,
+    bring_back,
     leave_out_of_recaps,
     queue_erasing,
 )
@@ -31,6 +32,8 @@ from openlimitless.recordings.store import Source, audio_path, source_of
 # Any number works, as long as nothing else takes locks under it.
 _LOCK = 0x4F4C4552
 _MIGRATION = 12
+_NOT_FOR_OLDER = "\n-- An older version gets only what is above."
+"""The line in it that says how much of it a database can get and still be an older version's."""
 _RECORDINGS_TO_LEARN_FROM = 5
 
 
@@ -63,6 +66,26 @@ def _locked(conn: Connection, source: Source, how: str) -> Iterator[None]:
         # error, or a signal in the middle of a query, this one may not.
         conn.close()
         raise
+
+
+def is_yet_to_be_cut(conn: Connection, source: Source, first_page: int, last_page: int) -> bool:
+    """Whether a recording with these pages has others too, which are not in one of their own so far."""
+    found = conn.execute(
+        f"""
+        SELECT FROM recording AS whole JOIN page USING (owner_id, pendant_id, storage_instance)
+        WHERE {SAME_SOURCE} AND {OVERLAPS}
+            AND page_index BETWEEN whole.first_page AND whole.last_page AND packet_count + encrypted_count > 0
+            AND NOT EXISTS (
+                SELECT FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND scope = 'all'
+                    AND page_index BETWEEN deletion.first_page AND deletion.last_page)
+            AND NOT EXISTS (
+                SELECT FROM {SHOWN_RECORDING} WHERE {SAME_SOURCE}
+                    AND page_index BETWEEN recording.first_page AND recording.last_page)
+        LIMIT 1
+        """,
+        vars(source) | {"first_page": first_page, "last_page": last_page},
+    )
+    return bool(found.rowcount)
 
 
 def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int) -> int:
@@ -209,7 +232,7 @@ def carry_over(restored: Connection, live: Connection) -> None:
     if not listed and not removed:
         return
     if not (known := knows_the_list(restored)):
-        restored.execute(migrations()[_MIGRATION])
+        restored.execute(migrations()[_MIGRATION].partition(_NOT_FOR_OLDER)[0])
     # On a new computer the live database has an owner of its own, whose list says nothing about these.
     owners = {row["id"] for row in restored.execute("SELECT id FROM owner")}
     devices = {row["id"] for row in restored.execute("SELECT id FROM device")}
@@ -218,27 +241,38 @@ def carry_over(restored: Connection, live: Connection) -> None:
         for row in listed
         if row["owner_id"] in owners
     ]
+    removed = [row for row in removed if row["owner_id"] in owners]
+    already = restored.execute("SELECT * FROM removed_person").fetchall()
+    removed_since = {row["owner_id"] for row in removed if row not in already}
+    hidden = {
+        (row["owner_id"], row["id"])
+        for row in restored.execute("SELECT owner_id, id FROM deletion WHERE undone_at IS NULL")
+    }
     _put(restored, "deletion", listed)
-    _put(restored, "removed_person", [row for row in removed if row["owner_id"] in owners])
+    _put(restored, "removed_person", removed)
     if _columns(restored, "person"):
-        forgotten = restored.execute(
+        # Someone can be in the backup without a name, or only in what was heard in a part of a recording:
+        # they can have been named and removed after it. Nothing there says whose voice it is, so all go.
+        restored.execute(
             """
             DELETE FROM person USING removed_person
-            WHERE person.owner_id = removed_person.owner_id AND person.id = person_id
-            RETURNING person.owner_id
-            """
-        ).fetchall()
-        if forgotten and _columns(restored, "labeled_part"):
-            # As people.remove does: a voice is in these too, and nothing there says whose it is.
-            restored.execute(
-                "DELETE FROM labeled_part WHERE owner_id = ANY(%s)", [[row["owner_id"] for row in forgotten]]
-            )
+            WHERE person.owner_id = removed_person.owner_id AND (person.id = person_id
+                OR name IS NULL AND person.owner_id = ANY(%s))
+            """,
+            [list(removed_since)],
+        )
+        if _columns(restored, "labeled_part"):
+            restored.execute("DELETE FROM labeled_part WHERE owner_id = ANY(%s)", [list(removed_since)])
     gone = restored.execute(
         "SELECT * FROM deletion WHERE undone_at IS NULL AND scope = 'all' AND erase_after <= now()"
     ).fetchall()
     for row in gone:
         erase_rows(restored, source_of(row), row["first_page"], row["last_page"])
     if known:
+        for row in listed:
+            if row["undone_at"] and (row["owner_id"], row["id"]) in hidden:
+                # Jobs that found it hidden are done, and what undoing queued is in the live database.
+                bring_back(restored, row)
         for owner_id in {row["owner_id"] for row in listed}:
             leave_out_of_recaps(restored, owner_id)
 

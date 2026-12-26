@@ -1788,6 +1788,9 @@ components:
           oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
         erase_after: { $ref: "#/components/schemas/Time" }
         erased_at:
+          description: |
+            When nothing of its pages was left on the server. That is before `asked_at` when the same
+            recording had been deleted and erased before.
           oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
         undone_at:
           oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]

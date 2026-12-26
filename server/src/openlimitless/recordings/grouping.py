@@ -104,6 +104,10 @@ class Recording:
     def duration_ms(self) -> int:
         return sum(page.packet_count for page in self.pages) * PACKET_MS
 
+    def start_of(self, index: int) -> int:
+        """Where the audio of the page with this index starts, in milliseconds."""
+        return sum(page.packet_count for page in self.pages if page.index < index) * PACKET_MS
+
     def audio_before(self, moment_ms: int) -> int:
         """How many milliseconds of its audio were recorded before a moment.
 

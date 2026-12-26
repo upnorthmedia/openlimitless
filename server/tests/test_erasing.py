@@ -252,22 +252,26 @@ def test_no_recap_says_what_was_deleted_once_no_model_writes_another(
     assert tables_that_say(conn, "unicorn") == set()
 
 
-def test_a_recap_that_fails_over_a_deleted_recording_leaves_no_word_of_it(
-    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel
-) -> None:
-    """What a service says when it refuses a request can quote it, and is kept with the job."""
-    refused = []
+@pytest.mark.parametrize("refused", ["summarize", "recap"])
+def test_a_refusal_to_write_about_a_deleted_recording_leaves_no_word_of_it(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
+    caplog: pytest.LogCaptureFixture, refused: str,
+) -> None:  # fmt: skip
+    """What a service says when it refuses a request can quote it, and errors are logged and kept."""
+    erased = []
 
     def reply(text: str) -> Reply:
-        if "[1] " in text or refused:
+        if erased or "unicorn" not in text or refused != ("summarize" if "[1] " in text else "recap"):
             return repeats(text)
-        refused.append(erase(api, *MIDDLE))
+        erased.append(erase(api, *MIDDLE))
         work("erase_deleted")
         return 400, {"error": {"message": f"Cannot write about: {text}"}}
 
     model.reply = reply
     three_recordings(conn, owner, work, ears)
-    assert status_of(api, refused[0]) == "erased"
+    assert status_of(api, erased[0]) == "erased"
+    assert "refused the request (status 400)" in caplog.text
+    assert "unicorn" not in caplog.text.lower()
     assert tables_that_say(conn, "unicorn") == set()
     [recap] = ask(api, "GET", "recaps")["recaps"]
     assert (recap["status"], len(recap["recordings"])) == ("ready", 2)
@@ -548,7 +552,7 @@ def test_a_voice_that_never_came_from_the_erased_recording_stays_as_it_is(
     assert voice_of(conn, "Adam") == before
 
 
-@pytest.mark.parametrize("regrouped", ["before", "after"])
+@pytest.mark.parametrize("regrouped", ["before", "after", "after that had failed"])
 @pytest.mark.parametrize(
     ("deleted", "left"),
     [((109, 113), [(114, 117)]), ((114, 117), [(109, 113)]), ((112, 114), [(109, 111), (115, 117)])],
@@ -559,15 +563,26 @@ def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_t
     deleted: tuple[int, int], left: list[tuple[int, int]], regrouped: str,
 ) -> None:  # fmt: skip
     """A phone that had not received every page yet deletes a shorter recording than the server's. Whichever
-    job runs first, no word that was heard in the deleted pages is left."""
+    job runs first, no word that was heard in the deleted pages is left. Erasing waits until what is left has
+    been regrouped, but not for ever."""
     ears.words = SAID[109]
     pages = audio_pages(speech(), 109)
     store(conn, owner, pages)
     work()
     assert "transcribed_part" in tables_that_say(conn, "unicorn")
-    erase(api, *deleted)
+    id = erase(api, *deleted)
     ears.words = SAID[118]
-    work("derive_recordings" if regrouped == "before" else "erase_deleted")
+    if regrouped == "before":
+        work("derive_recordings")
+        # A phone that is still sending pages has that done again and again.
+        store(conn, owner, {})
+    elif regrouped == "after that had failed":
+        conn.execute("UPDATE job SET status = 'failed' WHERE kind = 'derive_recordings'")
+    work("erase_deleted")
+    assert (status_of(api, id) == "erased") == (regrouped != "after")
+    # Any upload has the pages grouped again.
+    store(conn, owner, {})
+    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted' AND status = 'queued'")
     work()
     recordings = ask(api, "GET", "recordings")["recordings"]
     assert [(one["first_page"], one["last_page"]) for one in reversed(recordings)] == left

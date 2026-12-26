@@ -1,4 +1,3 @@
-import Vision
 import XCTest
 
 /// The intent is the first version's "Transcripts and search" and "Word timestamps, so you can tap a
@@ -16,8 +15,7 @@ final class TranscriptUITests: XCTestCase {
         app.forgetServer()
         app.goBack()
         if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
-            app.buttons["Connect pendant"].tap()
-            XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
+            app.syncPendant()
         }
     }
 
@@ -32,7 +30,7 @@ final class TranscriptUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Transcript")
 
         // "dentist," starts at 8.68 seconds, and its line at 4.68.
-        let word = try coordinate(ofWord: "dentist")
+        let word = try app.coordinate(ofWord: "dentist")
         let tapped = Date.now
         word.tap()
         let heard = try seconds(elapsed.label)
@@ -139,21 +137,6 @@ final class TranscriptUITests: XCTestCase {
     private func seconds(_ clock: String) throws -> Int {
         try clock.split(separator: ":").map { try XCTUnwrap(Int($0)) }.reduce(0) { $0 * 60 + $1 }
     }
-
-    /// Finds a word in the picture of the screen. A line is one element to the accessibility tree,
-    /// as VoiceOver needs it, so the tree can't say where a word is.
-    private func coordinate(ofWord word: String) throws -> XCUICoordinate {
-        let picture = try XCTUnwrap(app.screenshot().image.cgImage)
-        let request = VNRecognizeTextRequest()
-        try VNImageRequestHandler(cgImage: picture).perform([request])
-        for text in request.results?.compactMap({ $0.topCandidates(1).first }) ?? [] {
-            guard let range = text.string.range(of: word), let box = try text.boundingBox(for: range)?.boundingBox else { continue }
-            return app.coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY))
-        }
-        throw NotOnScreen(word: word)
-    }
-
-    private struct NotOnScreen: Error { let word: String }
 }
 
 /// The API description's own examples, made to fit the simulated pendant's recordings.

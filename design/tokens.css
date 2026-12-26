@@ -99,7 +99,8 @@
   --radius-round: 999px;
 
   /* Focus and touch */
-  --focus-ring: 3px solid var(--color-accent);
+  --focus-width: 3px;
+  --focus-ring: var(--focus-width) solid var(--color-accent);
   --focus-offset: 2px;
   --target: 2.75rem;
 

@@ -146,6 +146,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .naming label { font: var(--type-headline); }
   .choices input { flex: 1 1 8rem; width: auto; min-width: 0; min-height: var(--target); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-bg); }
+  .naming form .choices input:focus-visible { border-color: transparent; outline-offset: calc(-1 * var(--focus-width)); }
   .word { border-radius: var(--radius-word); cursor: pointer; }
   .word:hover { background: var(--color-fill); }
   .row, .result, .word { transition: background-color var(--duration); }

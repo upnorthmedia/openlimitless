@@ -1,5 +1,5 @@
-import { createContext } from "preact";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { type ComponentChildren, createContext } from "preact";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "./icon.tsx";
 import {
   type Answer,
@@ -12,6 +12,7 @@ import {
   type Transcript,
   useAnswer,
 } from "./server.ts";
+import { Store, useStore } from "./store.ts";
 
 interface Naming {
   people: Answer<People>;
@@ -28,7 +29,16 @@ interface Naming {
 }
 
 const NamingContext = createContext<Naming | null>(null);
-export const NamingProvider = NamingContext.Provider;
+const OpenForm = createContext<Store<string | null> | null>(null);
+
+export function NamingProvider({ value, children }: { value: Naming; children: ComponentChildren }) {
+  const [open] = useState(() => new Store<string | null>(null));
+  return (
+    <OpenForm.Provider value={open}>
+      <NamingContext.Provider value={value}>{children}</NamingContext.Provider>
+    </OpenForm.Provider>
+  );
+}
 
 /** What can be said about the speakers of one recording. `show` puts a transcript on the page. */
 export function useNaming(
@@ -95,35 +105,44 @@ function problemOf(error: unknown, name: string): string {
 
 /** Above the first line of each turn. Pressing the name unfolds what can be said about who it is. */
 export function SpeakerName({ speaker }: { speaker: Speaker | null }) {
-  const [isOpen, setOpen] = useState(false);
+  if (!speaker) return <span class="speaker secondary">Unknown speaker</span>;
+  return <KnownSpeaker speaker={speaker} />;
+}
+
+function KnownSpeaker({ speaker }: { speaker: Speaker }) {
+  const open = useContext(OpenForm);
+  if (!open) throw new Error("a speaker outside of a recording");
+  const id = useId();
+  const isThisForm = useCallback((active: string | null) => active === id, [id]);
+  const isOpen = useStore(open, isThisForm);
   const [isBusy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const place = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  if (!speaker) return <span class="speaker secondary">Unknown speaker</span>;
-
   const { number, person } = speaker;
   const send: Send = async (doing, { name = "", stays = false } = {}) => {
-    if (isBusy) return;
+    const startedIn = panel.current;
+    if (isBusy || !startedIn) return;
+    const stillHere = () => open.value === id && panel.current === startedIn;
     setBusy(true);
     setProblem(null);
     try {
       await doing();
-      if (stays) return;
-      // Unless they have gone on to somebody else meanwhile. Safari gives a pressed button no focus.
+      // A save can finish after its form closed, even after that same speaker was opened again.
+      if (stays || !stillHere()) return;
+      // Safari gives a pressed button no focus.
       const { activeElement, body } = document;
-      if (activeElement === body || place.current?.contains(activeElement)) button.current?.focus();
-      setOpen(false);
+      if (activeElement === body || startedIn.contains(activeElement)) button.current?.focus();
+      open.set(null);
     } catch (error) {
-      setProblem(problemOf(error, name));
+      if (stillHere()) setProblem(problemOf(error, name));
     } finally {
       setBusy(false);
     }
   };
   const step = { speaker, isBusy, problem, send, forget: () => setProblem(null) };
   return (
-    <div class="speaker" ref={place}>
+    <div class="speaker">
       <button
         ref={button}
         type="button"
@@ -131,7 +150,7 @@ export function SpeakerName({ speaker }: { speaker: Speaker | null }) {
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
         onClick={() => {
-          setOpen(!isOpen);
+          open.set(open.value === id ? null : id);
           setProblem(null);
         }}
       >
@@ -139,7 +158,7 @@ export function SpeakerName({ speaker }: { speaker: Speaker | null }) {
         <Icon name="down" />
       </button>
       {isOpen && (
-        <div id={id} class="naming">
+        <div id={id} class="naming" ref={panel}>
           {person ? (
             <Named key={person.id} person={person} {...step} />
           ) : (

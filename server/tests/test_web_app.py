@@ -1157,8 +1157,9 @@ def test_an_answer_that_breaks_off_is_asked_for_again(
     expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0)
 
 
+@pytest.mark.parametrize("scrolled", [True, False], ids=["visible-row", "offscreen-row"])
 def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
-    app: Page, conn: Connection, owner: str, work: Work
+    app: Page, conn: Connection, owner: str, work: Work, scrolled: bool
 ) -> None:
     """DESIGN.md, Accessibility: "Opening a recording moves focus to its title. Going back returns it to
     the row you came from." """
@@ -1167,14 +1168,24 @@ def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
     work("derive_recordings")
     app.set_viewport_size({"width": 390, "height": 844})
     refresh(app)
-    row = app.get_by_role("link").nth(25)
-    row.focus()
+    row = app.get_by_role("main").get_by_role("link").nth(25)
+    if scrolled:
+        row.evaluate("(link) => link.scrollIntoView({ block: 'center', behavior: 'instant' })")
+        row.focus()
+        expect(row).to_be_in_viewport(ratio=1)
+    else:
+        # WebKit can deliver Enter before it scrolls to the focused row.
+        row.evaluate("(link) => link.focus({ preventScroll: true })")
+        expect(row).not_to_be_in_viewport()
+    before = app.evaluate("scrollY")
     app.keyboard.press("Enter")
     expect(app.get_by_role("heading", level=1)).to_be_focused()
     assert app.evaluate("scrollY") == 0
     app.get_by_role("button", name="Recordings").press("Enter")
     expect(row).to_be_focused()
-    expect(row).to_be_in_viewport()
+    expect(row).to_be_in_viewport(ratio=1)
+    if scrolled:
+        assert app.evaluate("scrollY") == pytest.approx(before, abs=1)
 
 
 def test_the_way_back_leads_to_the_list_from_a_second_recording_too(
@@ -1453,6 +1464,44 @@ def test_a_speaker_gets_a_typed_name_or_that_of_somebody_known(
     assert people(app) == (["Emma"], None)
 
 
+def test_switching_speakers_keeps_only_the_new_name_field_open(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    first = named(app, "Speaker 1")
+    second = named(app, "Speaker 2")
+    field = app.get_by_label("Who is this?")
+    first.click()
+    expect(field).to_be_focused()
+
+    # Let the first save finish only after somebody has started typing in the second form.
+    path = "**/v1/recordings/*/speakers/1"
+    held: list[Route] = []
+    app.route(path, held.append, times=1)
+    field.fill("Emma")
+    with app.expect_request(path):
+        field.press("Enter")
+    second.press("Enter")
+    expect(first).to_have_attribute("aria-expanded", "false")
+    expect(second).to_have_attribute("aria-expanded", "true")
+    expect(field).to_have_count(1)
+    expect(field).to_be_focused()
+    field.fill("Adam")
+
+    [save] = held
+    save.continue_()
+    expect(named(app, "Emma")).to_be_visible()
+    expect(field).to_have_value("Adam")
+    expect(field).to_be_focused()
+    field.press("Enter")
+    expect(field).to_have_count(0)
+    expect(named(app, "Adam")).to_be_focused()
+    app.reload()
+    assert people(app) == (["Adam", "Emma"], None)
+
+
 def name_both(tab: Page) -> None:
     for speaker, name in {"Speaker 1": "Emma", "Speaker 2": "Adam"}.items():
         named(tab, speaker).click()
@@ -1628,17 +1677,33 @@ def test_the_words_being_played_leave_somebody_who_is_writing_a_name(
     # Without gliding, the page has stopped once the field has the focus.
     app.emulate_media(reduced_motion="reduce")
     refresh(app)
+    # Delay the page's notification, not the media, so Play and naming focus have a fixed order.
+    app.evaluate("""() => {
+        const listen = HTMLAudioElement.prototype.addEventListener;
+        HTMLAudioElement.prototype.addEventListener = function (type, handle, options) {
+            if (type !== "play") return listen.call(this, type, handle, options);
+            return listen.call(this, type, (event) => {
+                window.tellThePageItIsPlaying = () => handle.call(this, event);
+            }, options);
+        };
+    }""")
     app.get_by_role("link", name="9:04 AM").click()
     app.get_by_role("button", name="Play", exact=True).click()
+    until(app, "typeof tellThePageItIsPlaying === 'function'")
     named(app, "Speaker 1").click()
     field = app.get_by_label("Who is this?")
     expect(field).to_be_focused()
+    field.fill("Emma")
     before = app.evaluate("scrollY")
     app.evaluate("playing.playbackRate = 4")
+    app.evaluate("tellThePageItIsPlaying()")
     until(app, "playing.currentTime > 19")
     assert app.evaluate("scrollY") == before
+    expect(field).to_have_value("Emma")
+    expect(field).to_be_focused()
     player = app.get_by_role("region", name="Player").bounding_box()
     assert field.bounding_box()["y"] >= player["y"] + player["height"]
+    expect(field).to_be_in_viewport(ratio=1)
 
 
 @pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])

@@ -42,6 +42,11 @@ extension Harness {
     }
 }
 
+extension PageStore {
+    /// Everyone else has to wait for the store, as they do for a slow drive.
+    fileprivate func keepBusy(until isFree: DispatchSemaphore) { isFree.wait() }
+}
+
 /// The source of these tests is the approved plan for a page the pendant never delivers: count
 /// only what proves the pendant left it out, say what is held up, and clear nothing new.
 @Suite(.timeLimit(.minutes(1))) struct HeldUpAudioTests {
@@ -322,13 +327,12 @@ extension Harness {
 
     /// "This iPhone holds a verified copy" only of what came over the link it asked on.
     @Test func aPageThatComesAfterItsLinkIsNotSaved() async throws {
-        var faults = stopping(at: 3)
-        faults.sendsStoppedPage = .linkLost
-        let harness = try Harness(twoConversations(), faults: faults)
+        let harness = try Harness(twoConversations(), faults: stopping(at: 3))
         _ = await harness.outcome { await harness.session.connect() }
         #expect(harness.heldUp?.syncs == 1)
         _ = await harness.syncWhenReady {
             harness.pendant.dropLink()
+            harness.pendant.sendStoppedPage()
             harness.pendant.start()
         }
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...2))
@@ -492,6 +496,37 @@ extension Harness {
         #expect(harness.heldUp?.shape == .stoppedThere)
         #expect(harness.heldUp?.syncs == 1)
         try harness.expectNothingLost()
+    }
+
+    /// The same for one that comes while the store is still at work on what the sync missed.
+    @Test func aPageThatComesWhileItsSyncIsNotedResetsTheCount() async throws {
+        var pages = twoConversations(), faults = stopping(at: 3)
+        pages[3] = SimulatedPendant.Page(index: 3, body: Data())
+        let harness = try Harness(pages, faults: faults), store = harness.store
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(harness.heldUp?.syncs == 1)
+
+        let asked = harness.downloads
+        await harness.session.disconnect()
+        await harness.session.connect()
+        try await harness.downloadBegins(after: asked)
+        faults.unansweredRequests = [.info, .status]
+        harness.pendant.setFaults(faults)
+        let isFree = DispatchSemaphore(value: 0)
+        Task { await store.keepBusy(until: isFree) }
+        // The sync gives up after two silences of 0.3 seconds, and then needs the store. On a slower
+        // computer the page comes before that, which has to end the same way.
+        try? await Task.sleep(for: .seconds(1.5))
+        harness.pendant.sendStoppedPage()
+        try? await Task.sleep(for: .milliseconds(100))
+        isFree.signal()
+        for _ in 0..<200 where try await !store.savedPageIndexes(from: source).contains(3) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        harness.pendant.setFaults(stopping(at: 3))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(harness.heldUp?.syncs == 1)
     }
 
     /// "A page that later arrives and is verified deletes its records", and what the app says goes with

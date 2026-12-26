@@ -46,8 +46,6 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         case freeing
         /// Told that the download is over.
         case afterDownload
-        /// Out of range, with the page already on its way.
-        case linkLost
     }
 
     public struct Faults: Sendable {
@@ -170,7 +168,13 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
             isConnected = false
             transfer += 1
             continuation.yield(.disconnected)
-            sendStoppedPage(at: .linkLost)
+        }
+    }
+
+    /// Sends the page it stops at after all, at a moment when nobody asked for it.
+    public func sendStoppedPage() {
+        queue.sync {
+            if let page = pages.first(where: { $0.index == faults.stopsAtPage }) { send(page, sequence: 0) }
         }
     }
 

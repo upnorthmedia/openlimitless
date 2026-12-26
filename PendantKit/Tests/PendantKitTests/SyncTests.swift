@@ -185,9 +185,9 @@ final class Harness {
         pendant.receivedCommands.count { (try? ProtobufMessage($0).message(8))??.varint(1) == 1 }
     }
 
-    /// Waits for the pendant to have been told so for the first time.
-    func downloadBegins() async throws {
-        while downloads == 0 { try await Task.sleep(for: .milliseconds(5)) }
+    /// Waits for the pendant to have been told so once more than `earlier` times.
+    func downloadBegins(after earlier: Int = 0) async throws {
+        while downloads <= earlier { try await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// Fails unless every page the pendant freed is saved on disk, byte for byte, and was

@@ -512,7 +512,7 @@ public actor PendantSession {
         guard var late = download ?? endedDownload, late.needed.contains(page.index),
               late.received.insert(page.index).inserted else { return }
         late.unsaved.append(page)
-        // `endDownload` still has to run, or to finish, and saves it.
+        // `endDownload` still has to run, or to finish, and sees to it.
         guard download == nil else { return download = late }
         endedDownload = late
         await saveLatePages()
@@ -667,9 +667,7 @@ public actor PendantSession {
         var outcome = outcome
         // A page that comes while the store is awaited must not start the download's ending again.
         download?.isCopied = true
-        do {
-            while download?.unsaved.isEmpty == false { try await savePages() }
-        } catch { outcome = .failed(error.localizedDescription) }
+        do { try await savePages() } catch { outcome = .failed(error.localizedDescription) }
         await noteMisses(after: outcome)
         // The store was awaited, so another caller may have ended this sync, and a new one can have begun.
         guard download?.clockStart == current.clockStart else { return }
@@ -687,7 +685,7 @@ public actor PendantSession {
                 if case .finished = outcome { $0.heldUp = heldUp }
             }
         }
-        // One can have come while the misses were noted.
+        // One can have come while the store was awaited.
         await saveLatePages()
     }
 

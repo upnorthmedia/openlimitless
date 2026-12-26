@@ -325,7 +325,8 @@ struct BackupTests {
         phone.backup.start()
         await phone.backup.run?.value
 
-        try #require(server.uploads.count { $0.contains(onServer(deleted[0])) } == 1)
+        // Each page went up once: a deleted one is no reason to send the ones beside it again.
+        try #require(server.uploads.joined().map(\.index).sorted() == threeConversations.dropLast().map(\.index))
         #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .waiting, .backedUp])
         #expect(!isBackedUp(phone.status))
         #expect(server.pages == onServer(others))

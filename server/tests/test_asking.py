@@ -273,6 +273,8 @@ def test_a_listener_is_not_the_speaker_and_today_is_not_a_week(model: AskedModel
     model.meant = {"said_by": ["Anna"], "first_day": "2026-12-24", "last_day": "2026-12-24"}
     for question in ("What did I say yesterday?", "What did I tell Anna yesterday?"):
         assert read_scope(chosen, question, today, people, "s") == Scope(["s"], yesterday, yesterday, True)
+    for question in ("What did Anna tell me yesterday?", "What did Anna say to me yesterday?"):
+        assert read_scope(chosen, question, today, people, "s") == Scope(["a"], yesterday, yesterday)
     assert read_scope(chosen, "What did I say today?", today, people, None) == Scope(None, today, today, True)
     thursday = date(2026, 12, 24)
     assert read_scope(chosen, "What did I say on Thursday?", today, people, "a") == Scope(

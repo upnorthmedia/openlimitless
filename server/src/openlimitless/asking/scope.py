@@ -66,11 +66,16 @@ def read_scope(
     # A small model can take the listener for the speaker in "What did I tell Sam?" and turn
     # "today" into a whole week. Only leave it what the wording does not settle.
     me = [self_id] if self_id else None
-    rest = _my_words(question, named.values())
+    text = " ".join(question.casefold().split()).rstrip("?.!")
+    rest = _my_words(text, named.values())
     if rest == "":
         return Scope(me, own_words=True)
     if rest and (day := _single_day(rest, today)):
         return Scope(me, day, day, own_words=True)
+    if rest is None and (heard := re.fullmatch(r"what did (.+?) (?:tell|ask|say to) me (.+)", text)):
+        speakers = _called(heard[1], named)
+        if speakers and (day := _single_day(heard[2], today)):
+            return Scope(sorted(speakers), day, day)
     meant = model.write(_READ, _written(question, today, named.values()), _Meant, _MOST_SECONDS)
     own_words = rest is not None or meant.own_words
     ids = me if own_words else sorted({id for name in meant.said_by for id in _called(name, named)}) or None
@@ -80,9 +85,8 @@ def read_scope(
     return Scope(ids, meant.first_day, meant.last_day, own_words)
 
 
-def _my_words(question: str, names: Iterable[str]) -> str | None:
+def _my_words(text: str, names: Iterable[str]) -> str | None:
     """What follows an explicit question about my words. None for other phrasings and languages."""
-    text = " ".join(question.casefold().split()).rstrip("?.!")
     mine = re.match(
         r"(?:(?:what|when|who|why|where|how) )?did i (say|tell|ask|mention|promise|suggest)\b", text
     )

@@ -1,0 +1,38 @@
+-- Going back to a version from before this makes these tables too, so that what was deleted is still
+-- known after the next update. That is why each one may be here already.
+
+-- What someone deleted. It names pages and not a recording, whose id changes when pages regroup, and it
+-- holds nothing that was said. A row is kept for good: any phone or backup may still have its pages.
+CREATE TABLE IF NOT EXISTS deletion (
+    owner_id uuid NOT NULL REFERENCES owner,
+    -- Made by the device that asks, so asking twice makes one.
+    id uuid NOT NULL,
+    pendant_id uint64 NOT NULL,
+    storage_instance uint64 NOT NULL,
+    first_page bigint NOT NULL CHECK (first_page >= 0),
+    last_page bigint NOT NULL CHECK (last_page >= first_page),
+    scope text NOT NULL DEFAULT 'all' CHECK (scope IN ('audio', 'all')),
+    reason text NOT NULL DEFAULT 'person' CHECK (reason IN ('person', 'limit')),
+    asked_at timestamptz NOT NULL DEFAULT now(),
+    asked_by uuid,
+    -- Until then it can be undone. From then on it cannot, also while the erasing has yet to be done.
+    erase_after timestamptz NOT NULL,
+    erased_at timestamptz,
+    undone_at timestamptz,
+    -- Higher than that of every change the owner's list had before, so a phone can ask for what is new.
+    change bigint NOT NULL,
+    PRIMARY KEY (owner_id, id),
+    FOREIGN KEY (owner_id, asked_by) REFERENCES device (owner_id, id),
+    CHECK (erased_at IS NULL OR undone_at IS NULL)
+);
+CREATE INDEX IF NOT EXISTS deletion_pages ON deletion (owner_id, pendant_id, storage_instance, first_page)
+    WHERE undone_at IS NULL;
+CREATE INDEX IF NOT EXISTS deletion_change ON deletion (owner_id, change);
+
+-- People someone removed, without their names, so that no older backup brings them or their voice back.
+CREATE TABLE IF NOT EXISTS removed_person (
+    owner_id uuid NOT NULL REFERENCES owner,
+    person_id uuid NOT NULL,
+    removed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (owner_id, person_id)
+);

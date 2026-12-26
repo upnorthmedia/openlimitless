@@ -33,7 +33,7 @@ from typing import Any, BinaryIO
 import psycopg
 from psycopg import errors, sql
 
-from openlimitless import backup_lock, backup_revocations
+from openlimitless import backup_lock, backup_revocations, erasing
 from openlimitless.backup_lock import SUFFIX, BackupError, RecoveryKey, is_locked
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.derive_queue import queue_derive
@@ -760,6 +760,7 @@ def carry_over(restored: Connection, live: Connection) -> None:
     # A used pairing code must not work twice.
     restored.execute("DELETE FROM pairing_code")
     _keep_changes(restored, live)
+    erasing.carry_over(restored, live)
     # Audio files are not in a backup. The worker makes the missing ones again from the pages.
     for source in restored.execute(
         "SELECT DISTINCT owner_id::text, pendant_id::text, storage_instance::text FROM page"

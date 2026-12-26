@@ -1,0 +1,380 @@
+"""A deleted recording is gone at once, nobody sends it again, and undoing brings all of it back.
+
+ROADMAP.md, "Export, delete and retention rules across phone and server". The rules are those of the plan
+for it: 30 days to undo, a list that every phone catches up from, and pages that are never taken twice.
+"""
+
+import json
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+from uuid import uuid4
+
+import httpx2
+import pytest
+from conftest import Ears, until_stopped
+from description import described
+from fastapi.testclient import TestClient
+from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
+from stand_in_model import Reply, StandInModel
+from test_pages import page
+
+from openlimitless import deletions
+from openlimitless.auth import token_hash
+from openlimitless.db import Connection, connect
+from openlimitless.recordings.store import Source
+
+type Work = Callable[..., None]
+
+HOUR = 3_600_000
+SOURCE = {"pendant_id": PENDANT, "storage_instance": STORAGE}
+# The recording that gets deleted, and those before and after it.
+MIDDLE = (109, 117)
+SAID = {
+    100: "call the dentist about my teeth",
+    109: "ask the dentist about the unicorn",
+    118: "the dentist sent a bill",
+}
+
+
+@pytest.fixture
+def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
+    """A model that has been chosen. Whatever it writes repeats the last word it was given."""
+    with StandInModel(repeats) as model:
+        choose(provider="local", url=model.url, model="stand-in")
+        yield model
+
+
+def repeats(text: str) -> Reply:
+    if "[1] " not in text:
+        return {"text": f"A day with: {text}"}
+    last = text.split()[-1]
+    return {
+        "title": f"About a {last}",
+        "summary": f"Someone spoke of a {last}.",
+        "action_items": [{"text": f"think of the {last}", "line": 1, "quote": last}],
+    }
+
+
+def three_recordings(conn: Connection, owner: str, work: Work, ears: Ears) -> None:
+    """Three recordings of one day, an hour apart, each on the pages right after the one before."""
+    for hour, (first, words) in enumerate(SAID.items()):
+        ears.words = words
+        store(conn, owner, audio_pages(speech(), first, STARTED + hour * HOUR))
+        work("derive_recordings", "transcribe")
+    work()
+
+
+def ask(api: httpx2.Client, method: str, path: str, expect: int = 200, **json: Any) -> Any:
+    """The answer, once it fits what docs/api/openapi.yaml says of this route and status."""
+    answer = api.request(method, f"/v1/{path}", json=json or None)
+    assert answer.status_code == expect, answer.text
+    return described(answer)
+
+
+def delete(
+    api: httpx2.Client, first_page: int, last_page: int, expect: int = 200, **more: str
+) -> dict[str, Any]:
+    """Asks for these pages to be deleted, under a new id unless there is one among the rest."""
+    asked = SOURCE | {"id": str(uuid4()), "first_page": first_page, "last_page": last_page} | more
+    answer = ask(api, "POST", "deletions", expect, **asked)
+    return answer["deletion"] if expect == 200 else answer["error"]
+
+
+def everything(api: httpx2.Client) -> dict[str, Any]:
+    """All that a phone can get about recordings, their audio files included."""
+    recordings = ask(api, "GET", "recordings")["recordings"]
+    return {
+        "recordings": recordings,
+        "transcripts": [ask(api, "GET", f"recordings/{one['id']}/transcript") for one in recordings],
+        "audio": [api.get(f"/v1/recordings/{one['id']}/audio").content for one in recordings],
+        "recaps": ask(api, "GET", "recaps")["recaps"],
+        **{
+            mode: ask(api, "GET", f"search?q=dentist&mode={mode}")["results"]
+            for mode in ("words", "meaning", "combined")
+        },
+    }
+
+
+def without(found: dict[str, Any], id: str) -> dict[str, Any]:
+    """What is left of all that when one recording is taken out, apart from the recaps."""
+    place = [one["id"] for one in found["recordings"]].index(id)
+    return {
+        "recordings": [one for one in found["recordings"] if one["id"] != id],
+        **{name: found[name][:place] + found[name][place + 1 :] for name in ("transcripts", "audio")},
+        **{
+            mode: [one for one in found[mode] if one["recording"]["id"] != id]
+            for mode in ("words", "meaning", "combined")
+        },
+    }
+
+
+def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel
+) -> None:
+    three_recordings(conn, owner, work, ears)
+    before = everything(api)
+    pages = conn.execute("SELECT * FROM page ORDER BY page_index").fetchall()
+    assert [one["first_page"] for one in before["recordings"]] == [118, 109, 100]
+    middle = before["recordings"][1]["id"]
+    assert [len(before[mode]) for mode in ("words", "meaning", "combined")] == [3, 3, 3]
+    assert "unicorn" in before["recaps"][0]["text"]
+
+    deletion = delete(api, *MIDDLE)
+    assert deletion["status"] == "waiting"
+    now = everything(api)
+    [recap] = now.pop("recaps")
+    assert now == without(before, middle)
+    assert (recap["status"], recap["text"], len(recap["recordings"])) == ("queued", None, 2)
+    pages_of_it = f"pendant_id={PENDANT}&storage_instance={STORAGE}&first_page=109"
+    for method, path in [
+        ("GET", f"recordings/{middle}/transcript"),
+        ("GET", f"recordings/{middle}/audio"),
+        ("POST", f"recordings/{middle}/transcript"),
+        ("PUT", f"recordings/{middle}/speakers/1"),
+        ("GET", f"transcript?{pages_of_it}"),
+    ]:
+        answer = api.request(method, f"/v1/{path}", json={"name": "Anna"} if method == "PUT" else None)
+        assert answer.status_code == 404, f"{method} {path}"
+
+    # Whatever the worker does meanwhile changes nothing of it, and what it said goes to no model.
+    model.requests.clear()
+    store(conn, owner, {})
+    model.reply = lambda _: {"claims": []}
+    ask(api, "POST", "ask", question="What about the dentist?")
+    model.reply = repeats
+    work()
+    assert len(model.requests) == 2, "a question and the recap"
+    assert "bill" in model.texts[0]
+    assert "unicorn" not in "".join(model.texts)
+    [recap] = ask(api, "GET", "recaps")["recaps"]
+    assert (recap["status"], len(recap["recordings"])) == ("ready", 2)
+    assert "unicorn" not in recap["text"]
+
+    undone = ask(api, "POST", f"deletions/{deletion['id']}/undo")["deletion"]
+    assert (undone["status"], undone["in_backups_until"]) == ("undone", None)
+    work()
+    assert everything(api) == before
+    assert conn.execute("SELECT * FROM page ORDER BY page_index").fetchall() == pages
+
+
+def test_a_recording_deleted_before_it_was_transcribed_goes_on_once_that_is_undone(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel
+) -> None:
+    ears.words = SAID[109]
+    store(conn, owner, audio_pages(speech(), 109))
+    work("derive_recordings")
+    deletion = delete(api, *MIDDLE)
+    work()
+    assert conn.execute("SELECT FROM segment").rowcount == 0
+    assert model.requests == []
+
+    ask(api, "POST", f"deletions/{deletion['id']}/undo")
+    work()
+    [recording] = ask(api, "GET", "recordings")["recordings"]
+    assert (recording["transcript_status"], recording["title"]) == ("ready", "About a unicorn")
+
+
+@pytest.fixture
+def second_phone(api: TestClient, conn: Connection, owner: str) -> Iterator[httpx2.Client]:
+    """Another device of the same owner. `api` is the first."""
+    conn.execute(
+        "INSERT INTO device (owner_id, name, platform, token_hash) VALUES (%s, 'iPad', 'ios', %s)",
+        [owner, token_hash("the second phone's token")],
+    )
+    headers = {"Authorization": "Bearer the second phone's token"}
+    with TestClient(api.app, headers=headers, raise_server_exceptions=False) as client:
+        yield client
+
+
+def checked(phone: httpx2.Client, pages: list[dict]) -> tuple[list[int], list[int]]:
+    """The indexes of the pages the server asks for, and of those it says were deleted."""
+    keys = [{name: one[name] for name in (*SOURCE, "page_index", "sha256")} for one in pages]
+    answer = ask(phone, "POST", "pages/check", pages=keys)
+    return tuple([pages[at]["page_index"] for at in answer[kind]] for kind in ("missing", "deleted"))
+
+
+def sent(phone: httpx2.Client, pages: list[dict]) -> list[str]:
+    return [result["status"] for result in ask(phone, "POST", "pages", pages=pages)["results"]]
+
+
+def test_a_deleted_page_is_neither_asked_for_nor_taken_from_any_phone(
+    api: TestClient, second_phone: httpx2.Client, conn: Connection
+) -> None:
+    pages = [page(index, body, **SOURCE) for index, body in audio_pages(speech()).items()]
+    # Another copy of a page the first phone has too, as a phone that read it at another time holds.
+    unfinished = page(103, b"unfinished", **SOURCE)
+    assert sent(api, pages[:6]) == ["stored"] * 6
+    held = conn.execute("SELECT * FROM page ORDER BY page_index").fetchall()
+
+    deletion = delete(api, 102, 106)
+    for phone in (api, second_phone):
+        assert checked(phone, [*pages, unfinished]) == ([107, 108], [102, 103, 104, 105, 106, 103])
+        assert sent(phone, [*pages[:7], unfinished]) == ["stored"] * 2 + ["deleted"] * 6
+    assert conn.execute("SELECT * FROM page ORDER BY page_index").fetchall() == held
+
+    ask(second_phone, "POST", f"deletions/{deletion['id']}/undo")
+    assert checked(api, [*pages, unfinished]) == ([106, 107, 108, 103], [])
+    assert sent(second_phone, [*pages, unfinished]) == ["stored"] * 10
+
+
+def test_a_page_that_arrives_while_its_recording_is_being_deleted_is_not_taken(
+    api: TestClient, conn: Connection, owner: str
+) -> None:
+    device = conn.execute("SELECT id::text FROM device").fetchone()["id"]
+    pages = [page(index, body, **SOURCE) for index, body in audio_pages(speech()).items()]
+    with ThreadPoolExecutor() as threads, connect() as deleting:
+        deletions.ask(deleting, Source(owner, PENDANT, STORAGE), uuid4(), 100, 108, device)
+        upload = threads.submit(sent, api, pages)
+        until_stopped(conn, 1)
+        deleting.commit()
+        assert upload.result(timeout=20) == ["deleted"] * 9
+    assert conn.execute("SELECT FROM page").rowcount == 0
+
+
+def test_the_list_brings_a_phone_up_to_date_with_what_changed(
+    api: TestClient, second_phone: httpx2.Client, conn: Connection, owner: str
+) -> None:
+    def news(after: str | None, **more: Any) -> tuple[list[tuple[str, str]], str]:
+        """What the second phone hears, a page of the list at a time."""
+        heard = []
+        while True:
+            query = "&".join(f"{name}={value}" for name, value in ({"after": after} | more).items() if value)
+            answer = ask(second_phone, "GET", f"deletions?{query}")
+            heard += [(one["id"], one["status"]) for one in answer["deletions"]]
+            after = answer["next_after"]
+            if not answer["more"]:
+                return heard, after
+
+    assert news(None) == ([], "0")
+    first, second, third = (delete(api, at, at + 4) for at in (100, 200, 300))
+    heard, after = news(None, limit=1)
+    assert heard == [(one["id"], "waiting") for one in (first, second, third)]
+    assert news(after) == ([], after)
+
+    ask(api, "POST", f"deletions/{first['id']}/undo")
+    fourth = delete(api, 400, 404)
+    ask(api, "POST", f"deletions/{second['id']}/erase")
+    heard, after = news(after)
+    assert heard == [(first["id"], "undone"), (fourth["id"], "waiting"), (second["id"], "erasing")]
+    assert news(None)[0] == [(third["id"], "waiting"), *heard]
+
+    [listed] = [
+        one for one in ask(second_phone, "GET", "deletions")["deletions"] if one["id"] == fourth["id"]
+    ]
+    assert listed == fourth
+    phone = conn.execute("SELECT id::text FROM device WHERE name = 'iPhone'").fetchone()["id"]
+    assert fourth["asked_by"] == phone
+
+
+def test_it_can_be_undone_for_30_days_and_then_never(api: TestClient, conn: Connection) -> None:
+    deletion = delete(api, *MIDDLE)
+    asked, ends = (
+        conn.execute("SELECT %s::timestamptz AS at", [deletion[name]]).fetchone()["at"]
+        for name in ("asked_at", "erase_after")
+    )
+    assert (ends - asked).days == 30
+
+    conn.execute("UPDATE deletion SET erase_after = now() + interval '1 minute'")
+    assert ask(api, "POST", f"deletions/{deletion['id']}/undo")["deletion"]["status"] == "undone"
+    late = delete(api, *MIDDLE)
+    # The worker has not come to it yet, and all of it is still there. A phone that was told it is
+    # gone must not see it come back all the same.
+    conn.execute("UPDATE deletion SET erase_after = now()")
+    error = ask(api, "POST", f"deletions/{late['id']}/undo", 409)["error"]
+    assert error["code"] == "too_late"
+
+
+def test_asking_twice_deletes_once(api: TestClient, conn: Connection) -> None:
+    id = str(uuid4())
+    first = delete(api, *MIDDLE, id=id)
+    assert delete(api, *MIDDLE, id=id) == first
+    assert delete(api, 109, 118, id=id, expect=409)["code"] == "id_taken"
+    assert delete(api, *MIDDLE, id=id, expect=409, storage_instance="1")["code"] == "id_taken"
+    assert conn.execute("SELECT FROM deletion").rowcount == 1
+
+    undone = ask(api, "POST", f"deletions/{id}/undo")
+    assert ask(api, "POST", f"deletions/{id}/undo") == undone
+    assert ask(api, "POST", f"deletions/{id}/erase", 409)["error"]["code"] == "undone"
+    # An answer that got lost is asked for again later. That must not delete it a second time.
+    assert delete(api, *MIDDLE, id=id)["status"] == "undone"
+
+
+def test_undoing_brings_a_recording_back_that_two_phones_deleted(
+    api: TestClient, second_phone: httpx2.Client, conn: Connection, owner: str, work: Work, ears: Ears
+) -> None:
+    three_recordings(conn, owner, work, ears)
+    before = everything(api)
+    # The second phone had fewer of its pages.
+    delete(second_phone, 109, 113)
+    mine = delete(api, *MIDDLE)
+    others = delete(second_phone, 118, 126)
+    ask(api, "POST", f"deletions/{mine['id']}/undo")
+    work()
+    assert [one["first_page"] for one in ask(api, "GET", "recordings")["recordings"]] == [109, 100]
+    listed = ask(api, "GET", "deletions")["deletions"]
+    assert {one["id"] for one in listed if one["status"] == "waiting"} == {others["id"]}
+    ask(second_phone, "POST", f"deletions/{others['id']}/undo")
+    work()
+    assert everything(api) == before
+
+
+def test_one_owner_cannot_see_or_touch_what_another_deleted(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears
+) -> None:
+    added = conn.execute("INSERT INTO owner (name) VALUES ('Someone else') RETURNING id::text")
+    other = added.fetchone()["id"]
+    conn.execute(
+        "INSERT INTO device (owner_id, name, platform, token_hash) VALUES (%s, 'iPhone', 'ios', %s)",
+        [other, token_hash("another owner's token")],
+    )
+    three_recordings(conn, owner, work, ears)
+    # The same pendant and pages, as when one was sold.
+    store(conn, other, audio_pages(speech(), 109, STARTED))
+    work()
+    before = everything(api)
+    headers = {"Authorization": "Bearer another owner's token"}
+    with TestClient(api.app, headers=headers, raise_server_exceptions=False) as theirs:
+        seen = everything(theirs)
+        assert len(seen["recordings"]) == 1
+
+        deletion = delete(theirs, 0, 1000)
+        assert everything(theirs)["recordings"] == []
+        assert everything(api) == before
+        assert ask(api, "GET", "deletions")["deletions"] == []
+        assert checked(api, [page(109, b"another copy", **SOURCE)]) == ([109], [])
+        for step in ("undo", "erase"):
+            assert ask(api, "POST", f"deletions/{deletion['id']}/{step}", 404)["error"]["code"] == "not_found"
+
+        # An id is the client's to choose, so two owners can choose the same one.
+        mine = delete(api, *MIDDLE, id=deletion["id"])
+        ask(theirs, "POST", f"deletions/{deletion['id']}/undo")
+        assert everything(theirs) == seen
+        assert ask(api, "GET", "deletions")["deletions"] == [mine]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"first_page": 5, "last_page": 4},
+        {"first_page": -1},
+        {"last_page": "9"},
+        {"last_page": 2**63},
+        {"id": "not an id"},
+        {"pendant_id": "18446744073709551616"},
+        {"storage_instance": 1},
+    ],
+    ids=json.dumps,
+)
+def test_a_deletion_that_makes_no_sense_is_refused(
+    api: TestClient, conn: Connection, wrong: dict[str, Any]
+) -> None:
+    asked = SOURCE | {"id": str(uuid4()), "first_page": 1, "last_page": 9} | wrong
+    assert ask(api, "POST", "deletions", 422, **asked)["error"]["code"] == "invalid_request"
+    assert conn.execute("SELECT FROM deletion").rowcount == 0
+
+
+def test_an_id_nobody_deleted_with_is_not_found(api: TestClient) -> None:
+    for id in (uuid4(), "not-an-id"):
+        for step in ("undo", "erase"):
+            assert ask(api, "POST", f"deletions/{id}/{step}", 404)["error"]["code"] == "not_found"

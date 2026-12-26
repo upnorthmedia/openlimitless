@@ -1,0 +1,407 @@
+"""Once a deletion can no longer be undone, nothing of the recording is left and nothing writes it back.
+
+ROADMAP.md, "Export, delete and retention rules across phone and server". The rules are those of the plan
+for it: every stored copy and all that was made from it goes, a check follows, and it survives a restart.
+"""
+
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import Ears, until_stopped
+from fastapi.testclient import TestClient
+from pendant import STARTED, audio_pages, speech, store
+from stand_in_model import Reply, StandInModel
+from test_deletions import (
+    MIDDLE,
+    SAID,
+    SOURCE,
+    ask,
+    delete,
+    everything,
+    repeats,
+    sent,
+    three_recordings,
+    without,
+)
+from test_pages import held_at, page
+from test_speakers import (
+    ScriptEngine,
+    StandInListener,
+    name,
+    names,
+    store_garage,
+    store_kitchen,
+    transcript_at,
+)
+
+from openlimitless.db import Connection
+from openlimitless.jobs import derive_recordings, label_speakers, transcribe
+from openlimitless.recordings.speakers import Turn
+from openlimitless.routes import recordings as routes
+
+type Work = Callable[..., None]
+
+# What erasing does to each table that has an owner. A new table goes into one of them, and if it can
+# hold anything made from pages, into the first or the second.
+ERASED = {"page", "recording", "transcript", "transcribed_part", "segment", "segment_embedding", "summary"}
+REMADE = {"recap", "person", "job"}
+KEPT = {"device", "pairing_code", "vocabulary", "deletion", "removed_person"}
+
+
+@pytest.fixture
+def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
+    """A model that has been chosen. Whatever it writes repeats the last word it was given."""
+    with StandInModel(repeats) as model:
+        choose(provider="local", url=model.url, model="stand-in")
+        yield model
+
+
+def erase(api: TestClient, first_page: int, last_page: int) -> str:
+    """Deletes these pages with no time to undo it. Returns the deletion's id."""
+    deletion = delete(api, first_page, last_page)
+    assert ask(api, "POST", f"deletions/{deletion['id']}/erase")["deletion"]["status"] == "erasing"
+    return deletion["id"]
+
+
+def status_of(api: TestClient, id: str) -> str:
+    [found] = [one for one in ask(api, "GET", "deletions")["deletions"] if one["id"] == id]
+    return found["status"]
+
+
+def rows(conn: Connection, table: str) -> list[str]:
+    return sorted(row["row"] for row in conn.execute(f"SELECT {table}::text AS row FROM {table}"))
+
+
+def tables_that_say(conn: Connection, word: str) -> set[str]:
+    tables = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").fetchall()
+    return {
+        table["tablename"]
+        for table in tables
+        if any(word in row.lower() for row in rows(conn, table["tablename"]))
+    }
+
+
+def audio_files(data_dir: Path) -> dict[str, bytes]:
+    return {file.name: file.read_bytes() for file in data_dir.rglob("*") if file.is_file()}
+
+
+def nothing_left(conn: Connection, data_dir: Path) -> bool:
+    """Whether the only recording there was is gone, with every trace of what was said in it."""
+    held = {table for table in ERASED if rows(conn, table)}
+    assert (held, tables_that_say(conn, "unicorn"), audio_files(data_dir)) == (set(), set(), {})
+    return True
+
+
+def test_every_table_with_an_owner_says_what_erasing_does_to_it(conn: Connection) -> None:
+    found = conn.execute(
+        "SELECT table_name FROM information_schema.columns "
+        "WHERE column_name = 'owner_id' AND table_schema = 'public'"
+    )
+    assert {row["table_name"] for row in found} == ERASED | REMADE | KEPT
+
+
+def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    # Only a recording longer than one part has its finished parts noted.
+    monkeypatch.setattr(transcribe, "_PART", 5 * 50)
+    monkeypatch.setattr(transcribe, "_SHORTEST_END", 50)
+    three_recordings(conn, owner, work, ears)
+    # The pendant can send a page twice, unfinished the first time. Erasing takes every copy.
+    store(conn, owner, {109: b"unfinished", 100: b"also unfinished"})
+    work()
+    seen = everything(api)
+    middle = seen["recordings"][1]
+    of_it = conn.execute(
+        """
+        SELECT id::text FROM recording WHERE id = %(id)s UNION ALL
+        SELECT id::text FROM transcript WHERE recording_id = %(id)s
+        """,
+        middle,
+    ).fetchall()
+    before = {table: rows(conn, table) for table in ERASED | KEPT}
+    before["page"] = conn.execute("SELECT * FROM page ORDER BY page_index, sha256").fetchall()
+    files = audio_files(data_dir)
+    assert len(files) == 3
+    assert tables_that_say(conn, "unicorn") >= {"segment", "transcribed_part", "summary", "recap"}
+
+    id = erase(api, *MIDDLE)
+    work("erase_deleted")
+    assert status_of(api, id) == "erased"
+    assert tables_that_say(conn, "unicorn") == set()
+    pages = conn.execute("SELECT * FROM page ORDER BY page_index, sha256").fetchall()
+    assert pages == [one for one in before["page"] if not 109 <= one["page_index"] <= 117]
+    assert len(before["page"]) - len(pages) == 10
+    for table in ERASED - {"page"}:
+        after = rows(conn, table)
+        assert set(after) < set(before[table]), f"nothing of it was in {table}, or something is new"
+        assert not [row for row in after for one in of_it if one["id"] in row], table
+    for table in KEPT - {"deletion", "device"}:
+        assert rows(conn, table) == before[table]
+    left = audio_files(data_dir)
+    assert left.items() < files.items() and len(left) == 2
+
+    work()
+    after = everything(api)
+    [recap] = after.pop("recaps")
+    assert after == without(seen, middle["id"])
+    assert (recap["status"], len(recap["recordings"])) == ("ready", 2)
+    assert tables_that_say(conn, "unicorn") == set()
+    assert audio_files(data_dir) == left
+
+
+def test_a_recording_is_erased_when_the_time_to_undo_it_is_over_and_not_before(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, data_dir: Path
+) -> None:
+    ears.words = SAID[109]
+    store(conn, owner, audio_pages(speech(), 109))
+    work()
+    held = rows(conn, "page")
+    id = delete(api, *MIDDLE)["id"]
+    # A job that comes too early, as when the clock was changed.
+    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted'")
+    work()
+    assert (status_of(api, id), rows(conn, "page")) == ("waiting", held)
+
+    conn.execute("UPDATE deletion SET erase_after = now()")
+    conn.execute("UPDATE job SET run_at = run_at - interval '30 days' WHERE status = 'queued'")
+    work()
+    assert status_of(api, id) == "erased"
+    assert nothing_left(conn, data_dir)
+
+
+def test_a_recording_that_was_undone_is_not_erased_by_its_old_job(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears
+) -> None:
+    three_recordings(conn, owner, work, ears)
+    before = everything(api)
+    id = delete(api, *MIDDLE)["id"]
+    ask(api, "POST", f"deletions/{id}/undo")
+    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted'")
+    work()
+    assert everything(api) == before
+
+
+@pytest.mark.parametrize("busy", ["transcribe", "label_speakers", "summarize", "recap"])
+def test_a_job_that_works_on_a_recording_while_it_is_erased_writes_nothing_back(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, busy: str,
+) -> None:  # fmt: skip
+    erased = []
+
+    def erase_once() -> None:
+        if not erased:
+            erased.append(erase(api, *MIDDLE))
+            work("erase_deleted")
+
+    class Interrupted(Ears):
+        def transcribe(self, *args: Any) -> Any:
+            if busy == "transcribe":
+                erase_once()
+            return super().transcribe(*args)
+
+    class InterruptedListener(StandInListener):
+        def turns(self, samples: Any) -> list[Turn]:
+            if busy == "label_speakers":
+                erase_once()
+            return super().turns(samples)
+
+    def reply(text: str) -> Reply:
+        if busy == ("summarize" if "[1] " in text else "recap"):
+            erase_once()
+        return repeats(text)
+
+    ears = Interrupted()
+    ears.words = SAID[109]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: ears)
+    monkeypatch.setattr(
+        label_speakers, "load_listener", lambda: InterruptedListener([Turn(0, 1400, 0), Turn(1500, 3000, 1)])
+    )
+    model.reply = reply
+    store(conn, owner, audio_pages(speech(), 109))
+    work()
+    assert erased, f"{busy} never ran"
+    assert status_of(api, erased[0]) == "erased"
+    assert nothing_left(conn, data_dir)
+    assert rows(conn, "recap") == [] and rows(conn, "person") == []
+
+
+def test_erasing_waits_for_a_job_that_is_making_the_recording(
+    api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """derive_recordings has read the pages and written the audio, and saves the recording last."""
+    real = derive_recordings._with_audio
+    with ThreadPoolExecutor() as threads:
+        erasing = []
+
+        def then_someone_erases_it(*args: Any) -> Any:
+            made = real(*args)
+            if not erasing:
+                id = erase(api, *MIDDLE)
+                erasing.append((id, threads.submit(work, "erase_deleted")))
+                until_stopped(conn, 1)
+            return made
+
+        monkeypatch.setattr(derive_recordings, "_with_audio", then_someone_erases_it)
+        store(conn, owner, audio_pages(speech(), 109))
+        work("derive_recordings")
+        [(id, job)] = erasing
+        job.result(timeout=20)
+    work()
+    assert status_of(api, id) == "erased"
+    assert nothing_left(conn, data_dir)
+
+
+def test_audio_that_is_being_made_for_a_listener_is_erased_too(
+    api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a restore the audio files are missing, and each is made when someone asks for it."""
+    store(conn, owner, audio_pages(speech(), 109))
+    work("derive_recordings")
+    [recording] = ask(api, "GET", "recordings")["recordings"]
+    for file in data_dir.rglob("*.opus"):
+        file.unlink()
+    real = routes.write_audio
+    with ThreadPoolExecutor() as threads:
+        erasing = []
+
+        def while_someone_erases_it(*args: Any) -> None:
+            erasing.append((erase(api, *MIDDLE), threads.submit(work, "erase_deleted")))
+            until_stopped(conn, 1)
+            real(*args)
+
+        monkeypatch.setattr(routes, "write_audio", while_someone_erases_it)
+        api.get(f"/v1/recordings/{recording['id']}/audio")
+        [(id, job)] = erasing
+        job.result(timeout=20)
+    assert status_of(api, id) == "erased"
+    assert nothing_left(conn, data_dir)
+
+
+def test_pages_that_arrive_while_their_recording_is_erased_are_erased_too(
+    api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path
+) -> None:
+    pages = [page(index, body, **SOURCE) for index, body in audio_pages(speech(), 109).items()]
+    with ThreadPoolExecutor() as threads:
+        with held_at(conn, 113):
+            upload = threads.submit(sent, api, pages)
+            until_stopped(conn, 1)
+            # They were wanted when the upload began. The deletion has to wait for what it stores.
+            deletion = threads.submit(erase, api, *MIDDLE)
+            until_stopped(conn, 2)
+        assert upload.result(timeout=20) == ["stored"] * 9
+        id = deletion.result(timeout=20)
+    work()
+    assert status_of(api, id) == "erased"
+    assert nothing_left(conn, data_dir)
+
+
+@pytest.mark.parametrize("step", ["erase_rows", "erase_audio", "note_erased"])
+def test_erasing_that_is_killed_halfway_is_finished_by_the_next_worker(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    ears: Ears,
+    data_dir: Path,
+    tmp_path: Path,
+    step: str,
+) -> None:
+    ears.words = SAID[109]
+    store(conn, owner, audio_pages(speech(), 109))
+    work()
+    id = erase(api, *MIDDLE)
+    command = [sys.executable, Path(__file__).with_name("killable_eraser.py"), step, tmp_path / "alive"]
+    worker = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=dict(os.environ))
+    try:
+        assert worker.stdout.readline() == "there\n"
+    finally:
+        worker.kill()
+        worker.wait()
+        worker.stdout.close()
+    assert status_of(api, id) == "erasing"
+    # Until its transaction commits nothing is gone, and the audio goes after the rows.
+    assert (len(rows(conn, "page")), len(audio_files(data_dir))) == {
+        "erase_rows": (9, 1),
+        "erase_audio": (0, 1),
+        "note_erased": (0, 0),
+    }[step]
+    assert ask(api, "GET", "recordings")["recordings"] == []
+
+    # A dead worker's job is free again a minute after it last said it was alive.
+    conn.execute("UPDATE job SET locked_until = now() WHERE status = 'running'")
+    work()
+    assert status_of(api, id) == "erased"
+    assert nothing_left(conn, data_dir)
+
+
+def test_a_voice_learned_from_an_erased_recording_is_learned_again_from_the_others(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def adam() -> tuple[str, str | None]:
+        row = conn.execute("SELECT name, voice::text FROM person WHERE name IS NOT NULL").fetchone()
+        return row["name"], row["voice"]
+
+    monkeypatch.setattr(transcribe, "load_engine", ScriptEngine)
+    store_kitchen(conn, owner)
+    store_garage(conn, owner)
+    work()
+    name(api, 100, 2, "Adam")
+    _, from_kitchen = adam()
+    kitchen, garage = (
+        (one["first_page"], one["last_page"]) for one in reversed(ask(api, "GET", "recordings")["recordings"])
+    )
+
+    erase(api, *kitchen)
+    work()
+    named, from_garage = adam()
+    assert (named, from_garage is None, from_garage == from_kitchen) == ("Adam", False, False)
+    assert names(transcript_at(api, 200)) == ["Adam", None]
+    erase(api, *garage)
+    work()
+    # A name is what someone typed, and stays until they remove it.
+    assert adam() == ("Adam", None)
+
+
+def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_them(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, data_dir: Path
+) -> None:
+    """A phone that had not received the last pages yet deletes a shorter recording than the server's."""
+    ears.words = SAID[109]
+    pages = audio_pages(speech(), 109)
+    store(conn, owner, pages)
+    work()
+    erase(api, 109, 113)
+    ears.words = SAID[118]
+    work()
+    [recording] = ask(api, "GET", "recordings")["recordings"]
+    assert (recording["first_page"], recording["last_page"]) == (114, 117)
+    kept = conn.execute("SELECT page_index, body FROM page ORDER BY page_index").fetchall()
+    assert {one["page_index"]: one["body"] for one in kept} == {
+        index: body for index, body in pages.items() if index > 113
+    }
+    assert len(audio_files(data_dir)) == 1
+    assert tables_that_say(conn, "unicorn") == set()
+
+
+def test_deleting_what_another_phone_had_erased_is_done_at_once(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    store(conn, owner, audio_pages(speech(), 109, STARTED))
+    work("derive_recordings")
+    erase(api, *MIDDLE)
+    waiting = delete(api, 110, 112)
+    work("erase_deleted")
+    assert status_of(api, waiting["id"]) == "erased"
+    late = delete(api, *MIDDLE)
+    assert late["status"] == "erased"
+    assert ask(api, "POST", f"deletions/{late['id']}/undo", 409)["error"]["code"] == "too_late"
+    # The older half of it is not gone just because the newer one is.
+    assert delete(api, 100, 117)["status"] == "waiting"

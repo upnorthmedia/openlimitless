@@ -15,7 +15,7 @@ from threading import Event
 import psycopg
 from psycopg import errors, sql
 
-from openlimitless import backup
+from openlimitless import backup, erasing
 from openlimitless.backup import BackupError, Busy
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.migrate import LOCK, applied, is_ready, last_image, migrate, start, this_image
@@ -203,8 +203,10 @@ def _add_new_pages(restored: Connection, live: Connection) -> tuple[int, str | N
     live.execute(sql.SQL("CREATE TEMP TABLE known AS SELECT {} FROM page WITH NO DATA").format(key))
     backup.copy_rows(restored, sql.SQL("SELECT {} FROM page").format(key), live, "known", key)
     live.execute("ANALYZE known")
-    new = sql.SQL("NOT EXISTS (SELECT FROM known WHERE ({0}) = ({1}))").format(
-        key, sql.SQL("page.owner_id, page.pendant_id, page.storage_instance, page.page_index, page.sha256")
+    new = sql.SQL("NOT EXISTS (SELECT FROM known WHERE ({0}) = ({1})) AND {2}").format(
+        key,
+        sql.SQL("page.owner_id, page.pendant_id, page.storage_instance, page.page_index, page.sha256"),
+        erasing.staying(live, restored),
     )
     # A phone that was paired since is not in the restored database.
     phones = [row["id"] for row in restored.execute("SELECT id::text FROM device")]

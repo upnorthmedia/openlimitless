@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from openlimitless.auth import Caller, SignedIn
 from openlimitless.body import json_body
 from openlimitless.db import Connection
+from openlimitless.deletions import deleted_among, hold
 from openlimitless.deps import Database
 from openlimitless.derive_queue import queue_derive
 from openlimitless.errors import ApiError
@@ -83,10 +84,14 @@ def check(
 ) -> dict:
     if len(asked.pages) > MOST_CHECKED:
         raise ApiError(413, "too_large", _CHECK_REFUSED)
-    held = _held(conn, caller.owner_id, [page.key() for page in asked.pages])
+    keys = [page.key() for page in asked.pages]
+    deleted = deleted_among(conn, caller.owner_id, [key[:3] for key in keys])
+    # A deleted page is not missing, whether or not it is still here: nobody wants it sent again.
+    known = _held(conn, caller.owner_id, keys) | deleted
     return {
         "restore_id": caller.restore_id,
-        "missing": [position for position in range(len(asked.pages)) if position not in held],
+        "missing": [position for position in range(len(keys)) if position not in known],
+        "deleted": sorted(deleted),
     }
 
 
@@ -98,9 +103,14 @@ def upload(
 ) -> dict:
     if len(sent.pages) > MOST_UPLOADED:
         raise ApiError(413, "too_large", _UPLOAD_REFUSED)
+    hold(conn, caller.owner_id)
+    deleted = deleted_among(conn, caller.owner_id, [page.key()[:3] for page in sent.pages])
     results = []
     good: dict[Key, Page] = {}
-    for page in sent.pages:
+    for position, page in enumerate(sent.pages):
+        if position in deleted:
+            results.append({"status": "deleted"})
+            continue
         status = "stored"
         try:
             body = b64decode(page.body, validate=True)

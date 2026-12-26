@@ -10,6 +10,7 @@ import psycopg
 from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import enqueue
+from openlimitless.recordings.shown import SHOWN_RECORDING
 
 log = logging.getLogger("openlimitless.summaries")
 
@@ -18,12 +19,12 @@ AWAY = timedelta(hours=1)
 
 # The summaries that say something, each with the day its recording started. A recording from
 # before the pendant knew the time belongs to no day.
-TOLD = """
+TOLD = f"""
     SELECT summary.owner_id, summary.id, title, summary.summary, action_items, recording.id AS recording_id,
         started_at AT TIME ZONE %(zone)s AS started, (started_at AT TIME ZONE %(zone)s)::date AS day
     FROM summary
     JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
-    JOIN recording ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
+    JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
         AND recording.content_sha256 = transcript.content_sha256
     WHERE summary.owner_id = %(owner_id)s AND summary.status = 'ready' AND summary.summary IS NOT NULL
         AND started_at IS NOT NULL
@@ -99,11 +100,11 @@ def catch_up(conn: Connection) -> None:
     if not llm.is_on():
         return
     with conn.transaction():
-        waiting = conn.execute("""
+        waiting = conn.execute(f"""
             SELECT transcript.owner_id::text, transcript.id::text, summary.status
             FROM transcript LEFT JOIN summary ON summary.owner_id = transcript.owner_id
                 AND summary.transcript_id = transcript.id
-            JOIN recording ON recording.owner_id = transcript.owner_id
+            JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                 AND recording.id = transcript.recording_id
             WHERE transcript.status = 'ready' AND coalesce(summary.status, 'failed') IN ('queued', 'failed')
             ORDER BY recording.started_at DESC NULLS LAST""").fetchall()

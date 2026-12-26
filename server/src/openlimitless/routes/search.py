@@ -8,6 +8,7 @@ from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.recordings.embedding import load_embedder
+from openlimitless.recordings.shown import HIDDEN_SEGMENTS, SHOWN_RECORDING
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording, with_times
 
 router = APIRouter()
@@ -106,7 +107,7 @@ def find(
             (SELECT typed FROM asked WHERE query <> ALL(said)) AS missing_word
         FROM best
         JOIN transcript ON transcript.id = transcript_id AND transcript.owner_id = %(owner)s
-        JOIN recording ON recording.id = recording_id AND recording.owner_id = %(owner)s
+        JOIN {SHOWN_RECORDING} ON recording.id = recording_id AND recording.owner_id = %(owner)s
             AND recording.content_sha256 = transcript.content_sha256
         ORDER BY has_words DESC, score DESC, recording.started_at DESC NULLS LAST, recording.id DESC
         LIMIT %(limit)s
@@ -160,6 +161,7 @@ def nearest(
         f"""
         SELECT segment_id::text, embedding <=> %(vector)s::halfvec AS distance FROM segment_embedding
         WHERE owner_id = %(owner)s AND model = %(model)s AND {among}
+            AND segment_id NOT IN ({HIDDEN_SEGMENTS})
         ORDER BY distance LIMIT %(most)s
         """,
         {

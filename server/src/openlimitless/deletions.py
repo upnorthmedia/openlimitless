@@ -1,0 +1,218 @@
+"""The list of what someone deleted, and what happens the moment something is put on it or taken off.
+
+From the commit that puts pages on the list, their recording is hidden (recordings/shown.py), and they are
+neither asked of a phone nor taken from one. Their rows stay until the time to undo it is over, and then
+erasing.py removes them. The entry itself stays, because a phone that was away may still bring the pages.
+
+Every change locks the owner first. An upload holds that lock too, shared, from reading the list until its
+pages are saved, so no page slips in beside the deletion that names it.
+"""
+
+from collections.abc import Sequence
+from datetime import timedelta
+from typing import Any
+from uuid import UUID
+
+from openlimitless import llm, people
+from openlimitless.db import Connection
+from openlimitless.derive_queue import queue_derive
+from openlimitless.queue import enqueue
+from openlimitless.recordings.shown import DELETED
+from openlimitless.recordings.store import Source, source_of
+from openlimitless.summaries.store import queue_recaps, queue_summary, try_summary
+
+TIME_TO_UNDO = timedelta(days=30)
+ERASE = "erase_deleted"
+
+SAME_SOURCE = """
+    owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s AND storage_instance = %(storage_instance)s
+"""
+OVERLAPS = "first_page <= %(last_page)s AND last_page >= %(first_page)s"
+NEXT_CHANGE = "(SELECT 1 + coalesce(max(change), 0) FROM deletion WHERE owner_id = %(owner_id)s)"
+
+
+class Refused(Exception):
+    """What was asked cannot be done to this deletion. The words are for the person who asked."""
+
+
+def hold(conn: Connection, owner_id: str) -> None:
+    """Keeps the list as it is until the caller's transaction ends. Others can hold it too."""
+    conn.execute("SELECT FROM owner WHERE id = %s FOR SHARE", [owner_id])
+
+
+def deleted_among(conn: Connection, owner_id: str, pages: Sequence[tuple[str, str, int]]) -> set[int]:
+    """The positions of those of the pages, each a pendant, a storage and an index, that are on the list."""
+    rows = conn.execute(
+        """
+        SELECT position - 1 AS position
+        FROM unnest(%s::numeric[], %s::numeric[], %s::bigint[])
+            WITH ORDINALITY AS asked (pendant_id, storage_instance, page_index, position)
+        WHERE EXISTS (
+            SELECT FROM deletion WHERE owner_id = %s AND undone_at IS NULL
+                AND deletion.pendant_id = asked.pendant_id
+                AND deletion.storage_instance = asked.storage_instance
+                AND page_index BETWEEN first_page AND last_page)
+        """,
+        [*([page[column] for page in pages] for column in range(3)), owner_id],
+    )
+    return {row["position"] for row in rows}
+
+
+def deleted_ranges(conn: Connection, source: Source) -> list[tuple[int, int]]:
+    """The first and last page of everything deleted from a source."""
+    rows = conn.execute(
+        f"""
+        SELECT first_page, last_page FROM deletion
+        WHERE {SAME_SOURCE} AND undone_at IS NULL AND scope = 'all'
+        """,
+        vars(source),
+    )
+    return [(row["first_page"], row["last_page"]) for row in rows]
+
+
+def find(conn: Connection, owner_id: str, id: UUID | str) -> dict[str, Any] | None:
+    return conn.execute("SELECT * FROM deletion WHERE owner_id = %s AND id = %s", [owner_id, id]).fetchone()
+
+
+def ask(
+    conn: Connection, source: Source, id: UUID, first_page: int, last_page: int, device_id: str
+) -> dict[str, Any]:
+    """Puts pages on the list and hides their recording. Asked again with the same id, it changes nothing."""
+    people.lock(conn, source.owner_id)
+    pages = {"first_page": first_page, "last_page": last_page}
+    if known := find(conn, source.owner_id, id):
+        if source_of(known) != source or any(known[name] != page for name, page in pages.items()):
+            raise Refused("This id belongs to a deletion of other pages. Make a new one.")
+        return known
+    row = conn.execute(
+        f"""
+        INSERT INTO deletion (owner_id, id, pendant_id, storage_instance, first_page, last_page, asked_by,
+            erase_after, erased_at, change)
+        SELECT %(owner_id)s, %(id)s, %(pendant_id)s, %(storage_instance)s, %(first_page)s, %(last_page)s,
+            %(device_id)s, now() + CASE WHEN gone.already THEN interval '0' ELSE %(time)s END,
+            CASE WHEN gone.already THEN now() END, {NEXT_CHANGE}
+        -- Another phone can have deleted the same recording long ago. Then there is nothing to undo.
+        FROM (SELECT EXISTS (
+            SELECT FROM deletion WHERE {SAME_SOURCE} AND erased_at IS NOT NULL AND scope = 'all'
+                AND first_page <= %(first_page)s AND last_page >= %(last_page)s) AS already) AS gone
+        RETURNING *
+        """,
+        vars(source) | pages | {"id": id, "device_id": device_id, "time": TIME_TO_UNDO},
+    ).fetchone()
+    if not row["erased_at"]:
+        leave_out_of_recaps(conn, source.owner_id, hidden_summaries(conn, source.owner_id))
+        queue_derive(conn, **vars(source))
+        queue_erasing(conn, source.owner_id, row["id"], TIME_TO_UNDO)
+    return row
+
+
+def undo(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | None:
+    """Takes a deletion off the list, and everything is as it was. None if there is no such deletion."""
+    people.lock(conn, owner_id)
+    row = find(conn, owner_id, id)
+    if not row or row["undone_at"]:
+        return row
+    # Two phones can each have deleted the same recording. With one of the two left, it stays hidden.
+    waiting = conn.execute(
+        f"""
+        SELECT id, first_page, last_page, erase_after <= clock_timestamp() AS due FROM deletion
+        WHERE {SAME_SOURCE} AND undone_at IS NULL AND erased_at IS NULL AND scope = %(scope)s
+            AND {OVERLAPS}
+        """,
+        row,
+    ).fetchall()
+    if row["erased_at"] or any(other["due"] for other in waiting):
+        raise Refused("The time to undo this is over.")
+    for other in waiting:
+        conn.execute(
+            f"""
+            UPDATE deletion SET undone_at = now(), change = {NEXT_CHANGE}
+            WHERE owner_id = %(owner_id)s AND id = %(id)s
+            """,
+            {"owner_id": owner_id, "id": other["id"]},
+        )
+    pages = {
+        "first_page": min(other["first_page"] for other in waiting),
+        "last_page": max(other["last_page"] for other in waiting),
+    }
+    _bring_back(conn, row | pages)
+    return find(conn, owner_id, id)
+
+
+def erase_now(conn: Connection, owner_id: str, id: UUID) -> dict[str, Any] | None:
+    """Ends the time to undo a deletion. None if there is no such deletion."""
+    people.lock(conn, owner_id)
+    row = find(conn, owner_id, id)
+    if not row or row["erased_at"]:
+        return row
+    if row["undone_at"]:
+        raise Refused("This deletion was undone.")
+    conn.execute(
+        f"""
+        UPDATE deletion SET erase_after = now(), change = {NEXT_CHANGE}
+        WHERE owner_id = %(owner_id)s AND id = %(id)s AND erase_after > now()
+        """,
+        {"owner_id": owner_id, "id": id},
+    )
+    queue_erasing(conn, owner_id, id)
+    return find(conn, owner_id, id)
+
+
+def changed_since(conn: Connection, owner_id: str, change: int, most: int) -> list[dict[str, Any]]:
+    return conn.execute(
+        "SELECT * FROM deletion WHERE owner_id = %s AND change > %s ORDER BY change LIMIT %s",
+        [owner_id, change, most],
+    ).fetchall()
+
+
+def queue_erasing(conn: Connection, owner_id: str, id: UUID | str, wait: timedelta = timedelta()) -> None:
+    enqueue(conn, owner_id, ERASE, {"deletion_id": str(id)}, dedup_key=str(id), delay=wait)
+
+
+def hidden_summaries(conn: Connection, owner_id: str) -> list[UUID]:
+    """The summaries of everything on the list that has not been erased yet."""
+    rows = conn.execute(
+        f"""
+        SELECT DISTINCT summary.id FROM deletion JOIN recording ON {DELETED}
+        JOIN transcript ON transcript.owner_id = recording.owner_id AND recording_id = recording.id
+        JOIN summary ON summary.owner_id = transcript.owner_id AND transcript_id = transcript.id
+        WHERE deletion.owner_id = %s
+        """,
+        [owner_id],
+    )
+    return [row["id"] for row in rows]
+
+
+def leave_out_of_recaps(conn: Connection, owner_id: str, summaries: list[UUID]) -> None:
+    """Drops the recaps that these summaries went into, and has their days written again."""
+    conn.execute("DELETE FROM recap WHERE owner_id = %s AND summary_ids && %s::uuid[]", [owner_id, summaries])
+    queue_recaps(conn, owner_id)
+
+
+def _bring_back(conn: Connection, row: dict[str, Any]) -> None:
+    source = source_of(row)
+    queue_derive(conn, **vars(source))
+    # Nothing was transcribed or summarized while it was hidden, and jobs that found it hidden are done.
+    found = conn.execute(
+        f"""
+        SELECT recording.id::text AS recording_id, transcript.id::text AS transcript_id,
+            transcript.status, again, summary.status AS summary
+        FROM recording JOIN transcript ON transcript.owner_id = recording.owner_id
+            AND recording_id = recording.id
+        LEFT JOIN summary ON summary.owner_id = transcript.owner_id AND transcript_id = transcript.id
+        WHERE recording.owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s
+            AND storage_instance = %(storage_instance)s AND {OVERLAPS}
+        """,
+        row,
+    ).fetchall()
+    for one in found:
+        for kind, state in (("transcribe", one["status"]), ("transcribe_again", one["again"])):
+            if state in ("queued", "running"):
+                enqueue(
+                    conn, source.owner_id, kind, {"recording_id": one["recording_id"]}, one["recording_id"]
+                )
+        if one["status"] == "ready" and one["summary"] in ("queued", "running"):
+            try_summary(conn, source.owner_id, one["transcript_id"])
+        elif one["status"] == "ready" and not one["summary"] and llm.is_on():
+            queue_summary(conn, source.owner_id, one["transcript_id"])
+    queue_recaps(conn, source.owner_id)

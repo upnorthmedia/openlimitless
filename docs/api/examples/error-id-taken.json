@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "id_taken",
+    "message": "This id belongs to a deletion of other pages. Make a new one."
+  }
+}

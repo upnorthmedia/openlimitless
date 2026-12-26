@@ -16,6 +16,7 @@ from openlimitless.ranges import head_and_rest
 from openlimitless.recordings.again import transcribe_again
 from openlimitless.recordings.audio_storage import Unavailable, audio_storage
 from openlimitless.recordings.mp4 import mp4_header
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import (
     DamagedCopies,
     audio_path,
@@ -181,7 +182,8 @@ def get_audio(caller: SignedIn, request: Request, id: str, format: Literal["ogg"
     database = request.app.state.pool.connection
     with database() as conn:
         row = conn.execute(
-            "SELECT * FROM recording WHERE owner_id = %s AND id = %s", [caller.owner_id, _known(id)]
+            f"SELECT * FROM {SHOWN_RECORDING} WHERE owner_id = %s AND id = %s",
+            [caller.owner_id, _known(id)],
         ).fetchone()
     if not row or not row["duration_ms"]:
         raise _not_found()
@@ -190,12 +192,18 @@ def get_audio(caller: SignedIn, request: Request, id: str, format: Literal["ogg"
         answer = _send(name, format, request.headers)
         if not answer:
             # Backups hold pages and no audio files, so after a restore one is made when it is asked for.
+            # Erasing a recording waits for the lock on it, so it finds and removes a file made here. The
+            # storage has just answered, so writing does not keep the connection for long.
             with database() as conn:
-                found = find_recording(conn, row)
-                packets = read_packets(conn, *found) if found else None
-            if found and packets is not None:
-                write_audio(name, found[1], packets)
-                answer = _send(name, format, request.headers)
+                unchanged = conn.execute(
+                    """
+                    SELECT FROM recording WHERE owner_id = %s AND id = %s AND content_sha256 = %s FOR SHARE
+                    """,
+                    [caller.owner_id, row["id"], row["content_sha256"]],
+                ).rowcount
+                if unchanged and (found := find_recording(conn, row)):
+                    write_audio(name, found[1], read_packets(conn, *found))
+                    answer = _send(name, format, request.headers)
     except DamagedCopies:
         raise _not_found() from None
     except Unavailable as error:

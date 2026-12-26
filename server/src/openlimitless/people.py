@@ -164,10 +164,16 @@ def said_by(conn: Connection, owner_id: str, recording_id: str) -> dict[str, lis
 
 
 def remove(conn: Connection, owner_id: str, person_id: UUID) -> bool:
-    """Forgets a person and their voice. Their words stay. False without such a person."""
+    """Forgets a person and their voice for good. Their words stay. False without such a person."""
     lock(conn, owner_id)
     removed = conn.execute(
-        "DELETE FROM person WHERE owner_id = %s AND id = %s AND name IS NOT NULL", [owner_id, person_id]
+        """
+        WITH gone AS (
+            DELETE FROM person WHERE owner_id = %s AND id = %s AND name IS NOT NULL RETURNING *)
+        INSERT INTO removed_person (owner_id, person_id) SELECT owner_id, id FROM gone
+        ON CONFLICT (owner_id, person_id) DO UPDATE SET removed_at = now()
+        """,
+        [owner_id, person_id],
     )
     if not removed.rowcount:
         return False

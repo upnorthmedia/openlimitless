@@ -5,9 +5,10 @@ Payload: day, such as 2026-12-24.
 
 from typing import Any
 
-from openlimitless import llm
+from openlimitless import llm, people
 from openlimitless.db import Connection
 from openlimitless.queue import Job
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.summaries import store
 from openlimitless.summaries.writing import recap
 
@@ -20,10 +21,11 @@ def run(conn: Connection, job: Job) -> None:
         mine = {"owner_id": job.owner_id, "day": job.payload["day"], "zone": zone}
         # Whichever of these ends last queues the recap again, whether or not it works.
         unfinished = conn.execute(
-            """
+            f"""
             SELECT FROM summary
             JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
-            JOIN recording ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
+            JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
+                AND recording.id = recording_id
             WHERE summary.owner_id = %(owner_id)s AND summary.status IN ('queued', 'running')
                 AND (started_at AT TIME ZONE %(zone)s)::date = %(day)s LIMIT 1
             """,
@@ -58,6 +60,11 @@ def _note(row: dict[str, Any]) -> str:
 
 
 def _save(conn: Connection, mine: dict[str, Any], told: list[dict[str, Any]], **values: str) -> None:
+    # Someone can have deleted a recording while the model read about it. Whatever took a summary away
+    # has queued the day again.
+    people.lock(conn, mine["owner_id"])
+    if not {row["id"] for row in told} <= {row["id"] for row in _told(conn, mine)}:
+        return
     empty = dict.fromkeys(("text", "provider", "model", "error"))
     conn.execute(
         """

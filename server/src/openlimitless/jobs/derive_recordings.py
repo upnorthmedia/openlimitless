@@ -9,8 +9,11 @@ from dataclasses import replace
 from psycopg.types.json import Jsonb
 
 from openlimitless.db import Connection
+from openlimitless.deletions import deleted_ranges
+from openlimitless.erasing import making
 from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.grouping import PageCopy, Recording, group
+from openlimitless.recordings.shown import DELETED
 from openlimitless.recordings.store import (
     AudioFolder,
     DamagedCopies,
@@ -25,9 +28,15 @@ log = logging.getLogger("openlimitless.recordings")
 
 def run(conn: Connection, job: Job) -> None:
     source = Source(job.owner_id, job.payload["pendant_id"], job.payload["storage_instance"])
+    with making(conn, source):
+        _derive(conn, source)
+
+
+def _derive(conn: Connection, source: Source) -> None:
     new = look_into_new_copies(conn, source)
     with conn.transaction():
         known = read_copies(conn, source)
+        deleted = deleted_ranges(conn, source)
         before = {
             row["first_page"]: row
             for row in conn.execute(
@@ -45,16 +54,18 @@ def run(conn: Connection, job: Job) -> None:
         }
     audio = AudioFolder(source)
     audio.remove_old({row["audio_path"] for row in before.values()})
-    recordings, unusable = _with_audio(conn, audio, known + new)
+    recordings, unusable = _with_audio(conn, audio, known + new, deleted)
 
     # What is in the pages and the recordings made from them commit together, so nobody sees
     # a recording that does not fit its pages.
     note_contents(conn, source, new + unusable)
     conn.execute(
-        """
+        f"""
         DELETE FROM recording
         WHERE owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s
             AND storage_instance = %(storage_instance)s AND first_page <> ALL(%(first_pages)s::bigint[])
+            -- A deleted one stays until it is erased, with all that was made from it, in case it is undone.
+            AND NOT EXISTS (SELECT FROM deletion WHERE {DELETED})
         """,
         vars(source) | {"first_pages": [recording.first_page for recording, _ in recordings]},
     )
@@ -82,7 +93,7 @@ def run(conn: Connection, job: Job) -> None:
 
 
 def _with_audio(
-    conn: Connection, audio: AudioFolder, copies: list[PageCopy]
+    conn: Connection, audio: AudioFolder, copies: list[PageCopy], deleted: list[tuple[int, int]]
 ) -> tuple[list[tuple[Recording, str | None]], list[PageCopy]]:
     """The recordings with their audio files, and the copies that turned out to be damaged.
 
@@ -91,7 +102,7 @@ def _with_audio(
     unusable: list[PageCopy] = []
     while True:
         try:
-            return [(item, audio.ensure(conn, item)) for item in group(copies)], unusable
+            return [(item, audio.ensure(conn, item)) for item in group(copies, deleted)], unusable
         except DamagedCopies as error:
             # Left out, so one bad page does not hold up the rest. An upload that repairs it
             # has it looked into again.

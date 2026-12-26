@@ -18,6 +18,7 @@ from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.engine import Engine, Segment, Transcription, Word, load_engine
 from openlimitless.recordings.grouping import PACKET_MS, Recording
 from openlimitless.recordings.parts import done_until, fingerprint, read_part
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import find_recording
 from openlimitless.summaries.store import queue_summary
 
@@ -27,9 +28,9 @@ slow = True
 def run(conn: Connection, job: Job) -> bool:
     with conn.transaction():
         row = conn.execute(
-            """
+            f"""
             UPDATE transcript SET status = 'running', error = NULL
-            FROM recording
+            FROM {SHOWN_RECORDING}
             WHERE recording.id = %s AND recording.owner_id = %s
                 AND transcript.recording_id = recording.id AND transcript.owner_id = recording.owner_id
                 AND transcript.content_sha256 = recording.content_sha256 AND transcript.status <> 'ready'

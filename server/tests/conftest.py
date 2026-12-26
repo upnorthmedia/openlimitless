@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -17,8 +18,9 @@ from openlimitless.__main__ import main
 from openlimitless.app import create_app
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection, Pool, connect, open_pool
+from openlimitless.jobs import transcribe
 from openlimitless.migrate import migrate
-from openlimitless.recordings.engine import load_engine
+from openlimitless.recordings.engine import Segment, Transcription, Word, load_engine
 from openlimitless.settings import settings
 from openlimitless.worker import Worker, load_handlers
 
@@ -259,3 +261,23 @@ def command(conn: Connection, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
         return capsys.readouterr().out
 
     return run
+
+
+class Ears:
+    """An engine that hears the words it is told to, half a second each. Real ones have their own tests."""
+
+    name, model = "stand-in", "none"
+
+    def __init__(self) -> None:
+        self.words = ""
+
+    def transcribe(self, samples: Any, vocabulary: list[str]) -> Transcription:
+        words = [Word(word, at * 500, at * 500 + 400, 0.9) for at, word in enumerate(self.words.split())]
+        return Transcription("en", [Segment(self.words, 0, len(words) * 500, words)] if words else [])
+
+
+@pytest.fixture
+def ears(monkeypatch: pytest.MonkeyPatch) -> Ears:
+    ears = Ears()
+    monkeypatch.setattr(transcribe, "load_engine", lambda: ears)
+    return ears

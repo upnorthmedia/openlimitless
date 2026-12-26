@@ -4,14 +4,15 @@ from typing import Any
 
 from openlimitless.db import Connection
 from openlimitless.recordings.grouping import times_of
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.wire import wire_time
 
-RECORDING = """
+RECORDING = f"""
     SELECT recording.id::text, recording.pendant_id::text, recording.storage_instance::text,
         recording.first_page, recording.last_page, recording.started_at, recording.duration_ms,
         recording.has_encrypted_audio, coalesce(transcript.status, 'none') AS transcript_status,
         transcript.id AS transcript_id, summary.title, recording.clock
-    FROM recording LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
+    FROM {SHOWN_RECORDING} LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
         AND transcript.recording_id = recording.id AND transcript.content_sha256 = recording.content_sha256
     LEFT JOIN summary ON summary.owner_id = transcript.owner_id AND summary.transcript_id = transcript.id
 """

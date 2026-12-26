@@ -5,8 +5,9 @@ import sys
 from datetime import UTC
 from pathlib import Path
 
-from openlimitless import backup, upgrade
+from openlimitless import backup, erasing, upgrade
 from openlimitless.db import connect
+from openlimitless.deletions import TIME_TO_UNDO
 from openlimitless.migrate import last_image, start
 
 
@@ -27,8 +28,9 @@ def run(args: argparse.Namespace) -> None:
                 sys.exit(f"The database has not been upgraded, so there is nothing to undo.\n{before}")
             way = upgrade.way_back(conn, args.folder)
             same = upgrade.images_since(conn, way)
+            hidden = erasing.undoing_ends(conn, way.made_at) if way else 0
         if not way or not way.kept or not args.replace_live_database:
-            _explain(way, same)
+            _explain(way, same, hidden)
             sys.exit("Nothing was changed.")
         added = upgrade.go_back(args.folder, way)
     except backup.BackupError as error:
@@ -37,10 +39,12 @@ def run(args: argparse.Namespace) -> None:
     if added.damaged:
         print(f"Left out, because their bytes are not what the phone sent: {added.damaged}.")
         print("A phone that still has them sends them again.")
+    if hidden:
+        print(f"{_deleted(hidden)} are not in it, so deleting them can no longer be undone.")
     print(_how_to_run(way.image))
 
 
-def _explain(way: upgrade.WayBack | None, same: list[str]) -> None:
+def _explain(way: upgrade.WayBack | None, same: list[str], hidden: int) -> None:
     if same:
         print("These versions ran the database as it is now, so they need only their name in .env:")
         print("\n".join(f"  OPENLIMITLESS_IMAGE={image}" for image in same))
@@ -59,6 +63,15 @@ def _explain(way: upgrade.WayBack | None, same: list[str]) -> None:
         f"Going back to it loads {way.file} and adds the pages that came since.\n"
         "To do that, stop the API, the worker and the backups, then add --replace-live-database."
     )
+    if hidden:
+        print(
+            f"{_deleted(hidden)} would be gone for good: that version cannot hide them. To keep one, "
+            "undo its deletion first."
+        )
+
+
+def _deleted(number: int) -> str:
+    return f"Recordings deleted in the last {TIME_TO_UNDO.days} days ({number:,})"
 
 
 def _how_to_run(image: str | None) -> str:

@@ -303,19 +303,29 @@ paths:
               two_pages: { externalValue: examples/pages-check-request.json }
       responses:
         "200":
-          description: The positions, counted from 0 in the request, of pages the server does not hold.
+          description: |
+            Positions, counted from 0 in the request. A page in neither list is held.
+
+            A page in `deleted` belongs to a recording that was deleted. Do not send it, and do not
+            call it backed up: it is gone from the server, or will be.
           content:
             application/json:
               schema:
                 type: object
-                required: [restore_id, missing]
+                required: [restore_id, missing, deleted]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
                   missing:
                     type: array
                     items: { type: integer, minimum: 0 }
+                    description: The pages the server does not hold and wants.
+                  deleted:
+                    type: array
+                    items: { type: integer, minimum: 0 }
+                    description: The pages that are on the list of deletions.
               examples:
                 second_missing: { externalValue: examples/pages-check-response.json }
+                first_deleted: { externalValue: examples/pages-check-response-deleted.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
@@ -352,6 +362,8 @@ paths:
             - `hash_mismatch`: the bytes do not match `sha256`. Nothing was kept.
             - `invalid`: the page cannot be read, for instance because `body` is not base64.
               Nothing was kept.
+            - `deleted`: the page belongs to a recording that was deleted, and nothing was kept. It
+              is not backed up. Do not send it again unless the deletion is undone.
 
             One refused page does not hold back the others. What is inside a page is not judged:
             one that cannot be decoded is stored like any other.
@@ -368,7 +380,7 @@ paths:
                       type: object
                       required: [status]
                       properties:
-                        status: { enum: [stored, hash_mismatch, invalid] }
+                        status: { enum: [stored, hash_mismatch, invalid, deleted] }
               examples:
                 stored: { externalValue: examples/pages-response.json }
                 one_of_each: { externalValue: examples/pages-response-refused.json }
@@ -376,6 +388,158 @@ paths:
         "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/deletions:
+    post:
+      operationId: deletePages
+      summary: Delete a recording
+      description: |
+        Deletes these pages, in every stored copy, and everything made from them. From this answer
+        on their recording is gone from lists, search, transcripts, audio and recaps, and its pages
+        are neither asked for nor taken. It can be undone for 30 days, and then it is erased.
+
+        Safe to send again: the client makes the id, and the same id with the same pages gets the
+        same deletion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, pendant_id, storage_instance, first_page, last_page]
+              properties:
+                id: { type: string, format: uuid, description: Made by the client. }
+                pendant_id: { $ref: "#/components/schemas/UInt64" }
+                storage_instance: { $ref: "#/components/schemas/UInt64" }
+                first_page: { type: integer, format: int64, minimum: 0 }
+                last_page: { type: integer, format: int64, minimum: 0, description: Not before `first_page`. }
+            examples:
+              nine_pages: { externalValue: examples/deletion-request.json }
+      responses:
+        "200":
+          description: |
+            The deletion. When these pages had been erased before, for another device, it is
+            `erased` already.
+          content:
+            application/json:
+              schema: &deletion_answer
+                type: object
+                required: [restore_id, deletion]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  deletion: { $ref: "#/components/schemas/Deletion" }
+              examples:
+                waiting: { externalValue: examples/deletion.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "409":
+          description: "`id_taken`. This id belongs to a deletion of other pages."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                id_taken: { externalValue: examples/error-id-taken.json }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      operationId: listDeletions
+      summary: Everything that was deleted, in the order it last changed
+      description: |
+        For a device to catch up with what others deleted, undid and erased. A deletion comes again
+        whenever its status changes. Start without `after`, keep `next_after`, and pass it next time.
+        When `restore_id` has changed, start from the beginning.
+
+        Deletions stay in the list after they are erased, so that a device that was away for months
+        still learns of them. They hold page numbers and times, and no words.
+      parameters:
+        - name: after
+          in: query
+          description: "`next_after` from the answer before this one. Leave it out for all of them."
+          schema: { type: string, pattern: "^[0-9]{1,18}$" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 200 }
+      responses:
+        "200":
+          description: The deletions that changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, backups, deletions, next_after, more]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  backups:
+                    description: |
+                      How the server's backups are doing, as in Health. Unless it is `ok`, erased
+                      recordings can stay in older backups longer than `in_backups_until` says.
+                    enum: [none, ok, failed, late]
+                  deletions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Deletion" }
+                  next_after: { type: string, description: Pass it as `after` for what changes later. }
+                  more: { type: boolean, description: Whether there are more to ask for right away. }
+              examples:
+                deletions: { externalValue: examples/deletions.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/deletions/{id}/undo:
+    parameters:
+      - $ref: "#/components/parameters/DeletionId"
+    post:
+      operationId: undoDeletion
+      summary: Bring a deleted recording back
+      description: |
+        Everything is as it was, with the same pages and audio. When other devices had deleted the
+        same recording, theirs is undone too. Safe to send again.
+      responses:
+        "200":
+          description: The deletion, now `undone`.
+          content:
+            application/json:
+              schema: *deletion_answer
+              examples:
+                undone: { externalValue: examples/deletion-undone.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "404": { $ref: "#/components/responses/DeletionNotFound" }
+        "409":
+          description: "`too_late`. The recording is erased, or is being erased now."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                too_late: { externalValue: examples/error-too-late.json }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/deletions/{id}/erase:
+    parameters:
+      - $ref: "#/components/parameters/DeletionId"
+    post:
+      operationId: eraseDeleted
+      summary: Erase a deleted recording now
+      description: |
+        Ends the time to undo it. Erasing starts at once and usually takes a few seconds. While the
+        storage for audio cannot be reached it goes on trying. Safe to send again.
+      responses:
+        "200":
+          description: The deletion. It is `erased` once the server has looked and nothing is left.
+          content:
+            application/json:
+              schema: *deletion_answer
+              examples:
+                erasing: { externalValue: examples/deletion-erasing.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "404": { $ref: "#/components/responses/DeletionNotFound" }
+        "409":
+          description: "`undone`. This deletion was undone. Delete the recording again."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                undone: { externalValue: examples/error-undone.json }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/recordings:
@@ -1312,6 +1476,12 @@ components:
       required: true
       schema: { $ref: "#/components/schemas/Id" }
 
+    DeletionId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+
   responses:
     TokenInvalid:
       description: "`token_invalid`. The token is missing, unknown or revoked. Pair again."
@@ -1350,6 +1520,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    DeletionNotFound:
+      description: "`not_found`. The server knows no such deletion."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            not_found: { externalValue: examples/error-not-found.json }
     TooLarge:
       description: "`too_large`. Send fewer pages at a time."
       content:
@@ -1561,6 +1738,60 @@ components:
               description: The page exactly as the pendant sent it, in padded base64. It may be empty.
             session: { type: integer, format: int64 }
             run: { type: integer, format: int64 }
+    Deletion:
+      type: object
+      description: |
+        What was deleted, by its pages. It holds no title and no words. New kinds may be added to
+        `scope` and `reason`.
+      required:
+        - id
+        - pendant_id
+        - storage_instance
+        - first_page
+        - last_page
+        - scope
+        - reason
+        - status
+        - asked_at
+        - asked_by
+        - erase_after
+        - erased_at
+        - undone_at
+        - in_backups_until
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        pendant_id: { $ref: "#/components/schemas/UInt64" }
+        storage_instance: { $ref: "#/components/schemas/UInt64" }
+        first_page: { type: integer, format: int64, minimum: 0 }
+        last_page: { type: integer, format: int64, minimum: 0 }
+        scope:
+          description: "`all`: the pages and everything made from them."
+          enum: [all]
+        reason:
+          description: "`person`: someone asked for it."
+          enum: [person]
+        status:
+          description: |
+            - `waiting`: hidden, and it can be undone until `erase_after`.
+            - `erasing`: it can no longer be undone, and the server is not done erasing it.
+            - `erased`: the server has looked, and nothing of it is left in its database or its audio.
+            - `undone`: the recording is back.
+          enum: [waiting, erasing, erased, undone]
+        asked_at: { $ref: "#/components/schemas/Time" }
+        asked_by:
+          description: The id of the device it was deleted on, if the server still knows it.
+          oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
+        erase_after: { $ref: "#/components/schemas/Time" }
+        erased_at:
+          oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
+        undone_at:
+          oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
+        in_backups_until:
+          description: |
+            When the last of the server's own backups that holds the recording is replaced by a newer
+            one, if they go as they should. While they fail it moves on. Null once none is left, and
+            for a deletion that was undone. Copies of backups kept elsewhere are not counted.
+          oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
 
     Recording:
       type: object

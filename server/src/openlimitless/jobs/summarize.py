@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import Job
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.summaries import store
 from openlimitless.summaries.writing import summarize
 
@@ -18,10 +19,14 @@ def run(conn: Connection, job: Job) -> None:
     mine = {"owner_id": job.owner_id, "transcript_id": job.payload["transcript_id"]}
     with conn.transaction():
         row = conn.execute(
-            """
+            f"""
             UPDATE summary SET status = 'running', error = NULL
-            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s AND status <> 'ready'
-            RETURNING id
+            FROM transcript JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
+                AND recording.id = recording_id
+            WHERE summary.owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
+                AND transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
+                AND summary.status <> 'ready'
+            RETURNING summary.id
             """,
             mine,
         ).fetchone()

@@ -49,6 +49,10 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`GET /v1/me`](#get-v1me) | The paired device, its owner, the server and who is sent the words |
 | [`POST /v1/pages/check`](#post-v1pagescheck) | Ask which pages the server does not hold |
 | [`POST /v1/pages`](#post-v1pages) | Store pages |
+| [`GET /v1/deletions`](#get-v1deletions) | Everything that was deleted, in the order it last changed |
+| [`POST /v1/deletions`](#post-v1deletions) | Delete a recording |
+| [`POST /v1/deletions/{id}/undo`](#post-v1deletionsidundo) | Bring a deleted recording back |
+| [`POST /v1/deletions/{id}/erase`](#post-v1deletionsiderase) | Erase a deleted recording now |
 | [`GET /v1/recordings`](#get-v1recordings) | Recordings, newest first |
 | [`GET /v1/recordings/{id}`](#get-v1recordingsid) | One recording |
 | [`GET /v1/transcript`](#get-v1transcript) | The transcript of a recording the phone knows by its pages |
@@ -925,14 +929,18 @@ Sent as `application/json`.
 
 #### Answer 200
 
-The positions, counted from 0 in the request, of pages the server does not hold.
+Positions, counted from 0 in the request. A page in neither list is held.
+
+A page in `deleted` belongs to a recording that was deleted. Do not send it, and do not
+call it backed up: it is gone from the server, or will be.
 
 Sent as `application/json`.
 
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
-| `missing` | array of integer | yes | At least 0. |
+| `missing` | array of integer | yes | The pages the server does not hold and wants. At least 0. |
+| `deleted` | array of integer | yes | The pages that are on the list of deletions. At least 0. |
 
 <details>
 <summary>Example: second missing</summary>
@@ -942,6 +950,22 @@ Sent as `application/json`.
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "missing": [
     1
+  ],
+  "deleted": []
+}
+```
+
+</details>
+
+<details>
+<summary>Example: first deleted</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "missing": [],
+  "deleted": [
+    0
   ]
 }
 ```
@@ -1114,6 +1138,8 @@ One result per page, in the request's order.
 - `hash_mismatch`: the bytes do not match `sha256`. Nothing was kept.
 - `invalid`: the page cannot be read, for instance because `body` is not base64.
   Nothing was kept.
+- `deleted`: the page belongs to a recording that was deleted, and nothing was kept. It
+  is not backed up. Do not send it again unless the deletion is undone.
 
 One refused page does not hold back the others. What is inside a page is not judged:
 one that cannot be decoded is stored like any other.
@@ -1124,7 +1150,7 @@ Sent as `application/json`.
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
 | `results` | array of object | yes |  |
-| `results[].status` | one of `stored`, `hash_mismatch`, `invalid` | yes |  |
+| `results[].status` | one of `stored`, `hash_mismatch`, `invalid`, `deleted` | yes |  |
 
 <details>
 <summary>Example: stored</summary>
@@ -1160,6 +1186,9 @@ Sent as `application/json`.
     },
     {
       "status": "invalid"
+    },
+    {
+      "status": "deleted"
     }
   ]
 }
@@ -1250,6 +1279,625 @@ Body: [Error](#error).
   "error": {
     "code": "invalid_request",
     "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/deletions
+
+Everything that was deleted, in the order it last changed.
+
+Needs a device token or a browser's session.
+
+For a device to catch up with what others deleted, undid and erased. A deletion comes again
+whenever its status changes. Start without `after`, keep `next_after`, and pass it next time.
+When `restore_id` has changed, start from the beginning.
+
+Deletions stay in the list after they are erased, so that a device that was away for months
+still learns of them. They hold page numbers and times, and no words.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `after` | query | string | no | `next_after` from the answer before this one. Leave it out for all of them. Matches `^[0-9]{1,18}$`. |
+| `limit` | query | integer | no | At least 1, at most 200, `200` unless given. |
+
+#### Answer 200
+
+The deletions that changed.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `backups` | one of `none`, `ok`, `failed`, `late` | yes | How the server's backups are doing, as in Health. Unless it is `ok`, erased recordings can stay in older backups longer than `in_backups_until` says. |
+| `deletions` | array of [Deletion](#deletion) | yes |  |
+| `next_after` | string | yes | Pass it as `after` for what changes later. |
+| `more` | boolean | yes | Whether there are more to ask for right away. |
+
+<details>
+<summary>Example: deletions</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "backups": "ok",
+  "deletions": [
+    {
+      "id": "7d1f2c36-90a1-4f0b-8c1d-5f6f3a2b9e44",
+      "pendant_id": "17293822569102707538",
+      "storage_instance": "1733774400123",
+      "first_page": 3,
+      "last_page": 3,
+      "scope": "all",
+      "reason": "person",
+      "status": "erased",
+      "asked_at": "2026-12-20T07:31:00Z",
+      "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+      "erase_after": "2026-12-20T07:31:45Z",
+      "erased_at": "2026-12-20T07:31:47Z",
+      "undone_at": null,
+      "in_backups_until": "2026-12-27T09:00:00Z"
+    },
+    {
+      "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+      "pendant_id": "17293822569102707538",
+      "storage_instance": "1733774400123",
+      "first_page": 100,
+      "last_page": 108,
+      "scope": "all",
+      "reason": "person",
+      "status": "waiting",
+      "asked_at": "2026-12-25T18:00:00Z",
+      "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+      "erase_after": "2027-01-24T18:00:00Z",
+      "erased_at": null,
+      "undone_at": null,
+      "in_backups_until": "2027-01-31T18:00:00Z"
+    }
+  ],
+  "next_after": "4",
+  "more": false
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/deletions
+
+Delete a recording.
+
+Needs a device token or a browser's session.
+
+Deletes these pages, in every stored copy, and everything made from them. From this answer
+on their recording is gone from lists, search, transcripts, audio and recaps, and its pages
+are neither asked for nor taken. It can be undone for 30 days, and then it is erased.
+
+Safe to send again: the client makes the id, and the same id with the same pages gets the
+same deletion.
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | yes | Made by the client. |
+| `pendant_id` | [UInt64](#uint64) | yes |  |
+| `storage_instance` | [UInt64](#uint64) | yes |  |
+| `first_page` | integer (int64) | yes | At least 0. |
+| `last_page` | integer (int64) | yes | Not before `first_page`. At least 0. |
+
+<details>
+<summary>Example: nine pages</summary>
+
+```json
+{
+  "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+  "pendant_id": "17293822569102707538",
+  "storage_instance": "1733774400123",
+  "first_page": 100,
+  "last_page": 108
+}
+```
+
+</details>
+
+#### Answer 200
+
+The deletion. When these pages had been erased before, for another device, it is
+`erased` already.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `deletion` | [Deletion](#deletion) | yes |  |
+
+<details>
+<summary>Example: waiting</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "deletion": {
+    "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "scope": "all",
+    "reason": "person",
+    "status": "waiting",
+    "asked_at": "2026-12-25T18:00:00Z",
+    "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+    "erase_after": "2027-01-24T18:00:00Z",
+    "erased_at": null,
+    "undone_at": null,
+    "in_backups_until": "2027-01-31T18:00:00Z"
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+`id_taken`. This id belongs to a deletion of other pages.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: id taken</summary>
+
+```json
+{
+  "error": {
+    "code": "id_taken",
+    "message": "This id belongs to a deletion of other pages. Make a new one."
+  }
+}
+```
+
+</details>
+
+#### Answer 413
+
+`too_large`. Send fewer pages at a time.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too large</summary>
+
+```json
+{
+  "error": {
+    "code": "too_large",
+    "message": "Send at most 256 pages and 4 MiB at a time."
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/deletions/{id}/undo
+
+Bring a deleted recording back.
+
+Needs a device token or a browser's session.
+
+Everything is as it was, with the same pages and audio. When other devices had deleted the
+same recording, theirs is undone too. Safe to send again.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Answer 200
+
+The deletion, now `undone`.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `deletion` | [Deletion](#deletion) | yes |  |
+
+<details>
+<summary>Example: undone</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "deletion": {
+    "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "scope": "all",
+    "reason": "person",
+    "status": "undone",
+    "asked_at": "2026-12-25T18:00:00Z",
+    "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+    "erase_after": "2027-01-24T18:00:00Z",
+    "erased_at": null,
+    "undone_at": "2026-12-26T08:12:30Z",
+    "in_backups_until": null
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server knows no such deletion.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+`too_late`. The recording is erased, or is being erased now.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too late</summary>
+
+```json
+{
+  "error": {
+    "code": "too_late",
+    "message": "The time to undo this is over."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/deletions/{id}/erase
+
+Erase a deleted recording now.
+
+Needs a device token or a browser's session.
+
+Ends the time to undo it. Erasing starts at once and usually takes a few seconds. While the
+storage for audio cannot be reached it goes on trying. Safe to send again.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Answer 200
+
+The deletion. It is `erased` once the server has looked and nothing is left.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `deletion` | [Deletion](#deletion) | yes |  |
+
+<details>
+<summary>Example: erasing</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "deletion": {
+    "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "scope": "all",
+    "reason": "person",
+    "status": "erasing",
+    "asked_at": "2026-12-25T18:00:00Z",
+    "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+    "erase_after": "2026-12-26T08:12:30Z",
+    "erased_at": null,
+    "undone_at": null,
+    "in_backups_until": "2027-01-02T08:12:30Z"
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server knows no such deletion.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+`undone`. This deletion was undone. Delete the recording again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: undone</summary>
+
+```json
+{
+  "error": {
+    "code": "undone",
+    "message": "This deletion was undone."
   }
 }
 ```
@@ -7577,6 +8225,28 @@ unfinished copy of a page before the finished one, and the server keeps both.
 | `body` | string | yes | The page exactly as the pendant sent it, in padded base64. It may be empty. Base64 text. |
 | `session` | integer (int64) | yes |  |
 | `run` | integer (int64) | yes |  |
+
+### Deletion
+
+What was deleted, by its pages. It holds no title and no words. New kinds may be added to
+`scope` and `reason`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `id` | [Id](#id) | yes |  |
+| `pendant_id` | [UInt64](#uint64) | yes |  |
+| `storage_instance` | [UInt64](#uint64) | yes |  |
+| `first_page` | integer (int64) | yes | At least 0. |
+| `last_page` | integer (int64) | yes | At least 0. |
+| `scope` | one of `all` | yes | `all`: the pages and everything made from them. |
+| `reason` | one of `person` | yes | `person`: someone asked for it. |
+| `status` | one of `waiting`, `erasing`, `erased`, `undone` | yes | - `waiting`: hidden, and it can be undone until `erase_after`.<br>- `erasing`: it can no longer be undone, and the server is not done erasing it.<br>- `erased`: the server has looked, and nothing of it is left in its database or its audio.<br>- `undone`: the recording is back. |
+| `asked_at` | [Time](#time) | yes |  |
+| `asked_by` | [Id](#id) or null | yes | The id of the device it was deleted on, if the server still knows it. |
+| `erase_after` | [Time](#time) | yes |  |
+| `erased_at` | [Time](#time) or null | yes |  |
+| `undone_at` | [Time](#time) or null | yes |  |
+| `in_backups_until` | [Time](#time) or null | yes | When the last of the server's own backups that holds the recording is replaced by a newer one, if they go as they should. While they fail it moves on. Null once none is left, and for a deletion that was undone. Copies of backups kept elsewhere are not counted. |
 
 ### Recording
 

@@ -99,7 +99,13 @@ final class RecordingTranscriptTests {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", transcript(with: "null"))
         let transcript = transcript(on: connection)
-        await transcript.follow()
+        var isDone = false
+        let following = Task {
+            await transcript.follow()
+            isDone = true
+        }
+        defer { following.cancel() }
+        try await wait { isDone }
         #expect(text(transcript)?.contains("call the dentist") == true)
         #expect(transcript.summary == nil)
         #expect(server.requests.filter { $0.line == "GET /v1/transcript" }.count == 1)

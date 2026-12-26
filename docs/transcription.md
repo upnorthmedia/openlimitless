@@ -24,6 +24,8 @@ The server turns speech into text itself, with one of two engines. You choose wh
 
 That is one meeting of the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/), ES2004a, with four people speaking English, on one thread of a Mac Studio. The audio was first squeezed into the kind the pendant sends. Both engines got all of the simulated pendant's clear speech right. **Nobody has compared them on a real pendant's recordings**, or in another language. The memory was measured in Docker, on four minutes of the same meeting, and includes the models for speakers and search.
 
+On 4 hours of harder speech, Parakeet got 26 of every 100 words wrong and Whisper `small` 34. **With a list of names, Whisper is the better one at those**: it got all 80 personal names right, and Parakeet 66. [How accurate the transcripts are](accuracy.md) has all the scores.
+
 After changing the line in `.env`:
 
 ```sh

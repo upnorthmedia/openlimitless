@@ -74,6 +74,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Speakers and their names in the web app. *Speaker labels*
 - [ ] Speakers and their names in the iPhone app. *Speaker labels*
 - [x] Custom vocabulary, and a choice of two local engines. *Vocabulary and engines*
+- [x] A repeatable check of how accurate the transcripts are. *Accuracy check*
 - [ ] A cloud engine, for whoever wants one. The server can take it, but none is built.
 - [x] Titles, summaries, action items and a daily recap on the server and in the web app. *Summaries and recap*
 - [ ] Titles, summaries, action items and the daily recap in the iPhone app. *Summaries and recap*

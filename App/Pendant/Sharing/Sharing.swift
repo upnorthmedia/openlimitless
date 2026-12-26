@@ -17,9 +17,9 @@ final class Sharing {
     var progress: RecordingSharing.Progress? { files?.progress }
 
     /// - Parameter asksFirst: whether to say what is left out. An open recording says so itself.
-    func share(_ recordings: [Recording], asksFirst: Bool, model: AppModel, server: ServerConnection) {
+    func share(_ recordings: [Recording], asksFirst: Bool, model: AppModel, server: ServerConnection, transcripts: TranscriptCache) {
         guard work == nil else { return }
-        let sharing = RecordingSharing(connection: server, cache: .app)
+        let sharing = RecordingSharing(connection: server, cache: transcripts, folder: model.sharedFolder)
         files = sharing
         work = Task {
             do {

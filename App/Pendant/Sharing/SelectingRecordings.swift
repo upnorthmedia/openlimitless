@@ -58,6 +58,7 @@ private struct SelectingBar: ViewModifier {
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
+    @Environment(\.transcripts) private var transcripts
     @Environment(\.colorScheme) private var colorScheme
     @State private var sharing = Sharing()
 
@@ -82,7 +83,7 @@ private struct SelectingBar: ViewModifier {
                     }
                     ToolbarItem(placement: .bottomBar) {
                         Button("Share") {
-                            sharing.share(picked, asksFirst: true, model: model, server: server)
+                            sharing.share(picked, asksFirst: true, model: model, server: server, transcripts: transcripts)
                         }
                         .fontWeight(.semibold)
                         .disabled(picked.isEmpty || sharing.isPreparing)

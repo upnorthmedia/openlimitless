@@ -39,7 +39,7 @@ final class SharingUITests: XCTestCase {
         XCTAssertEqual(duration, 15 * 11.74, accuracy: 0.001)
         let words = try String(contentsOf: files[1], encoding: .utf8)
         XCTAssertEqual(words.components(separatedBy: "call the dentist").count - 1, 15)
-        closeSheet()
+        app.closeShareSheet()
         try waitUntilNothingIsLeft()
 
         app.buttons["Share"].tap()
@@ -64,7 +64,7 @@ final class SharingUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 20))
         XCTAssertEqual(try sharedFiles().map(\.pathExtension), ["m4a", "m4a"])
         app.attachScreenshot(to: self, named: "Sharing two")
-        closeSheet()
+        app.closeShareSheet()
         try waitUntilNothingIsLeft()
 
         // They stay selected, to share them another way.
@@ -97,23 +97,10 @@ final class SharingUITests: XCTestCase {
         XCTAssertEqual(try sharedFiles().map(\.pathExtension), ["m4a", "m4a"])
     }
 
-    private var sheet: XCUIElement { app.otherElements["ActivityListView"].firstMatch }
+    private var sheet: XCUIElement { app.shareSheet }
 
-    private func closeSheet() {
-        // From iOS 26 on it has no button for it, and closes when something beside it is pressed.
-        let close = app.buttons["Close"].firstMatch
-        if close.exists { close.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-    }
-
-    /// What the app has made to share. The simulator keeps every app's folder beside this test's own.
-    private func sharedFiles() throws -> [URL] {
-        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
-        let folders = try FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
-        let files = folders.compactMap { FileManager.default.enumerator(at: $0.appending(path: "tmp/Shared"), includingPropertiesForKeys: nil) }
-            .flatMap { $0.compactMap { $0 as? URL } }
-        return files.filter { !$0.hasDirectoryPath }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
+    /// What the app has made to share.
+    private func sharedFiles() throws -> [URL] { try app.temporaryFiles(in: "Shared") }
 
     private func waitUntilNothingIsLeft() throws {
         let deadline = Date.now + 5

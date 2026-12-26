@@ -353,6 +353,10 @@ def test_a_restore_brings_back_what_was_lost(folder: Path) -> None:
             SELECT owner.id, phone.name, 'ios', sha256(phone.name::bytea)
             FROM owner, (VALUES ('Kept'), ('Lost')) AS phone (name)""")
         conn.execute("""
+            INSERT INTO tool_token (owner_id, name, token_hash)
+            SELECT owner.id, tool.name, sha256(tool.name::bytea)
+            FROM owner, (VALUES ('Kept tool'), ('Lost tool')) AS tool (name)""")
+        conn.execute("""
             INSERT INTO pairing_code (owner_id, code_hash, expires_at)
             SELECT id, sha256('code'), now() + interval '10 minutes' FROM owner""")
         # What the worker notes beside a page it has read.
@@ -366,6 +370,7 @@ def test_a_restore_brings_back_what_was_lost(folder: Path) -> None:
     with live() as conn:
         conn.execute("DELETE FROM page WHERE page_index = 4891")
         conn.execute("UPDATE device SET revoked_at = now() WHERE name = 'Lost'")
+        conn.execute("UPDATE tool_token SET revoked_at = now() WHERE name = 'Lost tool'")
         conn.execute("UPDATE pairing_code SET used_at = now()")
 
     backup.restore(folder, chosen)
@@ -383,6 +388,9 @@ def test_a_restore_brings_back_what_was_lost(folder: Path) -> None:
     assert {file.name for file in folder.iterdir()} == {chosen, fresh["file"]}
     # What must not go back in time with the rest.
     assert one("SELECT array_agg(name) AS names FROM device WHERE revoked_at IS NULL")["names"] == ["Kept"]
+    assert one("SELECT array_agg(name) AS names FROM tool_token WHERE revoked_at IS NULL")["names"] == [
+        "Kept tool"
+    ]
     assert one("SELECT count(*) AS usable FROM pairing_code WHERE used_at IS NULL")["usable"] == 0
     # Audio files are not backed up, so the worker is asked to make them again.
     with live() as conn:

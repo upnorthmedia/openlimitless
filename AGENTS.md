@@ -38,6 +38,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
 | `server/src/openlimitless/summaries/` | Titles, summaries, action items and recaps | Summaries and recap |
 | `server/src/openlimitless/asking/` | Finding what a question is about, and answers with links | Ask recordings |
+| `server/src/openlimitless/tools.py`, `tool_access.py` | What a tool can do at `/mcp`, and the check of its token | MCP server |
 | `server/src/openlimitless/routes/` | One module per group of routes | The part that adds the module |
 | `server/src/openlimitless/jobs/` | One module per kind of job | The part that adds the module |
 | `server/src/openlimitless/commands/` | One module per `openlimitless` command | The part that adds the module |
@@ -54,6 +55,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `docs/setup.md`, `CONTRIBUTING.md`, `docs/api/README.md`, `scripts/api-reference` | Setting up, contributing and the API reference | Docs |
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
 | `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
+| `docs/mcp.md` | Letting Claude and other tools in | MCP server |
 | `web/` | The web app | Web app |
 
 A folder in this table may not exist yet.
@@ -83,9 +85,10 @@ A page the pendant has freed is gone for good. The Safety section of `README.md`
 
 Only a part about freeing edits `PageStore.swift`, `PendantCommand.swift` or the freeing rounds in `PendantSession.swift`. The tests in `FreeingTests.swift` are not loosened to make a change pass. Nobody removes a rule from the Safety section.
 
-Three more, for the server:
+Four more, for the server:
 
 - What was said goes to a language model only through `llm.py`. With the local provider that connects to private addresses only, and the key is in the server's environment and nowhere else.
+- `/mcp` is the one exception, and only for a tool the owner made a token for, which may have a model of its own. The server sends it nothing by itself, and its tools only read, in a transaction that Postgres keeps read-only.
 - Nothing is published on any address but `127.0.0.1`, and Postgres is not published at all.
 - Every table that holds someone's data has `owner_id NOT NULL`, and every query filters by it. A reference to another record carries the owner, as in migration `0001`, so Postgres refuses a mix-up.
 

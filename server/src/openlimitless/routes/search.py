@@ -32,11 +32,26 @@ def search(
     mode: Literal["combined", "words", "meaning"] = "combined",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, Any]:
+    return {
+        "restore_id": restore_id(conn),
+        "query": q,
+        "can_ask": llm.is_on(),
+        "results": [
+            {"recording": recording, **_wire_matches(matches)}
+            for recording, matches in find(conn, caller.owner_id, q, mode, limit)
+        ],
+    }
+
+
+def find(
+    conn: Connection, owner_id: str, q: str, mode: str, limit: int
+) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+    """The recordings that fit best, each with its matches: the best place first, then in order."""
     # Postgres text cannot hold a zero byte.
     text = q.replace("\0", " ")
-    near = _near(conn, caller.owner_id, text) if mode != "words" else []
+    near = _near(conn, owner_id, text) if mode != "words" else []
     asked = {
-        "owner": caller.owner_id,
+        "owner": owner_id,
         "words": text.split() if mode != "meaning" else [],
         "near": [segment["segment_id"] for segment in near],
         "distances": [segment["distance"] for segment in near],
@@ -77,21 +92,16 @@ def search(
     ).fetchall()
     recordings = conn.execute(
         f"{RECORDING} WHERE recording.owner_id = %s AND transcript.id = ANY(%s)",
-        [caller.owner_id, [row["transcript_id"] for row in best]],
+        [owner_id, [row["transcript_id"] for row in best]],
     ).fetchall()
     recording_of = {row["transcript_id"]: wire_recording(row) for row in recordings}
     matches = _matches(conn, asked, best)
-    return {
-        "restore_id": restore_id(conn),
-        "query": q,
-        "can_ask": llm.is_on(),
-        "results": [
-            {"recording": recording_of[row["transcript_id"]], **_wire_matches(matches[row["transcript_id"]])}
-            for row in best
-            # A transcript can be replaced between these queries, when its recording grows.
-            if row["transcript_id"] in recording_of and matches[row["transcript_id"]]
-        ],
-    }
+    return [
+        (recording_of[row["transcript_id"]], matches[row["transcript_id"]])
+        for row in best
+        # A transcript can be replaced between these queries, when its recording grows.
+        if row["transcript_id"] in recording_of and matches[row["transcript_id"]]
+    ]
 
 
 def _near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
@@ -139,7 +149,7 @@ def _matches(
         FROM unnest(%(transcripts)s::uuid[], %(has_words)s::boolean[], %(nearest)s::uuid[])
             AS result(transcript_id, has_words, nearest)
         CROSS JOIN LATERAL (
-            SELECT segment.text, segment.words, place::integer - 1 AS place,
+            SELECT idx, segment.text, segment.words, place::integer - 1 AS place,
                 coalesce((word->>'s')::bigint, start_ms) AS start_ms,
                 coalesce((word->>'e')::bigint, end_ms) AS end_ms,
                 coalesce(word->>'w', segment.text) AS match

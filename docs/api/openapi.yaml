@@ -7,9 +7,10 @@ info:
     app both test themselves against `openapi.yaml` and the example files beside it.
 
     - Everything is JSON except the pairing page and a recording's audio.
-    - Every signed-in JSON answer carries `restore_id`. It changes when the server's database
-      is restored from a backup. A client that sees a new one checks its pages again before
-      it calls anything backed up.
+    - Every signed-in JSON answer carries `restore_id`, except those of `/mcp`, whose form the
+      Model Context Protocol sets. It changes when the server's database is restored from a
+      backup. A client that sees a new one checks its pages again before it calls anything
+      backed up.
     - Ids are strings. Clients compare them and never look inside. Pendant and storage ids
       are 64-bit numbers written in decimal, because JSON numbers lose digits that large.
     - Times are UTC in whole seconds, such as `2026-12-24T15:04:05Z`. Durations and word times
@@ -678,12 +679,71 @@ paths:
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /mcp:
+    post:
+      operationId: useTools
+      summary: How Claude and other tools search and read recordings
+      description: |
+        The [Model Context Protocol](https://modelcontextprotocol.io) over its Streamable HTTP
+        transport, in its 2026-07-28 version and the older ones that begin with `initialize`.
+        Each request is one JSON-RPC message, and nothing is kept between them.
+
+        The tools are `search_recordings`, `list_recordings`, `get_transcript` and `get_summary`.
+        They describe themselves in the answer to `tools/list`, and `docs/mcp.md` says how to let a
+        program use them. None of them changes anything.
+      security:
+        - tool: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RpcMessage" }
+            examples:
+              search: { externalValue: examples/mcp-request.json }
+      responses:
+        "200":
+          description: |
+            The answer. When a tool cannot do what was asked, its `result` has `isError` and a
+            text that says why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RpcAnswer" }
+              examples:
+                dentist: { externalValue: examples/mcp-response.json }
+        "202": { description: The message was one that asks for no answer. }
+        "400":
+          description: The body is not a message of the protocol version the request names.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RpcAnswer" }
+        "401":
+          description: |
+            `token_invalid`. The token is missing, unknown or revoked, or belongs to a device.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                token_invalid: { externalValue: examples/error-tool-token-invalid.json }
+        "403":
+          description: |
+            The request has an `Origin`, so a web page sent it. No page may use the tools.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
 components:
   securitySchemes:
     device:
       type: http
       scheme: bearer
       description: The token a device got when it was paired. It works until the device is revoked.
+    tool:
+      type: http
+      scheme: bearer
+      description: |-
+        The token `openlimitless tokens create` made for a tool. It opens `/mcp` and nothing else, and
+        works until it is revoked.
 
   parameters:
     Limit:
@@ -741,6 +801,31 @@ components:
             unavailable: { externalValue: examples/error-unavailable.json }
 
   schemas:
+    RpcMessage:
+      type: object
+      description: One message of JSON-RPC 2.0. The protocol's specification says what each holds.
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc: { type: string, enum: ["2.0"] }
+        id: { type: [string, integer], description: Left out when no answer is wanted. }
+        method: { type: string, description: "Such as `tools/list` or `tools/call`." }
+        params: { type: object }
+    RpcAnswer:
+      type: object
+      required: [jsonrpc, id]
+      properties:
+        jsonrpc: { type: string, enum: ["2.0"] }
+        id: { type: [string, integer, "null"] }
+        result: { type: object }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: integer }
+            message: { type: string }
+      oneOf:
+        - required: [result]
+        - required: [error]
     Id:
       type: string
       minLength: 1

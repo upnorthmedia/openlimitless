@@ -1,6 +1,7 @@
 import os
 import secrets
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -11,6 +12,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from openlimitless.__main__ import main
 from openlimitless.app import create_app
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection, Pool, connect, open_pool
@@ -20,9 +22,11 @@ from openlimitless.settings import settings
 from openlimitless.worker import Worker, load_handlers
 
 ROOT = Path(__file__).parents[2]
-
+ADDRESS = "https://recorder.example.ts.net"
 
 POSTGRES_IMAGE = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["db"]["image"]
+
+type Command = Callable[..., str]
 
 
 @pytest.fixture(scope="session")
@@ -225,3 +229,17 @@ def choose_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Non
 
     yield choose
     load_engine.cache_clear()
+
+
+@pytest.fixture
+def command(conn: Connection, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> Command:
+    """Runs `openlimitless ...` and returns what it printed. Raises SystemExit if it failed."""
+    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", ADDRESS)
+
+    def run(*args: str) -> str:
+        monkeypatch.setattr(sys, "argv", ["openlimitless", *args])
+        capsys.readouterr()
+        main()
+        return capsys.readouterr().out
+
+    return run

@@ -47,13 +47,13 @@ class PairRequest(BaseModel):
 @router.get("/pair")
 def pairing_page(request: Request, code: str) -> HTMLResponse:
     """Never looks the code up, so opening the page neither uses it nor says whether it is good."""
-    address = configured_address() or _address_used(request)
+    address = configured_address() or address_used(request)
     link = "openlimitless://pair?" + urlencode({"server": address, "code": code}, quote_via=quote, safe="")
     page = Template(_PAGE).substitute(link=escape(link), address=escape(address), code=escape(code))
     return HTMLResponse(page, headers=_PAGE_HEADERS)
 
 
-def _address_used(request: Request) -> str:
+def address_used(request: Request) -> str:
     """What the browser asked for. The scheme is assumed, because a proxy talks plain http to this server."""
     host = request.headers.get("Host", "")
     local = host.partition(":")[0] in ("localhost", "127.0.0.1")

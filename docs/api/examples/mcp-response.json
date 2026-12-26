@@ -1,0 +1,37 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"results\":[{\"recording\":{\"id\":\"019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"title\":\"Test recording and three reminders\",\"started_at\":\"2026-12-24T15:04:05Z\",\"duration_ms\":11740,\"transcript_status\":\"ready\"},\"moments\":[{\"text\":\"Remember to buy coffee, call the dentist, and send the project notes on Friday.\",\"at\":\"0:08\",\"start_ms\":8680,\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4?t=8680\"}],\"more_moments\":false}],\"time_zone\":\"America/Chicago\"}"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "results": [
+        {
+          "recording": {
+            "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+            "link": "https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+            "title": "Test recording and three reminders",
+            "started_at": "2026-12-24T15:04:05Z",
+            "duration_ms": 11740,
+            "transcript_status": "ready"
+          },
+          "moments": [
+            {
+              "text": "Remember to buy coffee, call the dentist, and send the project notes on Friday.",
+              "at": "0:08",
+              "start_ms": 8680,
+              "link": "https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4?t=8680"
+            }
+          ],
+          "more_moments": false
+        }
+      ],
+      "time_zone": "America/Chicago"
+    }
+  }
+}

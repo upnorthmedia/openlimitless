@@ -94,4 +94,4 @@ curl http://<the server's network address>:8080/healthz
 
 ## The address in `.env`
 
-`OPENLIMITLESS_PUBLIC_URL` is the address the server puts in the QR code that connects a phone. It starts with `https://` and has nothing after the name, except a port if you need one. `server/scripts/setup` never changes it once it is there. After you change it, run `docker compose up --detach --wait` and connect each phone again.
+`OPENLIMITLESS_PUBLIC_URL` is the address the server puts in the QR code that connects a phone, and in what it gives [Claude and other tools](mcp.md). It starts with `https://` and has nothing after the name, except a port if you need one. `server/scripts/setup` never changes it once it is there. After you change it, run `docker compose up --detach --wait` and connect each phone again.

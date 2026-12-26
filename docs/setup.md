@@ -129,7 +129,7 @@ A revoked phone is refused from its next request on. What it backed up stays on 
 
 ## 5. Look after your backups
 
-The server backs its database up when it first starts and then once a day, keeps the last 7, and restores each one into a second database to prove that it works. A backup holds the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the connected phones.
+The server backs its database up when it first starts and then once a day, keeps the last 7, and restores each one into a second database to prove that it works. A backup holds the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the connected phones and tools.
 
 **A backup is not encrypted.** Whoever can read the file can read your recordings. [Encrypt the disk you put them on](encryption.md).
 
@@ -161,7 +161,7 @@ This replaces everything in the live database with what is in the backup.
    docker compose up --detach --wait
    ```
 
-The live database is backed up first, so you can undo a restore by restoring that file. Afterwards phones check all their pages again and send what the server no longer has. A phone connected after the backup was made has to be connected again.
+The live database is backed up first, so you can undo a restore by restoring that file. Afterwards phones check all their pages again and send what the server no longer has. A phone connected after the backup was made has to be connected again, and a [tool's token](mcp.md) made after it has to be made again.
 
 To move the server to another computer, or for the settings behind all this, see [Back up your server, and put a backup back](backups.md). When you move, choose the file you copied: the new computer has already made a backup of its own, which is newer.
 
@@ -205,7 +205,8 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 - **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
 - **Names and other words it should know** go in a list, and older recordings can be transcribed again: [transcription.md](transcription.md).
 - **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Names go through the server's API for now: the iPhone app does not show them yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
-- **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts. The iPhone app does not offer questions yet, but the API does.
+- **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). A local model keeps the words of your transcripts on your own computers. A hosted model is sent them. The iPhone app does not offer questions yet, but the API does.
+- **Claude and other tools** can search your recordings and read them, each with a token you make for it: [mcp.md](mcp.md). They can change nothing. The words a tool reads go to the company that runs its model, unless that runs on your own computer.
 - **More workers, or audio files in an S3-compatible bucket** are optional: [scaling.md](scaling.md). A bucket somewhere else receives your recordings' audio.
 - **Search** goes by meaning as well as by words. A small model in the server's image does this on the CPU and takes about 0.4 GB of memory in each of the API and the worker once used.
 

@@ -7,40 +7,19 @@ limited, opening the page uses nothing up, and a revoked device is refused at on
 import hashlib
 import json
 import re
-import sys
 from base64 import urlsafe_b64decode
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import zxingcpp
-from conftest import until_stopped
+from conftest import ADDRESS, Command, until_stopped
 from description import API, described
 from fastapi.testclient import TestClient
 
-from openlimitless.__main__ import main
 from openlimitless.db import Connection, connect
 from openlimitless.pairing import make_code
-
-ADDRESS = "https://recorder.example.ts.net"
-
-type Command = Callable[..., str]
-
-
-@pytest.fixture
-def command(conn: Connection, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> Command:
-    """Runs `openlimitless ...` and returns what it printed. Raises SystemExit if it failed."""
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", ADDRESS)
-
-    def run(*args: str) -> str:
-        monkeypatch.setattr(sys, "argv", ["openlimitless", *args])
-        capsys.readouterr()
-        main()
-        return capsys.readouterr().out
-
-    return run
 
 
 def new_code(command: Command) -> str:

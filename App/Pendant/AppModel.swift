@@ -106,6 +106,9 @@ final class AppModel {
 
     var isSample: Bool { samples != nil }
 
+    /// Where files made to be shared go. Those of a sample are deleted with it.
+    var sharedFolder: URL { samples?.folder ?? .shared }
+
     /// Ends the samples and deletes them.
     func closeSamples() async {
         await session?.disconnect()

@@ -96,6 +96,25 @@ extension XCUIApplication {
 
     func goBack() { navigationBars.buttons.firstMatch.tap() }
 
+    var shareSheet: XCUIElement { otherElements["ActivityListView"].firstMatch }
+
+    func closeShareSheet() {
+        // From iOS 26 on it has no button for it, and closes when something beside it is pressed.
+        let close = buttons["Close"].firstMatch
+        if close.exists { close.tap() } else { coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
+        XCTAssertTrue(shareSheet.waitForNonExistence(timeout: 5))
+    }
+
+    /// What the app has in a folder of its temporary one, by name. The simulator keeps every app's
+    /// folder beside the tests' own.
+    func temporaryFiles(in folder: String) throws -> [URL] {
+        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
+        let folders = try FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
+        let files = folders.compactMap { FileManager.default.enumerator(at: $0.appending(path: "tmp/\(folder)"), includingPropertiesForKeys: nil) }
+            .flatMap { $0.compactMap { $0 as? URL } }
+        return files.filter { !$0.hasDirectoryPath }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
     func attachScreenshot(to test: XCTestCase, named name: String) {
         let attachment = XCTAttachment(screenshot: screenshot())
         attachment.name = name

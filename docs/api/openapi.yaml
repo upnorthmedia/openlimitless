@@ -491,6 +491,7 @@ paths:
               examples:
                 again: { externalValue: examples/transcript-again.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
@@ -512,6 +513,7 @@ paths:
               examples:
                 vocabulary: { externalValue: examples/vocabulary.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "503": { $ref: "#/components/responses/Unavailable" }
     put:
       operationId: putVocabulary
@@ -533,6 +535,7 @@ paths:
       responses:
         "200": *vocabulary
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }

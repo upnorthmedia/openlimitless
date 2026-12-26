@@ -45,6 +45,8 @@ struct DownloadReport: Sendable {
     /// False when a message was incomplete or could not be decoded, or the sync did not run to
     /// its end. The pendant may have sent any missing page then.
     let isConclusive: Bool
+    /// True when a page came since the last report and nothing about it could be written.
+    let followsLostArrival: Bool
     /// Numbers the link. Nil for one iOS handed back, which can be the one before.
     let connection: Int?
     let endedAt: Date

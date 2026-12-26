@@ -583,8 +583,10 @@ extension PageStore {
 
         if isClosed { harness = try await harness.relaunched() }
         harness.pendant.setFaults(stopping(at: 3))
-        _ = await harness.reconnect(hoursLater: 1)
-        #expect(harness.heldUp?.syncs == 1)
+        for syncs in 1...2 {
+            _ = await harness.reconnect(hoursLater: 1)
+            #expect(harness.heldUp?.syncs == syncs)
+        }
     }
 
     /// "No arrival in between" holds when neither the page nor any note about its sync could be written,

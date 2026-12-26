@@ -427,10 +427,7 @@ public actor PendantSession {
             let saved = try await store.savedPageIndexes(from: source)
             let offered = storage.pages.map { $0.lowerBound..<$0.upperBound } ?? 0..<0
             let needed = IndexSet(integersIn: offered).subtracting(try await store.provenPageIndexes(from: source, in: offered))
-            if !needed.isEmpty {
-                try await store.downloadBegins(from: source, afterLostArrival: lostArrivals.contains(source))
-                lostArrivals.remove(source)
-            }
+            if !needed.isEmpty { try await store.downloadBegins(from: source) }
             // The store was awaited. If the link went or the person disconnected in the
             // meantime, that ended this sync and noted why.
             guard let waiting = request, waiting.isBeginning else { return }
@@ -698,11 +695,14 @@ public actor PendantSession {
         let broken = undecodable + assembler.dropped + assembler.unfinished - current.droppedBefore
         if broken > 0 { Self.syncLog.notice("\(broken) messages of this download were incomplete or could not be decoded") }
         let isFinished = if case .finished = outcome { true } else { false }
+        let hasLostArrival = lostArrivals.contains(current.source)
         do {
             snapshot.heldUp = try await store.noteMisses(of: DownloadReport(
                 offered: current.offered, arrived: current.received, stoppedAt: current.stoppedAt,
-                isConclusive: isFinished && broken == 0, connection: connection, endedAt: now()
+                isConclusive: isFinished && broken == 0, followsLostArrival: hasLostArrival,
+                connection: connection, endedAt: now()
             ), from: current.source)
+            if hasLostArrival { lostArrivals.remove(current.source) }
         } catch {
             Self.syncLog.error("Could not note missed pages: \(error.localizedDescription, privacy: .public)")
             snapshot.heldUp = nil

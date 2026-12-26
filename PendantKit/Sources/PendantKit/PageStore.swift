@@ -271,11 +271,10 @@ public actor PageStore {
 
     /// Has to be on the drive before the pendant is asked for pages. If the app ends, or can write
     /// nothing more, before `noteMisses`, a page can have arrived and left no other trace.
-    /// - Parameter lostArrival: True if that happened since the last download was noted.
-    func downloadBegins(from source: Source, afterLostArrival lostArrival: Bool = false) throws {
+    func downloadBegins(from source: Source) throws {
         let statement = try prepare("""
-            INSERT INTO unnoted_download VALUES (?, ?, \(lostArrival ? 2 : 1))
-            ON CONFLICT (device_id, storage_instance) DO UPDATE SET count = count + excluded.count
+            INSERT INTO unnoted_download VALUES (?, ?, 1)
+            ON CONFLICT (device_id, storage_instance) DO UPDATE SET count = count + 1
             """)
         defer { sqlite3_finalize(statement) }
         bind(source, to: statement)
@@ -294,11 +293,11 @@ public actor PageStore {
         do {
             let connection = try download.connection.map(Int64.init) ?? lastConnection(to: source) ?? endedAt
             // A page that arrived starts over, and so does every page when an earlier download was never
-            // noted. A pendant that stops at a page leaves thousands unclear in every download, and
-            // only the last download's are kept, because they never count.
+            // noted or an arrival was lost. A pendant that stops at a page leaves thousands unclear in
+            // every download, and only the last download's are kept, because they never count.
             let over = try prepare("""
                 DELETE FROM missed_page WHERE device_id = ?1 AND storage_instance = ?2
-                AND (kind = \(Miss.unclear) OR copies <> \(Self.copies(of: "missed_page.page_index"))
+                AND (\(download.followsLostArrival ? 1 : 0) OR kind = \(Miss.unclear) OR copies <> \(Self.copies(of: "missed_page.page_index"))
                     OR (SELECT count FROM unnoted_download WHERE device_id = ?1 AND storage_instance = ?2) > 1)
                 """)
             defer { sqlite3_finalize(over) }

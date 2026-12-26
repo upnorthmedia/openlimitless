@@ -102,9 +102,18 @@ export async function ask<T>(path: string, { method = "GET", body, signal }: Que
     away.set(true);
     throw new NoAnswer(`${answer.status}`);
   }
-  away.set(false);
-  if (answer.status === 204) return undefined as T;
+  if (answer.status === 204) {
+    away.set(false);
+    return undefined as T;
+  }
   const said = await answer.json().catch(() => null);
+  signal?.throwIfAborted();
+  // The connection can break between the first line of an answer and its end.
+  if (answer.ok && said === null) {
+    away.set(true);
+    throw new NoAnswer("cut off");
+  }
+  away.set(false);
   if (answer.ok) return said;
   const refused = new Refused(answer.status, said?.error?.code ?? "unknown");
   if (refused.code === "token_invalid") signedOut(true);

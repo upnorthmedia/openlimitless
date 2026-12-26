@@ -568,6 +568,23 @@ def test_a_server_that_goes_away_is_said_once_and_ends_by_itself(
     expect(app.get_by_role("link", name="10:04 AM")).to_be_visible()
 
 
+def test_an_answer_that_breaks_off_is_asked_for_again(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A bug in Safari's engine: leaving the page cut an answer off, and the page took the rest for one."""
+    record(conn, owner)
+    work()
+    app.route(
+        "**/v1/recordings",
+        lambda route: route.fulfill(content_type="application/json", body='{"restore_id": "9e6f4a5c'),
+        times=1,
+    )
+    refresh(app)
+    expect(app.get_by_role("heading", name="Server not reachable")).to_be_visible()
+    expect(app.get_by_role("link", name="9:04 AM")).to_be_visible()
+    expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0)
+
+
 def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:

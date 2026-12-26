@@ -1,14 +1,10 @@
-import { useEffect } from "preact/hooks";
 import { Icon } from "./icon.tsx";
-import { openSession } from "./server.ts";
+import { openSession, useEvery } from "./server.ts";
 
 /** Shown once, where it can be seen, and what was loaded before stays. */
 export function Unreachable() {
   // Any answer ends it, and then everything that waits for the server asks again.
-  useEffect(() => {
-    const timer = setInterval(openSession, 5000);
-    return () => clearInterval(timer);
-  }, []);
+  useEvery(5, openSession);
   return (
     <div role="alert" class="card">
       <h2>

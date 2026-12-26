@@ -1,0 +1,137 @@
+#!/usr/bin/env -S uv run --no-project --python 3.13 python
+"""The first version's journey, with the real app and the real server together.
+
+Starts the server in Docker, makes a pairing code and drives the app in an iPhone simulator of its
+own: pair, sync the simulated pendant, back up, read the transcript, search and tap a word. Then it
+compares the pages on the phone with those on the server. Everything it starts is removed again.
+
+Needs Docker, uv and Xcode. A checkout's .env is not read, and several checkouts can run it at once.
+OPENLIMITLESS_IMAGE tries an image that was built already, instead of building one from this checkout.
+"""
+
+import argparse
+import hashlib
+import os
+import re
+import secrets
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "dev.cody.pendant"
+DEVICE = "iPhone 17 Pro"
+NAME = f"openlimitless-journey-{secrets.token_hex(4)}"
+IMAGE = os.environ.get("OPENLIMITLESS_IMAGE")
+
+# Whisper's smallest model, as the server's own tests use: 75 MB, and it hears this speech well enough.
+# One thread, because on a computer that is busy with other checkouts' tests several threads mostly
+# wait for each other: 35 seconds of speech took 7 seconds with one, and over 40 with the usual four.
+SETTINGS = """
+services:
+  api: &own
+    env_file: !reset []
+  backup: *own
+  worker:
+    env_file: !reset []
+    environment:
+      OPENLIMITLESS_TRANSCRIBE_MODEL: tiny
+      OMP_NUM_THREADS: 1
+"""
+
+type Page = tuple[int, int, int, str]
+
+
+def run(*command: str, shown: bool = False, **more: str) -> str:
+    done = subprocess.run(
+        command, cwd=ROOT, env=os.environ | more, text=True, stdout=None if shown else subprocess.PIPE
+    )
+    if done.returncode:
+        sys.exit(f"Failed: {' '.join(command)}")
+    return "" if shown else done.stdout
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--results", type=Path, help="a new .xcresult to keep, with a picture of each step")
+    results = parser.parse_args().results
+    with tempfile.TemporaryDirectory(prefix=NAME) as folder:
+        settings = Path(folder) / "compose.yaml"
+        settings.write_text(SETTINGS)
+        files = ["compose.yaml", *([] if IMAGE else ["compose.build.yaml"]), str(settings)]
+        compose = ["docker", "compose", "--env-file", os.devnull, "--project-name", NAME,
+                   *(part for file in files for part in ("--file", file))]  # fmt: skip
+        phone = None
+        try:
+            run(*compose, "up", *([] if IMAGE else ["--build"]), "--detach", "--wait", "--wait-timeout", "300",
+                shown=True, OPENLIMITLESS_PORT="0")  # fmt: skip
+            address = f"http://localhost:{run(*compose, 'port', 'api', '8080').strip().rpartition(':')[2]}"
+            phone = run("xcrun", "simctl", "create", NAME, DEVICE).strip()
+            # A phone that xcodebuild has to boot is shut down again by it, and then its pages can't be found.
+            run("xcrun", "simctl", "bootstatus", phone, "-b")
+            run("xcodebuild", "build-for-testing", *build(phone), "-quiet", shown=True)
+            # Made last, because a code lives 10 minutes and a first build can take longer.
+            printed = run(*compose, "exec", "-T", "api", "openlimitless", "pair", "--address", address)
+            code = re.search(r"^Code +(\S+)$", printed, re.MULTILINE)[1]
+            run(
+                "xcodebuild", "test-without-building", *build(phone),
+                "-only-testing:PendantUITests/JourneyUITests",
+                # Xcode otherwise spends minutes on a report about the whole simulator after a failure.
+                "-collect-test-diagnostics", "never",
+                *(["-resultBundlePath", str(results.resolve())] if results else []),
+                shown=True,
+                # xcodebuild hands these to the test without the prefix.
+                TEST_RUNNER_JOURNEY_ADDRESS=address, TEST_RUNNER_JOURNEY_CODE=code,
+            )  # fmt: skip
+            compare(pages_on(phone), pages_in(compose))
+        finally:
+            if phone:
+                subprocess.run(["xcrun", "simctl", "shutdown", phone], check=False)
+                subprocess.run(["xcrun", "simctl", "delete", phone], check=False)
+            down = ["down", "--volumes", "--timeout", "2", *([] if IMAGE else ["--rmi", "local"])]
+            subprocess.run([*compose, *down], cwd=ROOT, check=False)
+
+
+def build(phone: str) -> list[str]:
+    return ["-project", "Pendant.xcodeproj", "-scheme", "Pendant", "-destination", f"id={phone}"]
+
+
+def pages_on(phone: str) -> list[Page]:
+    """Every page the app saved, with the hash of the bytes that are there now."""
+    data = run("xcrun", "simctl", "get_app_container", phone, APP, "data").strip()
+    database = sqlite3.connect(Path(data) / "Library/Application Support/pages.sqlite")
+    try:
+        rows = database.execute("SELECT device_id, storage_instance, page_index, body FROM page").fetchall()
+    finally:
+        database.close()
+    # SQLite's numbers are signed, so the app keeps an id's upper half as negative ones.
+    return sorted(
+        (pendant % 2**64, storage % 2**64, index, hashlib.sha256(body).hexdigest())
+        for pendant, storage, index, body in rows
+    )
+
+
+def pages_in(compose: list[str]) -> list[Page]:
+    query = "SELECT pendant_id, storage_instance, page_index, encode(sha256(body), 'hex') FROM page"
+    rows = run(*compose, "exec", "-T", "db", "psql", "--username", "openlimitless", "--no-align",
+               "--tuples-only", "--quiet", "--command", query).split()  # fmt: skip
+    fields = (row.split("|") for row in rows)
+    return sorted((int(pendant), int(storage), int(index), sha256) for pendant, storage, index, sha256 in fields)
+
+
+def compare(phone: list[Page], server: list[Page]) -> None:
+    if not phone:
+        sys.exit("The phone has no pages")
+    if phone != server:
+        only_phone, only_server = set(phone) - set(server), set(server) - set(phone)
+        sys.exit(
+            f"The phone has {len(phone)} pages and the server {len(server)}.\n"
+            f"Only on the phone: {sorted(only_phone)[:5]}\nOnly on the server: {sorted(only_server)[:5]}"
+        )
+    print(f"The phone and the server hold the same {len(phone)} pages, by hash.")
+
+
+if __name__ == "__main__":
+    main()

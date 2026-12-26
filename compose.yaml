@@ -3,7 +3,9 @@
 # API through Tailscale or your own HTTPS proxy.
 
 x-server: &server
-  build: server
+  # Built from main for Intel, AMD and ARM computers. OPENLIMITLESS_IMAGE in .env keeps to one
+  # version, and compose.build.yaml builds the server from this checkout instead.
+  image: ${OPENLIMITLESS_IMAGE:-ghcr.io/upnorthmedia/openlimitless:latest}
   restart: unless-stopped
   init: true
   depends_on:

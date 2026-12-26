@@ -1,6 +1,6 @@
 # Transcribing on an NVIDIA GPU
 
-`compose.gpu.yaml` gives the worker one NVIDIA GPU and adds NVIDIA's CUDA 12 and cuDNN libraries to its image. The API and Postgres do not change.
+`compose.gpu.yaml` gives the worker one NVIDIA GPU and adds NVIDIA's CUDA 12 and cuDNN libraries to its image. The published image leaves those out, so this builds the server on your computer, from the files you cloned.
 
 ## What it needs
 
@@ -20,8 +20,10 @@ OPENLIMITLESS_TRANSCRIBE_MODEL=large-v3-turbo
 Then:
 
 ```sh
-docker compose --file compose.yaml --file compose.gpu.yaml up --detach --wait
+docker compose --file compose.yaml --file compose.gpu.yaml up --build --detach --wait
 ```
+
+The first build takes a while. Use the same command after `git pull` to update.
 
 The first recording downloads the model. While one is being transcribed, `nvidia-smi` on the computer lists the worker's `python3` with its GPU memory.
 

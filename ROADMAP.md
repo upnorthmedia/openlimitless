@@ -43,7 +43,7 @@ The work is split into parts, each one pull request that is useful by itself. A 
 
 **Open source**
 
-- [ ] Automated tests and published Docker images. *Server foundation; End-to-end proof*
+- [x] Automated tests and published Docker images. *Server foundation; End-to-end proof*
 
 ### Parts of the first version
 

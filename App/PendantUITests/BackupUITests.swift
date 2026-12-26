@@ -15,7 +15,7 @@ final class BackupUITests: XCTestCase {
     }
 
     func testBacksUpByItselfAfterASync() async throws {
-        syncPendant()
+        app.syncPendant()
         // No server is set up, so nothing is said about a backup.
         for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
         XCTAssertEqual(app.images.matching(identifier: "Backed up").count, 0)
@@ -54,7 +54,7 @@ final class BackupUITests: XCTestCase {
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(next: .answerLost, .serverError)
-        syncPendant()
+        app.syncPendant()
         connect(to: server)
         // The answer to the first upload was lost, so the same pages arrive again.
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
@@ -78,7 +78,7 @@ final class BackupUITests: XCTestCase {
     func testAServerThatWasRestoredGetsBackWhatItLost() async throws {
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
-        syncPendant()
+        app.syncPendant()
         connect(to: server)
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
         let all = pages.stored
@@ -100,7 +100,7 @@ final class BackupUITests: XCTestCase {
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .mismatch)
-        syncPendant()
+        app.syncPendant()
         connect(to: server)
         XCTAssertTrue(text(matching: "label BEGINSWITH \"Your server couldn't confirm part of\"").waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["Backed up"].exists)
@@ -119,7 +119,7 @@ final class BackupUITests: XCTestCase {
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .serverError)
-        syncPendant()
+        app.syncPendant()
         connect(to: server)
         XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
 
@@ -138,7 +138,7 @@ final class BackupUITests: XCTestCase {
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .serverError)
-        syncPendant()
+        app.syncPendant()
         connect(to: server)
         app.terminate()
         openFromTheHomeScreen()
@@ -162,7 +162,7 @@ final class BackupUITests: XCTestCase {
     }
 
     func testReadsWellAtTheLargestTextSize() async throws {
-        syncPendant()
+        app.syncPendant()
         let server = try await StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .serverError)
@@ -200,18 +200,9 @@ final class BackupUITests: XCTestCase {
 
     // MARK: Steps
 
-    private func syncPendant() {
-        app.buttons["Connect pendant"].tap()
-        XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
-    }
-
     private func connect(to server: StandInServer) {
         app.openServerScreen()
-        for (field, text) in [("Address", server.address), ("Code", StandInServer.code)] {
-            app.textFields[field].tap()
-            app.textFields[field].typeText(text)
-        }
-        app.buttons["Connect to server"].tap()
+        app.connect(toServerAt: server.address, code: StandInServer.code)
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
         app.goBack()
     }

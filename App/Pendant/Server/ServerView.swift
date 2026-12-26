@@ -13,7 +13,13 @@ struct ServerRow: View {
                 switch server.state {
                 case .notPaired: Text("Not connected")
                 case .paired(let pairing): Text(pairing.server.name)
-                case .refused: Label("Needs a new code", systemImage: "exclamationmark.triangle")
+                case .refused:
+                    // A Label here stacks its icon above the words and makes the row three lines tall.
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                        Text("Needs a new code")
+                    }
+                    .foregroundStyle(.primary)
                 case .unreadable: EmptyView()
                 }
             }

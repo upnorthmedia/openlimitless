@@ -40,6 +40,7 @@ final class ServerUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Refused")
         app.goBack()
         XCTAssertTrue(text(containing: "Needs a new code").waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Home refused")
     }
 
     func testALinkConnectsOnlyAfterAsking() async throws {

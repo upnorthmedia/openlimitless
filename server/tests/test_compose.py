@@ -26,13 +26,14 @@ SETTINGS = {
 
 @pytest.fixture(scope="module")
 def compose() -> Iterator[Compose]:
-    """The server from compose.yaml, started under its own project name on a port Docker picks."""
+    """The server built from this checkout, under its own project name on a port Docker picks."""
+    files = ("--file", "compose.yaml", "--file", "compose.build.yaml")
     project = f"openlimitless-test-{secrets.token_hex(6)}"
 
     def run(*args: str, refused: bool = False) -> str:
         """Gives what the command printed, or what it complained of when it should be refused."""
         done = subprocess.run(
-            ["docker", "compose", "--project-name", project, *args],
+            ["docker", "compose", *files, "--project-name", project, *args],
             cwd=ROOT,
             env=os.environ | SETTINGS,
             capture_output=True,
@@ -46,6 +47,21 @@ def compose() -> Iterator[Compose]:
         yield run
     finally:
         run("down", "--volumes", "--rmi", "local", "--timeout", "2")
+
+
+def test_the_server_runs_from_the_published_image_unless_told_otherwise() -> None:
+    """The roadmap's "published Docker images": nobody who only runs the server has to build it."""
+    environment = {name: value for name, value in os.environ.items() if name != "OPENLIMITLESS_IMAGE"}
+    config = subprocess.run(
+        ["docker", "compose", "--file", "compose.yaml", "--env-file", os.devnull,
+         "config", "--format", "json"],
+        cwd=ROOT, env=environment, capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    services = json.loads(config.stdout)["services"]
+    assert not [name for name, service in services.items() if "build" in service]
+    assert {services[name]["image"] for name in ("api", "worker", "backup")} == {
+        "ghcr.io/upnorthmedia/openlimitless:latest"
+    }
 
 
 def containers(compose: Compose) -> dict[str, dict]:

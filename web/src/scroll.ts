@@ -14,7 +14,7 @@ export function scrollPage(top: number): void {
 /** Brings something to the middle of the screen, unless it can be seen already. */
 export function show(element: Element, behavior: ScrollBehavior): void {
   // The player covers this much of the page. styles.css sets it, so that Tab stops below it too.
-  const covered = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  const covered = Number.parseFloat(getComputedStyle(element).scrollMarginTop);
   const { top, bottom } = element.getBoundingClientRect();
   if (top >= covered && bottom <= innerHeight * 0.85) return;
   const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;

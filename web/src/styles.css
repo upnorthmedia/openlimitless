@@ -173,14 +173,19 @@ nav {
   background: var(--color-bg);
 }
 
-/* What that covers, so that a line reached with Tab stops under it and not behind it. */
+/* What that covers, so that a line reached with Tab stops under it and not behind it. As scroll-padding
+   of the page it would count for the player's own controls too, and in Chrome and Safari, going to one
+   of them with Tab would scroll the words away. */
 html:has(.player) {
   --covered: 12rem;
-  scroll-padding-top: var(--covered);
 }
 
 html:has(.player ~ .card) {
-  scroll-padding-top: calc(var(--covered) + 7rem);
+  --notice: 7rem;
+}
+
+.top ~ * :is(li, button, .spoken) {
+  scroll-margin-top: calc(var(--covered, 0rem) + var(--notice, 0rem));
 }
 
 .heading {
@@ -611,9 +616,8 @@ input:not([type="range"]) {
     position: static;
   }
 
-  html:has(.player),
-  html:has(.player ~ .card) {
-    scroll-padding-top: 0;
+  .top ~ * :is(li, button, .spoken) {
+    scroll-margin-top: 0;
   }
 }
 

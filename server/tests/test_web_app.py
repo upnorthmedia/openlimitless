@@ -742,6 +742,42 @@ def test_the_page_follows_the_words_until_somebody_scrolls(
     expect(app.locator(".spoken")).to_be_in_viewport()
 
 
+def test_the_page_keeps_following_when_the_focus_moves_over_the_player(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "The page follows playback until you scroll." Going from one of the player's
+    controls to the next isn't scrolling, but Chrome and Safari scrolled then."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    slider = app.get_by_role("slider", name="Position")
+    app.get_by_role("button", name="Play", exact=True).click()
+    slider.fill(str(20 * SPEECH_MS // 1000 + 1))
+    # For a second after it moves the page itself, it doesn't take a scroll for somebody's.
+    until(app, f"playing.currentTime * 1000 > {20 * SPEECH_MS + 3000}")
+    expect(word(app, "Hello", 20 * SPEECH_MS)).to_be_in_viewport()
+
+    for name in ("Back 15 seconds", "Pause", "Forward 15 seconds"):
+        app.get_by_role("button", name=name).focus()
+    expect(word(app, "Hello", 20 * SPEECH_MS)).to_be_in_viewport()
+    slider.fill(str(28 * SPEECH_MS // 1000 + 1))
+    expect(word(app, "Hello", 28 * SPEECH_MS)).to_be_in_viewport()
+
+
+def test_a_line_that_gets_the_focus_is_not_behind_the_player(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Accessibility: "Focus is always visible"."""
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    line = app.get_by_role("button", name="Play from 3:31")
+    line.evaluate("(line) => scrollBy(0, line.getBoundingClientRect().top - 20)")
+    line.focus()
+    player = app.get_by_role("region", name="Player").bounding_box()
+    assert line.bounding_box()["y"] >= player["y"] + player["height"]
+
+
 @pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])
 def test_nothing_scrolls_sideways(
     app: Page, server: Server, conn: Connection, owner: str, work: Work, width: int, text: str

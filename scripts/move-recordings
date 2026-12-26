@@ -229,9 +229,11 @@ def load(app: App, folder: Path) -> None:
         if present.pages or present.syncs:
             raise Stop(
                 f"{app.name} already has recordings or syncs, and they are not just the saved ones. Nothing "
-                f"was changed. If an earlier load was cut short, delete {app.name}, install it, open it once "
-                "and run this again."
+                "was changed. Deleting it deletes them, and they may be nowhere else. Only if an earlier "
+                f"load stopped after it said 'Copying to {app.name}', and no pendant was connected since, "
+                "are they all in the saved folder. docs/setup.md then says how to start again."
             )
+        # The guide and the message above go by this line: until it is printed, nothing was written.
         print(f"Copying to {app.name}.", flush=True)
         sent = [name for name in (PAGES, JOURNAL, HISTORY) if (ready / name).exists()]
         for name in sent:
@@ -240,8 +242,8 @@ def load(app: App, folder: Path) -> None:
         app.check_closed()
         if not all(filecmp.cmp(ready / name, back / name, shallow=False) for name in sent):
             raise Stop(
-                f"What arrived in {app.name} is not what was sent. {app.name} had no other recordings, "
-                "so delete it, install it, open it once and run this again."
+                f"What arrived in {app.name} is not what was sent. {app.name} had no other recordings, so "
+                "it can be deleted. docs/setup.md says how to start again, and to look for a server first."
             )
     print(f"{holds} Open it on the iPhone.")
 

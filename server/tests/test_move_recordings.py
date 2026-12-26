@@ -191,14 +191,23 @@ def test_a_saved_copy_that_lost_something_is_not_loaded(
 
 
 @pytest.mark.parametrize(
-    ("fault", "own"), [("", {"3937": 2}), ("cuts", {"3937": 2}), ("flips", {"3937": 2}), ("reopens", {})]
+    ("fault", "own"),
+    [
+        ("", {"3936": 2}),
+        ("", {"3937": 2}),
+        ("cuts", {"3937": 2}),
+        ("flips", {"3937": 2}),
+        ("reopens", {}),
+    ],
 )
 def test_only_a_new_app_that_is_surely_empty_is_written_to(
     move: Move, phone: Path, fault: str, own: dict[str, int]
 ) -> None:
-    """The ask for the move: any mismatch stops it. The pendant may have freed what the new app copied. Its
-    page is the last thing in the journal, so a journal that lost its end makes the app look empty, and an
-    app that is open could save its first page at any moment."""
+    """The ask for the move: any mismatch stops it. The pendant may have freed what the new app copied, and
+    only the new app has page 3937. It is the last thing in the journal, so a journal that lost its end makes
+    the app look empty, and an app that is open could save its first page at any moment."""
+    with closing(sqlite3.connect(support(phone, "dev.cody.pendant") / "pages.sqlite")) as database, database:
+        assert database.execute("DELETE FROM page WHERE page_index = 3937").rowcount == 1
     move("save")
     shutil.rmtree(phone / "com.upnorthmedia.wordfob")
     make_app(phone / "com.upnorthmedia.wordfob", {}, own)
@@ -216,7 +225,8 @@ def test_a_load_that_was_cut_short_does_not_pass_for_a_whole_one(move: Move, pho
     new = files(phone / "com.upnorthmedia.wordfob")
     done = move("load")
     assert done.returncode == 1
-    assert "If an earlier load was cut short, delete Wordfob, install it, open it once" in done.stderr
+    # Someone who deletes the app here must know that it had nothing of its own.
+    assert "Deleting it deletes them, and they may be nowhere else. Only if" in done.stderr
     assert files(phone / "com.upnorthmedia.wordfob") == new
 
 

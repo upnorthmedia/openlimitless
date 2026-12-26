@@ -234,7 +234,10 @@ You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and free space fo
 
 If your apps have other bundle identifiers, add `--app` and the identifier to each command. `save` is about the old app and `load` about the new one.
 
-`load` only writes to a Wordfob that has no recordings and no syncs. If it was cut short, or says that what arrived is damaged or not what was sent, delete Wordfob, repeat step 3 and run `load` again. Only do that while Wordfob has nothing but these recordings.
+`load` writes only to a Wordfob that has no recordings and no syncs, and says `Copying to Wordfob` when it starts to.
+
+- If no `load` got that far, nothing was written. Don't delete Wordfob: what it has may be nowhere else.
+- If one did and then stopped, Wordfob may have only a part of your recordings. As long as no pendant was connected to it since, everything in it is also in the folder on your Mac. Then delete Wordfob, repeat step 3, with its look at the server, and run `load` again.
 
 Keep Pendant until Wordfob has synced and says **Backed up**. **Deleting Pendant deletes its recordings, and iOS may then forget the pendant for Wordfob too.** This has not been tried. If it happens, connect the pendant again, and if that fails, see [the pendant didn't pair](#the-pendant-didnt-pair). Once Pendant is gone, delete the folder on your Mac, because anyone who can read it can hear your recordings, and [revoke the old phone](#4-connect-the-phone) on the server.
 

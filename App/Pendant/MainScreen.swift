@@ -6,7 +6,11 @@ extension View {
 
     /// iOS 18 puts the search field in the navigation bar, so there Search has to keep its bar.
     @ViewBuilder func searchScreen(_ title: String) -> some View {
-        if #available(iOS 26, *) { mainScreen(title) } else { navigationTitle(title).navigationBarTitleDisplayMode(.inline) }
+        if #available(iOS 26, *) {
+            mainScreen(title)
+        } else {
+            navigationTitle(title).navigationBarTitleDisplayMode(.inline).modifier(PageMeasure())
+        }
     }
 }
 
@@ -15,6 +19,7 @@ private struct MainScreen: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(PageMeasure())
             // Names the way back from a page opened here.
             .navigationTitle(title)
             .toolbar(.hidden, for: .navigationBar)
@@ -44,14 +49,27 @@ private struct MainScreen: ViewModifier {
 struct MiddleOfPage<Content: View>: View {
     @ViewBuilder let content: Content
 
+    @Environment(\.pageHeight) private var pageHeight
+
     var body: some View {
-        ZStack {
-            Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.9 }
-            content
-        }
-        .frame(maxWidth: .infinity)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+        content
+            // The list has a margin of its own above this.
+            .frame(maxWidth: .infinity, minHeight: pageHeight * 0.95)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+}
+
+extension EnvironmentValues {
+    /// Between the clock and the menu.
+    @Entry fileprivate var pageHeight: CGFloat = 0
+}
+
+private struct PageMeasure: ViewModifier {
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content.environment(\.pageHeight, height).onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
     }
 }
 

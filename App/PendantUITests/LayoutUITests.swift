@@ -13,7 +13,7 @@ final class LayoutUITests: XCTestCase {
         app.launch()
         let connect = app.buttons["Connect pendant"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
-        XCTAssertEqual(connect.frame.midY / app.frame.height, 0.5, accuracy: 0.2)
+        XCTAssertEqual(connect.frame.midY / app.frame.height, 0.55, accuracy: 0.1)
         XCTAssertEqual(app.buttons.matching(identifier: "Connect pendant").count, 1)
         app.attachScreenshot(to: self, named: "Before the first connection")
         connect.tap()

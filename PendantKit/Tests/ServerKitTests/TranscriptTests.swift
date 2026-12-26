@@ -281,3 +281,91 @@ struct RecordingSearchTests {
         #expect(untranscribed == 1)
     }
 }
+
+/// The intent is ROADMAP.md's "Ask your recordings, with links to the exact moment".
+@MainActor
+struct RecordingQuestionTests {
+    private let server = StandInServer()
+    private let question = RecordingQuestion("What did I want to do about my teeth?")
+
+    @Test func readsTheAnswerAndWhereItWasSaid() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("POST /v1/ask", example: "ask")
+        await question.ask(on: connection).value
+        #expect(try server.requests.last?.json == JSONSerialization.jsonObject(with: example("ask-request")) as? NSDictionary)
+        guard case .answered(let claims) = question.state else { throw ServerError.notFound }
+        #expect(claims.map(\.text) == ["You wanted to call the dentist."])
+        let citation = try #require(claims.first?.citations.first)
+        #expect(citation.recording.key == key)
+        #expect(citation.match.startMs == 8280)
+        // Coming back to the page asks nothing again.
+        let asked = server.requests.count
+        await question.ask(on: connection).value
+        #expect(server.requests.count == asked)
+    }
+
+    /// Leaving the page for another screen of the menu and coming back must not bill for it twice.
+    @Test func asksOnceWhileTheAnswerIsOnItsWay() async throws {
+        let connection = try await pairedConnection(to: server)
+        let answered = DispatchSemaphore(value: 0)
+        server.answer("POST /v1/ask", .held(answered, 200, try example("ask")))
+        let asking = question.ask(on: connection)
+        try await wait { server.requests.last?.line == "POST /v1/ask" }
+        question.ask(on: connection)
+        #expect(question.state == .asking)
+        answered.signal()
+        await asking.value
+        guard case .answered = question.state else { throw ServerError.notFound }
+        #expect(server.requests.count { $0.line == "POST /v1/ask" } == 1)
+    }
+
+    /// Its first answer came while this iPhone was connected to nothing, and was dropped.
+    @Test func asksAgainAfterDisconnectingAndConnectingAgain() async throws {
+        let connection = try await pairedConnection(to: server)
+        let answered = DispatchSemaphore(value: 0)
+        server.answer("POST /v1/ask", .held(answered, 200, try example("ask")))
+        let asking = question.ask(on: connection)
+        try await wait { server.requests.last?.line == "POST /v1/ask" }
+        try connection.disconnect()
+        answered.signal()
+        await asking.value
+        #expect(question.state == .asking)
+        try await connection.pair(with: PairingLink(address: server.address, code: "Kx_7-Qw"))
+        try server.answer("POST /v1/ask", example: "ask")
+        await question.ask(on: connection).value
+        guard case .answered = question.state else { throw ServerError.notFound }
+    }
+
+    @Test func saysWhenNothingAnswersIt() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("POST /v1/ask", example: "ask-nothing-found")
+        await question.ask(on: connection).value
+        #expect(question.state == .nothing)
+    }
+
+    /// The server itself is fine, and Settings must not say otherwise.
+    @Test func passesOnWhyTheModelGaveNoAnswerAndAsksAgainWhenTold() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("POST /v1/ask", 424, example: "error-model-away")
+        await question.ask(on: connection).value
+        #expect(question.state == .failed(.refused(
+            status: 424, code: "model_away",
+            message: "The language model is off or too busy. Check that it is running, then ask again."
+        )))
+        #expect(connection.reach == .reachable)
+        try server.answer("POST /v1/ask", example: "ask")
+        await question.ask(on: connection).value
+        guard case .answered = question.state else { throw ServerError.notFound }
+    }
+
+    /// A server from before questions, or without a model, says nothing or no.
+    @Test(arguments: [(#""can_ask":true,"#, true), (#""can_ask":false,"#, false), ("", false)])
+    func offersToAskOnlyWhereItCanBeAnswered(said: String, offered: Bool) async throws {
+        let connection = try await pairedConnection(to: server)
+        server.answer("GET /v1/search", .json(200, Data(#"{"restore_id":"r",\#(said)"query":"zebra","results":[]}"#.utf8)))
+        let search = RecordingSearch(typingPause: .zero)
+        search.text = "zebra"
+        await search.run(on: connection, recordings: { [] })
+        #expect(search.canAsk == offered)
+    }
+}

@@ -80,6 +80,70 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertFalse(result.exists)
     }
 
+    /// ROADMAP.md, "Ask your recordings, with links to the exact moment".
+    func testAnswersAQuestionAndPlaysTheMomentItCameFrom() async throws {
+        let server = try await StandInServer()
+        server.answer("GET /v1/transcript", Examples.transcript)
+        connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        let recording = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+        app.goBack()
+
+        let question = "What did I want to do about my teeth?"
+        server.answer("GET /v1/search") { Examples.search($0, found: recording, example: "search-by-meaning", for: question) }
+        server.answer("POST /v1/ask") { _ in .json("424 Failed Dependency", Examples.data("error-model-away")) }
+        app.show("Search")
+        let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(question)
+        let ask = app.buttons["Ask “\(question)”"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 recording"].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Search with a question")
+        ask.tap()
+
+        XCTAssertTrue(app.staticTexts["Can't answer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["The language model is off or too busy. Check that it is running, then ask again."].exists)
+        app.attachScreenshot(to: self, named: "Model is off")
+
+        server.answer("POST /v1/ask") { _ in .json("200 OK", Examples.data("ask-nothing-found")) }
+        app.buttons["Try again"].tap()
+        XCTAssertTrue(app.staticTexts["No answer found"].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "No answer found")
+        app.goBack()
+
+        server.answer("POST /v1/ask") { .json("200 OK", Examples.answer(to: $0, from: recording)) }
+        server.hold("POST /v1/ask")
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        ask.tap()
+        XCTAssertTrue(app.staticTexts["Looking through your transcripts"].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Asking")
+        // The answer also comes while another screen is open.
+        app.show("Recordings")
+        XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        server.release()
+        await fulfillment(of: [expectation(for: NSPredicate { _, _ in server.asked == 3 }, evaluatedWith: nil)], timeout: 5)
+        app.show("Search")
+        XCTAssertTrue(app.staticTexts["You wanted to call the dentist."].waitForExistence(timeout: 5))
+        let moment = app.buttons.matching(NSPredicate(format: "label CONTAINS 'At 0:08' AND label CONTAINS 'call the dentist'")).firstMatch
+        XCTAssertTrue(moment.exists)
+        app.attachScreenshot(to: self, named: "Answer")
+
+        // "call the dentist" starts at 8.28 seconds, and plays without another press.
+        moment.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        app.buttons["Pause"].tap()
+        let heard = try app.seconds(elapsed.label)
+        XCTAssertGreaterThanOrEqual(heard, 8)
+        XCTAssertLessThan(heard, 30)
+        app.attachScreenshot(to: self, named: "Playing from an answer")
+        app.goBack()
+        XCTAssertTrue(app.staticTexts["You wanted to call the dentist."].waitForExistence(timeout: 5))
+        XCTAssertEqual(server.asked, 3)
+    }
+
     func testSaysWhyThereIsNoTranscriptAndKeepsTheOnesItHas() async throws {
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
@@ -146,6 +210,11 @@ final class TranscriptUITests: XCTestCase {
     }
 }
 
+private extension StandInServer {
+    /// How often it was asked a question.
+    var asked: Int { requests.count { $0 == "POST /v1/ask" } }
+}
+
 /// The API description's own examples, made to fit the simulated pendant's recordings.
 private enum Examples {
     /// The words of the speech, once for each time it is repeated in the long recording.
@@ -165,16 +234,33 @@ private enum Examples {
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
-    /// - Parameter request: the app's request for the transcript of the recording to find.
-    static func search(_ query: [String: String], found request: String) -> Data? {
-        let asked = URLComponents(string: String(request.split(separator: " ")[1]))?.queryItems ?? []
-        var answer = example("search")
+    /// The example's answer to its question, and none to any other.
+    /// - Parameter transcriptRequest: the app's request for the transcript of the recording to answer from.
+    static func answer(to request: Request, from transcriptRequest: String) -> Data {
+        var answer = example("ask")
+        guard request.json["question"] as? String == answer["question"] as? String else { return data("ask-nothing-found") }
+        var claims = answer["claims"] as! [[String: Any]]
+        var citations = claims[0]["citations"] as! [[String: Any]]
+        citations[0]["recording"] = recording(citations[0]["recording"], for: query(of: transcriptRequest))
+        claims[0]["citations"] = citations
+        answer["claims"] = claims
+        return try! JSONSerialization.data(withJSONObject: answer)
+    }
+
+    /// - Parameters:
+    ///   - request: the app's request for the transcript of the recording to find.
+    ///   - words: what finds it, instead of the example's own query. Nothing else does.
+    static func search(_ query: [String: String], found request: String, example name: String = "search", for words: String? = nil) -> Data? {
+        var answer = example(name)
         var results = answer["results"] as! [[String: Any]]
-        results[0]["recording"] = recording(
-            results[0]["recording"], for: Dictionary(uniqueKeysWithValues: asked.map { ($0.name, $0.value ?? "") })
-        )
-        answer["results"] = query["q"] == answer["query"] as? String ? results : []
+        results[0]["recording"] = recording(results[0]["recording"], for: self.query(of: request))
+        answer["results"] = query["q"] == words ?? answer["query"] as? String ? results : []
         return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
+    private static func query(of request: String) -> [String: String] {
+        let items = URLComponents(string: String(request.split(separator: " ")[1]))?.queryItems ?? []
+        return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
     }
 
     private static func recording(_ example: Any?, for query: [String: String]) -> [String: Any] {
@@ -192,8 +278,11 @@ private enum Examples {
         names.reduce(into: times) { $0[$1] = ($0[$1] as! Int) + offset }
     }
 
+    static func data(_ name: String) -> Data {
+        try! Data(contentsOf: Bundle(for: TranscriptUITests.self).url(forResource: name, withExtension: "json")!)
+    }
+
     private static func example(_ name: String) -> [String: Any] {
-        let url = Bundle(for: TranscriptUITests.self).url(forResource: name, withExtension: "json")!
-        return try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        try! JSONSerialization.jsonObject(with: data(name)) as! [String: Any]
     }
 }

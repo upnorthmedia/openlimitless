@@ -19,6 +19,8 @@ public final class RecordingSearch {
     public private(set) var state = State.searching
     /// False while `state` still answers the words typed before.
     public private(set) var isUpToDate = false
+    /// Whether the server can also answer `query` as a question.
+    public private(set) var canAsk = false
 
     private let typingPause: Duration
     private let retryDelay: Duration
@@ -43,6 +45,7 @@ public final class RecordingSearch {
         isUpToDate = false
         guard !query.isEmpty else {
             state = .searching
+            canAsk = false
             return
         }
         do {
@@ -60,11 +63,14 @@ public final class RecordingSearch {
 
     private func outcome(of query: String, on connection: ServerConnection, recordings: () -> Set<RecordingKey>) async -> State {
         do {
-            let results = try await connection.perform { try await $0.search(query, limit: Self.limit) }.results
+            let answer = try await connection.perform { try await $0.search(query, limit: Self.limit) }
+            canAsk = answer.canAsk ?? false
+            let results = answer.results
             if !results.isEmpty { return .found(results) }
             let transcribed = try? await transcribedRecordings(on: connection)
             return .nothing(query: query, untranscribed: transcribed.map { recordings().subtracting($0).count })
         } catch let error as ServerError {
+            canAsk = false
             return .failed(error)
         } catch {
             return .searching

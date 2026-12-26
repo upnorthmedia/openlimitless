@@ -195,7 +195,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 | --- | --- | --- |
 | Recordings, first | one row when the pendant needs you, then the days | `waveform` |
 | Settings | the pendant and Sync history, then the server and its backup | `gearshape` |
-| Search, with the `.search` role | the field and what it found | `magnifyingglass` |
+| Search, with the `.search` role | the field, what it found and the offer to ask | `magnifyingglass` |
 
 - **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
 - **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable. Over a transcript, the bar gets iOS 26's hard edge for the same reason.
@@ -272,6 +272,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Back to the list | drawn by `NavigationStack` | `chevron-left` |
 | No recordings, no words in one | `waveform` | `audio-lines` |
 | Search | `magnifyingglass` | `search` |
+| Ask, No answer found | `questionmark.bubble` | `message-circle-question-mark` |
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
 | Skip 15 seconds | `gobackward.15`, `goforward.15` | `rotate-ccw`, `rotate-cw` with "15" inside |
 
@@ -332,6 +333,18 @@ A field labeled "Search recordings", the number of recordings found, then result
 - A result is the recording's day and time, the words around the match, and where in the recording it is: beside the words on iPhone, under them on the web. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
 - On the web, "Clear search" ends the label's line while there is a search, because not every browser puts a clear button in the field.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.
+
+### Ask
+
+A first row above the search results, "Ask", then what was typed in quotation marks. It leads to a page called "Answer".
+
+- Show it whenever the server says it can answer, for a single word too. The app can't tell a question from other words in every language. With no language model on the server, show nothing about asking.
+- **Never ask before someone presses it.** An answer can take minutes, and a hosted model bills for each one. For the same reason the question goes on while another screen is open, and coming back doesn't ask it again.
+- The question leads the page, because it scrolled away in the search field.
+- Each part of the answer is followed by the moments it is based on: the time, the words that were said and the recording's day and time. Moments are smaller than the answer, so the answer is read first.
+- **Pressing a moment plays it at once**, unlike a search result, which only opens there. Someone who presses it wants to hear whether the answer is right. A moment that isn't on this iPhone says so and can't be pressed.
+- Under the answer, one note says that a language model wrote it and that it can be wrong.
+- When nothing was said about it, say "No answer found". When the model is off, busy or not set up, say "Can't answer" with the server's reason and "Try again". The two must never look alike: one is about your recordings and the other isn't.
 
 ### Empty and error states
 

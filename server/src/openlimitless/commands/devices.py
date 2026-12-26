@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 from openlimitless.commands import ready_connection
-from openlimitless.pairing import server_owner
+from openlimitless.pairing import end_codes, server_owner
 
 
 def arguments(parser: argparse.ArgumentParser) -> None:
@@ -45,13 +45,16 @@ def show(args: argparse.Namespace) -> None:
 
 def revoke(args: argparse.Namespace) -> None:
     with ready_connection() as conn:
+        owner_id = server_owner(conn)
         device = conn.execute(
             """
             UPDATE device SET revoked_at = coalesce(revoked_at, now()) WHERE owner_id = %s AND id = %s
             RETURNING name
             """,
-            [server_owner(conn), args.id],
+            [owner_id, args.id],
         ).fetchone()
+        if device:
+            end_codes(conn, owner_id)
     if not device:
         sys.exit("No device has that id. See: openlimitless devices list")
     print(f"{device['name']} is refused from now on. What it backed up stays on the server.")

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "not_failed",
+    "message": "This job is not failed any more, or a newer one does its work."
+  }
+}

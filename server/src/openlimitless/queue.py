@@ -13,6 +13,14 @@ from openlimitless.db import Connection
 FIRST_RETRY = timedelta(seconds=10)
 LONGEST_RETRY = timedelta(hours=1)
 
+# SQL for the failed jobs whose work is still to be done. A later job under the same key does the same
+# work, whatever became of it.
+STILL_FAILED = """
+    job.status = 'failed' AND NOT EXISTS (
+        SELECT FROM job AS later WHERE later.owner_id = job.owner_id AND later.kind = job.kind
+            AND later.dedup_key = job.dedup_key AND later.id > job.id)
+"""
+
 
 @dataclass(frozen=True)
 class Job:
@@ -22,7 +30,7 @@ class Job:
     payload: dict[str, Any]
     attempts: int
     max_attempts: int
-    locked_by: str
+    locked_by: str | None
 
 
 def enqueue(
@@ -163,6 +171,25 @@ def release(conn: Connection, job: Job) -> bool:
 def put_back(conn: Connection, job: Job) -> bool:
     """Puts a job back for the rest of its work. It keeps its place, and its tries start over."""
     return _requeue(conn, job, None, None, 0)
+
+
+def retry_failed(conn: Connection, owner_id: str, job_id: str) -> Job | None:
+    """Queues the owner's failed job once more, with all of its tries. None if it is not failed any more."""
+    try:
+        with conn.transaction():
+            row = conn.execute(
+                f"""
+                UPDATE job SET status = 'queued', attempts = 0, run_at = now(), last_error = NULL,
+                    finished_at = NULL
+                WHERE owner_id = %s AND id = %s AND {STILL_FAILED}
+                RETURNING id::text, owner_id::text, kind, payload, attempts, max_attempts, locked_by
+                """,
+                [owner_id, job_id],
+            ).fetchone()
+    except errors.UniqueViolation:
+        # The same work was queued while this looked.
+        return None
+    return Job(**row) if row else None
 
 
 def _requeue(conn: Connection, job: Job, wait: timedelta | None, error: str | None, attempts: int) -> bool:

@@ -39,6 +39,7 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | --- | --- |
 | [`GET /`](#get-) | The web app |
 | [`GET /recordings/{id}`](#get-recordingsid) | The web app, opened at a recording |
+| [`GET /server`](#get-server) | The web app, opened at the page about the server |
 | [`GET /assets/{name}`](#get-assetsname) | A file the web app's page needs |
 | [`GET /healthz`](#get-healthz) | Whether the server works, and when it was last backed up |
 | [`GET /pair`](#get-pair) | The page a pairing QR code opens |
@@ -66,6 +67,15 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`POST /v1/ask`](#post-v1ask) | Answer a question from what was said |
 | [`GET /v1/recaps`](#get-v1recaps) | What happened on each day, newest first |
 | [`POST /mcp`](#post-mcp) | How Claude and other tools search and read recordings |
+| [`GET /v1/devices`](#get-v1devices) | The devices that are let in, the one used last first |
+| [`DELETE /v1/devices/{id}`](#delete-v1devicesid) | Refuse a device from its next request on |
+| [`POST /v1/pairing-codes`](#post-v1pairing-codes) | Make a code that pairs one more device |
+| [`GET /v1/storage`](#get-v1storage) | How much room the recordings take on the server |
+| [`GET /v1/jobs`](#get-v1jobs) | The work that waits, runs or has failed |
+| [`POST /v1/jobs/{id}/retry`](#post-v1jobsidretry) | Queue one failed job again |
+| [`GET /v1/backups`](#get-v1backups) | How the server's backups are doing |
+| [`POST /v1/backups`](#post-v1backups) | Ask for a backup now |
+| [`GET /v1/changes`](#get-v1changes) | What was changed about the server, from which device and when |
 
 ### GET /
 
@@ -102,6 +112,28 @@ The page does not depend on `id`, so it does not say whether there is such a rec
 | Name | In | Type | Required | Meaning |
 | --- | --- | --- | --- | --- |
 | `id` | path | [Id](#id) | yes |  |
+
+#### Answer 200
+
+The web app's page. It is the same for everyone, and it signs in by itself.
+
+Sent as `text/html`.
+
+Body: string.
+
+#### Answer 404
+
+`not_found`. There is no such file, or the server was built without the web app.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+### GET /server
+
+The web app, opened at the page about the server.
+
+Needs no token.
 
 #### Answer 200
 
@@ -1472,7 +1504,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -1972,7 +2004,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -2492,7 +2524,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -2941,7 +2973,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -4002,7 +4034,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -4434,7 +4466,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -4607,7 +4639,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -4730,7 +4762,7 @@ Body: [Error](#error).
 
 #### Answer 404
 
-`not_found`. The server has no such recording, or nothing for it yet.
+`not_found`. The server has no such thing, or nothing for it yet.
 
 Sent as `application/json`.
 
@@ -5733,6 +5765,1148 @@ Body: [Error](#error).
 
 </details>
 
+### GET /v1/devices
+
+The devices that are let in, the one used last first.
+
+Needs a device token or a browser's session.
+
+Phones and browsers that are paired. One that was revoked is left out, and so is a browser
+that nobody has used for 90 days, which has to sign in again.
+
+#### Answer 200
+
+The devices.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `devices` | array of [PairedDevice](#paireddevice) | yes |  |
+
+<details>
+<summary>Example: devices</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "devices": [
+    {
+      "id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "name": "Safari on Mac",
+      "platform": "web",
+      "paired_at": "2026-12-25T18:02:11Z",
+      "last_seen_at": "2026-12-26T14:05:40Z"
+    },
+    {
+      "id": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+      "name": "iPhone",
+      "platform": "ios",
+      "paired_at": "2026-12-24T15:04:05Z",
+      "last_seen_at": "2026-12-26T13:51:07Z"
+    },
+    {
+      "id": "019b57c2-0a11-7d3f-b7a4-9e8d7c6b5a43",
+      "name": "Kitchen iPad",
+      "platform": "ios",
+      "paired_at": "2026-12-24T20:18:43Z",
+      "last_seen_at": null
+    }
+  ]
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### DELETE /v1/devices/{id}
+
+Refuse a device from its next request on.
+
+Needs a device token or a browser's session.
+
+What it backed up stays. A pairing code that nobody has used ends too, because the device
+may have made it. Noted in `/v1/changes`.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes | An `id` from the list. Anything that no list could hold is refused with 422. |
+
+#### Answer 204
+
+The device is refused from now on.
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such thing, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/pairing-codes
+
+Make a code that pairs one more device.
+
+Needs a device token or a browser's session.
+
+The code works once, for 10 minutes, and ends the owner's last one. It is in this answer and
+nowhere else, because the server keeps only its hash. Noted in `/v1/changes`, without the code.
+
+#### Answer 201
+
+The code, and the link and QR code that hold it.
+
+Sent as `application/json`.
+
+Body: [PairingCode](#pairingcode).
+
+<details>
+<summary>Example: made</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "code": "Zk3nT8wQ1yXb5uLrVh2sPA",
+  "address": "https://recorder.example.com",
+  "link": "https://recorder.example.com/pair?code=Zk3nT8wQ1yXb5uLrVh2sPA",
+  "qr": [
+    "00000000000000000000000000000000000000000",
+    "00000000000000000000000000000000000000000",
+    "00000000000000000000000000000000000000000",
+    "00000000000000000000000000000000000000000",
+    "00001111111010110010100110010011111110000",
+    "00001000001011101010111000010010000010000",
+    "00001011101001000111001110110010111010000",
+    "00001011101010010000000110100010111010000",
+    "00001011101000111010110100100010111010000",
+    "00001000001001011100100110000010000010000",
+    "00001111111010101010101010101011111110000",
+    "00000000000010000010010000011000000000000",
+    "00001011011101100010111101001010010110000",
+    "00001010000010101000011111010011011110000",
+    "00001100111010110010111001111101110010000",
+    "00000000110111100100000100011001010110000",
+    "00001111101101010000110011110100110000000",
+    "00001101100111011010101110111110001100000",
+    "00000101111110001100001100000011111000000",
+    "00000101010011001000001101110110011000000",
+    "00000110101111000110001011100110111000000",
+    "00000011110010100101000010011010110010000",
+    "00001010001101001111111001000011101100000",
+    "00000001010011110101110010100000100110000",
+    "00000111011111100011001001100000011110000",
+    "00001101010100010000100111110010001010000",
+    "00000010001001101000011011011010001110000",
+    "00000100100111101011101100110111110000000",
+    "00001001101101100011011110001111100110000",
+    "00000000000010101111110100011000110000000",
+    "00001111111011101110011110111010100000000",
+    "00001000001010110100001011111000111100000",
+    "00001011101000110110101001111111101010000",
+    "00001011101011101101110111010001011010000",
+    "00001011101011000001010010111011010000000",
+    "00001000001001110000010010001001100010000",
+    "00001111111010100111111001000010101000000",
+    "00000000000000000000000000000000000000000",
+    "00000000000000000000000000000000000000000",
+    "00000000000000000000000000000000000000000",
+    "00000000000000000000000000000000000000000"
+  ],
+  "expires_in_seconds": 600
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+`no_address`. The request came to an address that only works on the server's own computer,
+and `OPENLIMITLESS_PUBLIC_URL` does not name another one.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: no address</summary>
+
+```json
+{
+  "error": {
+    "code": "no_address",
+    "message": "The server does not know the address other devices reach it at. Set OPENLIMITLESS_PUBLIC_URL in its .env, such as https://recorder.example.com"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/storage
+
+How much room the recordings take on the server.
+
+Needs a device token or a browser's session.
+
+#### Answer 200
+
+The sizes, as they are now.
+
+Sent as `application/json`.
+
+Body: [Storage](#storage).
+
+<details>
+<summary>Example: storage</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "page_bytes": 68419584,
+  "audio_bytes": 41870336,
+  "database_bytes": 151650304
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/jobs
+
+The work that waits, runs or has failed.
+
+Needs a device token or a browser's session.
+
+A failed job is left out once a newer one does the same work, and once the recording it was
+for is gone.
+
+#### Answer 200
+
+The jobs.
+
+Sent as `application/json`.
+
+Body: [Jobs](#jobs).
+
+<details>
+<summary>Example: jobs</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "waiting": [
+    {
+      "kind": "summarize",
+      "waiting": 2,
+      "running": 0
+    },
+    {
+      "kind": "transcribe",
+      "waiting": 3,
+      "running": 1
+    }
+  ],
+  "failed": [
+    {
+      "id": "019b5b02-1f6a-7b90-a1c4-2d3e4f506172",
+      "kind": "transcribe",
+      "failed_at": "2026-12-26T13:22:09Z",
+      "error": "RuntimeError: The recording's pages do not match it",
+      "day": null,
+      "recording": {
+        "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+        "first_page": 100,
+        "started_at": "2026-12-24T15:04:05Z"
+      }
+    },
+    {
+      "id": "019b5a77-6c0d-7e21-92b8-8a7b6c5d4e3f",
+      "kind": "recap",
+      "failed_at": "2026-12-26T09:00:31Z",
+      "error": "ModelError: The model's answer is not a recap",
+      "day": "2026-12-25",
+      "recording": null
+    }
+  ],
+  "failed_count": 2
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/jobs/{id}/retry
+
+Queue one failed job again.
+
+Needs a device token or a browser's session.
+
+It gets all of its tries once more. Noted in `/v1/changes`.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes | An `id` from the list. Anything that no list could hold is refused with 422. |
+
+#### Answer 204
+
+The job waits for the worker.
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such thing, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+`not_failed`. The job was queued again already, or a newer one does its work.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not failed</summary>
+
+```json
+{
+  "error": {
+    "code": "not_failed",
+    "message": "This job is not failed any more, or a newer one does its work."
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/backups
+
+How the server's backups are doing.
+
+Needs a device token or a browser's session.
+
+#### Answer 200
+
+The last backup, the last one that is proven to restore, and what is coming.
+
+Sent as `application/json`.
+
+Body: [Backups](#backups).
+
+<details>
+<summary>Example: backups</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "state": "ok",
+  "asked_at": null,
+  "running_since": null,
+  "last": {
+    "started_at": "2026-12-26T09:00:00Z",
+    "finished_at": "2026-12-26T09:00:14Z",
+    "restores": true,
+    "error": null
+  },
+  "last_passed": {
+    "started_at": "2026-12-26T09:00:00Z",
+    "checked_at": "2026-12-26T09:01:43Z"
+  },
+  "every_hours": 24,
+  "keep": 7
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`not_server_owner`. A backup holds what everyone on the server has, so only the owner that
+the server made on its first start can see and make them. Or `other_site`, as elsewhere.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not server owner</summary>
+
+```json
+{
+  "error": {
+    "code": "not_server_owner",
+    "message": "Only the server's own owner can see and make backups."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/backups
+
+Ask for a backup now.
+
+Needs a device token or a browser's session.
+
+The backup service begins within seconds. While one was asked for or runs, asking again
+changes nothing, so that no second one takes the place of an older backup. Noted in
+`/v1/changes`. Restoring a backup is a command on the server and has no route.
+
+#### Answer 202
+
+The backup was asked for, or one runs already.
+
+Sent as `application/json`.
+
+Body: [Backups](#backups).
+
+<details>
+<summary>Example: asked</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "state": "ok",
+  "asked_at": "2026-12-26T14:06:02Z",
+  "running_since": null,
+  "last": {
+    "started_at": "2026-12-26T09:00:00Z",
+    "finished_at": "2026-12-26T09:00:14Z",
+    "restores": true,
+    "error": null
+  },
+  "last_passed": {
+    "started_at": "2026-12-26T09:00:00Z",
+    "checked_at": "2026-12-26T09:01:43Z"
+  },
+  "every_hours": 24,
+  "keep": 7
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`not_server_owner`. A backup holds what everyone on the server has, so only the owner that
+the server made on its first start can see and make them. Or `other_site`, as elsewhere.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not server owner</summary>
+
+```json
+{
+  "error": {
+    "code": "not_server_owner",
+    "message": "Only the server's own owner can see and make backups."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/changes
+
+What was changed about the server, from which device and when.
+
+Needs a device token or a browser's session.
+
+The newest 50 changes made through the API: a pairing code made, a device revoked, a job
+retried or a backup asked for. What was refused is not in it.
+
+#### Answer 200
+
+The changes, newest first.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `changes` | array of [Change](#change) | yes |  |
+
+<details>
+<summary>Example: changes</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "changes": [
+    {
+      "id": "019b5b2a-0c4e-7f13-8b2d-1a2b3c4d5e6f",
+      "changed_at": "2026-12-26T14:06:02Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "backup_asked",
+      "subject": null
+    },
+    {
+      "id": "019b5b28-7d90-7a45-9c3e-2b3c4d5e6f70",
+      "changed_at": "2026-12-26T14:04:19Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "device_revoked",
+      "subject": "Old iPhone"
+    },
+    {
+      "id": "019b5b27-3e51-7c68-a04f-3c4d5e6f7081",
+      "changed_at": "2026-12-26T14:02:55Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "job_retried",
+      "subject": "transcribe"
+    },
+    {
+      "id": "019b5b26-12af-7d8b-b150-4d5e6f708192",
+      "changed_at": "2026-12-26T14:01:37Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "code_made",
+      "subject": null
+    }
+  ]
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
 ## Schemas
 
 ### RpcMessage
@@ -5992,3 +7166,87 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `citations` | array of object | yes | Where it was said. Never empty. |
 | `citations[].recording` | [Recording](#recording) | yes |  |
 | `citations[].match` | [Match](#match) | yes | The time is that of the words the claim is based on. The text is the whole line. |
+
+### PairedDevice
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `id` | [Id](#id) | yes |  |
+| `name` | string | yes |  |
+| `platform` | string | yes | `web` is a browser. A phone names its system, such as `ios`. |
+| `paired_at` | [Time](#time) | yes |  |
+| `last_seen_at` | [Time](#time) or null | yes | Right to the minute. Null if it was never seen after it was paired. |
+
+### PairingCode
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `code` | string | yes | To type by hand. |
+| `address` | string (uri) | yes | Where the device finds the server. |
+| `link` | string (uri) | yes | The address with the code, which the QR code holds. |
+| `qr` | array of string | yes | The QR code's rows, with `1` for a dark square and the light edge that scanners need. Draw it dark on light in dark mode too. Matches `^[01]+$`. |
+| `expires_in_seconds` | integer | yes | At least 1. |
+
+### Storage
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `page_bytes` | integer | yes | The pages as the pendant sent them. They are in the database. At least 0. |
+| `audio_bytes` | integer or null | yes | The audio files made from the pages. Null while the bucket they are in is out of reach. At least 0. |
+| `database_bytes` | integer or null | yes | The whole database: everyone's pages, transcripts and search. Null for an owner that is not the server's own. At least 0. |
+
+### Jobs
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `waiting` | array of object | yes | The kinds that have anything to do. |
+| `waiting[].kind` | [JobKind](#jobkind) | yes |  |
+| `waiting[].waiting` | integer | yes | At least 0. |
+| `waiting[].running` | integer | yes | At least 0. |
+| `failed` | array of [FailedJob](#failedjob) | yes | The newest 100, newest first. |
+| `failed_count` | integer | yes | All of them. At least 0. |
+
+### JobKind
+
+What the job does: `derive_recordings`, `transcribe`, `transcribe_again`, `label_speakers`,
+`learn_voice`, `summarize`, `recap` or `embed_segments`. More may come.
+
+String.
+
+### FailedJob
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `id` | [Id](#id) | yes |  |
+| `kind` | [JobKind](#jobkind) | yes |  |
+| `failed_at` | [Time](#time) | yes |  |
+| `error` | string or null | yes | What the last try ended with. For whoever looks into it. |
+| `day` | string (date) or null | yes | The day a recap is for. |
+| `recording` | object or null | yes | The recording it is for. Null for work that is not about one. |
+
+### Backups
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `state` | one of `ok`, `none`, `failed`, `late` | yes | The same as `backups` in `/healthz`. |
+| `asked_at` | [Time](#time) or null | yes | When a backup was asked for that has not begun. If that was more than a minute ago, the backup service is not running. |
+| `running_since` | [Time](#time) or null | yes | When the backup that is being made or checked began. |
+| `last` | object or null | yes | The newest backup that is over. Null before the first. |
+| `last_passed` | object or null | yes | The newest backup that a trial restore worked for. Null if there is none. |
+| `every_hours` | number | yes | How often the server makes one by itself. At least 0. |
+| `keep` | integer | yes | How many it keeps. At least 1. |
+
+### Change
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `id` | [Id](#id) | yes |  |
+| `changed_at` | [Time](#time) | yes |  |
+| `device_id` | [Id](#id) | yes | The device it was asked from. |
+| `device_name` | string | yes | The name it had then. |
+| `action` | one of `code_made`, `device_revoked`, `job_retried`, `backup_asked` | yes |  |
+| `subject` | string or null | yes | The name of the device that was revoked, or the kind of the job. Null for the others. |

@@ -1,4 +1,4 @@
-"""Pairing: `openlimitless pair` makes a code, and a phone trades it once for its own token."""
+"""Pairing: the server makes a code, and a phone trades it once for its own token."""
 
 import hashlib
 import hmac
@@ -33,6 +33,11 @@ def public_address(text: str) -> str:
     return f"{scheme}://{host}{found['port'] or ''}{(found['path'] or '').rstrip('/')}"
 
 
+def is_this_computer(address: str) -> bool:
+    """Whether an address of public_address only works on the computer it is used on."""
+    return _ADDRESS.fullmatch(address)["host"] in _THIS_COMPUTER
+
+
 def configured_address() -> str | None:
     text = os.environ.get("OPENLIMITLESS_PUBLIC_URL")
     return public_address(text) if text else None
@@ -55,6 +60,11 @@ def make_code(conn: Connection, owner_id: str) -> str:
             [owner_id, _code_hash(code), CODE_LIFETIME],
         )
     return code
+
+
+def end_codes(conn: Connection, owner_id: str) -> None:
+    """For when a device is revoked. It may have made the code, and would come back with it."""
+    conn.execute("DELETE FROM pairing_code WHERE owner_id = %s AND used_at IS NULL", [owner_id])
 
 
 def pair_device(conn: Connection, code: str, name: str, platform: str) -> tuple[str, str, str]:

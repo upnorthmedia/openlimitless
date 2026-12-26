@@ -14,6 +14,11 @@ rest. Its tries then start over, and jobs of quicker kinds get their turn in bet
 
 Optional. Called in the transaction that marks the job failed after its last try.
 
+    def retried(conn: Connection, job: Job) -> None
+
+Optional. Called in the transaction that queues a failed job again because someone asked for it. It
+takes back what gave_up marked, wherever run would pass over what is marked as failed.
+
     slow = True
 
 Optional. For jobs that take minutes: they wait until no other kind has a job due.

@@ -19,6 +19,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent import futures
 from contextlib import contextmanager, suppress
@@ -47,6 +48,8 @@ FOLDER = Path("/backups")
 _LOCK = 0x4F4C424B
 _HOUR = timedelta(hours=1)
 _TRY_AGAIN = timedelta(minutes=1)
+# How soon a backup that someone asked for begins.
+_LOOK = timedelta(seconds=5)
 _UNPROVEN = ".unproven"
 _LOCKED = f"({re.escape(SUFFIX)})?"
 _NAME = re.compile(rf"openlimitless-\d{{8}}-\d{{6}}-[0-9a-f]{{16}}({re.escape(_UNPROVEN)})?\.dump{_LOCKED}")
@@ -59,6 +62,17 @@ _UNFINISHED = re.compile(
 _SPARE = 64 * 2**20
 
 _EVERY = sql.SQL("true")
+
+# SQL for when the backup that runs began. One that was cut off with its computer still says that it
+# runs, but nobody holds its lock.
+_RUNNING = f"""
+    SELECT started_at FROM backup_run
+    WHERE (status = 'running' OR status = 'ok' AND restore_check_status IS NULL) AND EXISTS (
+        SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND classid = 0 AND objid = {_LOCK} AND objsubid = 1)
+    ORDER BY started_at DESC LIMIT 1
+"""
 
 _IN_USE = (
     "The live database is in use, so nothing was changed. "
@@ -98,6 +112,46 @@ def state(conn: Connection, every: timedelta) -> str:
     return "failed" if not newest["good"] else "late" if newest["late"] else "ok"
 
 
+@dataclass(frozen=True)
+class Recent:
+    asked_at: datetime | None
+    """When someone asked for a backup that has not begun."""
+    running_since: datetime | None
+    last: dict[str, Any] | None
+    """The newest one that is over, as its backup_run row with whether it `restores`."""
+    last_passed: dict[str, Any] | None
+
+
+def recent(conn: Connection) -> Recent:
+    """What happened to the backups last. One that was cut off is no news until the next one settles it."""
+    over = """
+        SELECT *, status = 'ok' AND restore_check_status = 'passed' AS restores FROM backup_run
+        WHERE (status = 'failed' OR restore_check_status IS NOT NULL) {} ORDER BY started_at DESC LIMIT 1
+        """
+    return Recent(
+        **conn.execute(
+            f"SELECT backup_asked_at AS asked_at, ({_RUNNING}) AS running_since FROM server_state"
+        ).fetchone(),
+        last=conn.execute(over.format("")).fetchone(),
+        last_passed=conn.execute(over.format("AND restore_check_status = 'passed'")).fetchone(),
+    )
+
+
+def ask(conn: Connection) -> bool:
+    """Has the backup service make a backup now. Returns whether that is new.
+
+    One that is running, or was asked for already, will do: a second one would only take the place of
+    an older backup.
+    """
+    asked = conn.execute(
+        f"""
+        UPDATE server_state SET backup_asked_at = now()
+        WHERE backup_asked_at IS NULL AND ({_RUNNING}) IS NULL
+        """
+    )
+    return asked.rowcount == 1
+
+
 def run_forever(folder: Path, every: timedelta, keep: int, stop: Event) -> None:
     """Backs up whenever it is due until told to stop."""
     while not stop.is_set():
@@ -106,6 +160,8 @@ def run_forever(folder: Path, every: timedelta, keep: int, stop: Event) -> None:
             if wait <= timedelta(0):
                 back_up(folder, keep)
                 continue
+            # A connection that stays open to hear of a request would make a restore refuse.
+            wait = min(wait, _LOOK)
         except (psycopg.OperationalError, BackupError) as error:
             log.warning("no backup yet: %s", error)
             wait = min(every, _TRY_AGAIN)
@@ -120,9 +176,10 @@ def _until_due(folder: Path, every: timedelta) -> timedelta:
         last = conn.execute("""
             SELECT status, file, now() - started_at AS age,
                 status = 'running' OR status = 'ok' AND (restore_check_status IS NULL
-                    OR restore_check_status = 'failed' AND restore_checked_at = finished_at) AS unfinished
+                    OR restore_check_status = 'failed' AND restore_checked_at = finished_at) AS unfinished,
+                (SELECT backup_asked_at IS NOT NULL FROM server_state) AS asked
             FROM backup_run ORDER BY started_at DESC LIMIT 1""").fetchone()
-    if not last or last["unfinished"]:
+    if not last or last["unfinished"] or last["asked"]:
         return timedelta(0)
     # The folder was changed or emptied, or its disk is missing, which the next try then reports.
     if last["status"] == "ok" and not (folder / last["file"]).is_file():
@@ -137,7 +194,11 @@ def _until_due(folder: Path, every: timedelta) -> timedelta:
 def back_up(folder: Path, keep: int) -> bool:
     """Makes one backup and drops those there are too many of. Returns whether it is proven to restore."""
     with _alone(folder) as conn:
-        run = _back_up(conn, folder)
+        with conn.transaction():
+            # Before the dump, or restoring it would bring the request back.
+            conn.execute("UPDATE server_state SET backup_asked_at = NULL")
+            begun = _begin(conn)
+        run = _back_up(conn, folder, begun)
         if run["status"] == "ok":
             prune(conn, folder, keep)
     return run["restore_check_status"] == "passed"
@@ -193,14 +254,19 @@ def _alone(folder: Path) -> Iterator[Connection]:
         yield conn
 
 
-def _back_up(conn: Connection, folder: Path, typed: RecoveryKey | None = None) -> dict[str, Any]:
+def _begin(conn: Connection) -> dict[str, Any]:
+    return conn.execute(
+        "INSERT INTO backup_run (made_by) VALUES (%s) RETURNING id, started_at", [this_image()]
+    ).fetchone()
+
+
+def _back_up(
+    conn: Connection, folder: Path, run: dict[str, Any], typed: RecoveryKey | None = None
+) -> dict[str, Any]:
     """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row.
 
     A key that was typed locks it if the server has none.
     """
-    run = conn.execute(
-        "INSERT INTO backup_run (made_by) VALUES (%s) RETURNING id, started_at", [this_image()]
-    ).fetchone()
     try:
         _clear_unfinished(conn, folder)
         file, rows = dump(folder, run["started_at"], typed=typed)
@@ -590,13 +656,17 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
     with _alone(folder) as conn:
         # Here too, so that a refusal leaves no failed backup in the history.
         backup_lock.key_for_next_backup(conn, key)
-        if not _nobody_else(conn):
-            raise BackupError(_IN_USE)
+        # The backup service looks for requests every few seconds, and each look is a short connection.
+        patience = time.monotonic() + 2
+        while not _nobody_else(conn):
+            if time.monotonic() > patience:
+                raise BackupError(_IN_USE)
+            time.sleep(0.05)
         with connect() as still:
             # Nothing can be written after the fresh backup, even if the API is started too early.
             lock_out_writers(still, but="backup_run")
             log.info("backing up the live database first")
-            fresh = _back_up(conn, folder, key)
+            fresh = _back_up(conn, folder, _begin(conn), key)
             if fresh["status"] != "ok":
                 raise BackupError(
                     f"Nothing was changed: the live database could not be backed up first. {fresh['detail']}"
@@ -686,12 +756,32 @@ def carry_over(restored: Connection, live: Connection) -> None:
     copy_rows(live, sql.SQL("SELECT {} FROM backup_run").format(columns), restored, "backup_run", columns)
     # A used pairing code must not work twice.
     restored.execute("DELETE FROM pairing_code")
+    _keep_changes(restored, live)
     # Audio files are not in a backup. The worker makes the missing ones again from the pages.
     for source in restored.execute(
         "SELECT DISTINCT owner_id::text, pendant_id::text, storage_instance::text FROM page"
     ).fetchall():
         queue_derive(restored, **source)
     restored.execute("UPDATE server_state SET restore_id = gen_random_uuid()")
+
+
+def _keep_changes(restored: Connection, live: Connection) -> None:
+    """Adds who changed what since the backup, for the owners it knows."""
+    names = shared_columns(restored, live, "server_change")
+    # An upgrade that is undone goes back to a database without this table.
+    if not names:
+        return
+    owners = [row["id"] for row in restored.execute("SELECT id FROM owner")]
+    columns = sql.SQL(", ").join(map(sql.Identifier, names))
+    changes = live.execute(
+        sql.SQL("SELECT {} FROM server_change WHERE owner_id = ANY(%s)").format(columns), [owners]
+    ).fetchall()
+    restored.cursor().executemany(
+        sql.SQL("INSERT INTO server_change ({}) VALUES ({}) ON CONFLICT (id) DO NOTHING").format(
+            columns, sql.SQL(", ").join(map(sql.Placeholder, names))
+        ),
+        changes,
+    )
 
 
 def shared_columns(restored: Connection, live: Connection, table: str) -> list[str]:

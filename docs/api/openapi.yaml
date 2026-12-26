@@ -56,6 +56,13 @@ paths:
       security: []
       responses: *web_app
 
+  /server:
+    get:
+      operationId: getWebAppAtServer
+      summary: The web app, opened at the page about the server
+      security: []
+      responses: *web_app
+
   /assets/{name}:
     parameters:
       - { name: name, in: path, required: true, schema: { type: string } }
@@ -986,6 +993,196 @@ paths:
               schema: { type: string }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /v1/devices:
+    get:
+      operationId: listDevices
+      summary: The devices that are let in, the one used last first
+      description: |
+        Phones and browsers that are paired. One that was revoked is left out, and so is a browser
+        that nobody has used for 90 days, which has to sign in again.
+      responses:
+        "200":
+          description: The devices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, devices]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  devices:
+                    type: array
+                    items: { $ref: "#/components/schemas/PairedDevice" }
+              examples:
+                devices: { externalValue: examples/devices.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/devices/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ListedId"
+    delete:
+      operationId: revokeDevice
+      summary: Refuse a device from its next request on
+      description: |
+        What it backed up stays. A pairing code that nobody has used ends too, because the device
+        may have made it. Noted in `/v1/changes`.
+      responses:
+        "204":
+          description: The device is refused from now on.
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/pairing-codes:
+    post:
+      operationId: makePairingCode
+      summary: Make a code that pairs one more device
+      description: |
+        The code works once, for 10 minutes, and ends the owner's last one. It is in this answer and
+        nowhere else, because the server keeps only its hash. Noted in `/v1/changes`, without the code.
+      responses:
+        "201":
+          description: The code, and the link and QR code that hold it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairingCode" }
+              examples:
+                made: { externalValue: examples/pairing-code.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "409":
+          description: |
+            `no_address`. The request came to an address that only works on the server's own computer,
+            and `OPENLIMITLESS_PUBLIC_URL` does not name another one.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                no_address: { externalValue: examples/error-no-address.json }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/storage:
+    get:
+      operationId: getStorage
+      summary: How much room the recordings take on the server
+      responses:
+        "200":
+          description: The sizes, as they are now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Storage" }
+              examples:
+                storage: { externalValue: examples/storage.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/jobs:
+    get:
+      operationId: listJobs
+      summary: The work that waits, runs or has failed
+      description: |
+        A failed job is left out once a newer one does the same work, and once the recording it was
+        for is gone.
+      responses:
+        "200":
+          description: The jobs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Jobs" }
+              examples:
+                jobs: { externalValue: examples/jobs.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/jobs/{id}/retry:
+    parameters:
+      - $ref: "#/components/parameters/ListedId"
+    post:
+      operationId: retryJob
+      summary: Queue one failed job again
+      description: It gets all of its tries once more. Noted in `/v1/changes`.
+      responses:
+        "204":
+          description: The job waits for the worker.
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`not_failed`. The job was queued again already, or a newer one does its work."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                not_failed: { externalValue: examples/error-not-failed.json }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/backups:
+    get:
+      operationId: getBackups
+      summary: How the server's backups are doing
+      responses:
+        "200":
+          description: The last backup, the last one that is proven to restore, and what is coming.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Backups" }
+              examples:
+                backups: { externalValue: examples/backups.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/NotServerOwner" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: backUpNow
+      summary: Ask for a backup now
+      description: |
+        The backup service begins within seconds. While one was asked for or runs, asking again
+        changes nothing, so that no second one takes the place of an older backup. Noted in
+        `/v1/changes`. Restoring a backup is a command on the server and has no route.
+      responses:
+        "202":
+          description: The backup was asked for, or one runs already.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Backups" }
+              examples:
+                asked: { externalValue: examples/backups-asked.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/NotServerOwner" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/changes:
+    get:
+      operationId: listChanges
+      summary: What was changed about the server, from which device and when
+      description: |
+        The newest 50 changes made through the API: a pairing code made, a device revoked, a job
+        retried or a backup asked for. What was refused is not in it.
+      responses:
+        "200":
+          description: The changes, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, changes]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  changes:
+                    type: array
+                    items: { $ref: "#/components/schemas/Change" }
+              examples:
+                changes: { externalValue: examples/changes.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
 components:
   securitySchemes:
     device:
@@ -1009,6 +1206,12 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    ListedId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+      description: An `id` from the list. Anything that no list could hold is refused with 422.
     RecordingId:
       name: id
       in: path
@@ -1024,7 +1227,7 @@ components:
           examples:
             token_invalid: { externalValue: examples/error-token-invalid.json }
     NotFound:
-      description: "`not_found`. The server has no such recording, or nothing for it yet."
+      description: "`not_found`. The server has no such thing, or nothing for it yet."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1039,6 +1242,15 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
           examples:
             other_site: { externalValue: examples/error-other-site.json }
+    NotServerOwner:
+      description: |
+        `not_server_owner`. A backup holds what everyone on the server has, so only the owner that
+        the server made on its first start can see and make them. Or `other_site`, as elsewhere.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            not_server_owner: { externalValue: examples/error-not-server-owner.json }
     NoWebApp:
       description: "`not_found`. There is no such file, or the server was built without the web app."
       content:
@@ -1449,3 +1661,150 @@ components:
               match:
                 $ref: "#/components/schemas/Match"
                 description: The time is that of the words the claim is based on. The text is the whole line.
+
+    PairedDevice:
+      type: object
+      required: [id, name, platform, paired_at, last_seen_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        platform: { type: string, description: "`web` is a browser. A phone names its system, such as `ios`." }
+        paired_at: { $ref: "#/components/schemas/Time" }
+        last_seen_at:
+          oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
+          description: Right to the minute. Null if it was never seen after it was paired.
+
+    PairingCode:
+      type: object
+      required: [restore_id, code, address, link, qr, expires_in_seconds]
+      properties:
+        restore_id: { $ref: "#/components/schemas/Id" }
+        code: { type: string, description: To type by hand. }
+        address: { type: string, format: uri, description: Where the device finds the server. }
+        link: { type: string, format: uri, description: "The address with the code, which the QR code holds." }
+        qr:
+          type: array
+          description: |
+            The QR code's rows, with `1` for a dark square and the light edge that scanners need. Draw
+            it dark on light in dark mode too.
+          items: { type: string, pattern: "^[01]+$" }
+        expires_in_seconds: { type: integer, minimum: 1 }
+
+    Storage:
+      type: object
+      required: [restore_id, page_bytes, audio_bytes, database_bytes]
+      properties:
+        restore_id: { $ref: "#/components/schemas/Id" }
+        page_bytes:
+          type: integer
+          minimum: 0
+          description: The pages as the pendant sent them. They are in the database.
+        audio_bytes:
+          type: [integer, "null"]
+          minimum: 0
+          description: The audio files made from the pages. Null while the bucket they are in is out of reach.
+        database_bytes:
+          type: [integer, "null"]
+          minimum: 0
+          description: |
+            The whole database: everyone's pages, transcripts and search. Null for an owner that is not
+            the server's own.
+
+    Jobs:
+      type: object
+      required: [restore_id, waiting, failed, failed_count]
+      properties:
+        restore_id: { $ref: "#/components/schemas/Id" }
+        waiting:
+          type: array
+          description: The kinds that have anything to do.
+          items:
+            type: object
+            required: [kind, waiting, running]
+            properties:
+              kind: { $ref: "#/components/schemas/JobKind" }
+              waiting: { type: integer, minimum: 0 }
+              running: { type: integer, minimum: 0 }
+        failed:
+          type: array
+          description: The newest 100, newest first.
+          items: { $ref: "#/components/schemas/FailedJob" }
+        failed_count: { type: integer, minimum: 0, description: All of them. }
+
+    JobKind:
+      type: string
+      description: |
+        What the job does: `derive_recordings`, `transcribe`, `transcribe_again`, `label_speakers`,
+        `learn_voice`, `summarize`, `recap` or `embed_segments`. More may come.
+
+    FailedJob:
+      type: object
+      required: [id, kind, failed_at, error, day, recording]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/JobKind" }
+        failed_at: { $ref: "#/components/schemas/Time" }
+        error: { type: [string, "null"], description: What the last try ended with. For whoever looks into it. }
+        day: { type: [string, "null"], format: date, description: The day a recap is for. }
+        recording:
+          description: The recording it is for. Null for work that is not about one.
+          oneOf:
+            - type: object
+              required: [id, first_page, started_at]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                first_page: { type: integer, minimum: 0 }
+                started_at: { oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }] }
+            - type: "null"
+
+    Backups:
+      type: object
+      required: [restore_id, state, asked_at, running_since, last, last_passed, every_hours, keep]
+      properties:
+        restore_id: { $ref: "#/components/schemas/Id" }
+        state:
+          enum: [ok, none, failed, late]
+          description: The same as `backups` in `/healthz`.
+        asked_at:
+          oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
+          description: |
+            When a backup was asked for that has not begun. If that was more than a minute ago, the
+            backup service is not running.
+        running_since:
+          oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
+          description: When the backup that is being made or checked began.
+        last:
+          description: The newest backup that is over. Null before the first.
+          oneOf:
+            - type: object
+              required: [started_at, finished_at, restores, error]
+              properties:
+                started_at: { $ref: "#/components/schemas/Time" }
+                finished_at: { oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }] }
+                restores: { type: boolean, description: Whether it was written and a trial restore of it worked. }
+                error: { type: [string, "null"], description: Why it does not. For whoever runs the server. }
+            - type: "null"
+        last_passed:
+          description: The newest backup that a trial restore worked for. Null if there is none.
+          oneOf:
+            - type: object
+              required: [started_at, checked_at]
+              properties:
+                started_at: { $ref: "#/components/schemas/Time" }
+                checked_at: { $ref: "#/components/schemas/Time" }
+            - type: "null"
+        every_hours: { type: number, minimum: 0, description: How often the server makes one by itself. }
+        keep: { type: integer, minimum: 1, description: How many it keeps. }
+
+    Change:
+      type: object
+      required: [id, changed_at, device_id, device_name, action, subject]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        changed_at: { $ref: "#/components/schemas/Time" }
+        device_id: { $ref: "#/components/schemas/Id", description: The device it was asked from. }
+        device_name: { type: string, description: The name it had then. }
+        action: { enum: [code_made, device_revoked, job_retried, backup_asked] }
+        subject:
+          type: [string, "null"]
+          description: The name of the device that was revoked, or the kind of the job. Null for the others.

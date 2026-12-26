@@ -38,6 +38,10 @@ class AudioStorage(Protocol):
         """The names of the files in a folder, each with when it was written, in Unix seconds."""
         ...
 
+    def size(self, folder: str) -> int:
+        """The bytes of every file in a folder and the folders inside it."""
+        ...
+
     def write(self, name: str, data: bytes) -> None:
         """The whole file or none of it, so nobody is ever sent half of one."""
         ...
@@ -87,6 +91,14 @@ class LocalStorage:
             # A file another process is writing gets its final name while this looks.
             with suppress(FileNotFoundError):
                 found[f"{folder}/{file.name}"] = file.stat().st_mtime
+        return found
+
+    def size(self, folder: str) -> int:
+        found = 0
+        for path, _, names in os.walk(self._root / folder):
+            for name in names:
+                with suppress(FileNotFoundError):
+                    found += os.stat(os.path.join(path, name)).st_size
         return found
 
     def write(self, name: str, data: bytes) -> None:
@@ -150,15 +162,18 @@ class S3Storage:
         return self._head(name) is not None
 
     def files(self, folder: str) -> dict[str, float]:
+        return {item["Key"]: item["LastModified"].timestamp() for item in self._list(folder)}
+
+    def size(self, folder: str) -> int:
+        return sum(item["Size"] for item in self._list(folder))
+
+    def _list(self, folder: str) -> Iterator[dict[str, Any]]:
         with _reaching():
             pages = self._client.get_paginator("list_objects_v2").paginate(
                 Bucket=self._bucket, Prefix=f"{folder}/"
             )
-            return {
-                item["Key"]: item["LastModified"].timestamp()
-                for page in pages
-                for item in page.get("Contents", [])
-            }
+            for page in pages:
+                yield from page.get("Contents", [])
 
     def write(self, name: str, data: bytes) -> None:
         with _reaching():

@@ -1,0 +1,26 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "devices": [
+    {
+      "id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "name": "Safari on Mac",
+      "platform": "web",
+      "paired_at": "2026-12-25T18:02:11Z",
+      "last_seen_at": "2026-12-26T14:05:40Z"
+    },
+    {
+      "id": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+      "name": "iPhone",
+      "platform": "ios",
+      "paired_at": "2026-12-24T15:04:05Z",
+      "last_seen_at": "2026-12-26T13:51:07Z"
+    },
+    {
+      "id": "019b57c2-0a11-7d3f-b7a4-9e8d7c6b5a43",
+      "name": "Kitchen iPad",
+      "platform": "ios",
+      "paired_at": "2026-12-24T20:18:43Z",
+      "last_seen_at": null
+    }
+  ]
+}

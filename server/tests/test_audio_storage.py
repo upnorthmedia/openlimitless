@@ -175,6 +175,25 @@ def test_the_web_app_plays_audio_from_the_bucket(
     assert (away.status_code, away.json()["error"]["code"]) == (503, "unavailable")
 
 
+def test_the_room_that_audio_takes_in_the_bucket_is_counted(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The admin page's brief: "storage used by pages, audio and the database"."""
+    store(conn, owner, audio_pages(speech()))
+    store(conn, owner, audio_pages(speech()), storage="1")
+    work("derive_recordings")
+    bucket.client.put_object(Bucket=bucket.name, Key="audio/someone-else/1-1/1.opus", Body=b"not theirs")
+    mine = [data for key, data in bucket.objects().items() if key.startswith(f"audio/{owner}/")]
+    assert len(mine) == 2
+    found = api.get("/v1/storage").json()
+    assert found["audio_bytes"] == sum(map(len, mine))
+
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    away = api.get("/v1/storage")
+    assert (away.status_code, away.json()["audio_bytes"]) == (200, None)
+    assert away.json()["page_bytes"] == found["page_bytes"]
+
+
 @pytest.mark.parametrize("made_by", ["worker", "api"])
 def test_audio_deleted_from_the_bucket_is_made_again_from_the_pages(
     bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, made_by: str

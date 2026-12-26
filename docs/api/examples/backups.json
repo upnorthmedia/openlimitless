@@ -1,0 +1,18 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "state": "ok",
+  "asked_at": null,
+  "running_since": null,
+  "last": {
+    "started_at": "2026-12-26T09:00:00Z",
+    "finished_at": "2026-12-26T09:00:14Z",
+    "restores": true,
+    "error": null
+  },
+  "last_passed": {
+    "started_at": "2026-12-26T09:00:00Z",
+    "checked_at": "2026-12-26T09:01:43Z"
+  },
+  "every_hours": 24,
+  "keep": 7
+}

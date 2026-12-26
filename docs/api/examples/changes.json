@@ -1,0 +1,37 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "changes": [
+    {
+      "id": "019b5b2a-0c4e-7f13-8b2d-1a2b3c4d5e6f",
+      "changed_at": "2026-12-26T14:06:02Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "backup_asked",
+      "subject": null
+    },
+    {
+      "id": "019b5b28-7d90-7a45-9c3e-2b3c4d5e6f70",
+      "changed_at": "2026-12-26T14:04:19Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "device_revoked",
+      "subject": "Old iPhone"
+    },
+    {
+      "id": "019b5b27-3e51-7c68-a04f-3c4d5e6f7081",
+      "changed_at": "2026-12-26T14:02:55Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "job_retried",
+      "subject": "transcribe"
+    },
+    {
+      "id": "019b5b26-12af-7d8b-b150-4d5e6f708192",
+      "changed_at": "2026-12-26T14:01:37Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "code_made",
+      "subject": null
+    }
+  ]
+}

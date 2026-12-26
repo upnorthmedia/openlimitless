@@ -12,6 +12,12 @@ from openlimitless.errors import ApiError
 # A browser takes a cookie with this prefix only over https, for this one host and all of its paths.
 COOKIE = "__Host-openlimitless"
 
+# SQL for the devices whose token still works. A forgotten browser stops being a way in.
+LET_IN = """
+    revoked_at IS NULL
+    AND (platform <> 'web' OR coalesce(last_seen_at, created_at) > now() - interval '90 days')
+"""
+
 
 def token_hash(token: str) -> bytes:
     """What device.token_hash holds. Tokens are long and random, so a plain hash is enough."""
@@ -60,13 +66,11 @@ def _signed_in(request: Request, response: Response) -> Caller:
             # The database finds the row by the start of the hash. The whole hash is compared
             # here, in constant time, because a database comparison stops at the first difference.
             found = conn.execute(
-                """
+                f"""
                 SELECT id::text AS device_id, name AS device_name, owner_id::text, token_hash,
                     (SELECT restore_id::text FROM server_state) AS restore_id
                 FROM device
-                WHERE substr(token_hash, 1, 8) = substr(%s, 1, 8) AND revoked_at IS NULL
-                    -- A forgotten browser stops being a way in.
-                    AND (platform <> 'web' OR coalesce(last_seen_at, created_at) > now() - interval '90 days')
+                WHERE substr(token_hash, 1, 8) = substr(%s, 1, 8) AND {LET_IN}
                 """,
                 [given],
             ).fetchall()

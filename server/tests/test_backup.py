@@ -209,12 +209,9 @@ def test_backups_follow_the_schedule(folder: Path) -> None:
 
 
 class Restart(Event):
-    """Ends the service at its first wait, as a restart would, and keeps how many seconds that was for."""
-
-    waited: float
+    """Ends the service at its first wait, as a restart would."""
 
     def wait(self, timeout: float | None = None) -> bool:
-        self.waited = timeout
         self.set()
         return True
 
@@ -224,9 +221,9 @@ def test_a_restart_keeps_the_schedule_and_a_failure_is_tried_again_soon(folder: 
         with live() as conn:
             conn.execute("UPDATE backup_run SET started_at = started_at - %s", [ago])
         before = one("SELECT count(*) AS made FROM backup_run")["made"]
-        restart = Restart()
-        backup.run_forever(folder, DAY, 7, restart)
-        return one("SELECT count(*) AS made FROM backup_run")["made"] - before, restart.waited / 3600
+        backup.run_forever(folder, DAY, 7, Restart())
+        made = one("SELECT count(*) AS made FROM backup_run")["made"] - before
+        return made, backup._until_due(folder, DAY) / timedelta(hours=1)
 
     assert start_again(timedelta(0)) == (1, pytest.approx(24, abs=0.1))
     assert start_again(timedelta(hours=20)) == (0, pytest.approx(4, abs=0.1))
@@ -240,6 +237,52 @@ def test_a_restart_keeps_the_schedule_and_a_failure_is_tried_again_soon(folder: 
     # A new or emptied folder holds no backup, whatever the schedule says.
     (folder / newest()["file"]).unlink()
     assert start_again(timedelta(0)) == (1, pytest.approx(24, abs=0.1))
+
+
+def ask_for_one() -> bool:
+    with live() as conn:
+        return backup.ask(conn)
+
+
+def test_a_backup_asked_for_begins_within_seconds_and_only_once(folder: Path) -> None:
+    """The web app's "Back up now", from the admin page's brief."""
+    assert backup.back_up(folder, keep=7)
+    stop = Event()
+    with ThreadPoolExecutor(1) as beside:
+        service = beside.submit(backup.run_forever, folder, DAY, 7, stop)
+        try:
+            # It has looked already, and its next backup is a day away.
+            time.sleep(1)
+            asked_at = time.monotonic()
+            assert [ask_for_one(), ask_for_one()] == [True, False]
+            while (
+                one("SELECT count(*) AS made FROM backup_run WHERE restore_check_status = 'passed'")["made"]
+                < 2
+            ):
+                assert time.monotonic() - asked_at < 30, "it never began"
+                time.sleep(0.05)
+            begun = one("SELECT extract(epoch FROM max(started_at) - now()) AS ago FROM backup_run")["ago"]
+            assert time.monotonic() - asked_at + float(begun) < 8
+            time.sleep(6)
+        finally:
+            stop.set()
+        service.result(timeout=20)
+    assert one("SELECT count(*) AS made FROM backup_run")["made"] == 2
+    assert one("SELECT backup_asked_at FROM server_state")["backup_asked_at"] is None
+
+
+def test_a_request_outlasts_a_restart_and_a_backup_that_fails_ends_it(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    assert ask_for_one()
+    folder.chmod(0o500)
+    try:
+        backup.run_forever(folder, DAY, 7, Restart())
+    finally:
+        folder.chmod(0o700)
+    assert newest()["status"] == "failed"
+    # The schedule tries again in an hour. Trying at once, and again after that, would never stop.
+    assert backup._until_due(folder, DAY) > timedelta(minutes=59)
+    assert ask_for_one()
 
 
 def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
@@ -428,6 +471,57 @@ def test_a_restore_brings_back_what_was_lost(folder: Path) -> None:
             "status": "queued",
         }
     ]
+
+
+def note_change(action: str, owner: str = "(SELECT id FROM owner ORDER BY id LIMIT 1)") -> None:
+    with live() as conn:
+        conn.execute(
+            f"""
+            INSERT INTO server_change (owner_id, device_id, device_name, action)
+            VALUES ({owner}, gen_random_uuid(), 'Safari on Mac', %s)
+            """,
+            [action],
+        )
+
+
+def test_a_restore_keeps_who_changed_what_since_the_backup_and_asks_for_no_other_one(folder: Path) -> None:
+    """From the admin page's brief: every action "is recorded with who did it and when"."""
+    note_change("code_made")
+    assert ask_for_one()
+    assert backup.back_up(folder, keep=7)
+    chosen = newest()["file"]
+    note_change("device_revoked")
+    with live() as conn:
+        # Someone the backup does not know, so the restored server has no such owner.
+        conn.execute("INSERT INTO owner (name) VALUES ('Came later')")
+    note_change("backup_asked", "(SELECT id FROM owner WHERE name = 'Came later')")
+
+    backup.restore(folder, chosen)
+
+    with live() as conn:
+        kept = conn.execute("SELECT action, device_name FROM server_change ORDER BY id").fetchall()
+    assert [tuple(row.values()) for row in kept] == [
+        ("code_made", "Safari on Mac"),
+        ("device_revoked", "Safari on Mac"),
+    ]
+    assert one("SELECT backup_asked_at FROM server_state")["backup_asked_at"] is None
+
+
+def test_a_restore_goes_on_while_the_backup_service_looks_for_requests(folder: Path) -> None:
+    assert backup.back_up(folder, keep=7)
+    looking = Event()
+
+    def look() -> None:
+        with connect():
+            looking.set()
+            # Longer than any look takes, and shorter than someone who uses the server stays.
+            time.sleep(0.5)
+
+    with ThreadPoolExecutor(1) as beside:
+        beside.submit(look)
+        assert looking.wait(20)
+        backup.restore(folder, newest()["file"])
+    assert stored_pages() == PAGES
 
 
 def test_a_new_server_restores_a_backup_it_has_no_record_of(folder: Path) -> None:

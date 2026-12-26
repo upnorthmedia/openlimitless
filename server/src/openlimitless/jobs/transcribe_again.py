@@ -39,3 +39,13 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
         """,
         [error, job.owner_id, job.payload["recording_id"]],
     )
+
+
+def retried(conn: Connection, job: Job) -> None:
+    conn.execute(
+        """
+        UPDATE transcript SET again = 'queued', error = NULL
+        WHERE owner_id = %s AND recording_id = %s AND again = 'failed'
+        """,
+        [job.owner_id, job.payload["recording_id"]],
+    )

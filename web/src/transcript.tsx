@@ -18,29 +18,26 @@ interface LineProperties {
 function Line({ segment, lengthMs, language, matches, spoken }: LineProperties) {
   const at = clock(segment.start_ms, lengthMs);
   const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
-  const isFound = (start: number, end: number) => here.some((match) => isPartOf(match, start, end));
-  const isWhole = !segment.words.length && isFound(segment.start_ms, segment.end_ms);
+  // A search by meaning finds a whole line and not a word of it.
+  const isWhole = here.some(
+    ({ start_ms, end_ms }) => start_ms === segment.start_ms && end_ms === segment.end_ms,
+  );
+  const words = pieces(segment).map(({ text, word: index }) => {
+    const word = index === null ? undefined : segment.words[index];
+    if (!word) return text;
+    const Tag = !isWhole && here.some((match) => isPartOf(match, word.s, word.e)) ? "mark" : "span";
+    return (
+      <Tag class={index === spoken ? "word spoken" : "word"} data-from={word.s}>
+        {text}
+      </Tag>
+    );
+  });
   return (
     <li>
       <button type="button" data-from={segment.start_ms} aria-label={`Play from ${at}`}>
         {at}
       </button>
-      <p lang={language}>
-        {isWhole ? (
-          <mark>{segment.text}</mark>
-        ) : (
-          pieces(segment).map(({ text, word: index }) => {
-            const word = index === null ? undefined : segment.words[index];
-            if (!word) return text;
-            const Tag = isFound(word.s, word.e) ? "mark" : "span";
-            return (
-              <Tag class={index === spoken ? "word spoken" : "word"} data-from={word.s}>
-                {text}
-              </Tag>
-            );
-          })
-        )}
-      </p>
+      <p lang={language}>{isWhole ? <mark>{words}</mark> : words}</p>
     </li>
   );
 }

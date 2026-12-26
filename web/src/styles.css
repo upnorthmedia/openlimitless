@@ -685,7 +685,8 @@ mark {
 }
 
 mark,
-mark.spoken {
+mark.spoken,
+mark .spoken {
   color: var(--color-on-match);
   background: var(--color-match);
 }
@@ -742,7 +743,7 @@ mark {
     text-decoration-thickness: 0.125rem;
   }
 
-  .word:not(.spoken, mark):hover {
+  .word:not(.spoken, mark, mark *):hover {
     background: var(--color-fill);
   }
 }

@@ -88,7 +88,7 @@ function NoResults({ query, untranscribed }: Found) {
   return (
     <Message icon="search" title={`No results for "${query}"`}>
       <p>
-        {untranscribed === 0 && "Search finds whole words. Try another one."}
+        {untranscribed === 0 && "Try other words for what was said."}
         {untranscribed === 1 &&
           "1 recording doesn't have a transcript yet, so search can't find words in it."}
         {untranscribed > 1 &&

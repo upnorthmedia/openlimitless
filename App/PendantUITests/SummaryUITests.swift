@@ -115,11 +115,15 @@ final class SummaryUITests: XCTestCase {
         // The page slides on after a finger leaves it.
         var before = read.frame
         while read.frame != before { before = read.frame }
+        let words = read.label
         wait(for: "the request") { server.isHolding }
+        let answered = server.requests.count
         server.release()
-        // Nothing on the screen says when the answer has been taken in.
+        wait(for: "the answer") { server.requests.count > answered }
+        // The summary is above the screen, where it may not be drawn, so nothing says when it is there.
         _ = app.staticTexts[title].waitForExistence(timeout: 3)
-        XCTAssertEqual(read.frame.minY, before.minY, accuracy: 1)
+        // Found again by its place, because the action items come before it now.
+        XCTAssertTrue(lines.contains { $0.label == words && abs($0.frame.minY - before.minY) < 1 })
         for _ in 1...4 where !app.staticTexts[title].isHittable { app.swipeDown() }
         XCTAssertTrue(app.staticTexts[title].isHittable)
     }

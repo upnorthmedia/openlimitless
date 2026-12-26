@@ -9,7 +9,7 @@ final class Sharing {
     fileprivate(set) var offered: SharedFiles?
     /// Files that lack something, until the person says to share them anyway.
     fileprivate var questioned: SharedFiles?
-    fileprivate var problem: String?
+    fileprivate var shareFailed = false
     private var work: Task<Void, Never>?
     private var files: RecordingSharing?
 
@@ -33,7 +33,7 @@ final class Sharing {
                 }
             } catch where Task.isCancelled {
             } catch {
-                problem = error.localizedDescription
+                shareFailed = true
             }
             work = nil
         }
@@ -75,10 +75,10 @@ private struct SharePresentation: ViewModifier {
             } message: {
                 Text($0.leftOut)
             }
-            .alert("Can't share this now", isPresented: isPresented(\.problem), presenting: sharing.problem) { _ in
+            .alert("Can't share this now", isPresented: $sharing.shareFailed) {
                 Button("Close") {}
             } message: {
-                Text("Your recordings are still here. \($0)")
+                Text("Your recordings are still here. Reopen the app, then try sharing again.")
             }
             .onDisappear { sharing.cancel() }
     }

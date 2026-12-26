@@ -5,7 +5,7 @@ The app needs a pendant, and its transcripts need a server somebody runs. A revi
 Paste this into Notes under App Review Information in App Store Connect, and leave Sign-in required off:
 
 ```text
-This app has no accounts and nothing to sign in to. It works with a Limitless Pendant, a wearable voice recorder that connects over Bluetooth, and optionally with a server the user runs at home. As you will have neither, we ask you to accept the built-in sample recordings as its demo mode. They run the same screens and the same code as a real pendant does.
+Wordfob has no accounts and nothing to sign in to. It works with a Limitless Pendant, a wearable voice recorder that connects over Bluetooth, and optionally with a server the user runs at home. As you will have neither, we ask you to accept the built-in sample recordings as its demo mode. They run the same screens and the same code as a real pendant does.
 
 To open them:
 1. Open the app. In the middle of the first screen, tap "Try sample recordings". The same button is at the bottom of the Settings tab.

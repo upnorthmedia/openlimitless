@@ -25,7 +25,7 @@ struct DayRecap: View {
                 Text(text)
             }
         }
-        // The two are one thing, and the first recording is another.
+        // The text and its action items are one thing. Another day's recap can follow them.
         .listRowSeparator(items.isEmpty ? .automatic : .hidden, edges: .bottom)
         if !items.isEmpty {
             let onThisIPhone = Dictionary(recordings.map { ($0.key, $0) }) { first, _ in first }

@@ -309,6 +309,7 @@ Start time, length, backup state. The whole row opens the recording, and a chevr
 
 What happened on a day and what's left to do, between the day's name and its recordings.
 
+- On iPhone it's a group of its own under the day's name, and the recordings are the next one. In one group, an unfolded action item reads as one more recording.
 - The text is in the open, in the body style. What's left to do is folded under its count, "3 action items", because a full day can have dozens and the recordings come after it. On iPhone that's a `DisclosureGroup`.
 - They run from the newest recording to the oldest, as the list below does, and in spoken order within a recording.
 - Pressing one opens its recording at the second it was said. The time beside it is the recording's own, so you can find it in the list below. One whose recording isn't on this iPhone can't be pressed.

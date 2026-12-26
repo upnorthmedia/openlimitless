@@ -44,22 +44,32 @@ struct PacketAssembler {
     private static let window: UInt64 = 64
     private static let maximumFragments = 1024
     private var pending: [UInt64: Pending] = [:]
+    /// Messages dropped because they could not be rebuilt.
+    private(set) var dropped = 0
+    /// Messages that still lack a fragment.
+    var unfinished: Set<UInt64> { Set(pending.keys) }
 
     mutating func add(_ packet: PendantPacket) -> Data? {
         guard (1...Self.maximumFragments).contains(packet.count), (0..<packet.count).contains(packet.sequence) else {
+            dropped += 1
             return nil
         }
         if packet.count == 1 {
-            pending[packet.messageIndex] = nil
+            if pending.removeValue(forKey: packet.messageIndex) != nil { dropped += 1 }
             return packet.payload
         }
         if pending.count > Int(Self.window) {
+            let before = pending.count
             pending = pending.filter { index, _ in
                 max(index, packet.messageIndex) - min(index, packet.messageIndex) <= Self.window
             }
+            dropped += before - pending.count
         }
         var message = pending[packet.messageIndex] ?? Pending(count: packet.count)
-        if message.count != packet.count { message = Pending(count: packet.count) }
+        if message.count != packet.count {
+            message = Pending(count: packet.count)
+            dropped += 1
+        }
         message.fragments[packet.sequence] = packet.payload
         guard message.fragments.count == packet.count else {
             pending[packet.messageIndex] = message

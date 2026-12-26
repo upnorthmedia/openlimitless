@@ -41,7 +41,7 @@ final class AppModel {
             let store = try PageStore(url: pages)
             let history = SyncHistory(url: Self.folder.appending(path: "sync-history.json"))
             let session = PendantSession(
-                transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing
+                transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing, now: Self.now
             )
             self.store = store
             self.session = session
@@ -172,12 +172,30 @@ final class AppModel {
     /// test can watch one happen.
     private static let pendantKeepsRecording = ProcessInfo.processInfo.arguments.contains("-PendantKeepsRecording")
     /// `-PendantTrouble storageFull`, or another of these, for a pendant that needs somebody.
-    private enum Trouble: String { case storageFull, recordingOff, audioMissing, pairingRefused, bluetoothOff, interrupted }
+    /// Two at once are written `audioHeldUp,storageFull`.
+    private enum Trouble: String { case storageFull, recordingOff, audioMissing, audioHeldUp, audioStops, pairingRefused, bluetoothOff, interrupted }
+    /// `-SavedIn <name>` starts with nothing saved, and what is saved is there again at the next
+    /// launch with the same name.
+    private static let savedIn = UserDefaults.standard.string(forKey: "SavedIn").map { URL.temporaryDirectory.appending(path: $0) }
     #endif
+
+    /// `-HoursAgo 25` lets a UI test miss audio yesterday.
+    private static let now: @Sendable () -> Date = {
+        #if targetEnvironment(simulator)
+        let hours = UserDefaults.standard.double(forKey: "HoursAgo")
+        return { .now - hours * 3600 }
+        #else
+        return { .now }
+        #endif
+    }()
 
     /// Where everything the app saves is.
     private static let folder: URL = {
         #if targetEnvironment(simulator)
+        if let savedIn {
+            try? FileManager.default.createDirectory(at: savedIn, withIntermediateDirectories: true)
+            return savedIn
+        }
         // For a UI test that needs the app as it is before anything was ever synced.
         if ProcessInfo.processInfo.arguments.contains("-NothingSaved") {
             let id = UserDefaults.standard.string(forKey: "EmptyStoreID").flatMap(UUID.init(uuidString:)) ?? UUID()
@@ -197,17 +215,24 @@ final class AppModel {
 
     private static func makeTransport() -> any PendantTransport {
         #if targetEnvironment(simulator)
-        let trouble = UserDefaults.standard.string(forKey: "PendantTrouble").flatMap(Trouble.init)
+        let troubles = (UserDefaults.standard.string(forKey: "PendantTrouble") ?? "")
+            .split(separator: ",").compactMap { Trouble(rawValue: String($0)) }
+        // The same recordings at every launch, as a real pendant's would be.
+        let firstLaunch = try? savedIn?.resourceValues(forKeys: [.creationDateKey]).creationDate
         // Room for little more than the pages a pendant always keeps.
-        let pendant = SimulatedPendant.demo(totalPages: trouble == .storageFull ? 11 : 95_232)
+        let pendant = SimulatedPendant.demo(now: firstLaunch ?? .now, totalPages: troubles.contains(.storageFull) ? 11 : 95_232)
         var faults = SimulatedPendant.Faults()
-        switch trouble {
-        case .recordingOff: faults.isRecordingOff = true
-        case .audioMissing: faults.damagedPages = [110]
-        case .pairingRefused: faults.linkProblem = .pairingRefused
-        case .bluetoothOff: faults.linkProblem = .bluetoothOff
-        case .interrupted: faults.isInterrupted = true
-        case .storageFull, nil: break
+        for trouble in troubles {
+            switch trouble {
+            case .recordingOff: faults.isRecordingOff = true
+            case .audioMissing: faults.damagedPages = [110]
+            case .audioHeldUp: faults.withheldPages = [110]
+            case .audioStops: faults.stopsAtPage = 110
+            case .pairingRefused: faults.linkProblem = .pairingRefused
+            case .bluetoothOff: faults.linkProblem = .bluetoothOff
+            case .interrupted: faults.isInterrupted = true
+            case .storageFull: break
+            }
         }
         pendant.setFaults(faults)
         if pendantKeepsRecording { pendant.keepRecording(every: 4) }

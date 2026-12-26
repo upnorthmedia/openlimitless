@@ -42,6 +42,7 @@ struct AlertRow: View {
         case .link(let problem): (PendantSnapshot.Link.problem(problem).title, PendantSnapshot.Link.problem(problem).detail)
         case .recordingOff: ("Recording is off", "Hold the pendant's button to turn it on.")
         case .storageNearlyFull(let storage): (storage.text, PendantStatus.Storage.warning)
+        case .audioHeldUp(let audio): (audio.title, audio.detail)
         case .audioMissing: ("Some audio didn't arrive", "Sync again to retry.")
         case .syncFailed(let message): (FailureWords(message).title, FailureWords(message).advice)
         }

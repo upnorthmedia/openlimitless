@@ -39,6 +39,8 @@ public struct SyncRecord: Codable, Equatable, Identifiable, Sendable {
     public var endedAt: Date?
     /// Nil while the sync runs.
     public var ending: Ending?
+    /// What the pendant kept leaving out, once this sync had finished.
+    public var heldUp: HeldUpAudio?
 }
 
 /// The syncs this app has run, newest first, kept in a file so they outlive the app.

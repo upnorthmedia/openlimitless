@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import PendantSimulator
 import SQLite3
+import Synchronization
 import Testing
 @testable import PendantKit
 
@@ -55,6 +56,13 @@ final class Folder {
     deinit { try? FileManager.default.removeItem(at: url) }
 }
 
+/// The time the app goes by, which moves only when a test says so.
+final class TestClock: Sendable {
+    private let time = Mutex(start)
+    var now: Date { time.withLock { $0 } }
+    func advance(hours: Double) { time.withLock { $0 += hours * 3600 } }
+}
+
 /// The app's sync engine, a simulated pendant and saved pages on disk.
 final class Harness {
     let pendant: SimulatedPendant
@@ -62,6 +70,7 @@ final class Harness {
     let session: PendantSession
     /// Nil when pages are only kept in memory.
     let database: URL?
+    let clock: TestClock
     private let folder: Folder
     private let timeout: Duration
     private let earlierDeletions: [SimulatedPendant.Deletion]
@@ -76,20 +85,23 @@ final class Harness {
         timeout: Duration = .milliseconds(300), onDisk: Bool = true, pageInterval: TimeInterval = 0
     ) throws {
         let pendant = SimulatedPendant(pages: pages, faults: faults, pageInterval: pageInterval)
-        try self.init(pendant, Folder(), timeout: timeout, onDisk: onDisk, earlier: [])
+        try self.init(pendant, Folder(), TestClock(), timeout: timeout, onDisk: onDisk, earlier: [])
     }
 
     private init(
-        _ pendant: SimulatedPendant, _ folder: Folder, timeout: Duration, onDisk: Bool,
+        _ pendant: SimulatedPendant, _ folder: Folder, _ clock: TestClock, timeout: Duration, onDisk: Bool,
         earlier: [SimulatedPendant.Deletion]
     ) throws {
         self.pendant = pendant
         self.folder = folder
+        self.clock = clock
         self.timeout = timeout
         earlierDeletions = earlier
         database = onDisk ? folder.database : nil
         store = try PageStore(url: database)
-        let session = PendantSession(transport: pendant, store: store, replyTimeout: timeout, quietTimeout: timeout)
+        let session = PendantSession(
+            transport: pendant, store: store, replyTimeout: timeout, quietTimeout: timeout, now: { clock.now }
+        )
         self.session = session
         snapshots = session.snapshots.makeAsyncIterator()
         task = Task { await session.run() }
@@ -99,17 +111,20 @@ final class Harness {
 
     /// The app after it was closed or crashed and opened again: the same pendant and saved
     /// pages, and nothing that was only in memory.
-    func relaunched() async throws -> Harness {
+    /// - Parameter restoringLink: iOS opened it, and hands back the link it kept.
+    func relaunched(restoringLink: Bool = false) async throws -> Harness {
         pendant.stop()
         task.cancel()
         await task.value
-        let pendant = SimulatedPendant(pages: pendant.storedPages, storageInstance: pendant.storageInstance)
+        let pendant = SimulatedPendant(
+            pages: pendant.storedPages, storageInstance: pendant.storageInstance, restoresLink: restoringLink
+        )
         // What is left of the old app may still be writing, which keeps the new one out.
         for _ in 0..<50 {
-            if let harness = try? Harness(pendant, folder, timeout: timeout, onDisk: true, earlier: deletions) { return harness }
+            if let harness = try? Harness(pendant, folder, clock, timeout: timeout, onDisk: true, earlier: deletions) { return harness }
             try await Task.sleep(for: .milliseconds(20))
         }
-        return try Harness(pendant, folder, timeout: timeout, onDisk: true, earlier: deletions)
+        return try Harness(pendant, folder, clock, timeout: timeout, onDisk: true, earlier: deletions)
     }
 
     /// Every page the pendant has freed, across relaunches.
@@ -144,6 +159,20 @@ final class Harness {
         await session.disconnect()
         lastOutcome = nil
         return await outcome { await session.connect() }
+    }
+
+    /// Syncs once more on the same connection and waits for its result, even one like the last.
+    func syncAgain(isolation: isolated (any Actor)? = #isolation) async -> PendantSnapshot.Sync {
+        lastOutcome = nil
+        return await outcome { await session.sync() }
+    }
+
+    /// Waits for the pendant to have been told to send what it holds.
+    func downloadBegins() async throws {
+        func hasBegun() -> Bool {
+            pendant.receivedCommands.contains { (try? ProtobufMessage($0).message(8))??.varint(1) == 1 }
+        }
+        while !hasBegun() { try await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// Fails unless every page the pendant freed is saved on disk, byte for byte, and was
@@ -235,11 +264,15 @@ final class Harness {
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...4))
     }
 
-    @Test func failsWhenNoPagesArriveAtAll() async throws {
+    @Test func failsWhenNothingArrivesAndThePendantStopsAnswering() async throws {
         var faults = SimulatedPendant.Faults()
         faults.stallBeforePage = 0
         let harness = try Harness(twoConversations(), faults: faults)
-        guard case .failed = await harness.outcome({ await harness.session.connect() }) else {
+        await harness.session.connect()
+        try await harness.downloadBegins()
+        faults.unansweredRequests = [.info, .status]
+        harness.pendant.setFaults(faults)
+        guard case .failed = await harness.outcome({}) else {
             Issue.record("expected a failed sync")
             return
         }

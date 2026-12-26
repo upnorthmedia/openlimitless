@@ -1,0 +1,42 @@
+import Foundation
+import PendantKit
+
+/// What the app says about audio the pendant keeps leaving out of its syncs.
+extension HeldUpAudio {
+    var title: String {
+        guard isLasting else { return "Some audio hasn't arrived" }
+        return switch shape {
+        case .passedOver: "The pendant isn't sending some audio"
+        case .stoppedThere: "The pendant stops sending at one point"
+        }
+    }
+
+    var detail: String {
+        guard isLasting else { return "\(amount), \(misses). The app keeps trying. \(everythingElse)" }
+        return switch shape {
+        case .passedOver: "\(amount), \(misses) since \(firstDay). \(everythingElse) The pendant can't make room past it."
+        case .stoppedThere: "\(amount), \(misses) since \(firstDay). Audio recorded after it can't be copied."
+        }
+    }
+
+    /// For Sync history, where the line before it counts the pages that didn't arrive.
+    var note: String { "\(amount) is held up, \(misses). \(everythingElse)" }
+
+    private var amount: String {
+        "About \(duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 1)))"
+    }
+
+    private var misses: String { "missed in \(syncs == 1 ? "1 sync" : "\(syncs) syncs")" }
+
+    private var everythingElse: String {
+        if isEverythingElseSaved { return "Everything else is saved on this iPhone." }
+        return switch shape {
+        case .passedOver: "Some other audio hasn't arrived either."
+        case .stoppedThere: "Audio recorded after it hasn't arrived either."
+        }
+    }
+
+    private var firstDay: String {
+        Calendar.current.isDateInYesterday(firstMissedAt) ? "yesterday" : firstMissedAt.formatted(.dateTime.month(.wide).day())
+    }
+}

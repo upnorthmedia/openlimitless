@@ -48,6 +48,11 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var disconnectBeforePage: Int?
         /// Goes quiet just before this page.
         public var stallBeforePage: Int?
+        /// Leaves these pages out of every download and goes on with the next.
+        public var withheldPages: Set<Int> = []
+        /// Ends every download at this page and still answers what it is asked. Unlike a stall at
+        /// its oldest page, it has sent the start of its newest page by then.
+        public var stopsAtPage: Int?
         public var freeing: FreeingFault?
         /// Replies that leave out which request they answer.
         public var unnamedReplies: Set<Reply> = []
@@ -200,7 +205,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
             if let mode = try? command.message(8) {
                 transfer += 1
                 if mode.varint(1) == 1 {
-                    if faults.stallBeforePage != pages.first?.index, pages.count > 1, let newest = pages.last {
+                    if faults.stallBeforePage != pages.first?.index, pages.count > 1, let newest = pages.last,
+                       !faults.withheldPages.contains(newest.index) {
                         // An unfinished page holds only its start time so far.
                         send(Page(index: newest.index, body: Data(newest.body.prefix(7))), sequence: 0)
                     }
@@ -268,8 +274,10 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     /// download in step when pages are freed while it runs.
     private func sendPage(after previous: Int?, sequence: Int, transfer: Int) {
         guard isConnected, transfer == self.transfer,
-              let page = pages.dropLast().first(where: { $0.index > previous ?? .min }) else { return }
-        if faults.stallBeforePage == page.index { return }
+              let page = pages.dropLast().first(where: {
+                  $0.index > previous ?? .min && !faults.withheldPages.contains($0.index)
+              }) else { return }
+        if faults.stallBeforePage == page.index || faults.stopsAtPage == page.index { return }
         if faults.newPageBeforePages.remove(page.index) != nil { startNewPage() }
         if faults.disconnectBeforePage == page.index {
             faults.disconnectBeforePage = nil

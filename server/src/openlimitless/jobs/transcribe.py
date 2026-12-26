@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 
 from openlimitless.db import Connection
 from openlimitless.jobs.embed_segments import queue_embedding
-from openlimitless.queue import Job
+from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.engine import Engine, Segment, load_engine
 from openlimitless.recordings.samples import windows
 from openlimitless.recordings.store import find_recording, read_packets
@@ -74,7 +74,7 @@ def _transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> 
     saved = conn.execute(
         """
         UPDATE transcript SET status = 'ready', engine = %(engine)s, model = %(model)s,
-            language = %(language)s, text = %(text)s
+            language = %(language)s, text = %(text)s, speakers = 'queued'
         WHERE id = %(id)s AND owner_id = %(owner_id)s
         """,
         mine | {"engine": engine.name, "model": engine.model, "language": language, "text": text},
@@ -100,6 +100,9 @@ def _transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> 
                 for idx, segment in enumerate(segments)
             ],
         )  # fmt: skip
+    # A job of its own, so the words can be read before anyone knows who said them.
+    recording_id = str(row["id"])
+    enqueue(conn, mine["owner_id"], "label_speakers", {"recording_id": recording_id}, dedup_key=recording_id)
     queue_summary(conn, mine["owner_id"], str(mine["id"]))
     queue_embedding(conn, mine["owner_id"])
 

@@ -9,6 +9,7 @@ from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
+from openlimitless.people import speakers_of
 from openlimitless.recordings.store import DamagedCopies, audio_path, ensure_audio, find_recording, source_of
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
 from openlimitless.settings import settings
@@ -73,7 +74,7 @@ def find_transcript(
 ) -> dict[str, Any]:
     if max(int(pendant_id), int(storage_instance)) >= 2**64:
         raise ApiError(422, "invalid_request", "query: Ids are 64-bit numbers.")
-    return _transcript(
+    recording = _with_transcript(
         conn,
         """
         recording.owner_id = %s AND recording.pendant_id = %s AND recording.storage_instance = %s
@@ -81,37 +82,49 @@ def find_transcript(
         """,
         [caller.owner_id, pendant_id, storage_instance, first_page],
     )
+    return transcript_answer(conn, caller.owner_id, recording)
 
 
 @router.get("/v1/recordings/{id}/transcript")
 def get_transcript(caller: SignedIn, conn: Database, id: str) -> dict[str, Any]:
-    return _transcript(conn, "recording.owner_id = %s AND recording.id = %s", [caller.owner_id, _known(id)])
+    return transcript_answer(conn, caller.owner_id, current_transcript(conn, caller.owner_id, id))
 
 
-def _transcript(conn: Connection, condition: str, values: list[Any]) -> dict[str, Any]:
+def current_transcript(conn: Connection, owner_id: str, id: str) -> dict[str, Any]:
+    """The recording, with the id of its transcript. Answers 404 if it has none."""
+    return _with_transcript(conn, "recording.owner_id = %s AND recording.id = %s", [owner_id, _known(id)])
+
+
+def _with_transcript(conn: Connection, condition: str, values: list[Any]) -> dict[str, Any]:
     recording = conn.execute(f"{RECORDING} WHERE {condition}", values).fetchone()
     if not recording or not recording["transcript_id"]:
         raise _not_found()
+    return recording
+
+
+def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]) -> dict[str, Any]:
     transcript = conn.execute(
         """
         SELECT status, language, engine, model, coalesce(text, '') AS text, error,
+            speakers AS speakers_status,
             (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                    'start_ms', start_ms, 'end_ms', end_ms, 'text', segment.text, 'words', words
+                    'start_ms', start_ms, 'end_ms', end_ms, 'speaker', speaker, 'text', segment.text,
+                    'words', words
                 ) ORDER BY idx), '[]')
                 FROM segment
                 WHERE segment.owner_id = transcript.owner_id AND transcript_id = transcript.id) AS segments
         FROM transcript WHERE owner_id = %s AND id = %s
         """,
-        [values[0], recording["transcript_id"]],
+        [owner_id, recording["transcript_id"]],
     ).fetchone()
     summary = conn.execute(
         "SELECT * FROM summary WHERE owner_id = %s AND transcript_id = %s",
-        [values[0], recording["transcript_id"]],
+        [owner_id, recording["transcript_id"]],
     ).fetchone()
     return {
         "restore_id": restore_id(conn),
         "recording": wire_recording(recording),
-        "transcript": transcript,
+        "transcript": transcript | {"speakers": speakers_of(conn, owner_id, recording["transcript_id"])},
         "summary": summary and wire_summary(summary),
     }
 

@@ -303,9 +303,12 @@ paths:
             `text` is empty and there are no segments. `failed` comes with the reason in `error`.
             `summary` is null until the transcript is ready, and for as long as nobody has chosen
             a model to write it.
+
+            Who speaks is worked out after the words. While `speakers_status` is `queued`, ask
+            again: labels appear, and segments are cut where the speaker changes.
           content:
             application/json:
-              schema:
+              schema: &transcript_answer
                 type: object
                 required: [restore_id, recording, transcript, summary]
                 properties:
@@ -330,6 +333,117 @@ paths:
       operationId: getTranscript
       summary: The transcript of a recording
       responses: *transcript
+
+  /v1/recordings/{id}/speakers/{number}:
+    parameters:
+      - $ref: "#/components/parameters/RecordingId"
+      - name: number
+        in: path
+        required: true
+        description: The speaker's `number` in the transcript.
+        schema: { type: integer, minimum: 1 }
+    put:
+      operationId: nameSpeaker
+      summary: Say who a speaker is
+      description: |
+        The name of someone in `/v1/people` means that person, whatever its capitals. Any other
+        name adds a person. The server learns their voice, and the name appears wherever it
+        hears that voice: in recordings it already has and in later ones.
+
+        If the speaker had been taken for someone else, only this recording changes at once. The
+        voice is learned a little later, when the worker has listened to it again.
+      requestBody: &name
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/PersonName" }
+            examples:
+              anna: { externalValue: examples/name-request.json }
+      responses:
+        "200":
+          description: The recording and its transcript, with the name in it.
+          content:
+            application/json:
+              schema: *transcript_answer
+              examples:
+                named: { externalValue: examples/transcript-speakers.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/people:
+    get:
+      operationId: listPeople
+      summary: Everyone who has been named, by name
+      responses:
+        "200":
+          description: The people.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, people]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  people:
+                    type: array
+                    items: { $ref: "#/components/schemas/Person" }
+              examples:
+                people: { externalValue: examples/people.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/people/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    patch:
+      operationId: renamePerson
+      summary: Change someone's name in every recording
+      requestBody: *name
+      responses:
+        "200":
+          description: The person.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, person]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  person: { $ref: "#/components/schemas/Person" }
+              examples:
+                renamed: { externalValue: examples/person.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`name_taken`. Someone else already has that name."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                name_taken: { externalValue: examples/error-name-taken.json }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: removePerson
+      summary: Forget someone's name and voice
+      description: Their recordings and words stay, labeled "Speaker 1" or whichever number they have.
+      responses:
+        "204":
+          description: The name and the voice are gone from the database.
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/recordings/{id}/audio:
     parameters:
@@ -690,7 +804,7 @@ components:
 
     Transcript:
       type: object
-      required: [status, language, engine, model, text, segments, error]
+      required: [status, language, engine, model, text, segments, error, speakers_status, speakers]
       properties:
         status: { enum: [queued, running, ready, failed] }
         language: { type: [string, "null"], description: "Such as `en`. Null until ready." }
@@ -703,10 +817,47 @@ components:
         segments:
           type: array
           items: { $ref: "#/components/schemas/Segment" }
+        speakers_status:
+          description: |
+            - `none`: the words are not ready, so nobody has looked for speakers.
+            - `queued`: the words are ready and the speakers follow.
+            - `ready`: every segment has its speaker, as far as the server can tell.
+            - `failed`: the server tried and gave up. The words are unaffected.
+          enum: [none, queued, ready, failed]
+        speakers:
+          type: array
+          description: In the order they first speak. Empty until `speakers_status` is `ready`.
+          items: { $ref: "#/components/schemas/Speaker" }
+    Speaker:
+      type: object
+      required: [number, person]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: Counts within this recording. Show "Speaker 1" while there is no person.
+        person:
+          description: Null until somebody names this voice. Two speakers can be the same person.
+          oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }]
+    Person:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { $ref: "#/components/schemas/PersonName" }
+    PersonName:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: On one line. Spaces around it are dropped.
     Segment:
       type: object
-      required: [start_ms, end_ms, text, words]
+      required: [start_ms, end_ms, speaker, text, words]
       properties:
+        speaker:
+          type: [integer, "null"]
+          minimum: 1
+          description: A `number` in `speakers`. Null before they are ready, or when too little was heard to tell.
         start_ms: { type: integer, minimum: 0 }
         end_ms: { type: integer, minimum: 0 }
         text: { type: string }

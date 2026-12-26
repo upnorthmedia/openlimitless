@@ -19,7 +19,9 @@
     "model": null,
     "text": "",
     "error": "The worker stopped without finishing it, 5 times",
-    "segments": []
+    "segments": [],
+    "speakers_status": "none",
+    "speakers": []
   },
   "summary": null
 }

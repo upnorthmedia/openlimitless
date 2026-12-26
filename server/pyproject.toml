@@ -12,6 +12,8 @@ dependencies = [
     "psycopg-pool>=3.3",
     "uvicorn>=0.58",
     "segno>=1.6",
+    "sherpa-onnx>=2.0.4",
+    "huggingface-hub>=2.8",
 ]
 
 [project.optional-dependencies]

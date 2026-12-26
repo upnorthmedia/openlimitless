@@ -58,11 +58,14 @@ private struct SelectingBar: ViewModifier {
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
+    @Environment(\.colorScheme) private var colorScheme
     @State private var sharing = Sharing()
 
     func body(content: Content) -> some View {
         content
             .environment(\.editMode, $selecting.editMode)
+            // iOS draws the check on a picked row in white, which can't be seen on the dark mode accent.
+            .tint(selecting.isOn && colorScheme == .dark ? Color(.systemGray2) : Color(.accent))
             .toolbar(selecting.isOn ? .hidden : .automatic, for: .tabBar)
             .toolbar {
                 if selecting.isOn {

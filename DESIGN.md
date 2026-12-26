@@ -201,7 +201,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 - **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable. Over a transcript, the bar gets iOS 26's hard edge for the same reason.
 - **Pages opened from there** have a small title in the bar, never a large one.
 - **A recording hides the menu.** The player takes its place.
-- **Picking recordings starts at the first day.** With no bar to hold it, Select is at the end of that day's line. While you pick, a bar takes the menu's place: Cancel, how many are picked, and Share. It's the system's toolbar, so its glass is too.
+- **Picking recordings starts at the first day.** With no bar to hold it, Select is at the end of that day's line. While you pick, a bar takes the menu's place: Cancel, how many are picked, and Share. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.15:1 on the accent.
 - Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.
 
 ### The row that needs you

@@ -14,7 +14,7 @@ struct RecordingsView: View {
                     Section { StorageProblemRow(text: problem) }
                 } else if let alert = model.pendant.alert, !isEmpty || model.pendant.link == .connected {
                     // With no recordings, why there is no link fills the page instead.
-                    Section { AlertRow(alert: alert) }
+                    Section { AlertRow(alert: alert).tint(Color(.accent)) }
                 }
                 ForEach(days, id: \.title) { day in
                     Section {

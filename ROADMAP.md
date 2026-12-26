@@ -80,7 +80,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] MCP server, so Claude and other tools can search them. *MCP server*
 - [ ] More workers, plus optional S3-compatible audio storage. *Workers and S3*
 - [ ] Alerts, widgets, Siri shortcuts and Face ID lock. *iPhone extras*
-- [ ] Setup, contributor and API docs. *Docs*
+- [x] Setup, contributor and API docs. *Docs*
 - [ ] Export, delete and retention rules across phone and server. *Data rules plan*
 - [ ] Encrypted storage and safe upgrades. *Data rules plan*
 - [ ] Original name before an App Store launch. *Launch plan*

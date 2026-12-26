@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     The one description of the API between the server and its apps. The server and the iPhone
-    app both test themselves against this file and the example files beside it.
+    app both test themselves against `openapi.yaml` and the example files beside it.
 
     - Everything is JSON except the pairing page and a recording's audio.
     - Every signed-in JSON answer carries `restore_id`. It changes when the server's database

@@ -1,0 +1,254 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["pyyaml==6.0.5"]
+# ///
+"""Writes docs/api/reference.md from docs/api/openapi.yaml and the example files beside it.
+
+With --check it writes nothing and fails if the file is not up to date, as CI does.
+
+It reads only the parts of OpenAPI that the description uses, and stops at any other key rather
+than leave something out of the reference.
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+API = Path(__file__).resolve().parents[1] / "docs/api"
+DESCRIPTION, REFERENCE = API / "openapi.yaml", API / "reference.md"
+METHODS = ("get", "post", "put", "patch", "delete")
+
+SCHEMA_KEYS = {
+    "$ref", "allOf", "oneOf", "type", "format", "enum", "description", "properties", "required", "items",
+    "default", "minimum", "maximum", "minLength", "maxLength", "maxItems", "pattern", "contentEncoding",
+}  # fmt: skip
+
+
+def known(node: dict, keys: set[str], where: str) -> dict:
+    if unknown := set(node) - keys:
+        sys.exit(f"scripts/api-reference does not show {sorted(unknown)} in {where}. Teach it to first.")
+    return node
+
+
+class Reference:
+    def __init__(self, spec: dict):
+        self.spec = known(
+            spec, {"openapi", "info", "servers", "security", "paths", "components"}, "the top level"
+        )
+
+    def resolve(self, node: dict) -> dict:
+        while "$ref" in node:
+            found = self.spec
+            for part in node["$ref"].removeprefix("#/").split("/"):
+                found = found[part]
+            node = found
+        return node
+
+    def kind(self, schema: dict) -> str:
+        """A schema's type in a few words, with a link when it has a name."""
+        known(schema, SCHEMA_KEYS, "a schema")
+        if "$ref" in schema:
+            name = schema["$ref"].rsplit("/", 1)[1]
+            return f"[{name}](#{anchor(name)})"
+        if "oneOf" in schema:
+            return " or ".join(self.kind(one) for one in schema["oneOf"])
+        if "allOf" in schema:
+            return "object"
+        if "enum" in schema:
+            return "one of " + ", ".join(f"`{'null' if one is None else one}`" for one in schema["enum"])
+        types = schema.get("type", "object" if "properties" in schema else "any")
+        if isinstance(types, list):
+            return " or ".join(self.kind(schema | {"type": one}) for one in types)
+        if types == "array":
+            return f"array of {self.kind(schema['items'])}" if "items" in schema else "array"
+        if "format" in schema and types != "null":
+            return f"{types} ({schema['format']})"
+        return types
+
+    def limits(self, schema: dict) -> list[str]:
+        words = {
+            "minimum": "at least {}",
+            "maximum": "at most {}",
+            "minLength": "at least {} characters",
+            "maxLength": "at most {} characters",
+            "maxItems": "at most {} items",
+            "default": "`{}` unless given",
+            "pattern": "matches `{}`",
+            "contentEncoding": "{} text",
+        }
+        said = [text.format(schema[key]) for key, text in words.items() if key in schema]
+        return [one.replace("at least 1 characters", "at least 1 character") for one in said]
+
+    def about(self, schema: dict, description: str = "") -> str:
+        """What a field's table cell says: its own words, then the limits on its value."""
+        parts = [prose(description or schema.get("description", ""))]
+        if limits := self.limits(schema):
+            sentence = ", ".join(limits)
+            parts.append(sentence[0].upper() + sentence[1:] + ".")
+        # A list's items have limits and words of their own.
+        items = schema.get("items", {})
+        if items and "$ref" not in items and "properties" not in items:
+            parts.append(self.about(items))
+        return " ".join(part for part in parts if part)
+
+    def fields(self, schema: dict, prefix: str = "") -> list[tuple[str, str, str, str]]:
+        """Name, type, whether it is always there and meaning, for each field, nested ones included."""
+        known(schema, SCHEMA_KEYS, "a schema")
+        if "allOf" in schema:
+            # Named parts are written out, or their fields would be missing from the table.
+            return [row for one in schema["allOf"] for row in self.fields(self.resolve(one), prefix)]
+        if schema.get("type") == "array":
+            return self.fields(schema.get("items", {}), prefix.removesuffix(".") + "[].")
+        rows = []
+        for name, field in schema.get("properties", {}).items():
+            required = "yes" if name in schema.get("required", []) else "no"
+            rows.append((f"`{prefix}{name}`", self.kind(field), required, self.about(field)))
+            rows += self.fields(field, f"{prefix}{name}.")
+        return rows
+
+    def body(self, schema: dict, column: str) -> list[str]:
+        rows = self.fields(schema)
+        # A named schema is described once, under Schemas.
+        if "$ref" in schema or not rows:
+            return [f"Body: {self.kind(schema)}.", ""]
+        return table(("Field", "Type", column, "Meaning"), rows)
+
+    def examples(self, content: dict) -> list[str]:
+        out = []
+        for name, example in content.get("examples", {}).items():
+            known(example, {"externalValue"}, "an example")
+            text = (API / example["externalValue"]).read_text().rstrip()
+            out += ["<details>", f"<summary>Example: {name.replace('_', ' ')}</summary>", ""]
+            out += ["```json", text, "```", "", "</details>", ""]
+        return out
+
+    def content(self, holder: dict, column: str) -> list[str]:
+        out = []
+        for media, content in holder.get("content", {}).items():
+            known(content, {"schema", "examples"}, "a body")
+            out += [f"Sent as `{media}`.", ""]
+            if "schema" in content:
+                out += self.body(content["schema"], column)
+            out += self.examples(content)
+        return out
+
+    def operation(self, method: str, path: str, shared: list, operation: dict) -> list[str]:
+        known(
+            operation,
+            {"operationId", "summary", "description", "security", "parameters", "requestBody", "responses"},
+            f"{method} {path}",
+        )
+        signed_in = operation.get("security", self.spec.get("security"))
+        out = [f"### {method.upper()} {path}", "", f"{operation['summary']}.", ""]
+        out += ["Needs a device token." if signed_in else "Needs no token.", ""]
+        if "description" in operation:
+            out += [operation["description"].strip(), ""]
+
+        if parameters := [self.resolve(one) for one in shared + operation.get("parameters", [])]:
+            rows = []
+            for one in parameters:
+                known(one, {"name", "in", "required", "schema", "description"}, "a parameter")
+                required = "yes" if one.get("required") else "no"
+                about = self.about(one["schema"], one.get("description", ""))
+                rows.append((f"`{one['name']}`", one["in"], self.kind(one["schema"]), required, about))
+            out += ["#### Parameters", ""]
+            out += table(("Name", "In", "Type", "Required", "Meaning"), rows)
+
+        if "requestBody" in operation:
+            body = known(operation["requestBody"], {"required", "content"}, "a request body")
+            out += ["#### Request", "", *self.content(body, "Required")]
+
+        for status, response in operation["responses"].items():
+            response = known(self.resolve(response), {"description", "content"}, "a response")
+            out += [f"#### Answer {status}", "", response["description"].strip(), ""]
+            out += self.content(response, "Always there")
+        return out
+
+    def markdown(self) -> str:
+        info = known(self.spec["info"], {"title", "version", "description", "license"}, "info")
+        known(
+            self.spec["components"], {"securitySchemes", "parameters", "responses", "schemas"}, "components"
+        )
+        out = [
+            "<!-- Written by scripts/api-reference from openapi.yaml. Change that, then run it. -->",
+            "",
+            "# API reference",
+            "",
+            f"{info['title']}, API version {info['version']}. "
+            "[How to get a token and make a first call](README.md). "
+            "[openapi.yaml](openapi.yaml) is the description this is built from.",
+            "",
+            info["description"].strip(),
+            "",
+        ]
+        for server in self.spec["servers"]:
+            out += [f"Base address: `{server['url']}`. {server['description']}", ""]
+        for scheme in self.spec["components"]["securitySchemes"].values():
+            out += [
+                f"A token goes in the header `Authorization: Bearer <token>`. {scheme['description']}",
+                "",
+            ]
+
+        routes, details = [], []
+        for path, item in self.spec["paths"].items():
+            known(item, {"parameters", *METHODS}, path)
+            for method in METHODS:
+                if method not in item:
+                    continue
+                title = f"{method.upper()} {path}"
+                routes.append((f"[`{title}`](#{anchor(title)})", item[method]["summary"]))
+                details += self.operation(method, path, item.get("parameters", []), item[method])
+        out += ["## Routes", "", *table(("Route", "What it does"), routes), *details]
+
+        out += ["## Schemas", ""]
+        for name, schema in self.spec["components"]["schemas"].items():
+            out += [f"### {name}", ""]
+            parts = schema.get("allOf", [schema])
+            notes = [one["description"].strip() for one in [schema, *parts[1:]] if "description" in one]
+            out += [line for note in dict.fromkeys(notes) for line in (note, "")]
+            if rows := self.fields(schema):
+                out += table(("Field", "Type", "Always there", "Meaning"), rows)
+            else:
+                sentence = ", ".join([self.kind(schema), *self.limits(schema)])
+                out += [f"{sentence[0].upper()}{sentence[1:]}.", ""]
+        return "\n".join(out).rstrip() + "\n"
+
+
+def anchor(heading: str) -> str:
+    """The id GitHub gives a heading."""
+    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+
+
+def prose(text: str) -> str:
+    """A description on one line, as a table cell needs it. A list in it keeps its lines."""
+    return " ".join(text.split()).replace(" - `", "<br>- `")
+
+
+def table(head: tuple[str, ...], rows: list) -> list[str]:
+    # GitHub ends a cell at any bare pipe, one inside backticks too.
+    cells = [head, ["---"] * len(head), *([cell.replace("|", "\\|") for cell in row] for row in rows)]
+    return ["| " + " | ".join(row) + " |" for row in cells] + [""]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--check", action="store_true", help="fail if the reference is out of date")
+    check = parser.parse_args().check
+    text = Reference(yaml.safe_load(DESCRIPTION.read_text())).markdown()
+    if not check:
+        REFERENCE.write_text(text)
+        print(f"Wrote {REFERENCE.relative_to(API.parents[1])}")
+    elif not REFERENCE.exists() or REFERENCE.read_text() != text:
+        sys.exit("docs/api/reference.md is out of date. Run scripts/api-reference and commit what it writes.")
+    else:
+        print("docs/api/reference.md is up to date.")
+
+
+if __name__ == "__main__":
+    main()

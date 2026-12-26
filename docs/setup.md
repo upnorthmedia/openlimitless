@@ -1,0 +1,281 @@
+# Set up OpenLimitless
+
+This takes you from nothing to a pendant that copies to your iPhone, and a server that backs the recordings up and turns them into text. The app works on its own, so you can stop after [the iPhone app](#1-put-the-app-on-your-iphone) and add a server later.
+
+1. [Put the app on your iPhone](#1-put-the-app-on-your-iphone)
+2. [Start the server](#2-start-the-server)
+3. [Give it a private address](#3-give-it-a-private-address)
+4. [Connect the phone](#4-connect-the-phone)
+5. [Look after your backups](#5-look-after-your-backups)
+
+Then: [upgrade](#upgrade), [change settings](#settings), [stop or remove it](#stop-or-remove-it), [troubleshooting](#troubleshooting).
+
+## What you need
+
+- A Limitless Pendant. This has been tried on one, with firmware 1.1.20.
+- An iPhone with iOS 18 or later, and a Mac with Xcode to put the app on it. It has been tried with Xcode 27.1.
+- For the server, a Mac or Linux computer that stays on, with `git` and [Docker](https://docs.docker.com/get-started/get-docker/). Windows has not been tried. Intel, AMD and ARM all work. On Linux, use Docker Engine 28 or newer.
+- About 3 GB of free disk for the server to start with. Recordings need more as they pile up.
+
+## 1. Put the app on your iPhone
+
+On the Mac:
+
+```sh
+git clone https://github.com/upnorthmedia/openlimitless.git
+cd openlimitless
+```
+
+1. In Xcode > Settings > Accounts, add your Apple Account.
+2. Create `Local.xcconfig` next to `Pendant.xcodeproj` with the line `DEVELOPMENT_TEAM = <your team ID>`. Git ignores this file. Open `Pendant.xcodeproj`. You can instead choose your team under Signing & Capabilities. Change the bundle identifier if Xcode says it is taken.
+3. Connect the iPhone and turn on Settings > Privacy & Security > Developer Mode.
+4. Choose the iPhone as the destination and run.
+
+With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
+
+Open the app and tap **Connect pendant**. When iPhone asks to pair, tap **Pair**. The pendant pairs with one device at a time, and it may not be discoverable while charging. If it is still paired to another device, see [the pendant didn't pair](#the-pendant-didnt-pair).
+
+Before you do, read [Safety](../README.md#safety): once recordings are saved on the phone, the app frees them from the pendant, and until a server has them the phone holds the only copy.
+
+### When it syncs
+
+Once a pendant is connected, recordings keep moving to the phone with the app in the background.
+
+- The pendant reports its status by itself now and then. When that shows a page finished since the last sync, the app asks the pendant who it is and what it holds, and copies the new pages. A page is how the pendant stores audio. The download begins from the answers to those two requests, not from the report. Answers that leave out which request they answer are used only after the pendant has had 30 seconds to send ones that say.
+- A download makes the pendant send everything it still holds, so after a sync its reports start the next one only after a wait: a minute, or ten times as long as the last sync took if that is longer. Opening the app and **Sync now** do not wait.
+- While it is looking for the pendant, the app always has a link to it or a connect request waiting with iOS. It ends a link itself only when you stop it, or when pairing fails in a way only you can fix. A link that stops working is started again without being dropped. When the pendant comes back into range, iOS connects and wakes the app, or starts it again if it had ended it to free memory, and the sync follows.
+
+**Sync history**, under the pendant on the main screen, lists every sync: when it started, what started it, whether the app was in the background, how many pages it copied and freed, and how it ended. A sync that was cut off because iOS ended the app is listed with the pages it had copied by then.
+
+iOS does not start the app again for the pendant after someone swipes it away in the app switcher or turns Bluetooth off in Settings, or after a restart until the phone has been unlocked once. From iOS 26 the same goes for the Bluetooth button in Control Center and for Airplane Mode, unless an app uses AccessorySetupKit, which this one does not. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
+
+On a real pendant and iPhone, background sync has run for a quarter of an hour with the phone locked: the pendant's reports started a sync every minute or two. A link that drops and comes back, and iOS starting the app again, have only run against the simulated pendant so far.
+
+## 2. Start the server
+
+On the computer that will run it:
+
+```sh
+git clone https://github.com/upnorthmedia/openlimitless.git
+cd openlimitless
+server/scripts/setup
+docker compose up --detach --wait
+```
+
+`server/scripts/setup` writes your settings to `.env`, with a generated database password. In a terminal it asks for two things it cannot find out, and Enter skips either one:
+
+- **The private https address your iPhone will use.** With Tailscale it finds this by itself. See [the next step](#3-give-it-a-private-address).
+- **A folder for backups on another disk.** Without one they stay in Docker's storage, on the same disk as everything else. See [backups](#5-look-after-your-backups).
+
+It also says whether the disk with the server's data, and the disk with your backups, are encrypted. It goes on either way. [Encrypt the disks that hold your recordings](encryption.md) says how, and why an encrypted server waits for its password [after a restart](encryption.md#after-a-restart).
+
+It is safe to run again: it only adds what is missing. The first start downloads about 600 MB. `docker compose up` also works without the setup script.
+
+Check that it runs:
+
+```sh
+curl http://127.0.0.1:8080/healthz
+```
+
+The answer should hold `"status":"ok"`. A minute after the first start, `"backups"` should be `"ok"` too.
+
+The server listens only on the computer it runs on, never on your network. Keep it that way: it holds recordings of people's conversations.
+
+## 3. Give it a private address
+
+The iPhone connects over HTTPS. [Tailscale](https://tailscale.com) is the least to set up and works away from home:
+
+1. In Tailscale's [admin console](https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS Certificates.
+2. Install Tailscale on the server's computer and sign in.
+3. In the `openlimitless` folder, run `server/scripts/setup` again if it did not find the address the first time, then `docker compose up --detach --wait`.
+4. Turn on Serve. On Linux, put `sudo` in front.
+
+   ```sh
+   tailscale serve --bg 8080
+   ```
+
+5. On the iPhone, install Tailscale, sign in to the same account and leave it connected.
+
+`tailscale serve status` should list your address and say `tailnet only`. Never use `tailscale funnel` for this server: it opens the address to the whole internet.
+
+[Reach your server privately](private-access.md) has the details, what to do when something else already uses Serve, and how to use your own HTTPS proxy, such as Caddy or nginx, instead of Tailscale.
+
+Then, on the iPhone, open `https://<your address>/healthz` in Safari. It should show `"status":"ok"`.
+
+## 4. Connect the phone
+
+On the server's computer:
+
+```sh
+docker compose exec api openlimitless pair
+```
+
+In the app, tap **Server**, then **Scan QR code**. The iPhone's camera works too, and the address and code are printed as text if you'd rather type them. A code works once, within 10 minutes. Making another one ends it, and so do 10 wrong tries.
+
+From then on the app backs up by itself: after each sync, when the app opens and when the network returns. The main screen says where that stands, and so does each recording. iOS decides when uploads go on while the app is in the background, so they can take longer then.
+
+**Backed up** means your server has answered that it stored every page saved on this iPhone, each matching its hash. Backing up deletes nothing, and the app cannot copy recordings back from the server.
+
+Transcripts appear as the server finishes them. The first one also downloads the speech model, about 500 MB, from Hugging Face. The server then works out who said what, on the same computer, with two more models, 33 MB together.
+
+To see the phones that are connected, or to shut one out:
+
+```sh
+docker compose exec api openlimitless devices list
+docker compose exec api openlimitless devices revoke <id>
+```
+
+A revoked phone is refused from its next request on. What it backed up stays on the server.
+
+## 5. Look after your backups
+
+The server backs its database up when it first starts and then once a day, keeps the last 7, and restores each one into a second database to prove that it works. A backup holds the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the connected phones.
+
+**A backup is not encrypted.** Whoever can read the file can read your recordings. [Encrypt the disk you put them on](encryption.md).
+
+**Put them on another disk.** Run `server/scripts/setup` in a terminal and give it a folder there when it asks, then `docker compose up --detach --wait`. It asks only while `.env` has no `OPENLIMITLESS_BACKUP_FOLDER`.
+
+**Check them** with `curl http://127.0.0.1:8080/healthz`. `"backups"` is `ok`, `none` before the first, `late` or `failed`. See [backups are failed or late](#backups-are-failed-or-late).
+
+**Make one now:**
+
+```sh
+docker compose exec backup openlimitless backup --now
+```
+
+### Put a backup back
+
+This replaces everything in the live database with what is in the backup.
+
+1. List the backups, newest first, and choose one marked `restore checked`. The time in each name is UTC.
+
+   ```sh
+   docker compose exec backup openlimitless restore
+   ```
+
+2. Stop the parts that use the database, restore, and start them again.
+
+   ```sh
+   docker compose stop api worker
+   docker compose exec backup openlimitless restore <file> --replace-live-database
+   docker compose up --detach --wait
+   ```
+
+The live database is backed up first, so you can undo a restore by restoring that file. Afterwards phones check all their pages again and send what the server no longer has. A phone connected after the backup was made has to be connected again.
+
+To move the server to another computer, or for the settings behind all this, see [Back up your server, and put a backup back](backups.md). When you move, choose the file you copied: the new computer has already made a backup of its own, which is newer.
+
+## Upgrade
+
+The server runs the image built from `main`. Back up first, then get the new files and the new image together, in the `openlimitless` folder:
+
+```sh
+docker compose exec backup openlimitless backup --now
+git pull
+docker compose pull
+docker compose up --detach --wait
+```
+
+The server changes its database to suit the new version by itself when it starts. There is no supported way back to an older version yet, so keep the backup.
+
+If you transcribe on a GPU, the image is built on your computer, so upgrade as [gpu.md](gpu.md#start-it) says instead of with the last two commands.
+
+For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay.
+
+## Settings
+
+These are lines in `.env`. After changing any, run `docker compose up --detach --wait`. A restart alone does not read them again.
+
+| Setting | What it does | Without it |
+| --- | --- | --- |
+| `OPENLIMITLESS_PUBLIC_URL` | The address the pairing code gives a phone | None, and `pair` says to set it |
+| `OPENLIMITLESS_PORT` | The port on the server's computer | 8080 |
+| `OPENLIMITLESS_SERVER_NAME` | What phones call this server | OpenLimitless |
+| `OPENLIMITLESS_TIME_ZONE` | Where one day ends, for the daily recap | UTC |
+| `OPENLIMITLESS_TRANSCRIBE_MODEL` | `tiny` and `base` are faster, `large-v3-turbo` hears better | `small` |
+| `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE` | `float16`, or `float32` where a GPU has no `float16` | `int8` on the CPU |
+| `OMP_NUM_THREADS` | CPU threads for speech recognition. More can be faster on a computer with cores to spare. On a busy one they wait for each other, and transcription can nearly stop | 1 |
+
+`docker compose up` also reads `OPENLIMITLESS_IMAGE`, to keep to one version of the image. The backup settings are in [backups.md](backups.md#settings).
+
+- **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
+- **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Names go through the server's API for now: the iPhone app does not show them yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
+- **Titles, summaries and a daily recap** need a language model you choose. It is off until then: [summaries.md](summaries.md). Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts.
+- **Search** goes by meaning as well as by words. A small model in the server's image does this on the CPU and takes about 0.4 GB of memory in each of the API and the worker once used.
+
+## Stop or remove it
+
+```sh
+docker compose down
+```
+
+This stops the server and keeps everything. `docker compose up --detach --wait` starts it again.
+
+`docker compose down --volumes` also **deletes the database, the recordings on the server and any backups kept in Docker's storage**. Backups in a folder of your own stay. [Reach your server privately](private-access.md#tailscale) says how to turn the address off.
+
+## Troubleshooting
+
+Start here, in the `openlimitless` folder:
+
+```sh
+docker compose ps
+curl http://127.0.0.1:8080/healthz
+docker compose logs api worker backup db
+```
+
+### The port is already allocated
+
+`docker compose up` says `Bind for 127.0.0.1:8080 failed: port is already allocated` when something else uses that port. Put `OPENLIMITLESS_PORT=8081`, or any free port, in `.env` and start again. Give Tailscale or your proxy the same port.
+
+### A second copy changes the first one
+
+Docker names the server after the folder that holds `compose.yaml`. Two copies in folders called `openlimitless` are one server with one database, whichever you run the commands from. Name the second folder differently.
+
+### `pair` does not know the address
+
+Add `OPENLIMITLESS_PUBLIC_URL=https://<your address>` to `.env` and run `docker compose up --detach --wait`.
+
+### The phone says the code does not work
+
+It is used, older than 10 minutes, replaced by a newer one, or there were 10 wrong tries. Run `docker compose exec api openlimitless pair` again.
+
+### The phone cannot reach the server
+
+- Open `https://<your address>/healthz` in Safari on the iPhone.
+- With Tailscale, check that the iPhone is connected to it, and that `tailscale serve status` on the server's computer lists the address.
+- With your own proxy and its own certificate authority, check that the iPhone [trusts it](private-access.md#your-own-https-proxy).
+
+### The app says the server no longer accepts this iPhone
+
+The phone was revoked, or the server was restored to a backup made before it was connected. Connect it again with a new code.
+
+### `healthz` says `unavailable`
+
+The API cannot reach the database. `docker compose up --detach --wait` starts whatever stopped, and `docker compose logs db` says why it did.
+
+### No transcript appears
+
+The first one waits for the speech model to download. `docker compose logs worker` shows what the worker is doing. A recording that could not be transcribed after 5 tries says why, and this tries those again, and the speaker labels that failed:
+
+```sh
+docker compose exec worker openlimitless retry-transcripts
+```
+
+A recording made while the pendant was set to encrypt audio for another app cannot be played or transcribed.
+
+### Backups are `failed` or `late`
+
+`docker compose logs backup` says why. If they go to another disk, connect it, then run `docker compose restart backup`. On a Mac, quit Docker Desktop before you eject that disk.
+
+### The pendant didn't pair
+
+It is probably still paired to another device, or plugged into USB. Unplug it. To move a pendant from another phone, this worked on a real one with firmware 1.1.20 and left its stored pages in place:
+
+1. Connect the pendant to a computer over USB and open its serial console at 115200 baud.
+2. Type `ble unpair` and wait for `Unpaired BLE devices`. **Type nothing else: the same console can erase the pendant.**
+3. On the iPhone, forget Pendant in Settings > Bluetooth if it is listed, then turn Bluetooth off and on.
+4. Unplug the pendant and connect from the app.
+
+### Recordings stop arriving on the phone
+
+Open the app. See [when it syncs](#when-it-syncs) for what keeps iOS from starting it again, and **Sync history** for what the last syncs did.

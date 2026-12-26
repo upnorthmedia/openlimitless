@@ -3334,9 +3334,8 @@ A claim whose words nobody said is left out.
 
 `claims` is empty when nothing that was said answers the question.
 
-The answer comes at once when nothing is found, and otherwise when the model is done,
-which can take minutes. The server gives the model 4 minutes, so wait for 5. Nothing is
-kept, and asking again asks the model again.
+The answer comes when the model is done, which can take minutes. The server gives the
+model 4 minutes, so wait for 5. Nothing is kept, and asking again asks the model again.
 
 #### Request
 

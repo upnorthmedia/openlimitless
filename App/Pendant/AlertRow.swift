@@ -43,7 +43,7 @@ struct AlertRow: View {
         case .recordingOff: ("Recording is off", "Hold the pendant's button to turn it on.")
         case .storageNearlyFull(let storage): (storage.text, PendantStatus.Storage.warning)
         case .audioMissing: ("Some audio didn't arrive", "Sync again to retry.")
-        case .syncFailed(let message): (message, nil)
+        case .syncFailed(let message): (FailureWords(message).title, FailureWords(message).advice)
         }
     }
 

@@ -144,7 +144,7 @@ Apple's colors miss 4.5:1 in several places. What we do about it:
 - **Red and green go on the icon, and the words beside them stay `.primary`.** Small red text on white is 3.57:1, on the one message you must not miss.
 - **The green icon is 2.22:1 on white, so it never stands alone.** The word "Connected" beside it carries the meaning.
 - **`.secondary` never holds the only copy of something you need to act on.** It's fine for details, and Increase Contrast lifts it to 5.97:1.
-- **Every filled button uses `.filledButton()`**, never `.borderedProminent` by itself. It's Apple's filled style with the label in `OnAccent`, or in `.secondary` while the button is disabled and its fill is gray. On its own iOS writes the label in white, which is 1.15:1 on the dark mode accent. Keep the system's button styles and don't draw your own.
+- **Every filled button uses `.filledButton()`**, never `.borderedProminent` by itself. It's Apple's filled style with the label in `OnAccent`, or in `.secondary` while the button is disabled and its fill is gray. On its own iOS writes the label in white, which is 1.15:1 on the dark mode accent. Keep the system's button styles and don't draw your own. At accessibility sizes its corners are tighter, because a label on two lines runs into the round ends.
 
 ## Type
 
@@ -389,9 +389,3 @@ These are requirements, not goals.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.
 - In forced-colors mode backgrounds disappear. Filled buttons and the card carry a transparent border, which that mode draws, so they keep their shape. The row of the open recording has a transparent outline for the same reason. The underline and heavier type still mark the spoken word and the match.
-
-## Where the iPhone app falls short today
-
-Found while writing this, on iOS 26.5. Fix each one when you next touch its view, then remove it here.
-
-- "Could not save recordings" is followed by the database's own error text. It should say what to do.

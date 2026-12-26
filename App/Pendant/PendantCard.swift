@@ -55,7 +55,7 @@ struct PendantCard: View {
         case .finished(let summary) where summary.missingPages > 0:
             StatusLine("Some audio didn't arrive. Sync again to retry.", systemImage: "exclamationmark.triangle")
         case .finished: Text("Up to date").font(.subheadline).foregroundStyle(.secondary)
-        case .failed(let message): StatusLine(message, systemImage: "exclamationmark.triangle")
+        case .failed(let message): StatusLine(FailureWords(message).sentence, systemImage: "exclamationmark.triangle")
         }
     }
 }

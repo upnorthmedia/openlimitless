@@ -28,6 +28,33 @@ final class FilledButtonUITests: XCTestCase {
         try assertLabelCanBeRead(on: app.buttons["Open Settings"])
     }
 
+    /// DESIGN.md's largest text size, where these labels take two lines.
+    func testALabelOnTwoLinesKeepsClearOfTheEdge() throws {
+        app.terminate()
+        app.launchArguments = ["-NothingSaved", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try assertLabelKeepsClear(on: app.buttons["Connect pendant"])
+        app.forgetServer()
+        try assertLabelKeepsClear(on: app.buttons["Scan QR code"])
+    }
+
+    private func assertLabelKeepsClear(on button: XCUIElement) throws {
+        try assertLabelCanBeRead(on: button)
+        app.attachScreenshot(to: self, named: "Largest text, \(button.label)")
+        // In each row of pixels, from where the fill starts and ends to the first and last of a letter.
+        let gaps = try rows(of: XCTUnwrap(button.screenshot().image.cgImage)).compactMap { row -> Int? in
+            guard let start = row.firstIndex(where: isAccent), let end = row.lastIndex(where: isAccent),
+                  let first = row[start...end].firstIndex(where: isInk), let last = row[start...end].lastIndex(where: isInk)
+            else { return nil }
+            return min(first - start, end - last)
+        }
+        // 8 points at 3 pixels each.
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(gaps.min()), 24, "\(button.label)")
+    }
+
+    /// Dark enough to be part of a letter on the light fill, and not only its soft edge.
+    private func isInk(_ pixel: Pixel) -> Bool { contrast(pixel, accent) >= 3 }
+
     private func assertLabelCanBeRead(on button: XCUIElement) throws {
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         // The app can open before iOS has turned dark, a question about the server dims the button,

@@ -61,7 +61,8 @@ struct RecordingView: View {
             if let match = matches.first { opened.seek(to: Double(match.startMs) / 1000) }
             player = opened
         } catch {
-            problem = error.localizedDescription
+            // The error's own words are the database's or the audio system's, which say nothing to do.
+            problem = "This iPhone couldn't read it. Close the app and open it again."
         }
     }
 

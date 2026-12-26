@@ -9,8 +9,8 @@ struct RecordingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let problem = model.storageProblem {
-                    Section { StorageProblemRow(text: problem) }
+                if model.storageProblem != nil {
+                    Section { StorageProblemRow() }
                 } else if let alert = model.pendant.alert, !isEmpty || model.pendant.link == .connected {
                     // With no recordings, why there is no link fills the page instead.
                     Section { AlertRow(alert: alert) }
@@ -58,10 +58,18 @@ extension Date {
 }
 
 private struct StorageProblemRow: View {
-    let text: String
-
     var body: some View {
-        IconColumn { Text(text) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.red) }
+        IconColumn {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Could not save recordings").font(.headline)
+                Text("Your pendant keeps what isn't saved yet. Check that this iPhone has free space, then close the app and open it again.")
+                    .font(.subheadline)
+            }
+        } icon: {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

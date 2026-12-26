@@ -17,6 +17,7 @@ export class Player {
   readonly #recording: string;
   /** Where to go, until the browser is there. */
   #wanted: number | null = null;
+  #frame = 0;
 
   constructor(recording: string, lengthMs: number) {
     this.#recording = recording;
@@ -33,7 +34,7 @@ export class Player {
     });
     audio.addEventListener("play", () => {
       this.#set({ isPlaying: true, isPlaced: true });
-      requestAnimationFrame(this.#follow);
+      this.#follow();
     });
     audio.addEventListener("pause", () => this.#set({ isPlaying: false }));
     // Animation frames stop while the page is hidden, and this event does not.
@@ -95,8 +96,10 @@ export class Player {
   }
 
   #follow = (): void => {
+    // Loading a longer file pauses and plays between two frames, and the old round would go on beside the new one.
+    cancelAnimationFrame(this.#frame);
     this.#look();
-    if (!this.#audio.paused) requestAnimationFrame(this.#follow);
+    if (!this.#audio.paused) this.#frame = requestAnimationFrame(this.#follow);
   };
 
   #look = (): void => {

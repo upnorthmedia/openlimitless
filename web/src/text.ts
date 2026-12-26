@@ -8,7 +8,8 @@ export function clock(milliseconds: number, lengthMs: number): string {
   const seconds = Math.floor(milliseconds / 1000);
   const two = (value: number) => String(value).padStart(2, "0");
   const minutes = Math.floor((seconds % HOUR) / MINUTE);
-  if (lengthMs < HOUR * 1000) return `${minutes}:${two(seconds % MINUTE)}`;
+  // The player counts whole seconds, so what lasts a moment less than an hour ends there at 1:00:00.
+  if (Math.round(lengthMs / 1000) < HOUR) return `${minutes}:${two(seconds % MINUTE)}`;
   return `${Math.floor(seconds / HOUR)}:${two(minutes)}:${two(seconds % MINUTE)}`;
 }
 

@@ -62,6 +62,8 @@ export function isPartOf(match: Match, start: number, end: number): boolean {
 export function snippetPieces(snippet: string, matches: Match[]): { text: string; found: boolean }[] {
   const words = matches.map((match) => match.text.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "")).filter(Boolean);
   if (!words.length) return [{ text: snippet, found: false }];
+  // The first that fits is taken, and "meet" would hide the "meeting" that starts with it.
+  words.sort((one, other) => other.length - one.length);
   // The browser knows where words end in languages that put no spaces between them.
   const parts = [...new Intl.Segmenter(undefined, { granularity: "word" }).segment(snippet)];
   const ends = new Set([...parts.map((part) => part.index), snippet.length]);

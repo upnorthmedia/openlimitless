@@ -80,6 +80,7 @@ test("a snippet marks whole words that were found, and nothing inside another wo
   assert.deepEqual(found("… call the dentist, and send …", "dentist,"), ["dentist,"]);
   assert.deepEqual(found("The art of a Start. Art!", "art"), ["art", "Art!"]);
   assert.deepEqual(found("It cost $5 (more or less)", "(more"), ["more"]);
+  assert.deepEqual(found("Meet before the meeting.", "meet", "meeting"), ["Meet", "meeting."]);
   assert.deepEqual(found("今日は寒い。", "寒い。"), ["寒い。"]);
   assert.deepEqual(found("nothing here", "-"), []);
   const snippet = "The art of a Start. Art!";

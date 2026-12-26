@@ -21,6 +21,7 @@ test("a time has hours wherever its recording has them", () => {
   assert.equal(clock(48_999, 3 * MINUTE), "0:48");
   assert.equal(clock(12 * MINUTE + 3 * SECOND, 59 * MINUTE), "12:03");
   assert.equal(clock(48_000, 2 * HOUR), "0:00:48");
+  assert.equal(clock(HOUR, HOUR - 400), "1:00:00");
   assert.equal(clock(11 * HOUR + 2 * MINUTE + 9 * SECOND, 12 * HOUR), "11:02:09");
 });
 

@@ -172,7 +172,7 @@ final class SampleServer: Sendable {
                 ] as [String: Any]],
             ]
         }
-        return ["question": question, "claims": claims, "provider": "local", "model": "samples"]
+        return ["question": question, "notice": NSNull(), "claims": claims, "provider": "local", "model": "samples"]
     }
 
     /// One day, the one the first conversation was had on.

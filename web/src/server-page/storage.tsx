@@ -31,7 +31,9 @@ function Used({ page_bytes, audio_bytes, database_bytes }: Sizes) {
       </div>
       <div>
         <dt>Audio</dt>
-        <dd>{audio_bytes === null ? "Your bucket can't be reached" : size(audio_bytes)}</dd>
+        <dd>
+          {audio_bytes === null ? "Can't be read. Your server's log has the details." : size(audio_bytes)}
+        </dd>
       </div>
       {database_bytes !== null && (
         <div>

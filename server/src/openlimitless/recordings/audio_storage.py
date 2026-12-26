@@ -9,6 +9,7 @@ import hashlib
 import os
 import re
 import tempfile
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from functools import cache
@@ -28,7 +29,7 @@ _CHUNK = 64 * 1024
 
 
 class Unavailable(Exception):
-    """The bucket cannot be reached, or refuses the server. The message holds no key."""
+    """The bucket cannot be reached, or it or the disk refuses the server. The message holds no key."""
 
 
 class AudioStorage(Protocol):
@@ -39,7 +40,11 @@ class AudioStorage(Protocol):
         ...
 
     def size(self, folder: str) -> int:
-        """The bytes of every file in a folder and the folders inside it."""
+        """The bytes of every file in a folder and the folders inside it.
+
+        Somebody waits for it, so a bucket has to be done within seconds. Raises Unavailable rather than
+        count only a part.
+        """
         ...
 
     def write(self, name: str, data: bytes) -> None:
@@ -94,11 +99,19 @@ class LocalStorage:
         return found
 
     def size(self, folder: str) -> int:
+        def refuse(error: OSError) -> None:
+            # Without a recording there is no folder, and a file can go while this looks. os.walk would
+            # pass over everything else too.
+            if not isinstance(error, FileNotFoundError):
+                raise Unavailable(f"Cannot read the audio folder: {error}") from None
+
         found = 0
-        for path, _, names in os.walk(self._root / folder):
+        for path, _, names in os.walk(self._root / folder, onerror=refuse):
             for name in names:
-                with suppress(FileNotFoundError):
+                try:
                     found += os.stat(os.path.join(path, name)).st_size
+                except OSError as error:
+                    refuse(error)
         return found
 
     def write(self, name: str, data: bytes) -> None:
@@ -131,49 +144,65 @@ class LocalStorage:
 # which HTTP allows.
 _ONE_RANGE = re.compile(r"bytes=(\d+-\d*|-\d+)")
 
+# In seconds. The web app takes a server that has not answered after 15 for one that is away, and adding up
+# a bucket takes a request for every 1,000 files. One more may begin at the end of this.
+_TO_ADD_UP = 6
+
 
 @cache
 def _s3_storage(bucket: str, key: str, secret: str, endpoint: str | None, region: str) -> "S3Storage":
-    """One client for the process: making one is slow, and it can be shared between threads."""
-    client = boto3.session.Session().client(
-        "s3",
-        endpoint_url=endpoint,
-        region_name=region,
-        aws_access_key_id=key,
-        aws_secret_access_key=secret,
-        config=Config(
-            connect_timeout=5,
-            read_timeout=30,
-            retries={"total_max_attempts": 3, "mode": "standard"},
-            # boto3 otherwise adds checksums that many S3-compatible stores refuse.
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-        ),
-    )
-    return S3Storage(client, bucket)
+    """Two clients for the process: making one is slow, and it can be shared between threads."""
+
+    def client(connect_timeout: int, read_timeout: int, tries: int) -> Any:
+        return boto3.session.Session().client(
+            "s3",
+            endpoint_url=endpoint,
+            region_name=region,
+            aws_access_key_id=key,
+            aws_secret_access_key=secret,
+            config=Config(
+                connect_timeout=connect_timeout,
+                read_timeout=read_timeout,
+                retries={"total_max_attempts": tries, "mode": "standard"},
+                # boto3 otherwise adds checksums that many S3-compatible stores refuse.
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
+        )
+
+    return S3Storage(client(5, 30, 3), client(2, 4, 1), bucket)
 
 
 class S3Storage:
-    def __init__(self, client: Any, bucket: str) -> None:
+    def __init__(self, client: Any, impatient: Any, bucket: str) -> None:
         self._client = client
+        self._impatient = impatient
         self._bucket = bucket
 
     def exists(self, name: str) -> bool:
         return self._head(name) is not None
 
     def files(self, folder: str) -> dict[str, float]:
-        return {item["Key"]: item["LastModified"].timestamp() for item in self._list(folder)}
+        return {
+            item["Key"]: item["LastModified"].timestamp()
+            for page in self._pages(self._client, folder)
+            for item in page
+        }
 
     def size(self, folder: str) -> int:
-        return sum(item["Size"] for item in self._list(folder))
+        found, until = 0, time.monotonic() + _TO_ADD_UP
+        for page in self._pages(self._impatient, folder):
+            found += sum(item["Size"] for item in page)
+            if time.monotonic() > until:
+                raise Unavailable(f"The bucket did not list its files within {_TO_ADD_UP} seconds")
+        return found
 
-    def _list(self, folder: str) -> Iterator[dict[str, Any]]:
+    def _pages(self, client: Any, folder: str) -> Iterator[list[dict[str, Any]]]:
         with _reaching():
-            pages = self._client.get_paginator("list_objects_v2").paginate(
+            for page in client.get_paginator("list_objects_v2").paginate(
                 Bucket=self._bucket, Prefix=f"{folder}/"
-            )
-            for page in pages:
-                yield from page.get("Contents", [])
+            ):
+                yield page.get("Contents", [])
 
     def write(self, name: str, data: bytes) -> None:
         with _reaching():

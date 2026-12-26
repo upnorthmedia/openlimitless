@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -192,6 +193,49 @@ def test_the_room_that_audio_takes_in_the_bucket_is_counted(
     away = api.get("/v1/storage")
     assert (away.status_code, away.json()["audio_bytes"]) == (200, None)
     assert away.json()["page_bytes"] == found["page_bytes"]
+
+
+class NeverDone(BaseHTTPRequestHandler):
+    """A store that lists 1,000 files in each answer, a moment apart, and always has more."""
+
+    def do_GET(self) -> None:
+        time.sleep(0.2)
+        file = "<Contents><Key>audio/1.opus</Key><Size>1</Size></Contents>"
+        # boto3 gives up on a store that names the same next page twice.
+        more = f"<NextContinuationToken>{time.monotonic()}</NextContinuationToken>"
+        more = f"<IsTruncated>true</IsTruncated>{more}"
+        body = f"<ListBucketResult>{more}{file * 1000}</ListBucketResult>".encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_: Any) -> None:
+        pass
+
+
+@pytest.mark.parametrize("fault", ["silent", "never done"])
+def test_a_slow_bucket_leaves_the_other_sizes_in_time_for_the_web_app(
+    api: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """The web app takes a server that has not answered after 15 seconds for one that is away."""
+    if fault == "silent":
+        # Takes connections and says nothing, as a store that has stalled does.
+        slow = socket.create_server(("127.0.0.1", 0))
+        address, close = slow.getsockname(), slow.close
+    else:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), NeverDone)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address, close = server.server_address, server.shutdown
+    choose(monkeypatch, f"http://127.0.0.1:{address[1]}", "recordings", "key", "secret")
+    asked_at = time.monotonic()
+    try:
+        answer = api.get("/v1/storage")
+    finally:
+        close()
+    assert time.monotonic() - asked_at < 13
+    assert (answer.status_code, answer.json()["audio_bytes"]) == (200, None)
+    assert answer.json()["database_bytes"] > 0
 
 
 @pytest.mark.parametrize("made_by", ["worker", "api"])

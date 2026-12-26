@@ -414,7 +414,7 @@ These are requirements, not goals.
 **Web**
 
 - **Targets** are at least 44 by 44 px (`--target`). Words in a transcript, and links inside a sentence, are the exceptions. The time beside each line does the same job at full size.
-- **Focus** is always visible: a 3px accent ring with a 2px gap (`--focus-ring`, `--focus-offset`), on `:focus-visible`. It's at least 13.55:1 against the page and the card. The gap keeps it visible around a filled button. Never remove an outline without drawing this one.
+- **Focus** is always visible: a 3px accent ring on `:focus-visible`. It's at least 13.55:1 against the page and the card. Speaker name fields use the ring in place of the border, so they stay the same visible height as their buttons. Everywhere else, the 2px gap keeps the ring visible around filled controls. Never remove an outline without drawing this one.
 - **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. In an answer: back, question, moments. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
 - Opening a recording moves focus to its title. Going back returns it to the row or the moment you came from. On a narrow page, bring it into view if the saved scroll position leaves it offscreen.

@@ -831,6 +831,11 @@ input:not([type="range"], [type="checkbox"]) {
   min-width: 0;
 }
 
+.naming form .choices input:focus-visible {
+  border-color: transparent;
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 .check {
   display: flex;
   align-items: center;

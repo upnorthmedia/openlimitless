@@ -23,6 +23,8 @@ SETTINGS = {
     "OPENLIMITLESS_PORT": "0",
     "OPENLIMITLESS_BACKUP_FOLDER": "backups",
     "OPENLIMITLESS_BACKUP_USER": "10001",
+    # As server/scripts/setup writes it.
+    "POSTGRES_PASSWORD": secrets.token_hex(16),
 }
 
 
@@ -321,6 +323,34 @@ def test_docker_keeps_no_copy_of_the_recovery_key(compose: Compose) -> None:
     # The same command shows it to someone who is there.
     assert KEY in compose("run", "--rm", "--no-TTY", "recovery-key")
     assert KEY not in compose("logs")
+
+
+def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(compose: Compose) -> None:
+    """The plan makes backups fail when the key is lost, and lets no older key lock what is new.
+
+    The password for the database is in that volume too. It comes back from .env, so the server starts.
+    """
+    changed = RecoveryKey.new().secret
+    key_command = ("run", "--rm", "--no-TTY", "recovery-key")
+    # `change` shows the new key, so it asks for a terminal. This saves one as it does.
+    save = "from openlimitless.backup_lock import *; had = read_keys(); "
+    save += "save_keys([RecoveryKey.typed(input()), *had], instead_of=had)"
+    compose(*key_command[:-1], "--entrypoint", "python", "recovery-key", "-c", save, typed=changed)
+    compose("down", "--timeout", "2")
+    docker("volume", "rm", json.loads(compose("config", "--format", "json"))["volumes"]["secrets"]["name"])
+    compose("up", "--detach", "--wait", "--wait-timeout", "120")
+    # So it is before the first locked backup: no record of one says that this server locks them.
+    sql(compose, "DELETE FROM backup_run")
+
+    command = ("exec", "-T", "backup", "openlimitless")
+    files = compose(*command, "restore")
+    said = compose(*command, "backup", "--now", refused=True)
+    assert "does not have its newest recovery key" in said
+    assert compose(*command, "restore") == files
+    said = compose(*key_command, "enter", typed=KEY, refused=True)
+    assert "no record that this key is its newest" in said
+    compose(*key_command, "enter", typed=changed)
+    compose(*command, "backup", "--now")
 
 
 def test_a_failed_backup_shows_in_health(compose: Compose) -> None:

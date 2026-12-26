@@ -57,6 +57,7 @@ def _show() -> None:
         print(f"# {_SHOW} enter")
     if older := [key for key in keys if key != newest]:
         print("# Older ones. Keep each until no backup you still have was locked with it.")
+        print("# A date is when the server made the key or was given it. Its backups can be older.")
         print(as_text(older), end="")
 
 

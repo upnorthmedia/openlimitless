@@ -51,7 +51,7 @@ class DamagedKeys(BackupError):
 class RecoveryKey:
     secret: str = field(repr=False)
     since: datetime
-    """When this server began to lock backups with it."""
+    """When this server made the key or was given it. It may have locked backups long before that."""
 
     @staticmethod
     def new() -> "RecoveryKey":
@@ -85,8 +85,12 @@ def key_file() -> Path:
 
 
 def _locking_file() -> Path:
-    """Is there from the first key on, whatever becomes of the key, and has the newest one's public half."""
-    return key_file().with_name("backups-are-locked")
+    """Is there from the first key on, whatever becomes of the key, and has the newest one's public half.
+
+    It has a volume of its own. In the one with the keys it would be lost with them, and the server would
+    then take itself for one that never had a key.
+    """
+    return Path(os.environ.get("OPENLIMITLESS_BACKUPS_ARE_LOCKED_FILE") or "/backup-lock/backups-are-locked")
 
 
 def locked_last_with() -> str | None:
@@ -174,6 +178,7 @@ def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
         os.ftruncate(locking, os.pwrite(locking, f"{keys[0].public}\n".encode(), 0))
         os.fchmod(locking, 0o644)
         os.fsync(locking)
+        _flush(_locking_file().parent)
         new = file.with_name(f"{file.name}.new")
         new.unlink(missing_ok=True)
         # Whoever owns the backups folder makes the backups, so the key cannot belong to one user. The
@@ -187,11 +192,16 @@ def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
         if damaged:
             file.replace(file.with_name(f"{file.name}.damaged"))
         new.replace(file)
-        folder = os.open(file.parent, os.O_RDONLY)
-        try:
-            os.fsync(folder)
-        finally:
-            os.close(folder)
+        _flush(file.parent)
+
+
+def _flush(folder: Path) -> None:
+    """Without this a power cut can undo that a file was made in a folder, or replaced."""
+    descriptor = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 @contextmanager

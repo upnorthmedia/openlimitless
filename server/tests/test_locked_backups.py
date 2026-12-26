@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import select
+import shutil
 import signal
 import stat
 import subprocess
@@ -53,10 +54,24 @@ BLOCK, TAG = 64 * 1024, 16
 @pytest.fixture
 def key_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Where this server keeps its recovery keys. Nobody has made one yet."""
-    file = tmp_path / "secrets" / "recovery-key"
-    file.parent.mkdir()
-    monkeypatch.setenv("OPENLIMITLESS_RECOVERY_KEY_FILE", str(file))
+    return volumes_of("this server", tmp_path, monkeypatch)
+
+
+def volumes_of(server: str, on: Path, patch: pytest.MonkeyPatch) -> Path:
+    """Gives a server the two folders that compose.yaml gives it as volumes. Returns the key's file."""
+    file = on / server / "secrets" / "recovery-key"
+    marker = on / server / "backup-lock" / "backups-are-locked"
+    for volume in (file.parent, marker.parent):
+        volume.mkdir(parents=True)
+    patch.setenv("OPENLIMITLESS_RECOVERY_KEY_FILE", str(file))
+    patch.setenv("OPENLIMITLESS_BACKUPS_ARE_LOCKED_FILE", str(marker))
     return file
+
+
+@pytest.fixture
+def marker(key_file: Path) -> Path:
+    """What says which key is the newest, and that there has been one."""
+    return Path(os.environ["OPENLIMITLESS_BACKUPS_ARE_LOCKED_FILE"])
 
 
 @pytest.fixture
@@ -116,6 +131,15 @@ def restore(patch: pytest.MonkeyPatch, file: Path, typed: str = "") -> str | Non
 def back_up(folder: Path) -> Path:
     assert backup.back_up(folder, keep=7), newest()["detail"]
     return folder / newest()["file"]
+
+
+def runs_added(before: dict[str, list[dict]]) -> list[dict]:
+    """The backups recorded since. Every other row of every table has to be as it was."""
+    after = everything()
+    added = [run for run in after["backup_run"] if run not in before["backup_run"]]
+    after["backup_run"] = [run for run in after["backup_run"] if run not in added]
+    assert after == before
+    return added
 
 
 def made_on(day: str, file: Path) -> Path:
@@ -186,10 +210,7 @@ def another_server(
         monkeypatch.setenv("PGDATABASE", name)
         with connect() as conn:
             migrate(conn)
-        key_file = tmp_path / "other-secrets" / "recovery-key"
-        key_file.parent.mkdir()
-        monkeypatch.setenv("OPENLIMITLESS_RECOVERY_KEY_FILE", str(key_file))
-        return key_file
+        return volumes_of("another server", tmp_path, monkeypatch)
 
     yield move
     with psycopg.connect(info, autocommit=True) as admin:
@@ -265,13 +286,10 @@ def test_a_damaged_file_is_refused_and_changes_nothing(
     before, known, files = everything(), databases(), set(folder.iterdir())
     said = restore(monkeypatch, file, key)
     assert (why if name_fits else "has changed since it was written") in said
-    after = everything()
     assert databases() == known
     # The live database is backed up once the key has opened the beginning of the file, and before the
     # rest of it is read. That backup is all there is to see of the try.
-    added = [run for run in after["backup_run"] if run not in before["backup_run"]]
-    after["backup_run"] = [run for run in after["backup_run"] if run not in added]
-    assert after == before
+    added = runs_added(before)
     assert [(run["status"], run["restore_check_status"]) for run in added] == (
         [("ok", "passed")] if file.read_bytes()[0] == whole[0] else []
     )
@@ -306,8 +324,15 @@ def overwrite(file: Path, text: str) -> None:
     file.write_text(text)
 
 
+def lose_the_volume(file: Path) -> None:
+    """Docker makes an empty one in its place, and the database password in it again from .env."""
+    shutil.rmtree(file.parent)
+    file.parent.mkdir()
+
+
 LOSSES = {
     "gone": lambda file: file.unlink(),
+    "gone with its volume": lose_the_volume,
     "empty": lambda file: overwrite(file, ""),
     "mistyped": lambda file: overwrite(file, file.read_text()[:-3] + "7\n"),
     "unreadable": lambda file: file.chmod(0),
@@ -349,10 +374,10 @@ def test_a_key_lost_before_the_first_locked_backup_leaves_none_that_is_readable(
 
 
 def test_a_key_with_no_record_of_the_newest_leaves_no_backup_that_is_readable(
-    folder: Path, key: str, key_file: Path
+    folder: Path, key: str, marker: Path
 ) -> None:
     """The plan locks every backup from the first key on, and this key may be one that was changed."""
-    key_file.with_name("backups-are-locked").unlink()
+    marker.unlink()
     assert not backup.back_up(folder, keep=7)
     assert list(folder.iterdir()) == []
     assert "does not have its newest recovery key" in newest()["detail"]
@@ -369,7 +394,7 @@ def test_an_older_key_never_locks_what_is_live_now(
     newest_key = new_key()
     back_up(folder)
     if left == "no key":
-        key_file.unlink()
+        lose_the_volume(key_file)
     else:
         # So does a power cut in the middle of the change leave it, or someone who puts an old copy back.
         overwrite(key_file, before_the_change)
@@ -380,8 +405,11 @@ def test_an_older_key_never_locks_what_is_live_now(
     assert "Run this in a terminal" in run(monkeypatch, "recovery-key", "make")
     assert [known.secret for known in read_keys()] == ([] if left == "no key" else [key])
     assert (everything(), set(folder.iterdir())) == (before, files)
+    # A backup that is refused is recorded, because /healthz says so, and that is all it leaves.
     assert not backup.back_up(folder, keep=7)
-    assert "does not have its newest recovery key" in newest()["detail"]
+    [refused] = runs_added(before)
+    assert (refused["status"], refused["file"]) == ("failed", None)
+    assert "does not have its newest recovery key" in refused["detail"]
     assert set(folder.iterdir()) == files
 
     if own == "a new key":
@@ -420,10 +448,11 @@ def test_a_key_that_is_changed_during_a_backup_opens_nothing_recorded_since(
     assert stored_pages().keys() == PAGES.keys() | {7}
 
 
-def test_a_backup_waits_for_a_key_that_is_being_changed(folder: Path, key: str, key_file: Path) -> None:
+def test_a_backup_waits_for_a_key_that_is_being_changed(
+    folder: Path, key: str, key_file: Path, marker: Path
+) -> None:
     """Between the two files that a change writes, the server looks as if it had lost its newest key."""
     had, new = read_keys(), RecoveryKey.new()
-    marker = key_file.with_name("backups-are-locked")
     with futures.ThreadPoolExecutor(1) as beside:
         with marker.open("r+") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
@@ -437,10 +466,9 @@ def test_a_backup_waits_for_a_key_that_is_being_changed(folder: Path, key: str, 
 
 @pytest.mark.parametrize("command", ["enter", "make"])
 def test_a_key_that_backups_cannot_read_is_readable_again(
-    key: str, key_file: Path, monkeypatch: pytest.MonkeyPatch, command: str
+    key: str, key_file: Path, marker: Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
     """The command runs as root and can read what the backup service cannot, so it would see no fault."""
-    marker = key_file.with_name("backups-are-locked")
     for file in (key_file, marker):
         file.chmod(0o600)
     assert run(monkeypatch, "recovery-key", command, typed=key) is None
@@ -488,12 +516,12 @@ def test_only_the_files_of_an_upgrade_are_cleared_away(folder: Path, key: str) -
     assert set(folder.iterdir()) == {file, *saved}
 
 
-def test_two_commands_that_change_the_key_lose_none(key: str, key_file: Path) -> None:
+def test_two_commands_that_change_the_key_lose_none(key: str, key_file: Path, marker: Path) -> None:
     """The plan keeps older backups readable with their older key, so none may be lost on the way."""
     had = read_keys()
     mine, theirs = RecoveryKey.new(), RecoveryKey.new()
     with futures.ThreadPoolExecutor(1) as beside:
-        with key_file.with_name("backups-are-locked").open() as held:
+        with marker.open() as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             saving = beside.submit(save_keys, [mine, *had], instead_of=had)
             # It waits for the command that has the file, and that one saves its own key first.

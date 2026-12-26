@@ -3,6 +3,7 @@ import Observation
 import os
 import PendantKit
 import PendantSimulator
+import SampleRecordings
 import ServerKit
 import UIKit
 
@@ -18,8 +19,9 @@ final class AppModel {
     private(set) var storageProblem: String?
     /// Nil when saved recordings cannot be opened.
     private(set) var backup: Backup?
-    /// Nil on the simulator, which has no accessory setup, unless a test stands in for it.
-    let setup = AppModel.makeSetup()
+    /// Nil on the simulator, which has no accessory setup, unless a test stands in for it, and for the
+    /// samples, whose "Connect pendant" would otherwise set up the real one.
+    let setup: PendantSetup?
     /// Whether to show what the pendant records, before the first one is connected.
     var isExplainingRecording = false
     /// Whether the person has read that and agreed, once for as long as the app is installed.
@@ -29,13 +31,30 @@ final class AppModel {
     /// What iOS names when it starts the app again for its uploads.
     nonisolated static let uploadsIdentifier = "backup"
 
+    /// Nil when this is the person's own recordings.
+    private let samples: SampleRecordings?
     private var store: PageStore?
     private var session: PendantSession?
+    private var following: [Task<Void, Never>] = []
     /// Those waiting for the running sync to end.
     private var syncWaiters: [CheckedContinuation<Void, Never>] = []
     private var isInFront = false
 
+    /// The sample recordings, which know nothing of the person's own. Their pendant connects at once,
+    /// and without a backup nothing can send them anywhere.
+    init(samples: SampleRecordings) {
+        self.samples = samples
+        setup = nil
+        let session = PendantSession(transport: samples.pendant, store: samples.store, history: samples.history)
+        store = samples.store
+        follow(session, samples.history)
+        pendant.link = .searching
+        Task { await session.connect() }
+    }
+
     init(server: ServerConnection) {
+        samples = nil
+        setup = Self.makeSetup()
         do {
             let pages = Self.folder.appending(path: "pages.sqlite")
             let store = try PageStore(url: pages)
@@ -44,8 +63,6 @@ final class AppModel {
                 transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing, now: Self.now
             )
             self.store = store
-            self.session = session
-            syncs = history.records
             backup = Backup(
                 pages: pages, ledger: Self.folder.appending(path: "backup.sqlite"), server: server,
                 uploads: BackgroundUploads(
@@ -57,14 +74,7 @@ final class AppModel {
                     return time.end
                 }
             )
-            Task { await session.run() }
-            Task { [weak self] in
-                for await snapshot in session.snapshots { await self?.update(snapshot) }
-            }
-            Task { [weak self] in
-                for await records in history.changes { self?.syncs = records }
-            }
-            Task { await reloadRecordings() }
+            follow(session, history)
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
             let reconnects = hasPendant
             setup?.pendantRemoved = { [weak self] in self?.disconnect() }
@@ -94,9 +104,34 @@ final class AppModel {
         storageProblem = error.localizedDescription
     }
 
+    var isSample: Bool { samples != nil }
+
+    /// Ends the samples and deletes them.
+    func closeSamples() async {
+        await session?.disconnect()
+        for task in following { task.cancel() }
+        samples?.close()
+    }
+
+    private func follow(_ session: PendantSession, _ history: SyncHistory) {
+        self.session = session
+        syncs = history.records
+        following = [
+            Task { await session.run() },
+            Task { [weak self] in
+                for await snapshot in session.snapshots { await self?.update(snapshot) }
+            },
+            Task { [weak self] in
+                for await records in history.changes { self?.syncs = records }
+            },
+            Task { await reloadRecordings() },
+        ]
+    }
+
     func connect() {
-        // Someone who connected a pendant before the app asked goes on as they did.
-        guard agreedToRecord || hasPendant else {
+        // Someone who connected a pendant before the app asked goes on as they did. The samples record
+        // nobody, and agreeing there would count for the real pendant.
+        guard isSample || agreedToRecord || hasPendant else {
             isExplainingRecording = true
             return
         }
@@ -157,11 +192,11 @@ final class AppModel {
     }
 
     func audioFile(for recording: Recording) async throws -> URL {
-        try await Self.writeAudio(opusPackets(in: recording))
+        try await Self.writeAudio(opusPackets(in: recording), in: samples?.folder ?? .temporaryDirectory)
     }
 
-    @concurrent private static func writeAudio(_ packets: [Data]) async throws -> URL {
-        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+    @concurrent private static func writeAudio(_ packets: [Data], in folder: URL) async throws -> URL {
+        let url = folder.appending(path: "\(UUID().uuidString).caf")
         try OpusFile.write(packets, to: url)
         return url
     }

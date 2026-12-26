@@ -195,14 +195,16 @@ final class BackupUITests: XCTestCase {
         server.stop()
         scrollToStatus()
         // By itself the app waits longer after each failed try, and it has had several here.
-        tapTryAgain()
+        showTryAgain().tap()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 10))
         scrollThroughSettings(named: "Largest text, server not reachable")
         pages.fail(always: nil)
         server.hold("POST /v1/pages")
-        try await server.listen()
         scrollToStatus()
-        tapTryAgain()
+        let tryAgain = showTryAgain()
+        // Not before the button is in view, or the app can find the server by itself and take the button away.
+        try await server.listen()
+        tryAgain.tap()
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Largest text, backing up")
         server.release()
@@ -213,10 +215,10 @@ final class BackupUITests: XCTestCase {
     // MARK: Steps
 
     /// The button is under the server's row, which can fill the screen.
-    private func tapTryAgain() {
+    private func showTryAgain() -> XCUIElement {
         let button = app.buttons["Try again"]
         for _ in 1...4 where !button.isHittable { app.swipeUp(velocity: .slow) }
-        button.tap()
+        return button
     }
 
     private func connect(to server: StandInServer) {

@@ -2551,7 +2551,8 @@ Needs a device token.
 
 The name of someone in `/v1/people` means that person, whatever its capitals. Any other
 name adds a person. The server learns their voice, and the name appears wherever it
-hears that voice: in recordings it already has and in later ones.
+hears that voice: in recordings it already has and in later ones. In this recording it
+stays on what this speaker says, also when the recording gets longer and is labeled again.
 
 If the speaker had been taken for someone else, only this recording changes at once. The
 voice is learned a little later, when the worker has listened to it again.

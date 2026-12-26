@@ -1,42 +1,127 @@
 """Works out who says each line of a transcript, and cuts lines where the speaker changes.
 
 Payload: transcript_id. A recording that grows gets another transcript, with a job of its own.
+Each run listens to one part of a few minutes and keeps what it heard, and the last one compares
+the voices of all parts. The finished parts still hold when the recording grows or a worker stops.
 """
 
 from collections.abc import Iterator
 from itertools import groupby
 from typing import Any
 
+import numpy as np
 from psycopg.types.json import Jsonb
 
 from openlimitless import people
 from openlimitless.db import Connection
 from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job
-from openlimitless.recordings.speakers import Heard, load_listener, voices_of, who_spoke
-from openlimitless.recordings.store import find_recording, read_packets
+from openlimitless.recordings.grouping import PACKET_MS, Recording
+from openlimitless.recordings.parts import done_until, fingerprint, read_part
+from openlimitless.recordings.speakers import (
+    Heard,
+    HeardPart,
+    Speakers,
+    Turn,
+    hear,
+    join,
+    load_listener,
+    voices_of,
+)
+from openlimitless.recordings.store import find_recording
 
 # After transcripts, which are 1: words come before names.
 slow = 2
 
 
-def run(conn: Connection, job: Job) -> None:
+def run(conn: Connection, job: Job) -> bool:
+    listener = load_listener()
+    model = listener.voice_model
     with conn.transaction():
         row = _transcript(conn, job)
         if not row:
-            return
+            return False
         found = find_recording(conn, row)
         if not found:
             raise RuntimeError("The recording's pages do not match it")
-        packets = read_packets(conn, *found)
-    listener = load_listener()
-    heard = who_spoke(listener, packets)
+        source, recording = found
+        start = _done_until(conn, row, recording, model)
+        part = read_part(conn, source, recording, start)
+    heard = Heard([], {})
+    if part.packets:
+        samples, stop = part.sound()
+        heard = hear(listener, samples)
 
     people.lock(conn, job.owner_id)
+    if _done_until(conn, row, recording, model) != start:
+        # Another worker kept this part meanwhile, or somebody was removed and the parts before it went.
+        return True
+    if not part.is_last:
+        _keep(conn, row, recording, HeardPart(start * PACKET_MS, stop * PACKET_MS, heard), model)
+        return True
     # Asked again, because the recording may have grown meanwhile.
     row = _transcript(conn, job, "FOR UPDATE OF transcript")
     if row:
-        _label(conn, job.owner_id, row["transcript_id"], heard, listener.voice_model)
+        end = HeardPart(start * PACKET_MS, row["duration_ms"], heard)
+        said = people.said_by(conn, job.owner_id, row["id"])
+        _label(conn, row, join([*_read_parts(conn, row, end.start_ms), end], said), model)
+    return False
+
+
+def _done_until(conn: Connection, row: dict[str, Any], recording: Recording, model: str) -> int:
+    """How many packets the parts cover that were heard in the pages the recording had when it was read."""
+    parts = conn.execute(
+        """
+        SELECT start_ms, end_ms, content_sha256 FROM labeled_part
+        WHERE owner_id = %s AND recording_id = %s AND voice_model = %s ORDER BY start_ms
+        """,
+        [row["owner_id"], row["id"], model],
+    )
+    return done_until(recording, parts)
+
+
+def _keep(conn: Connection, row: dict[str, Any], recording: Recording, part: HeardPart, model: str) -> None:
+    """Saves a finished part, in place of any from here on that no longer fit the recording."""
+    here = {"owner_id": row["owner_id"], "recording_id": row["id"], "start_ms": part.start_ms}
+    conn.execute(
+        """
+        DELETE FROM labeled_part
+        WHERE owner_id = %(owner_id)s AND recording_id = %(recording_id)s AND start_ms >= %(start_ms)s
+        """,
+        here,
+    )
+    turns, voices = part.heard
+    conn.execute(
+        """
+        INSERT INTO labeled_part (owner_id, recording_id, start_ms, end_ms, content_sha256, voice_model,
+            turns, voices)
+        SELECT owner_id, id, %(start_ms)s, %(end_ms)s, %(content_sha256)s, %(model)s, %(turns)s, %(voices)s
+        -- It can be gone by now, because an earlier page arrived and it became part of another.
+        FROM recording WHERE owner_id = %(owner_id)s AND id = %(recording_id)s FOR KEY SHARE
+        """,
+        here
+        | {
+            "end_ms": part.end_ms,
+            "content_sha256": fingerprint(recording, part.start_ms // PACKET_MS, part.end_ms // PACKET_MS),
+            "model": model,
+            "turns": Jsonb([[turn.start_ms, turn.end_ms, turn.voice] for turn in turns]),
+            "voices": b"".join(voices[voice].astype("<f4").tobytes() for voice in range(len(voices))),
+        },
+    )
+
+
+def _read_parts(conn: Connection, row: dict[str, Any], until_ms: int) -> Iterator[HeardPart]:
+    for part in conn.execute(
+        """
+        SELECT start_ms, end_ms, turns, voices FROM labeled_part
+        WHERE owner_id = %s AND recording_id = %s AND start_ms < %s ORDER BY start_ms
+        """,
+        [row["owner_id"], row["id"], until_ms],
+    ):
+        turns = [Turn(*turn) for turn in part["turns"]]
+        count = len({turn.voice for turn in turns})
+        vectors = np.frombuffer(part["voices"], "<f4").reshape(count, -1) if count else []
+        yield HeardPart(part["start_ms"], part["end_ms"], Heard(turns, dict(enumerate(vectors))))
 
 
 def gave_up(conn: Connection, job: Job, error: str) -> None:
@@ -63,7 +148,8 @@ def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | 
     ).fetchone()
 
 
-def _label(conn: Connection, owner_id: str, transcript_id: str, heard: Heard, model: str) -> None:
+def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -> None:
+    owner_id, transcript_id = str(row["owner_id"]), row["transcript_id"]
     lines = conn.execute(
         """
         SELECT id, start_ms, end_ms, text, words FROM segment
@@ -76,12 +162,15 @@ def _label(conn: Connection, owner_id: str, transcript_id: str, heard: Heard, mo
     conn.execute(
         "DELETE FROM person WHERE owner_id = %s AND heard_in = %s AND name IS NULL", [owner_id, transcript_id]
     )
+    # Before anyone is recognized below, because it can give a name to the voices kept until now.
+    for voice, person in heard.people.items():
+        people.learn_first(conn, owner_id, person, heard.voices[voice], model)
     speakers: dict[int, tuple[int, str]] = {}
     for part in parts:
         voice = part["voice"]
         if voice is not None and voice not in speakers:
             vector = heard.voices[voice]
-            person = people.recognize(conn, owner_id, vector, model)
+            person = heard.people.get(voice) or people.recognize(conn, owner_id, vector, model)
             person = person or people.keep_unnamed(conn, owner_id, transcript_id, vector, model)
             speakers[voice] = (len(speakers) + 1, person)
     mine = {"owner_id": owner_id, "transcript_id": transcript_id}
@@ -123,7 +212,7 @@ _ADD = """
 """
 
 
-def _parts(line: dict[str, Any], heard: Heard) -> Iterator[dict[str, Any]]:
+def _parts(line: dict[str, Any], heard: Speakers) -> Iterator[dict[str, Any]]:
     """The line, cut between words where the voice changes. `cut` is its id if it was."""
     words = line["words"]
     if not words:

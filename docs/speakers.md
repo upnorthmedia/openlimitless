@@ -14,11 +14,11 @@ This was measured on six recordings of public meetings from the [AMI corpus](htt
 
 | Recording | Right speaker, while one person speaks | Diarization error rate | Speakers found, of 4 |
 | --- | --- | --- | --- |
-| IS1009a, chest | 81% | 36% | 3 |
-| ES2004a, chest | 93% | 30% | 5 |
-| ES2004b, chest | 96% | 20% | 6 |
+| ES2004a, chest | 92% | 30% | 4 |
+| IS1009a, chest | 96% | 24% | 4 |
+| ES2004b, chest | 97% | 21% | 5 |
 | ES2004b, table | 98% | 17% | 5 |
-| IS1009b, chest | 98% | 14% | 4 |
+| IS1009b, chest | 97% | 15% | 5 |
 | IS1009c, chest | 98% | 11% | 4 |
 
 The first number covers the speech the server noticed. The error rate is the stricter one that research uses, with no allowance at the edges of a turn. It also counts speech that was missed, and people talking at once, where a line can have only one speaker.
@@ -29,22 +29,24 @@ What goes wrong:
 - Two people who sound alike can come out as one.
 - Somebody who says only a few words is given to the speaker they resemble most, or to nobody.
 - When people talk over each other, the line goes to one of them.
-- Labels differ most from the truth in short recordings with many people, as in the first row.
+- Labels differ most from the truth in short recordings with many people, as in the first two rows.
 
 **Nobody has tried this on a real pendant's recordings.** They are private, and were not used. Expect worse than the table in a car, a street or a loud room, and for somebody far from the pendant. Languages other than English were not tried either.
 
 It takes 6 to 9 minutes for an hour of recording on a busy Mac, after the words. Labels wait until every recording has its words.
 
+The server listens to 5 minutes at a time and keeps what it heard. When a recording grows, or the server restarts, it goes on from the last finished part, and then compares the voices of all parts. In the same meetings that was as good as listening to half an hour at a time.
+
 ## Names and voices
 
-A voice is a list of 256 numbers that says what someone sounds like. It is kept in Postgres, in the person's own row, and nowhere else. Nobody can turn it back into speech, but it can recognize that person in other audio, so treat it as private.
+A voice is a list of 256 numbers that says what someone sounds like. It is kept in Postgres, in the person's own row and with the finished parts of each recording they speak in, and nowhere else. Nobody can turn it back into speech, but it can recognize that person in other audio, so treat it as private.
 
-- **Voices without a name** are kept too, because naming one is what makes it a person. Each belongs to one transcript and goes when that does.
+- **Voices without a name** are kept too, because naming one is what makes it a person. Each belongs to one transcript and goes when that does. Those in the finished parts go when their recording does, or when you remove any person.
 - **A name** makes the voice a person's. Naming more speakers with the same name teaches the server more about how that person sounds.
-- **A wrong name** is put right by naming that speaker again, which changes that recording only. If a voice was given to the wrong person before, their voice is now a mix of two. Remove the person and name them again.
-- **Removing a person** deletes their name and voice from the database. Their words stay, as "Speaker 1" or whichever number they had. Backups made before then still hold both until they expire, as `docs/backups.md` describes. If a recording is labeled again, or they speak in a new one, they come back as a voice without a name.
+- **A wrong name** is put right by naming that speaker again, which changes that recording only. There the last name you gave stays, even if the voice sounds more like someone else's. If a voice was given to the wrong person before, their voice is now a mix of two. Remove the person and name them again.
+- **Removing a person** deletes their name and voice from the database. Their words stay, as "Speaker 1" or whichever number they had. The finished parts of all your recordings go too, so one that is still growing is listened to from its start once more. Backups made before then still hold both until they expire, as `docs/backups.md` describes. If a recording is labeled again, or they speak in a new one, they come back as a voice without a name.
 
-If a recording gets more pages after it was labeled, its new part is transcribed and all of it is labeled again, and the numbers can change. Names come back by voice.
+If a recording gets more pages after it was labeled, its new part is transcribed and listened to, all of it is labeled again, and the numbers can change. A name you gave in that recording stays on the voice you gave it to. Other names come back by voice.
 
 `docker compose exec worker openlimitless retry-transcripts` also tries again to label transcripts where that failed.
 

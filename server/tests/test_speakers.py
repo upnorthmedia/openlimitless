@@ -13,16 +13,17 @@ import numpy as np
 import pytest
 from description import SPEC, check, follow
 from fastapi.testclient import TestClient
-from pendant import STARTED, audio_pages, conversation, speech, store
+from pendant import STARTED, audio_pages, conversation, page, speech, store
 
 from openlimitless.auth import token_hash
 from openlimitless.commands import retry_transcripts
 from openlimitless.db import Connection, connect
 from openlimitless.jobs import label_speakers, learn_voice, transcribe
 from openlimitless.migrate import migrate, migrations
-from openlimitless.recordings import samples, speakers
+from openlimitless.recordings import parts, samples, speakers
 from openlimitless.recordings.engine import Segment, Transcription, Word
-from openlimitless.recordings.speakers import Turn
+from openlimitless.recordings.speakers import Heard, HeardPart, Turn, join
+from openlimitless.worker import Stopping
 
 type Work = Callable[..., None]
 LATER = STARTED + 3_600_000
@@ -261,6 +262,59 @@ def test_a_recording_that_grows_keeps_its_names_and_drops_its_unnamed_voices(
     assert names(transcript_at(api, 100)) == [None, "Adam"]
 
 
+def grow(conn: Connection, owner: str, work: Work, before: Callable[[], None]) -> None:
+    """Stores most of the kitchen conversation, does something, and stores the rest."""
+    pages = audio_pages(conversation("kitchen")[0])
+    store(conn, owner, {index: body for index, body in pages.items() if index < 112})
+    work()
+    before()
+    store(conn, owner, pages)
+    work("derive_recordings")
+    work()
+
+
+@pytest.mark.parametrize("learned", [True, False])
+def test_a_corrected_name_stays_on_its_speaker_as_the_recording_grows(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None, learned: bool
+) -> None:
+    def correct() -> None:
+        # Emma's voice under Bella's name, as if the two sounded alike.
+        name(api, 100, 1, "Bella")
+        name(api, 100, 1, "Emma")
+        if learned:
+            work("learn_voice")
+
+    grow(conn, owner, work, correct)
+    assert names(transcript_at(api, 100)) == ["Emma", None]
+
+
+def test_a_voice_the_worker_had_no_time_to_learn_is_learned_once_the_recording_has_grown(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None
+) -> None:
+    def correct() -> None:
+        carl = name(api, 100, 2, "Carl")["speakers"][1]["person"]["id"]
+        name(api, 100, 2, "Adam")
+        ask(api, "DELETE", f"people/{carl}", 204)
+
+    grow(conn, owner, work, correct)
+    assert names(transcript_at(api, 100)) == [None, "Adam"]
+    store_garage(conn, owner)
+    work()
+    assert names(transcript_at(api, 200)) == ["Adam", None]
+
+
+def test_the_last_name_given_to_a_speaker_is_the_one_that_stays(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None
+) -> None:
+    def name_them() -> None:
+        # Each has had the other's name, and one person is said to be both for a while.
+        for speaker, called in ((1, "Adam"), (2, "Emma"), (1, "Emma"), (2, "Adam")):
+            name(api, 100, speaker, called)
+
+    grow(conn, owner, work, name_them)
+    assert names(transcript_at(api, 100)) == ["Emma", "Adam"]
+
+
 @pytest.mark.parametrize("first_try", ["answers late", "fails for good"])
 def test_labels_are_never_those_of_the_shorter_recording_it_was(
     api: TestClient,
@@ -297,13 +351,12 @@ def test_labels_are_never_those_of_the_shorter_recording_it_was(
 def test_a_voice_keeps_its_number_through_a_long_recording(
     api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Half an hour takes too long to transcribe here, so 13 seconds stands in for it. The second
-    # stretch still has both voices in it.
-    monkeypatch.setattr(samples, "_LONGEST_WINDOW", 13 * samples.RATE)
+    # Five minutes take too long to transcribe here, so 15 seconds stand in for them.
+    short_parts(monkeypatch)
     packets, turns = conversation("kitchen")
-    assert len(list(samples.windows(packets))) == 2
     store(conn, owner, audio_pages(packets))
     work()
+    assert conn.execute("SELECT FROM labeled_part").fetchall() != []
     transcript = transcript_at(api, 100)
     assert names(transcript) == [None, None]
     for word in (word for segment in transcript["segments"] for word in segment["words"]):
@@ -367,6 +420,192 @@ class StandInListener:
 
     def voice(self, parts: list[np.ndarray]) -> np.ndarray:
         return next(self.voices)
+
+
+def short_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(parts, "_PART", 15 * 50)
+    monkeypatch.setattr(parts, "_SHORTEST_END", 3 * 50)
+
+
+class Alternating(StandInListener):
+    """Hears one voice in each part, two voices taking turns, and notes how many seconds it was given."""
+
+    def __init__(self) -> None:
+        self.given: list[float] = []
+        self.heard_before = 0
+        self.when_given: Callable[[], None] = lambda: None
+
+    def turns(self, sound: np.ndarray) -> list[Turn]:
+        self.when_given()
+        self.given.append(len(sound) / samples.RATE)
+        return [Turn(0, len(sound) * 1000 // samples.RATE, 7)]
+
+    def voice(self, sound: list[np.ndarray]) -> np.ndarray:
+        return np.eye(2, dtype=np.float32)[(self.heard_before + len(self.given) - 1) % 2]
+
+
+@pytest.fixture
+def alternating(monkeypatch: pytest.MonkeyPatch) -> Alternating:
+    """With one word at the start of each part of a recording."""
+    listener = Alternating()
+    short_parts(monkeypatch)
+    monkeypatch.setattr(transcribe, "load_engine", lambda: StandInEngine("word"))
+    monkeypatch.setattr(label_speakers, "load_listener", lambda: listener)
+    return listener
+
+
+def numbers(api: TestClient) -> list[int | None]:
+    transcript = transcript_at(api, 100)
+    assert transcript["speakers_status"] == "ready"
+    return [segment["speaker"] for segment in transcript["segments"]]
+
+
+def test_a_recording_that_grows_is_listened_to_from_its_last_finished_part_on(
+    api: TestClient, conn: Connection, owner: str, work: Work, alternating: Alternating
+) -> None:
+    packets = speech() * 6
+    pages = audio_pages(packets)
+    # The pendant was still writing its last page, which comes again when it is full.
+    unfinished = page(STARTED + 35 * 72 * 20, packets[35 * 72 :][:30])
+    store(conn, owner, {index: body for index, body in pages.items() if index < 135} | {135: unfinished})
+    work()
+    assert numbers(api) == [1, 2, 1, 2, 1]
+    assert sum(alternating.given) == pytest.approx(35 * 1.44 + 0.6)
+    name(api, 100, 2, "Adam")
+
+    finished = alternating.given[:-1]
+    alternating.heard_before, alternating.given = len(finished), []
+    store(conn, owner, {index: body for index, body in pages.items() if index >= 135})
+    work()
+    # Without the parts that were finished before, whose voices are still told apart.
+    assert sum(alternating.given) == pytest.approx(6 * 11.74 - sum(finished))
+    assert numbers(api) == [1, 2, 1, 2, 1, 2]
+    assert names(transcript_at(api, 100)) == [None, "Adam"]
+
+
+def test_a_page_that_changes_has_its_part_and_those_after_it_listened_to_again(
+    api: TestClient, conn: Connection, owner: str, work: Work, alternating: Alternating
+) -> None:
+    packets = speech() * 6
+    pages = audio_pages(packets)
+    # Page 120 begins 28.8 seconds in.
+    store(conn, owner, pages | {120: page(STARTED + 20 * 72 * 20, packets[20 * 72 :][:30])})
+    work()
+    ends = np.cumsum(alternating.given)
+    kept = [float(end) for end in ends if end <= 28.8]
+    assert kept
+    alternating.heard_before, alternating.given = len(kept), []
+    store(conn, owner, {120: pages[120]})
+    work()
+    assert sum(alternating.given) == pytest.approx(6 * 11.74 - kept[-1])
+    assert numbers(api) == [1, 2, 1, 2, 1, 2]
+
+
+@pytest.mark.parametrize("ending", ["stopped", "killed"])
+def test_labels_that_are_cut_off_go_on_from_the_last_finished_part(
+    api: TestClient, conn: Connection, owner: str, work: Work, alternating: Alternating, ending: str
+) -> None:
+    def cut_off() -> None:
+        if len(alternating.given) == 2:
+            if ending == "killed":
+                # What a dead worker leaves behind: its job still running, with a lock that ends.
+                conn.execute(
+                    "UPDATE job SET locked_by = 'dead', locked_until = now() WHERE status = 'running'"
+                )
+            raise Stopping
+
+    store(conn, owner, audio_pages(speech() * 6))
+    alternating.when_given = cut_off
+    with pytest.raises(Stopping):
+        work()
+    alternating.when_given = lambda: None
+    work()
+    assert sum(alternating.given) == pytest.approx(6 * 11.74)
+    assert numbers(api) == [1, 2, 1, 2, 1, 2]
+    # The try that was cut off no longer counts once the next one has finished a part.
+    job = conn.execute("SELECT status, attempts FROM job WHERE kind = 'label_speakers'").fetchall()
+    assert job == [{"status": "done", "attempts": 1}]
+
+
+@pytest.mark.parametrize("removed_in_part", [None, 4, 6])
+def test_nothing_heard_before_someone_was_removed_is_kept(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    alternating: Alternating,
+    removed_in_part: int | None,
+) -> None:
+    """Also when they are removed while the worker listens to the recording they speak in."""
+    store_garage(conn, owner)
+    work()
+    person = name(api, 200, 1, "Adam")["speakers"][0]["person"]["id"]
+    alternating.given = []
+
+    def remove() -> None:
+        if len(alternating.given) + 1 == removed_in_part:
+            ask(api, "DELETE", f"people/{person}", 204)
+            assert conn.execute("SELECT FROM labeled_part").fetchall() == []
+            alternating.when_given = lambda: None
+
+    alternating.when_given = remove
+    store(conn, owner, audio_pages(speech() * 6))
+    work()
+    assert numbers(api) == [1, 2, 1, 2, 1, 2]
+    if removed_in_part:
+        assert len(alternating.given) == removed_in_part + 6
+        assert names(transcript_at(api, 100)) == [None, None]
+    else:
+        assert conn.execute("SELECT FROM labeled_part").fetchall() != []
+        ask(api, "DELETE", f"people/{person}", 204)
+        assert conn.execute("SELECT FROM labeled_part").fetchall() == []
+
+
+def heard(start_ms: int, *said: tuple[int, int, list[float]]) -> HeardPart:
+    """A part of a minute in which each voice speaks once."""
+    turns = [Turn(start, end, voice) for voice, (start, end, _) in enumerate(said)]
+    vectors = [np.array(vector, np.float32) for _, _, vector in said]
+    voices = {voice: vector / np.linalg.norm(vector) for voice, vector in enumerate(vectors)}
+    return HeardPart(start_ms, start_ms + 60_000, Heard(turns, voices))
+
+
+def test_two_people_who_were_told_apart_stay_apart_whatever_is_heard_later() -> None:
+    first = heard(0, (0, 25_000, [1, 0]), (30_000, 55_000, [0, 1]))
+    # Between the two, so that it makes one voice of all three.
+    later = heard(60_000, (0, 50_000, [1, 1]))
+    assert len(join([first, later], {}).voices) == 1
+    found = join([first, later], {"Emma": [(0, 25_000)], "Adam": [(30_000, 55_000)]})
+    assert sorted(found.people.values()) == ["Adam", "Emma"]
+    assert [found.people[turn.voice] for turn in found.turns[:2]] == ["Emma", "Adam"]
+
+
+def test_two_people_who_sound_alike_stay_apart_once_somebody_said_who_is_who() -> None:
+    alike = heard(0, (0, 25_000, [1, 0]), (30_000, 55_000, [5, 1]))
+    assert len(join([alike], {}).voices) == 1
+    assert len(join([alike], {"Emma": [(0, 25_000)], "Adam": [(30_000, 55_000)]}).voices) == 2
+
+
+def test_one_person_whose_voices_sound_different_stays_one() -> None:
+    both = heard(0, (0, 25_000, [1, 0]), (30_000, 55_000, [0, 1]))
+    found = join([both], {"Emma": [(0, 25_000), (30_000, 55_000)]})
+    assert list(found.people.values()) == ["Emma"]
+    assert len({turn.voice for turn in found.turns}) == 1
+
+
+def test_a_name_does_not_pass_to_someone_heard_for_a_moment_in_that_persons_words() -> None:
+    adam = [(0, 40_000)]
+    # Emma comes in when the recording grows, and her first turn is heard a second early.
+    part = heard(0, (0, 39_000, [1, 0]), (39_000, 60_000, [0, 1]))
+    found = join([part], {"Adam": adam})
+    assert [found.people.get(turn.voice) for turn in found.turns] == ["Adam", None]
+
+
+def test_a_name_given_to_someone_who_said_little_stays_when_others_say_much() -> None:
+    first = heard(0, (0, 8000, [1, 0]), (9000, 12_000, [0, 1]))
+    later = heard(60_000, (0, 55_000, [1, 0]))
+    assert [turn.voice for turn in join([first, later], {}).turns][1] is None
+    found = join([first, later], {"Adam": [(9000, 12_000)]})
+    assert [found.people.get(turn.voice) for turn in found.turns] == [None, "Adam", None]
 
 
 def test_a_line_is_cut_where_the_speaker_changes(

@@ -1,26 +1,32 @@
 """A question gets an answer from what was said, with links to the second it was said.
 
-ROADMAP.md, "Ask your recordings, with links to the exact moment". Finding is real: the search's own
-model and Postgres. The model that writes the answer is a stand-in over HTTP.
+ROADMAP.md, "Ask your recordings, with links to the exact moment". "What did Sam say yesterday?" is
+answered from the lines Sam said on that day. Finding is real: the search's own model, the voices and
+Postgres. The model that reads the question and writes the answer is a stand-in over HTTP.
 """
 
 import re
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from description import described
 from fastapi.testclient import TestClient
-from pendant import audio_pages, speech, store
-from stand_in_model import StandInModel
+from pendant import STARTED, audio_pages, conversation, speech, store
+from stand_in_model import Reply, StandInModel
 from test_search_by_meaning import CAR, GARDEN, add
+from test_speakers import name, script, store_kitchen
 from test_transcripts import ask as get
 from test_transcripts import only_recording
 
 from openlimitless.db import Connection
 from openlimitless.jobs import embed_segments
 
+__all__ = ["script"]
+
 type Work = Callable[..., None]
+A_DAY = 24 * 3_600_000
 
 
 def says(text: str, quote: str) -> Callable[[str], dict[str, Any]]:
@@ -35,10 +41,41 @@ def says(text: str, quote: str) -> Callable[[str], dict[str, Any]]:
     return reply
 
 
+class AskedModel(StandInModel):
+    """Is asked twice: `meant` is who and when it takes the question to be about, and `reply` answers it."""
+
+    def __init__(self) -> None:
+        super().__init__(lambda _: {"claims": []})
+        self.meant: dict[str, Any] = {}
+
+    def reply_to(self, body: dict[str, Any]) -> Reply:
+        if _reads_the_question(body):
+            return {"said_by": [], "first_day": None, "last_day": None} | self.meant
+        return super().reply_to(body)
+
+    @property
+    def texts(self) -> list[str]:
+        """What it was given to answer from."""
+        return self._given(reading=False)
+
+    @property
+    def questions(self) -> list[str]:
+        """What it was given to tell who and when from."""
+        return self._given(reading=True)
+
+    def _given(self, reading: bool) -> list[str]:
+        bodies = [request["body"] for request in self.requests]
+        return [body["messages"][-1]["content"] for body in bodies if _reads_the_question(body) == reading]
+
+
+def _reads_the_question(body: dict[str, Any]) -> bool:
+    return "said_by" in body["response_format"]["json_schema"]["schema"]["properties"]
+
+
 @pytest.fixture
-def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
+def model(choose: Callable[..., None]) -> Iterator[AskedModel]:
     """A local model that has been chosen, with nothing to say until a test gives it something."""
-    with StandInModel(lambda _: {"claims": []}) as model:
+    with AskedModel() as model:
         choose(provider="local", url=model.url, model="stand-in")
         yield model
 
@@ -62,8 +99,20 @@ def remember(conn: Connection, owner: str, work: Work, *recordings: list[str]) -
     return ids
 
 
+def speaks(conn: Connection, owner: str, recording: str, called: str) -> None:
+    """Has one named person say everything in a recording."""
+    conn.execute(
+        """
+        WITH named AS (INSERT INTO person (owner_id, name) VALUES (%(owner)s, %(name)s) RETURNING id)
+        UPDATE segment SET speaker = 1, person_id = named.id FROM named, transcript
+        WHERE transcript.id = transcript_id AND recording_id = %(recording)s
+        """,
+        {"owner": owner, "name": called, "recording": recording},
+    )
+
+
 def test_an_answer_links_to_the_second_it_was_said(
-    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel
 ) -> None:
     store(conn, owner, audio_pages(speech()))
     work("derive_recordings", "transcribe", "embed_segments")
@@ -81,7 +130,7 @@ def test_an_answer_links_to_the_second_it_was_said(
 
 
 def test_a_question_with_no_support_gets_no_answer_and_no_links(
-    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel
 ) -> None:
     # Nothing was said at all, so there is nothing to ask the model about.
     assert answer(api, "How much did the mechanic charge?") == []
@@ -97,8 +146,9 @@ def test_a_question_with_no_support_gets_no_answer_and_no_links(
     assert answer(api, "How much did the mechanic charge?") == []
 
 
+@pytest.mark.parametrize("day", [None, "2026-12-24"])
 def test_a_question_never_reaches_what_another_owner_said(
-    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, day: str | None
 ) -> None:
     other = conn.execute("INSERT INTO owner (name) VALUES ('Someone else') RETURNING id::text").fetchone()[
         "id"
@@ -106,6 +156,8 @@ def test_a_question_never_reaches_what_another_owner_said(
     add(conn, other, 1, ["The mechanic called about my brake pads.", "He wants 900 dollars."])
     embed_segments.queue_embedding(conn, other)
     [mine] = remember(conn, owner, work, CAR)
+    conn.execute("UPDATE recording SET started_at = '2026-12-24 15:00Z'")
+    model.meant = {"first_day": day, "last_day": day}
     # What the other owner's words would be quoted with, if they got here.
     model.reply = lambda _: {
         "claims": [
@@ -122,12 +174,117 @@ def test_a_question_never_reaches_what_another_owner_said(
     assert "900" not in model.texts[0]
 
 
+def test_what_someone_said_on_a_day_is_answered_from_their_lines_on_it(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, script: None
+) -> None:
+    # Emma and Adam on Thursday, December 24, then Adam and Bella on the Friday.
+    store_kitchen(conn, owner)
+    garage = audio_pages(conversation("garage")[0], first=200, started_at_ms=STARTED + A_DAY)
+    store(conn, owner, garage)
+    work("derive_recordings", "transcribe", "label_speakers", "embed_segments")
+    name(api, 100, 2, "Sam")
+    model.meant = {"said_by": ["Sam"], "first_day": "2026-12-25", "last_day": "2026-12-25"}
+    said = {turn["voice"]: [] for turn in conversation("garage")[1]}
+    for turn in conversation("garage")[1]:
+        said[turn["voice"]].append(turn["text"])
+    [sams, *_], [bellas, *_] = said["Adam"], said["Bella"]
+    model.reply = lambda _: {
+        "claims": [
+            {"text": "Sam's.", "sources": [{"line": 1, "quote": sams}]},
+            {"text": "Bella's.", "sources": [{"line": 2, "quote": bellas}]},
+        ]
+    }
+    [claim] = answer(api, "What did Sam say yesterday?")
+    assert claim["text"] == "Sam's."
+    assert [citation["recording"]["first_page"] for citation in claim["citations"]] == [200]
+    [given] = model.texts
+    # His words, as his, with what was said around them. Nothing from the day before.
+    assert all(re.search(rf"^\[\d+\] Sam: {re.escape(text)}$", given, re.MULTILINE) for text in said["Adam"])
+    assert re.search(rf"^\[\d+\] {re.escape(bellas)}$", given, re.MULTILINE)
+    assert "December 24" not in given
+    assert "plumber" not in given
+
+    # Nobody called Sam said anything that Wednesday.
+    model.meant |= {"first_day": "2026-12-23", "last_day": "2026-12-23"}
+    assert answer(api, "What did Sam say on Wednesday?") == []
+    assert len(model.texts) == 1
+
+
+def test_a_recording_that_goes_past_midnight_belongs_to_both_days(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, script: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    packets, turns = conversation("kitchen")
+    # The pause before the fourth turn is longer than the pendant records, and midnight is in it. By
+    # the recording's own times, which leave the pause out, everything was said before midnight.
+    cut = turns[3]["start_ms"] // 20 - 10
+    before_midnight = 1_798_178_400_000 - 60_000
+    evening = audio_pages(packets[:cut], first=100, started_at_ms=before_midnight)
+    night = audio_pages(packets[cut:], first=100 + len(evening), started_at_ms=before_midnight + 120_000)
+    store(conn, owner, evening | night)
+    work("derive_recordings", "transcribe", "embed_segments")
+    assert only_recording(api)["started_at"] == "2026-12-25T05:59:00Z"
+    days = {"2026-12-24": turns[:3], "2026-12-25": turns[3:]}
+    for day, said in days.items():
+        model.meant = {"first_day": day, "last_day": day}
+        answer(api, "What was said that day?")
+        assert [turn["text"] for turn in turns if turn["text"] in model.texts[-1]] == [
+            turn["text"] for turn in said
+        ]
+    assert "A recording from Friday, December 25, 2026, 12:00 AM:" in model.texts[-1]
+
+
+@pytest.mark.parametrize(
+    ("question", "offered", "said_by", "heard"),
+    [
+        ("What did Sam say?", "Sam Lee, Sam Rivera", ["Sam"], {"lake", "boat"}),
+        ("What did Sam Rivera say?", "Sam Lee, Sam Rivera", ["Sam Rivera"], {"boat"}),
+        # Languages that write the name and what follows it as one word.
+        ("山田さんは何と言いましたか", "山田", ["山田"], {"train"}),
+        # Nobody was named that. What others said about her is all there is.
+        ("What did Priya say?", "none", ["Priya"], {"lake", "boat", "train"}),
+    ],
+)
+def test_a_name_in_a_question_is_someone_who_was_named(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel,
+    question: str, offered: str, said_by: list[str], heard: set[str],
+) -> None:  # fmt: skip
+    people = {
+        "Sam Lee": "We went to the lake.",
+        "Sam Rivera": "I sold the boat.",
+        "山田": "The train was late.",
+    }
+    recordings = remember(conn, owner, work, *([text] for text in people.values()))
+    for recording, called in zip(recordings, people, strict=True):
+        speaks(conn, owner, recording, called)
+    model.meant = {"said_by": said_by}
+    answer(api, question)
+    assert f"The names: {offered}\n" in model.questions[0]
+    assert {word for word in ("lake", "boat", "train") if word in model.texts[0]} == heard
+
+
+def test_the_model_can_look_up_which_day_a_question_means(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel
+) -> None:
+    remember(conn, owner, work, CAR)
+    today = conn.execute("SELECT (now() AT TIME ZONE 'UTC')::date AS day").fetchone()["day"]
+    # What a day still to come is about was said before it.
+    tomorrow = str(today + timedelta(days=1))
+    model.meant = {"first_day": tomorrow, "last_day": tomorrow}
+    model.reply = says("The brake pads are worn.", "the brake pads are worn")
+    assert len(answer(api, "What do I have to fix by tomorrow?")) == 1
+    [listed] = model.questions
+    yesterday = today - timedelta(days=1)
+    assert f"{today:%A}, {today} (today)\n{yesterday:%A}, {yesterday} (yesterday)\n" in listed
+
+
 def test_a_model_that_gives_no_answer_is_said_plainly(
     api: TestClient,
     conn: Connection,
     owner: str,
     work: Work,
-    model: StandInModel,
+    model: AskedModel,
     choose: Callable[..., None],
 ) -> None:
     remember(conn, owner, work, CAR)
@@ -166,7 +323,7 @@ def test_asking_is_offered_once_a_model_is_chosen(api: TestClient, choose: Calla
     ],
 )
 def test_the_right_place_is_found_in_months_of_talk_and_fits_a_small_model(
-    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel,
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel,
     question: str, read_for_meaning: bool,
 ) -> None:  # fmt: skip
     chatter = [

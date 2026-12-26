@@ -78,6 +78,16 @@ class Recording:
     def duration_ms(self) -> int:
         return sum(page.packet_count for page in self.pages) * PACKET_MS
 
+    def audio_before(self, moment_ms: int) -> int:
+        """How many milliseconds of its audio were recorded before a moment.
+
+        That is less than the time since it started: the pendant leaves out the pauses.
+        """
+        return sum(
+            min(max(moment_ms - page.audio_starts_at_ms, 0), page.packet_count * PACKET_MS)
+            for page in self.pages
+        )
+
     @property
     def has_encrypted_audio(self) -> bool:
         return any(page.encrypted_count for page in self.pages)

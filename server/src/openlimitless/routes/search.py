@@ -112,17 +112,22 @@ def _near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
     ]
 
 
-def nearest(conn: Connection, owner_id: str, text: str, most: int) -> list[dict[str, Any]]:
-    """The segments closest in meaning, however far that is."""
+def nearest(
+    conn: Connection, owner_id: str, text: str, most: int, among: str = "true", **more: Any
+) -> list[dict[str, Any]]:
+    """The segments closest in meaning, however far that is.
+
+    among is SQL that says which segment_id counts, and more has its parameters.
+    """
     if not any(letter.isalnum() for letter in text):
         return []
     embedder = load_embedder()
     [vector] = embedder.embed([text])
     # Every vector is compared, without an index: nothing is missed, and it is fast enough.
     return conn.execute(
-        """
+        f"""
         SELECT segment_id::text, embedding <=> %(vector)s::halfvec AS distance FROM segment_embedding
-        WHERE owner_id = %(owner)s AND model = %(model)s
+        WHERE owner_id = %(owner)s AND model = %(model)s AND {among}
         ORDER BY distance LIMIT %(most)s
         """,
         {
@@ -130,7 +135,8 @@ def nearest(conn: Connection, owner_id: str, text: str, most: int) -> list[dict[
             "owner": owner_id,
             "model": embedder.name,
             "most": most,
-        },
+        }
+        | more,
     ).fetchall()
 
 

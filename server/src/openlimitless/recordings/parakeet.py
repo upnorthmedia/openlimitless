@@ -53,7 +53,7 @@ class Parakeet:
 
     @cached_property
     def _listing(self) -> Any:
-        """The model once more, decoded in the only way that takes a vocabulary. Loaded for whoever has one.
+        """The model once more, decoded in the only way that takes a vocabulary. Loaded only once somebody has one.
 
         This way leaves out speech now and then, up to a whole piece, so it never decides alone.
         """
@@ -82,7 +82,7 @@ class Parakeet:
         if not words:
             return plain
         listing = _decode(self._listing, self._listing.create_stream(hotwords="/".join(words)), samples)
-        gained = any(word in listing.text and word not in plain.text for word in words)
+        gained = any(listing.text.count(word) > plain.text.count(word) for word in words)
         return listing if gained and len(listing.tokens) >= _WHOLE * len(plain.tokens) else plain
 
     def _can_write(self, word: str) -> bool:

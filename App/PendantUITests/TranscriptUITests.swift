@@ -35,7 +35,7 @@ final class TranscriptUITests: XCTestCase {
         let word = try app.coordinate(ofWord: "dentist")
         let tapped = Date.now
         word.tap()
-        let heard = try seconds(elapsed.label)
+        let heard = try app.seconds(elapsed.label)
         XCTAssertGreaterThanOrEqual(heard, 8)
         XCTAssertLessThanOrEqual(Double(heard), 8.68 + Date.now.timeIntervalSince(tapped))
         app.attachScreenshot(to: self, named: "Playing from a word")
@@ -143,10 +143,6 @@ final class TranscriptUITests: XCTestCase {
     private func acceptPairingLink() {
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
         app.buttons["Connect to server"].firstMatch.tap()
-    }
-
-    private func seconds(_ clock: String) throws -> Int {
-        try clock.split(separator: ":").map { try XCTUnwrap(Int($0)) }.reduce(0) { $0 * 60 + $1 }
     }
 }
 

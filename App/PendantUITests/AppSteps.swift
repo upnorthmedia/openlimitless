@@ -73,5 +73,10 @@ extension XCUIApplication {
         throw NotOnScreen(word: word)
     }
 
+    /// "2:41" as seconds.
+    func seconds(_ clock: String) throws -> Int {
+        try clock.split(separator: ":").map { try XCTUnwrap(Int($0)) }.reduce(0) { $0 * 60 + $1 }
+    }
+
     private struct NotOnScreen: Error { let word: String }
 }

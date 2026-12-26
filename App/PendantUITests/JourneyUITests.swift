@@ -37,7 +37,8 @@ final class JourneyUITests: XCTestCase {
         app.searchFields["Search recordings"].tap()
         app.searchFields["Search recordings"].typeText("dentist")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist' AND label CONTAINS 'At '")).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        // The server loads the model that compares meanings for its first search.
+        XCTAssertTrue(result.waitForExistence(timeout: 60))
         app.attachScreenshot(to: self, named: "4 Search results")
         // Any repeat is right. The server's sentences for looped speech differ from run to run,
         // and search opens at the one nearest in meaning.

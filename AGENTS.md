@@ -10,11 +10,14 @@ Run what your change touches before opening a pull request:
 swift test --package-path PendantKit
 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 server/scripts/test
+scripts/journey
 ```
+
+`scripts/journey` drives the app against a server built from your checkout, in a simulator of its own. Run it when the app, `ServerKit` or the server changes. It takes about 3 minutes and needs uv and Docker too.
 
 `server/scripts/test` needs [uv](https://docs.astral.sh/uv/) and Docker. It checks lint and format, then runs the tests; arguments go to pytest, such as `server/scripts/test tests/test_queue.py`. `cd server && uv run ruff format .` fixes the format.
 
-CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It does not run the simulator tests, so run those yourself when you change the app.
+CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server also publishes its image as `latest`, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
 
 ## Layout
 
@@ -25,7 +28,8 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `PendantKit/Sources/PendantSimulator` | The simulated pendant | Background sync |
 | `PendantKit/Sources/ServerKit` | The app's only client for the server | iPhone pairing |
 | `PendantKit/Sources/ServerKit/Backup` | Uploading saved pages, and what the server confirmed | iPhone backup |
-| `compose.yaml` | The API, the worker and Postgres | Server foundation, then Private access and backups, then End-to-end proof |
+| `compose.yaml` | The API, the worker, the backup and Postgres | Server foundation, then Private access and backups, then End-to-end proof |
+| `compose.build.yaml` | Builds the server from the checkout instead of using the published image | End-to-end proof |
 | `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
 | `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
 | `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
@@ -38,6 +42,8 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `server/src/openlimitless/migrations/` | Numbered SQL | The part that adds the file |
 | `docs/api/` | The API's one description, with examples | Whoever changes the API |
 | `contracts/` | Cases that Swift and Python tests both read | Recordings, transcripts and search |
+| `scripts/journey`, `App/PendantUITests/JourneyUITests.swift` | The app and the server tested together | End-to-end proof |
+| `.github/workflows/image.yml` | Publishes the server's image | End-to-end proof |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/summaries.md` | Choosing a model for summaries | Summaries and recap |

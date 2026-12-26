@@ -1,8 +1,36 @@
 # OpenLimitless
 
-An iPhone app that keeps a Limitless Pendant working without Limitless. It moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It needs no server or account.
+Keep using a Limitless Pendant without Limitless.
+
+- An iPhone app moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It works on its own.
+- A server you run yourself backs the recordings up, turns the speech into text and lets you search it from the app. It is optional.
+
+Neither needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries. `ROADMAP.md` says what works and what comes next.
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
+
+## Quick start
+
+First put the app on your iPhone, which takes a Mac with Xcode: see [Run on an iPhone](#run-on-an-iphone).
+
+Then start the server on any computer with [Docker](https://docs.docker.com/get-started/get-docker/) that stays on, Intel, AMD or ARM:
+
+```sh
+git clone https://github.com/upnorthmedia/openlimitless.git
+cd openlimitless
+server/scripts/setup
+docker compose up --detach --wait
+```
+
+`server/scripts/setup` asks for the private https address your iPhone will use. If you use Tailscale, it finds the address itself, and `tailscale serve --bg 8080` turns it on. [docs/private-access.md](docs/private-access.md) covers both that and your own HTTPS proxy.
+
+Last, connect the phone:
+
+```sh
+docker compose exec api openlimitless pair
+```
+
+In the app, tap Server, then Scan QR code. From then on it backs up by itself, and transcripts appear as the server finishes them.
 
 ## Safety
 
@@ -42,28 +70,27 @@ On a real pendant and iPhone, background sync has run for a quarter of an hour w
 
 ## Server
 
-A server you run yourself is being built, to back up, transcribe and search recordings. Once connected to it, the app backs up its recordings by itself. `ROADMAP.md` says what works and what comes next.
-
-With Docker installed, this starts it:
-
-```sh
-server/scripts/setup
-docker compose up --detach --wait
-curl http://127.0.0.1:8080/healthz
-```
-
-It listens only on the computer it runs on. `docs/private-access.md` says how your iPhone reaches it, over Tailscale or your own HTTPS proxy.
+`docker compose up` starts the API, a worker that transcribes, a daily backup and Postgres. It listens only on the computer it runs on, never on your network.
 
 It backs itself up every day and checks that each backup restores. `docs/backups.md` says how to put backups on another disk and how to put one back.
 
 `docker compose down` stops it and keeps its data.
+
+It runs the image built from `main`. To update it, back up first and then get the new files and the new image together:
+
+```sh
+docker compose exec backup openlimitless backup --now
+git pull
+docker compose pull
+docker compose up --detach --wait
+```
 
 Speech is turned into text on this computer too, with [Whisper](https://github.com/SYSTRAN/faster-whisper). The first recording downloads the model from Hugging Face, about 500 MB. After that no audio or transcript leaves the computer, unless you choose a hosted model for summaries, as below. These lines in `.env` change what it uses, after another `docker compose up --detach --wait`:
 
 - `OPENLIMITLESS_TRANSCRIBE_MODEL`: `small` unless you say otherwise. `tiny` and `base` are faster, `large-v3-turbo` hears better.
 - `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE`: `int8` on the CPU unless you say otherwise. On a GPU, `float16`, or `float32` where the GPU has no `float16`.
 
-To use an NVIDIA GPU, start it with `docker compose --file compose.yaml --file compose.gpu.yaml up --detach --wait`. `docs/gpu.md` says what it needs and how fast it is.
+To use an NVIDIA GPU, start it with `docker compose --file compose.yaml --file compose.gpu.yaml up --build --detach --wait`, which builds the image on that computer. `docs/gpu.md` says what it needs and how fast it is.
 
 A model you choose can also give each recording a title, a summary and action items, and each day a recap. It is off until you set it up, and `docs/summaries.md` says how. **Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts.** A local model, such as one in [Ollama](https://ollama.com), keeps them on your own computer.
 
@@ -94,8 +121,11 @@ A connected phone uploads after each sync, when the app opens and when the netwo
 - `PendantKit/Sources/PendantKit`: Bluetooth, protocol, sync and storage. Also builds for macOS.
 - `PendantKit/Sources/ServerKit`: the app's only client for the server, and the backup to it. Also builds for macOS.
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
-- `server`: the server, in Python. `compose.yaml` runs it.
-- `docs`: how to reach the server, back it up and have it write summaries. `docs/api` is its API, with examples.
+- `server`: the server, in Python.
+- `compose.yaml`: runs the server from the published image. `compose.build.yaml` builds it from this checkout instead, and `compose.gpu.yaml` builds it for an NVIDIA GPU.
+- `docs`: how to reach the server, back it up, run it on a GPU and have it write summaries. `docs/api` is its API, with examples.
+- `scripts/journey`: the app and the server tested together.
+- `DESIGN.md`, `design`: how the app looks and why.
 
 Pages are stored exactly as the pendant sent them, in SQLite. Recordings are worked out from the pages each time.
 
@@ -105,9 +135,18 @@ Pages are stored exactly as the pendant sent them, in SQLite. Recordings are wor
 swift test --package-path PendantKit
 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 server/scripts/test
+scripts/journey
 ```
 
-The last one needs [uv](https://docs.astral.sh/uv/) and Docker. `AGENTS.md` has the rules for contributing.
+The last two need [uv](https://docs.astral.sh/uv/) and Docker. `scripts/journey` starts a server and an iPhone simulator of its own, takes the app from pairing to a word in a transcript, and compares every page on the phone with the server's.
+
+To run the server from your checkout:
+
+```sh
+docker compose --file compose.yaml --file compose.build.yaml up --build --detach --wait
+```
+
+`AGENTS.md` has the rules for contributing.
 
 ## Run on an iPhone
 

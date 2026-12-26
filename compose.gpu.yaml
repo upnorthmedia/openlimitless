@@ -1,10 +1,18 @@
 # Transcribes on an NVIDIA GPU. Needs Docker with the NVIDIA Container Toolkit, on Linux x64:
 #
-#   docker compose --file compose.yaml --file compose.gpu.yaml up --detach --wait
+#   docker compose --file compose.yaml --file compose.gpu.yaml up --build --detach --wait
 
 services:
+  # The published image leaves out NVIDIA's libraries, so the worker is built here. The others are
+  # too, because parts of two versions must not share a database.
+  api: &built
+    image: !reset null
+    build: server
+  backup: *built
   worker:
+    image: !reset null
     build:
+      context: server
       args:
         UV_EXTRAS: --extra gpu
     environment:

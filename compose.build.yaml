@@ -1,0 +1,10 @@
+# Builds the server from this checkout, to work on it or to run a change that isn't on main yet:
+#
+#   docker compose --file compose.yaml --file compose.build.yaml up --build --detach --wait
+
+services:
+  api: &built
+    image: !reset null
+    build: server
+  worker: *built
+  backup: *built

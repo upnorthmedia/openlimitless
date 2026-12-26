@@ -321,7 +321,7 @@ Lines with a start time at the left. Pressing a word plays from it. Pressing a t
 
 ### Search
 
-A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, and `.searchable` puts the field at the bottom.
+A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, and `.searchable` puts the field where each iOS has it.
 
 - A result is the recording's day and time, then where in the recording the match is, beside the words around it. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.

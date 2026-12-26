@@ -1,8 +1,9 @@
 """Backs up the whole database, proves that each backup restores, and puts one back.
 
-A backup is one pg_dump file. Its name ends in the start of its SHA-256, because pg_restore can read
-a damaged file without an error: in a trial, one changed byte cost 2,889 of 20,000 pages and it still
-reported success. For the same reason the rows are counted after each restore.
+A backup is one pg_dump file, locked with the recovery key once there is one (backup_lock.py). Its name
+ends in the start of its SHA-256, because pg_restore can read a damaged file without an error: in a
+trial, one changed byte cost 2,889 of 20,000 pages and it still reported success. For the same reason
+the rows are counted after each restore.
 
 A backup is called unproven until it has passed that check, and only one that has passed can replace
 the live database. Its name says so, and not only backup_run, because a new server has to know it too
@@ -17,19 +18,22 @@ import os
 import re
 import secrets
 import subprocess
-from collections.abc import Callable, Iterator
+import tempfile
+from collections.abc import Callable, Iterable, Iterator
 from concurrent import futures
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, BinaryIO
 
 import psycopg
 from psycopg import errors, sql
 
+from openlimitless import backup_lock
+from openlimitless.backup_lock import SUFFIX, BackupError, RecoveryKey, is_locked
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.derive_queue import queue_derive
 from openlimitless.migrate import NewerDatabase, is_ready, migrate, this_image
@@ -44,10 +48,11 @@ _LOCK = 0x4F4C424B
 _HOUR = timedelta(hours=1)
 _TRY_AGAIN = timedelta(minutes=1)
 _UNPROVEN = ".unproven"
-_NAME = re.compile(rf"openlimitless-\d{{8}}-\d{{6}}-[0-9a-f]{{16}}({re.escape(_UNPROVEN)})?\.dump")
+_LOCKED = f"({re.escape(SUFFIX)})?"
+_NAME = re.compile(rf"openlimitless-\d{{8}}-\d{{6}}-[0-9a-f]{{16}}({re.escape(_UNPROVEN)})?\.dump{_LOCKED}")
 _NAMED_FINGERPRINT = re.compile(r"openlimitless-\d{8}-\d{6}-([0-9a-f]{16})\.")
 _UNFINISHED = re.compile(
-    rf"(openlimitless-\d{{8}}-\d{{6}})(\.partial|-[0-9a-f]{{16}}{re.escape(_UNPROVEN)}\.dump)"
+    rf"(openlimitless-\d{{8}}-\d{{6}})(\.partial|-[0-9a-f]{{16}}{re.escape(_UNPROVEN)}\.dump){_LOCKED}"
 )
 
 # Left over on the database's disk beside a copy and the log that Postgres writes for it.
@@ -59,10 +64,6 @@ _IN_USE = (
     "The live database is in use, so nothing was changed. "
     "Stop the API and the worker first: docker compose stop api worker"
 )
-
-
-class BackupError(Exception):
-    """Why a backup or a restore did not happen, in words for the person running the server."""
 
 
 @dataclass(frozen=True)
@@ -192,14 +193,17 @@ def _alone(folder: Path) -> Iterator[Connection]:
         yield conn
 
 
-def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
-    """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row."""
+def _back_up(conn: Connection, folder: Path, typed: RecoveryKey | None = None) -> dict[str, Any]:
+    """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row.
+
+    A key that was typed locks it if the server has none.
+    """
     run = conn.execute(
         "INSERT INTO backup_run (made_by) VALUES (%s) RETURNING id, started_at", [this_image()]
     ).fetchone()
     try:
         _clear_unfinished(conn, folder)
-        file, rows = dump(folder, run["started_at"])
+        file, rows = dump(folder, run["started_at"], typed=typed)
     except (BackupError, OSError, psycopg.Error) as error:
         log.error("the backup failed: %s", error)
         return conn.execute(
@@ -217,7 +221,7 @@ def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
         [file.name, file.stat().st_size, run["id"]],
     )
     try:
-        with restored(file, rows):
+        with restored(file, rows, typed):
             pass
         file = _rename(file, file.name.replace(_UNPROVEN, ""))
         passed, detail = "passed", restored_rows(rows)
@@ -267,39 +271,52 @@ def settle_upgrade(conn: Connection, folder: Path) -> None:
     The record of the backup and the upgrade commit together, so one tells of the other.
     """
     ending = upgrade_ending(conn)
-    for file in folder.glob(f"openlimitless-*{ending}"):
-        name = file.name.replace(ending, ".dump")
-        if conn.execute("SELECT FROM backup_run WHERE file = %s", [name]).fetchall():
-            _rename(file, name)
-        else:
-            file.unlink()
+    for locked in ("", SUFFIX):
+        for file in folder.glob(f"openlimitless-*{ending}{locked}"):
+            name = file.name.replace(ending, ".dump")
+            if conn.execute("SELECT FROM backup_run WHERE file = %s", [name]).fetchall():
+                _rename(file, name)
+            else:
+                file.unlink()
 
 
 def dump(
-    folder: Path, started_at: datetime, partly: str = ".partial", unproven: str = f"{_UNPROVEN}.dump"
+    folder: Path,
+    started_at: datetime,
+    partly: str = ".partial",
+    unproven: str = f"{_UNPROVEN}.dump",
+    typed: RecoveryKey | None = None,
 ) -> tuple[Path, dict[str, int]]:
     """Writes the database to a file and flushes it. Returns the file and the rows each table held.
 
-    The two endings are what its name has while it is written, and after that.
+    The two endings are what its name has while it is written, and after that. A locked one has its own
+    after either.
     """
-    partial = folder / f"{_stem(started_at)}{partly}"
-    # Made here so that nobody else on the computer can read it, whatever the umask is.
-    partial.touch(mode=0o600, exist_ok=False)
-    try:
-        with connect() as conn:
-            # The rows are counted in the very snapshot that is dumped.
-            conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-            snapshot = conn.execute("SELECT pg_export_snapshot() AS id").fetchone()["id"]
+    with connect() as conn:
+        # The rows are counted in the very snapshot that is dumped.
+        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        snapshot = conn.execute("SELECT pg_export_snapshot() AS id").fetchone()["id"]
+        # Chosen after the snapshot: when the key is changed at the same time, what is recorded after
+        # that is then never in a file that the one before it opens.
+        key = backup_lock.key_for_next_backup(conn, typed)
+        locked = SUFFIX if key else ""
+        partial = folder / f"{_stem(started_at)}{partly}{locked}"
+        # Made here so that nobody else on the computer can read it, whatever the umask is.
+        partial.touch(mode=0o600, exist_ok=False)
+        try:
             rows = count_rows(conn)
-            _tool(
-                "pg_dump", "--format=custom", "--compress=zstd", f"--snapshot={snapshot}", f"--file={partial}"
-            )
-        with partial.open("rb") as written:
-            os.fsync(written.fileno())
-        file = _rename(partial, f"{_stem(started_at)}-{_fingerprint(partial)}{unproven}")
-    except BaseException:
-        partial.unlink(missing_ok=True)
-        raise
+            command = ["pg_dump", "--format=custom", "--compress=zstd", f"--snapshot={snapshot}"]
+            if key:
+                with partial.open("wb") as writing:
+                    _tool(*command, output=lambda dumped: backup_lock.lock(dumped, writing, key))
+            else:
+                _tool(*command, f"--file={partial}")
+            with partial.open("rb") as written:
+                os.fsync(written.fileno())
+            file = _rename(partial, f"{_stem(started_at)}-{_fingerprint(partial)}{unproven}{locked}")
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
     return file, rows
 
 
@@ -322,19 +339,30 @@ def _rename(file: Path, name: str) -> Path:
 
 
 @contextmanager
-def restored(file: Path, rows: dict[str, int] | None = None) -> Iterator[str]:
+def restored(
+    file: Path, rows: dict[str, int] | None = None, typed: RecoveryKey | None = None
+) -> Iterator[str]:
     """Loads a dump into a new database, checks everything in it and gives the database's name.
 
-    The database is dropped afterwards unless it has been given another name.
+    The database is dropped afterwards unless it has been given another name. A locked file is opened
+    with the keys of this server, or with one that was typed.
     """
-    if _fingerprint(file) != _NAMED_FINGERPRINT.match(file.name)[1]:
-        raise BackupError(f"The file has changed since it was written. {_damage(file)}")
+    keys = backup_lock.read_keys(typed) if is_locked(file) else []
+    if _has_changed(file):
+        raise BackupError(f"The file has changed since it was written. {_damage(file, keys)}")
     with _maintenance() as admin:
         _check_room(admin)
         database = f"{_live()}_scratch_{secrets.token_hex(4)}"
         admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(database)))
         try:
-            _tool("pg_restore", "--exit-on-error", "--no-owner", f"--dbname={database}", str(file))
+            command = ["pg_restore", "--exit-on-error", "--no-owner", f"--dbname={database}"]
+            if is_locked(file):
+                try:
+                    _tool(*command, input=lambda into: backup_lock.unlock(file, into, keys))
+                except backup_lock.BrokenLock as error:
+                    raise BackupError(f"{error} {_damage(file, keys)}") from None
+            else:
+                _tool(*command, str(file))
             with connect(conninfo(dbname=database)) as conn:
                 found = count_rows(conn)
                 if rows is not None and found != rows:
@@ -410,25 +438,37 @@ def damaged_pages(conn: Connection, which: sql.Composable = _EVERY) -> str | Non
     return _some(named, damaged[0]["found"])
 
 
-def _damage(file: Path) -> str:
+def _damage(file: Path, keys: Iterable[RecoveryKey]) -> str:
     """Finds the damaged pages in a file that no longer restores, by reading it without a database.
 
     Pages are packed about 128 KB at a time. Where the damage makes a pack unreadable, the pages in it
-    and after it are lost, and the first of them is the one that is named.
+    and after it are lost. A locked file ends for its reader where the damage begins.
     """
     columns: list[bytes] = []
     intact = damaged = 0
     named: list[str] = []
     last = "the start"
-    command = ["pg_restore", "--data-only", "--table=page", "--file=-", str(file)]
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as reading:
+    command = ["pg_restore", "--data-only", "--table=page", "--file=-"]
+    locked = is_locked(file)
+    with (
+        subprocess.Popen(
+            command if locked else [*command, str(file)],
+            stdin=subprocess.PIPE if locked else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        ) as reading,
+        futures.ThreadPoolExecutor(1) as beside,
+    ):
+        if locked:
+            beside.submit(_feed, reading, lambda into: backup_lock.unlock(file, into, keys))
         for line in reading.stdout:
             if heading := re.fullmatch(rb"COPY public\.page \((.*)\) FROM stdin;\n", line):
                 columns = heading[1].split(b", ")
                 continue
             if line == b"\\.\n":
                 columns = []
-            if not columns:
+            # A line without an end was cut off, and maybe in the middle of a page's number.
+            if not columns or not line.endswith(b"\n"):
                 continue
             values = dict(zip(columns, line.rstrip(b"\n").split(b"\t"), strict=False))
             key = [values.get(name, b"") for name in (b"page_index", b"pendant_id", b"storage_instance")]
@@ -445,7 +485,8 @@ def _damage(file: Path) -> str:
     if not intact and not damaged:
         return "None of its pages can be read."
     found = f"Damaged pages: {_some(named, damaged)}. " if damaged else ""
-    return f"{found}{intact:,} pages in it are intact."
+    lost = f"No page after {last} can be read. " if columns else ""
+    return f"{found}{lost}{intact:,} pages in it are intact."
 
 
 def _bytes(value: bytes | None) -> bytes:
@@ -505,10 +546,15 @@ def prune(conn: Connection, folder: Path, keep: int) -> None:
     kept = {run["file"] for run in runs[:1]}
     kept |= {run["file"] for run in [run for run in runs if run["restore_check_status"] == "passed"][:keep]}
     known = {run["file"] for run in runs}
-    for file in folder.glob("*.dump"):
+    for file in _files(folder):
         if file.name in known - kept:
             log.info("deleting %s, because %d newer ones are kept", file.name, keep)
             file.unlink(missing_ok=True)
+
+
+def _files(folder: Path) -> list[Path]:
+    """The backups in a folder, newest first."""
+    return sorted((*folder.glob("*.dump"), *folder.glob(f"*.dump{SUFFIX}")), reverse=True)
 
 
 def restore(folder: Path, name: str) -> None:
@@ -540,20 +586,23 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
             f"{file.name} is not proven to restore, so nothing was changed. "
             "Choose one that the list calls restore checked."
         )
+    key = _key_to(file) if is_locked(file) else None
     with _alone(folder) as conn:
+        # Here too, so that a refusal leaves no failed backup in the history.
+        backup_lock.key_for_next_backup(conn, key)
         if not _nobody_else(conn):
             raise BackupError(_IN_USE)
         with connect() as still:
             # Nothing can be written after the fresh backup, even if the API is started too early.
             lock_out_writers(still, but="backup_run")
             log.info("backing up the live database first")
-            fresh = _back_up(conn, folder)
+            fresh = _back_up(conn, folder, key)
             if fresh["status"] != "ok":
                 raise BackupError(
                     f"Nothing was changed: the live database could not be backed up first. {fresh['detail']}"
                 )
             log.info("loading %s", file.name)
-            with restored(file) as database:
+            with restored(file, typed=key) as database:
                 with connect(conninfo(dbname=database)) as loaded:
                     finish(loaded, conn)
                 replaced = _swap(database, conn, still)
@@ -567,17 +616,47 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
             fresh["detail"],
         )
     log.info("%s is live", file.name)
+    if key and not backup_lock.newest_of(backup_lock.keys_at_hand()):
+        log.warning(
+            "This server has no recovery key of its own, so it makes no more backups. "
+            "To give it the key you typed: docker compose run --rm recovery-key enter"
+        )
+
+
+def _key_to(file: Path) -> RecoveryKey:
+    """The key to a locked file: one that this server has, or the one the person types."""
+    if key := backup_lock.key_that_opens(file, backup_lock.keys_at_hand()):
+        return key
+    if _has_changed(file):
+        raise BackupError(f"{file.name} has changed since it was written, so nothing was changed.")
+    return backup_lock.ask_for_key(file)
 
 
 def listing(folder: Path) -> list[str]:
     """One line for each backup in the folder, newest first."""
-    files = sorted(folder.glob("*.dump"), reverse=True)
+    files = _files(folder)
     sizes = [f"{file.stat().st_size / 1e6:,.2f} MB" for file in files]
+    keys = backup_lock.keys_at_hand()
+    newest = backup_lock.newest_of(keys)
     name, size = (max(map(len, column), default=0) for column in ([file.name for file in files], sizes))
     return [
-        f"{file.name:<{name}}  {of:>{size}}  {'restore checked' if is_proven(file) else 'cannot be restored'}"
+        f"{file.name:<{name}}  {of:>{size}}  {_about(file, keys, newest)}"
         for file, of in zip(files, sizes, strict=True)
     ]
+
+
+def _about(file: Path, keys: list[RecoveryKey], newest: RecoveryKey | None) -> str:
+    if not is_proven(file):
+        return "cannot be restored"
+    if not is_locked(file):
+        return "restore checked"
+    try:
+        key = backup_lock.key_that_opens(file, keys)
+    except BackupError:
+        return "restore checked, locked, but this server cannot read the file"
+    if not key:
+        return "restore checked, locked, and no key on this server opens it"
+    return f"restore checked, locked{'' if key == newest else ' with an older key'}"
 
 
 def is_proven(file: Path) -> bool:
@@ -703,22 +782,60 @@ def _drop(conn: Connection, database: str) -> None:
     conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
 
 
+def _has_changed(file: Path) -> bool:
+    return _fingerprint(file) != _NAMED_FINGERPRINT.match(file.name)[1]
+
+
 def _fingerprint(file: Path) -> str:
-    with file.open("rb") as reading:
+    with backup_lock.open_backup(file) as reading:
         return hashlib.file_digest(reading, "sha256").hexdigest()[:16]
 
 
-def _tool(*command: str) -> None:
+class _Input:
+    """What a program reads. All of it is taken even when the program stops before the end."""
+
+    def __init__(self, pipe: BinaryIO) -> None:
+        self._pipe = pipe
+
+    def write(self, part: bytes) -> int:
+        with suppress(BrokenPipeError):
+            self._pipe.write(part)
+        return len(part)
+
+
+def _feed(running: subprocess.Popen, write: Callable[[_Input], None]) -> None:
+    try:
+        write(_Input(running.stdin))
+    finally:
+        with suppress(BrokenPipeError):
+            running.stdin.close()
+
+
+def _tool(
+    *command: str,
+    input: Callable[[_Input], None] | None = None,
+    output: Callable[[BinaryIO], None] | None = None,
+) -> None:
+    """Runs a program of Postgres. `input` writes what it reads, and `output` reads what it writes."""
     password = settings().database_password
-    done = subprocess.run(
-        command,
-        env=os.environ | ({"PGPASSWORD": password} if password else {}),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        errors="replace",
-    )
-    if done.returncode:
-        # Only the first line: the ones after it can quote what is in the database.
-        said = done.stderr.strip().splitlines()[:1]
-        raise BackupError(said[0] if said else f"{command[0]} ended with status {done.returncode}.")
+    with tempfile.TemporaryFile() as complaints:
+        with subprocess.Popen(
+            command,
+            env=os.environ | ({"PGPASSWORD": password} if password else {}),
+            stdin=subprocess.PIPE if input else subprocess.DEVNULL,
+            stdout=subprocess.PIPE if output else subprocess.DEVNULL,
+            stderr=complaints,
+        ) as running:
+            try:
+                if input:
+                    _feed(running, input)
+                if output:
+                    output(running.stdout)
+            except BaseException:
+                running.kill()
+                raise
+        if running.returncode:
+            complaints.seek(0)
+            # Only the first line: the ones after it can quote what is in the database.
+            said = complaints.read().decode(errors="replace").strip().splitlines()[:1]
+            raise BackupError(said[0] if said else f"{command[0]} ended with status {running.returncode}.")

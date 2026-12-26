@@ -5,7 +5,7 @@
 x-server: &server
   # Built from main for Intel, AMD and ARM computers. OPENLIMITLESS_IMAGE in .env keeps to one
   # version, and compose.build.yaml builds the server from this checkout instead.
-  image: ${OPENLIMITLESS_IMAGE:-ghcr.io/upnorthmedia/openlimitless:latest}
+  image: &image ${OPENLIMITLESS_IMAGE:-ghcr.io/upnorthmedia/openlimitless:latest}
   restart: unless-stopped
   init: true
   depends_on:
@@ -70,6 +70,7 @@ services:
     user: ${OPENLIMITLESS_BACKUP_USER:-10001}
     volumes:
       - secrets:/secrets:ro
+      - backup-lock:/backup-lock:ro
       - ${OPENLIMITLESS_BACKUP_FOLDER:-backups}:/backups
     healthcheck:
       # Whether backups succeed is in /healthz. This says at once that they cannot.
@@ -78,6 +79,26 @@ services:
       timeout: 5s
       start_period: 60s
       start_interval: 1s
+
+  # Runs only when it is asked to, as `docker compose run --rm recovery-key`: it shows the key that
+  # opens locked backups, and makes and changes it. The API, the worker and the backup can only read
+  # what is in that volume. The database can write there, because it makes its own password.
+  # backup-lock says that there has been a key, and has the public half of the newest one. It is a
+  # volume of its own, because a server that loses the one with the keys still has to know that.
+  recovery-key:
+    image: *image
+    profiles: [recovery-key]
+    init: true
+    entrypoint: [openlimitless, recovery-key]
+    # The volumes belong to root.
+    user: root
+    network_mode: none
+    # Docker's log would keep the key that is shown.
+    logging:
+      driver: none
+    volumes:
+      - secrets:/secrets
+      - backup-lock:/backup-lock
 
   db:
     image: pgvector/pgvector:pg18
@@ -114,6 +135,7 @@ services:
 
 volumes:
   secrets:
+  backup-lock:
   database:
   data:
   models:

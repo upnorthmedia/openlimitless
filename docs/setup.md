@@ -75,9 +75,11 @@ docker compose up --detach --wait
 - **The private https address your iPhone will use.** With Tailscale it finds this by itself. See [the next step](#3-give-it-a-private-address).
 - **A folder for backups on another disk.** Without one they stay in Docker's storage, on the same disk as everything else. See [backups](#5-look-after-your-backups).
 
+Then it makes a recovery key that locks your backups, so that nobody else can read them. It shows the key once and asks for the last part of it back. Keep it away from the server: [without it and the server, nobody can open a backup](backups.md#what-a-lost-key-costs). Docker has to be running for this. Type `no` to leave backups unlocked.
+
 It also says whether the disk with the server's data, and the disk with your backups, are encrypted. It goes on either way. [Encrypt the disks that hold your recordings](encryption.md) says how, and why an encrypted server waits for its password [after a restart](encryption.md#after-a-restart).
 
-It is safe to run again: it only adds what is missing. The first start downloads about 600 MB. `docker compose up` also works without the setup script.
+It is safe to run again: it only adds what is missing. The first time, it or the first start downloads about 600 MB. `docker compose up` also works without the setup script, but backups are not locked then.
 
 Check that it runs:
 
@@ -139,7 +141,7 @@ A revoked phone is refused from its next request on. What it backed up stays on 
 
 The server backs its database up when it first starts and then once a day, keeps the last 7, and restores each one into a second database to prove that it works. A backup holds the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the connected phones and tools.
 
-**A backup is not encrypted.** Whoever can read the file can read your recordings. [Encrypt the disk you put them on](encryption.md).
+**Lock them with a recovery key.** Without one, whoever can read the file can read your recordings. `server/scripts/setup` makes the key in a terminal, and `docker compose run --rm recovery-key` shows it again. [Lock backups with a recovery key](backups.md#lock-backups-with-a-recovery-key) says where to keep it and what losing it costs.
 
 **Put them on another disk.** Run `server/scripts/setup` in a terminal and give it a folder there when it asks, then `docker compose up --detach --wait`. It asks only while `.env` has no `OPENLIMITLESS_BACKUP_FOLDER`.
 
@@ -169,7 +171,7 @@ This replaces everything in the live database with what is in the backup.
    docker compose up --detach --wait
    ```
 
-The live database is backed up first, so you can undo a restore by restoring that file. Afterwards phones check all their pages again and send what the server no longer has. A phone connected after the backup was made has to be connected again, and a [tool's token](mcp.md) made after it has to be made again.
+If the backup is locked with a recovery key that this server does not have, it asks for that key. The live database is backed up first, so you can undo a restore by restoring that file. Afterwards phones check all their pages again and send what the server no longer has. A phone connected after the backup was made has to be connected again, and a [tool's token](mcp.md) made after it has to be made again.
 
 To move the server to another computer, or for the settings behind all this, see [Back up your server, and put a backup back](backups.md). When you move, choose the file you copied: the new computer has already made a backup of its own, which is newer.
 
@@ -190,6 +192,8 @@ docker compose up --detach --wait
 ```
 
 When the new version has to change the database, the server backs it up first and tries the change on a copy. If anything goes wrong, the database stays as it was. [What an update does first](backups.md#what-an-update-does-first) says how to watch that.
+
+If you set the server up before there were recovery keys, run `server/scripts/setup` in a terminal once after upgrading. It makes one, and [locks your backups](backups.md#lock-backups-with-a-recovery-key) from then on.
 
 To run the version before again, without losing a recording: [Go back to the version before](backups.md#go-back-to-the-version-before).
 
@@ -233,7 +237,7 @@ docker compose down
 
 This stops the server and keeps everything. `docker compose up --detach --wait` starts it again.
 
-`docker compose down --volumes` also **deletes the database, the recordings on the server and any backups kept in Docker's storage**. Backups in a folder of your own stay. [Reach your server privately](private-access.md#tailscale) says how to turn the address off.
+`docker compose down --volumes` also **deletes the database, the recordings on the server, its copy of the recovery key and any backups kept in Docker's storage**. Backups in a folder of your own stay, and only the key you kept opens the locked ones, so [check your copy](backups.md#check-your-copy-before-you-erase-a-server) first. [Reach your server privately](private-access.md#tailscale) says how to turn the address off.
 
 ## Troubleshooting
 
@@ -291,6 +295,8 @@ A recording made while the pendant was set to encrypt audio for another app cann
 ### Backups are `failed` or `late`
 
 `docker compose logs backup` says why. If they go to another disk, connect it, then run `docker compose restart backup`. On a Mac, quit Docker Desktop before you eject that disk.
+
+If the server has lost its recovery key, it makes no backups until it has one again. Type the newest one you kept with `docker compose run --rm recovery-key enter`. See [What a lost key costs](backups.md#what-a-lost-key-costs).
 
 ### The pendant didn't pair
 

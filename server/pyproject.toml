@@ -16,6 +16,7 @@ dependencies = [
     "huggingface-hub>=2.8",
     "boto3>=1.45",
     "mcp>=2.4.1",
+    "pyrage>=1.4",
 ]
 
 [project.optional-dependencies]

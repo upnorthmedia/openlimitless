@@ -85,7 +85,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Setup, contributor and API docs. *Docs*
 - [x] Export from the iPhone and the server. *Export*
 - [ ] Delete and retention rules across phone and server. *Data rules plan*
-- [ ] Encrypted storage. *Data rules plan*
+- [x] Encrypted storage. *Data rules plan*
 - [x] Safe upgrades. *Data rules plan*
 - [ ] Original name before an App Store launch. *Launch plan*
 - [ ] Privacy policy and recording-consent guidance. *Launch plan*

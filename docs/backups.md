@@ -4,7 +4,83 @@ The server backs itself up. The first backup is made when it first starts, and t
 
 A backup holds everything in the database: the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the phones and [tools](mcp.md) that may connect. Playable audio files are not in it, because the server makes them again from the pages.
 
-**A backup is not encrypted.** Whoever can read the file can read your recordings. On the server only the user that runs the backups can. [Encrypt the disk you put them on](encryption.md), and look after it.
+**Without a recovery key, whoever can read a backup can read your recordings.** With one, the file is of no use to anyone who does not have the key too. `server/scripts/setup` makes it.
+
+## Lock backups with a recovery key
+
+Run `server/scripts/setup` in a terminal. After its other questions it makes a key, shows it once and asks for the last part of it back. Only when that is right does the server start to lock its backups, from the next one on. It encrypts each one before it reaches the backups folder. Backups made before stay as they are, still restore, and go when newer ones take their place.
+
+**Keep the key somewhere other than the server:** in a password manager on your phone, or on paper. The server has a copy, because it opens every backup to check it. The copy is in Docker's storage beside the database password, and never in the backups folder, in a log or in an answer from the server. Whoever controls the server can read it, as they can read the recordings themselves.
+
+To see the key again:
+
+```sh
+docker compose run --rm recovery-key
+```
+
+### What a lost key costs
+
+- **You lose your copy.** Nothing is lost as long as the server runs: the command above shows the key again.
+- **The server loses its copy**, or the copy is damaged. The server goes on recording and transcribing, but makes no more backups, and `/healthz` says `failed`. It does not go back to backups that anyone can read. Give it the newest key you kept, then make a backup:
+
+  ```sh
+  docker compose run --rm recovery-key enter
+  docker compose exec backup openlimitless backup --now
+  ```
+
+  Older backups may need an older key. Enter that one after the newest: the server then opens them without asking, and still locks new ones with the newest.
+
+- **Both are gone.** Nobody can open the backups that were locked with that key, and this project has no copy of it. If the server's database is still there, make a new key with `docker compose run --rm recovery-key make`, and the next backup holds everything again. If you only have an older key, do the same: it still opens the backups that were locked with it, but the server no longer takes it for new ones. If the database is gone too, what is left is what your iPhone holds and any backup that was not locked.
+
+### Check your copy before you erase a server
+
+The server's copy goes when you erase its disk, install its system again, or give the computer away. `.env` does not have the key. Without it, a locked backup is of no use, so check first that you have the right one:
+
+1. See which key your backup needs. `locked` means the one the server uses now, and `locked with an older key` means one from before.
+
+   ```sh
+   docker compose exec backup openlimitless restore
+   ```
+
+2. Show the keys, the newest first, and compare all 74 characters with your copy. Keep every key that a backup you want still needs.
+
+   ```sh
+   docker compose run --rm recovery-key
+   ```
+
+### Change the key
+
+Do this if someone may have seen it:
+
+```sh
+docker compose run --rm recovery-key change
+```
+
+It shows the new key and asks for part of it, as the first time. The next backup is locked with the new key. The server keeps the older one too, so older backups still restore and are deleted in their turn. Keep your copy of the older key until they are gone, which takes a week unless you changed the settings below. Whoever has both an older backup and the older key can still open it.
+
+### What a locked backup is
+
+It is an [age](https://age-encryption.org) file, its name ends in `.age`, and the recovery key is an age key. We chose age because its format is published and several independent programs read it, so your backups do not depend on this server. It also checks the file as it opens it, and refuses one that was changed or cut off. The server writes it with [pyrage](https://github.com/woodruffw/pyrage), which is [rage](https://github.com/str4d/rage), the format's Rust version, for Python.
+
+To open one without the server, install `age` and the Postgres programs. The key and what comes out are both readable, so put them in a new folder that only you can open, away from the backups:
+
+```sh
+private=$(mktemp -d)
+cat > "$private/key.txt"
+```
+
+Paste the key, press Enter and then Ctrl-D. Then open the backup:
+
+```sh
+age --decrypt --identity "$private/key.txt" --output "$private/backup.dump" <file>
+pg_restore --list "$private/backup.dump"
+```
+
+When you are done, delete both. A deleted file can often be found again, so do all of this on an [encrypted disk](encryption.md).
+
+```sh
+rm -r "$private"
+```
 
 ## Put backups on another disk
 
@@ -39,7 +115,7 @@ These are in `.env`. Run `docker compose up --detach --wait` after a change.
 
 An hour of recording takes about 12 MB in each backup. During a check, the disk with the database also needs room for a second copy of it. Without that room the check fails, and nothing is written there.
 
-A backup that failed its check never pushes out one that passed. Its name ends in `.unproven.dump`, and the server never restores it. The server deletes only files that it made itself.
+A backup that failed its check never pushes out one that passed. Its name has `.unproven` in it, and the server never restores it. The server deletes only files that it made itself.
 
 ## See how backups are doing
 
@@ -47,7 +123,7 @@ A backup that failed its check never pushes out one that passed. Its name ends i
 
 - `none`: no backup has finished yet.
 - `ok`: the newest backup was written and proven to restore.
-- `failed`: the newest backup could not be written, or failed its check. `docker compose logs backup` says why, and names a damaged page.
+- `failed`: the newest backup could not be written, or failed its check. `docker compose logs backup` says why, and names a damaged page. If the server has lost its recovery key, [give it back](#what-a-lost-key-costs).
 - `late`: the newest backup is good, but the next one is long overdue. Look at `docker compose ps backup`.
 
 `last_backup_at` and `last_restore_check_at` say when the last good backup finished and when one last passed its check.
@@ -80,6 +156,10 @@ This replaces everything in the live database with what is in the backup.
    docker compose exec backup openlimitless restore <file> --replace-live-database
    ```
 
+   If it is locked with a recovery key that this server does not have, the command asks for that key. A wrong one is refused, and nothing changes.
+
+   A server that never had a key locks the backup it makes first with the one you type. Give it that key afterwards with `docker compose run --rm recovery-key enter`: it makes no more backups before that. A server that lost its key needs [its newest one, or a new one](#what-a-lost-key-costs), before it restores. Someone may have seen an older key, so that one must not open what was recorded since.
+
 4. Start them again.
 
    ```sh
@@ -107,7 +187,7 @@ When a new version has to change the database, the backup service gets it ready 
 
 That takes a little longer than a daily backup and needs the same room. Until it is done, `/healthz` says `upgrading`, and phones keep what they could not send and try again. `docker compose logs --follow backup` shows how far it is.
 
-If a step fails or the computer stops half way, the live database is as it was. `/healthz` says `not_upgraded`, and `docker compose logs backup` says why, such as a full disk. It tries again every hour. To try at once, run `docker compose restart backup`. The version before still runs too: put its name in `.env`, as below.
+If a step fails or the computer stops half way, the live database is as it was. `/healthz` says `not_upgraded`, and `docker compose logs backup` says why, such as a full disk or a lost recovery key. It tries again every hour. To try at once, run `docker compose restart backup`. The version before still runs too: put its name in `.env`, as below.
 
 Once a newer version has changed the database, an older one does not start with it. Its log names the version to use. The first versions, which did not note their name, lack that check and start anyway, so go back as below before you start one of them.
 
@@ -139,6 +219,8 @@ It stays on that version until you remove the line and update again. If that ver
 
 The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A tool's token made since has to be made again too. A phone or a token you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
 
+A version from before there were recovery keys makes backups that are not locked, and leaves the locked ones alone.
+
 The first versions did not note their name, and neither does one you build yourself. The command says so. Docker keeps the image of such a version until you remove it. Find it by its date, give it a name, and put `OPENLIMITLESS_IMAGE=openlimitless:before` in `.env`:
 
 ```sh
@@ -155,8 +237,10 @@ docker tag <id> openlimitless:before
    docker compose cp backup:/backups/<file> .
    ```
 
-2. On the new computer, run `server/scripts/setup` in a terminal and give it that folder when it asks for one.
-3. Start the server with `docker compose up --detach --wait`, then [put the backup back](#put-a-backup-back).
+   If its name ends in `.age`, only its recovery key opens it: [check your copy](#check-your-copy-before-you-erase-a-server) now. Keep the old server until the backup is back on the new one, if you can.
+
+2. On the new computer, run `server/scripts/setup` in a terminal and give it that folder when it asks for one. To go on with the recovery key you have, type `no` when it offers to make one, then run `docker compose run --rm recovery-key enter`.
+3. Start the server with `docker compose up --detach --wait`, then [put the backup back](#put-a-backup-back). If you made a new key, it asks for the old computer's.
 4. Give it a [private address](private-access.md). If it isn't the old one, connect each phone again.
 
 A phone you revoked after that backup was made is let in again on the new computer. Revoke it there too, with `docker compose exec api openlimitless devices revoke <id>`. The same goes for a tool's token, with `docker compose exec api openlimitless tokens revoke <id>`.

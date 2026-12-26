@@ -3,7 +3,8 @@
 # is already there is left alone, and only missing ones are added.
 #
 # `docker compose up` works without this. Run it first to choose settings. In a terminal it
-# asks for what it cannot find out: the address phones use and a folder for backups.
+# asks for what it cannot find out: the address phones use and a folder for backups. Then it makes the
+# recovery key that locks backups, which has to be shown to someone.
 set -eu
 cd "$(dirname "$0")/../.."
 umask 077
@@ -175,7 +176,11 @@ say_encryption() {
         yes) echo "The disk with $1 is encrypted." ;;
         no)
             echo "Warning: the disk with $1 is not encrypted, as far as setup can see."
-            echo "Whoever gets hold of it can read your recordings. docs/encryption.md says how to turn encryption on."
+            case $1 in
+                "your backups") echo "Whoever gets hold of it can read every backup that is not locked with a recovery key." ;;
+                *) echo "Whoever gets hold of it can read your recordings." ;;
+            esac
+            echo "docs/encryption.md says how to turn encryption on."
             ;;
         *)
             echo "Setup cannot tell whether the disk with $1 is encrypted: ${2:-it got no answer}."
@@ -220,6 +225,14 @@ say_encryption "the server's data" "$(data_disk 2> /dev/null || true)"
 # A name without a slash is a Docker volume, which is with the server's data.
 folder=$(sed -n "s/^OPENLIMITLESS_BACKUP_FOLDER=//p" .env | tail -n 1 | sed "s/^['\"]//; s/['\"]\$//")
 case $folder in */*) say_encryption "your backups" "$(backup_disk "$folder" 2> /dev/null || true)" ;; esac
+
+if [ -t 0 ]; then
+    echo "Next is the recovery key for backups. The first time, this downloads the server."
+    docker compose run --rm recovery-key make ||
+        echo "Backups are not locked until there is a recovery key. To try again, start Docker, run docker compose pull and then server/scripts/setup."
+else
+    echo "To lock backups with a recovery key, run server/scripts/setup in a terminal."
+fi
 
 if has OPENLIMITLESS_PUBLIC_URL; then
     echo "Phones will use $(sed -n 's/^OPENLIMITLESS_PUBLIC_URL=//p' .env). docs/private-access.md says how to switch it on."

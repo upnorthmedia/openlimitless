@@ -70,8 +70,13 @@ final class TranscriptUITests: XCTestCase {
         acceptPairingLink()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertFalse(line("when no real device").exists)
+        // Neither does the recording close when that one stops accepting this iPhone.
+        other.revoke()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Can't get the transcript"].waitForExistence(timeout: 15))
         app.goBack()
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: 5))
         XCTAssertFalse(result.exists)
     }
 

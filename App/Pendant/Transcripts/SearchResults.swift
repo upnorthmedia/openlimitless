@@ -12,29 +12,52 @@ struct FoundRecording: Hashable {
 struct SearchView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(Navigation.self) private var navigation
+    @Environment(AppModel.self) private var model
     @State private var search = RecordingSearch()
+    @State private var path: [FoundRecording] = []
 
     var body: some View {
-        NavigationStack {
-            List {
-                switch server.state {
-                case .paired where !search.query.isEmpty: SearchResults(search: search)
-                case .paired:
-                    MiddleOfPage {
-                        ContentUnavailableView(
-                            "Find what was said", systemImage: "magnifyingglass",
-                            description: Text("Search looks through the words in your transcripts.")
-                        )
-                    }
-                case .notPaired: needsServer("Search looks through transcripts, and your server makes those. Connect to it in Settings.")
-                case .refused: needsServer(ServerError.deviceRefused.localizedDescription)
-                case .unreadable: needsServer("The saved connection can't be read right now.")
+        NavigationStack(path: $path) {
+            // Adding the field makes the list a new page. The path and the way to a recording are
+            // outside it, so one that is open stays open when the server stops accepting this iPhone.
+            ZStack {
+                if server.isPaired {
+                    list.searchable(text: $search.text, placement: Self.fieldPlacement, prompt: "Search recordings")
+                } else {
+                    list
                 }
             }
             .searchScreen("Search")
             .navigationDestination(for: FoundRecording.self) { RecordingView(recording: $0.recording, matches: $0.matches) }
         }
-        .modifier(RecordingSearchField(search: search))
+        // What one server found says nothing about another.
+        .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
+        .task(id: search.query) {
+            await search.run(on: server, recordings: { Set(model.recordings.filter { $0.duration > 0 }.map(\.key)) })
+        }
+    }
+
+    /// The menu opens the field on iOS 26. Before it, the field would hide until the page is pulled down.
+    private static var fieldPlacement: SearchFieldPlacement {
+        if #available(iOS 26, *) { .automatic } else { .navigationBarDrawer(displayMode: .always) }
+    }
+
+    private var list: some View {
+        List {
+            switch server.state {
+            case .paired where !search.query.isEmpty: SearchResults(search: search)
+            case .paired:
+                MiddleOfPage {
+                    ContentUnavailableView(
+                        "Find what was said", systemImage: "magnifyingglass",
+                        description: Text("Search looks through the words in your transcripts.")
+                    )
+                }
+            case .notPaired: needsServer("Search looks through transcripts, and your server makes those. Connect to it in Settings.")
+            case .refused: needsServer(ServerError.deviceRefused.localizedDescription)
+            case .unreadable: needsServer("The saved connection can't be read right now.")
+            }
+        }
     }
 
     private func needsServer(_ reason: String) -> some View {
@@ -47,27 +70,6 @@ struct SearchView: View {
                 Button("Open Settings", action: navigation.openSettings).filledButton()
             }
         }
-    }
-}
-
-private struct RecordingSearchField: ViewModifier {
-    @Bindable var search: RecordingSearch
-
-    @Environment(AppModel.self) private var model
-    @Environment(ServerConnection.self) private var server
-
-    func body(content: Content) -> some View {
-        content
-            // On a view behind the page, because adding the field to the page itself would make it
-            // a new page, and close whatever was opened from it.
-            .background {
-                if server.isPaired { Color.clear.searchable(text: $search.text, prompt: "Search recordings") }
-            }
-            // What one server found says nothing about another.
-            .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
-            .task(id: search.query) {
-                await search.run(on: server, recordings: { Set(model.recordings.filter { $0.duration > 0 }.map(\.key)) })
-            }
     }
 }
 

@@ -20,6 +20,11 @@ final class AppModel {
     private(set) var backup: Backup?
     /// Nil on the simulator, which has no accessory setup, unless a test stands in for it.
     let setup = AppModel.makeSetup()
+    /// Whether to show what the pendant records, before the first one is connected.
+    var isExplainingRecording = false
+    /// Whether the person has read that and agreed, once for as long as the app is installed.
+    private var agreedToRecord = UserDefaults.standard.bool(forKey: AppModel.agreedToRecordKey)
+    private static let agreedToRecordKey = "AgreedToRecord"
 
     /// What iOS names when it starts the app again for its uploads.
     nonisolated static let uploadsIdentifier = "backup"
@@ -61,7 +66,7 @@ final class AppModel {
             }
             Task { await reloadRecordings() }
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
-            let reconnects = setup?.hasPendant ?? BluetoothTransport.hasKnownPendant()
+            let reconnects = hasPendant
             setup?.pendantRemoved = { [weak self] in self?.disconnect() }
             // True in a moment. Until then nobody has to connect anything.
             if reconnects { pendant.link = .searching }
@@ -90,9 +95,25 @@ final class AppModel {
     }
 
     func connect() {
+        // Someone who connected a pendant before the app asked goes on as they did.
+        guard agreedToRecord || hasPendant else {
+            isExplainingRecording = true
+            return
+        }
         if let setup, !setup.hasPendant { return setUpPendant() }
         Task { await session?.connect() }
     }
+
+    func agreeToRecord() {
+        agreedToRecord = true
+        UserDefaults.standard.set(true, forKey: Self.agreedToRecordKey)
+    }
+
+    func connectIfAgreed() {
+        if agreedToRecord { connect() }
+    }
+
+    private var hasPendant: Bool { setup?.hasPendant ?? BluetoothTransport.hasKnownPendant() }
 
     /// Shows the system's sheet for the pendant, then connects.
     func setUpPendant() {

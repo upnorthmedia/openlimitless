@@ -13,8 +13,17 @@ extension XCUIApplication {
     /// Ends on Settings, with everything the simulated pendant holds copied.
     func syncPendant() {
         show("Settings")
-        if buttons["Connect pendant"].waitForExistence(timeout: 2) { buttons["Connect pendant"].tap() }
+        if buttons["Connect pendant"].waitForExistence(timeout: 2) { connectPendant() }
         XCTAssertTrue(staticTexts["Up to date"].waitForExistence(timeout: 40))
+    }
+
+    /// The first time on a simulator, the app says what is recorded before it connects.
+    func connectPendant() {
+        let connect = buttons["Connect pendant"], agree = buttons["Agree and connect"]
+        connect.tap()
+        let deadline = Date.now + 3
+        while !agree.exists, connect.exists, .now < deadline {}
+        if agree.exists { agree.tap() }
     }
 
     func openServerScreen() {

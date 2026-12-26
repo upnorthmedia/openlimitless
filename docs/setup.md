@@ -35,7 +35,7 @@ The app is called **Wordfob** on the iPhone.
 
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
 
-Open the app and tap **Connect pendant**. Pick your pendant in the sheet iPhone shows, and if it asks to pair, tap **Pair**. The pendant pairs with one device at a time, and it may not be discoverable while charging. If it is still paired to another device, see [the pendant didn't pair](#the-pendant-didnt-pair).
+Open the app and tap **Connect pendant**. The app first says what is recorded and where it goes. Tap **Agree and connect**, then pick your pendant in the sheet iPhone shows, and if it asks to pair, tap **Pair**. The pendant pairs with one device at a time, and it may not be discoverable while charging. If it is still paired to another device, see [the pendant didn't pair](#the-pendant-didnt-pair).
 
 Before you do, read [Safety](../README.md#safety): once recordings are saved on the phone, the app frees them from the pendant, and until a server has them the phone holds the only copy.
 

@@ -156,12 +156,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [token, device, owner, server]
+                required: [token, device, owner, server, language_model, tools]
                 properties:
                   token: { type: string, description: "Sent as `Authorization: Bearer <token>`." }
                   device: { $ref: "#/components/schemas/Device" }
                   owner: { $ref: "#/components/schemas/Owner" }
                   server: { $ref: "#/components/schemas/Server" }
+                  language_model: { $ref: "#/components/schemas/LanguageModel" }
+                  tools: { $ref: "#/components/schemas/Tools" }
               examples:
                 paired: { externalValue: examples/pair-response.json }
         "401":
@@ -258,7 +260,7 @@ paths:
   /v1/me:
     get:
       operationId: getMe
-      summary: The paired device, its owner and the server
+      summary: The paired device, its owner, the server and who is sent the words
       responses:
         "200":
           description: The token is valid. `restore_id` is inside `server`.
@@ -1192,13 +1194,44 @@ components:
         restore_id: { $ref: "#/components/schemas/Id" }
         version: { type: string }
 
+    LanguageModel:
+      description: |
+        Who is sent the words of every transcript, and of each question with the lines that may
+        answer it. The key is never part of it.
+      type: object
+      required: [provider]
+      properties:
+        provider:
+          enum: [none, local, hosted]
+          description: |
+            `local` is a model at a private address, and `hosted` a company's. `none` also stands
+            for settings that cannot work, because nothing is sent then.
+        host:
+          type: string
+          minLength: 1
+          description: |
+            The host name in the server's settings, such as `api.openai.com`. Only with `hosted`,
+            and always then.
+    Tools:
+      type: array
+      description: |
+        The tools, such as Claude, that have a token for `/mcp` now. Each can read every transcript,
+        the names of speakers and the summaries.
+      items:
+        type: object
+        required: [name]
+        properties:
+          name: { type: string, minLength: 1, maxLength: 200, description: The name the owner gave it. }
+
     Me:
       type: object
-      required: [device, owner, server]
+      required: [device, owner, server, language_model, tools]
       properties:
         device: { $ref: "#/components/schemas/Device" }
         owner: { $ref: "#/components/schemas/Owner" }
         server: { $ref: "#/components/schemas/Server" }
+        language_model: { $ref: "#/components/schemas/LanguageModel" }
+        tools: { $ref: "#/components/schemas/Tools" }
 
     PageKey:
       type: object

@@ -45,7 +45,7 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`POST /v1/pair`](#post-v1pair) | Trade a pairing code for a device token |
 | [`POST /v1/session`](#post-v1session) | Trade a pairing code for a browser session |
 | [`DELETE /v1/session`](#delete-v1session) | End the session |
-| [`GET /v1/me`](#get-v1me) | The paired device, its owner and the server |
+| [`GET /v1/me`](#get-v1me) | The paired device, its owner, the server and who is sent the words |
 | [`POST /v1/pages/check`](#post-v1pagescheck) | Ask which pages the server does not hold |
 | [`POST /v1/pages`](#post-v1pages) | Store pages |
 | [`GET /v1/recordings`](#get-v1recordings) | Recordings, newest first |
@@ -336,6 +336,8 @@ Sent as `application/json`.
 | `device` | [Device](#device) | yes |  |
 | `owner` | [Owner](#owner) | yes |  |
 | `server` | [Server](#server) | yes |  |
+| `language_model` | [LanguageModel](#languagemodel) | yes |  |
+| `tools` | [Tools](#tools) | yes |  |
 
 <details>
 <summary>Example: paired</summary>
@@ -356,7 +358,11 @@ Sent as `application/json`.
     "name": "OpenLimitless",
     "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
     "version": "0.1.0"
-  }
+  },
+  "language_model": {
+    "provider": "none"
+  },
+  "tools": []
 }
 ```
 
@@ -519,7 +525,11 @@ Body: [Me](#me).
     "name": "OpenLimitless",
     "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
     "version": "0.1.0"
-  }
+  },
+  "language_model": {
+    "provider": "local"
+  },
+  "tools": []
 }
 ```
 
@@ -725,7 +735,7 @@ Body: [Error](#error).
 
 ### GET /v1/me
 
-The paired device, its owner and the server.
+The paired device, its owner, the server and who is sent the words.
 
 Needs a device token or a browser's session.
 
@@ -755,7 +765,16 @@ Body: [Me](#me).
     "name": "OpenLimitless",
     "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
     "version": "0.1.0"
-  }
+  },
+  "language_model": {
+    "provider": "hosted",
+    "host": "api.openai.com"
+  },
+  "tools": [
+    {
+      "name": "Claude on my laptop"
+    }
+  ]
 }
 ```
 
@@ -5879,6 +5898,25 @@ String (date-time), matches `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]
 | `restore_id` | [Id](#id) | yes |  |
 | `version` | string | yes |  |
 
+### LanguageModel
+
+Who is sent the words of every transcript, and of each question with the lines that may
+answer it. The key is never part of it.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `provider` | one of `none`, `local`, `hosted` | yes | `local` is a model at a private address, and `hosted` a company's. `none` also stands for settings that cannot work, because nothing is sent then. |
+| `host` | string | no | The host name in the server's settings, such as `api.openai.com`. Only with `hosted`, and always then. At least 1 character. |
+
+### Tools
+
+The tools, such as Claude, that have a token for `/mcp` now. Each can read every transcript,
+the names of speakers and the summaries.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `[].name` | string | yes | The name the owner gave it. At least 1 character, at most 200 characters. |
+
 ### Me
 
 | Field | Type | Always there | Meaning |
@@ -5886,6 +5924,8 @@ String (date-time), matches `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]
 | `device` | [Device](#device) | yes |  |
 | `owner` | [Owner](#owner) | yes |  |
 | `server` | [Server](#server) | yes |  |
+| `language_model` | [LanguageModel](#languagemodel) | yes |  |
+| `tools` | [Tools](#tools) | yes |  |
 
 ### PageKey
 

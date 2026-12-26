@@ -18,6 +18,12 @@ public final class ServerConnection {
         public fileprivate(set) var server: ServerInfo
         public fileprivate(set) var device: ServerDevice
         public fileprivate(set) var owner: ServerOwner
+        /// Who gets the words, as the server said last. Nil until it has, as `tools` is.
+        public fileprivate(set) var languageModel: LanguageModel?
+        public fileprivate(set) var tools: [ServerTool]?
+        /// The company's host that the person allowed to get their questions. It is part of the
+        /// pairing, so connecting again asks again.
+        public fileprivate(set) var questionsHost: String?
         /// Nil once the server has refused it.
         fileprivate var token: String?
     }
@@ -60,7 +66,8 @@ public final class ServerConnection {
             PairRequest(code: link.code, deviceName: deviceName, platform: "ios", appVersion: appVersion)
         )
         let pairing = Pairing(
-            address: link.address, server: answer.server, device: answer.device, owner: answer.owner, token: answer.token
+            address: link.address, server: answer.server, device: answer.device, owner: answer.owner,
+            languageModel: answer.languageModel, tools: answer.tools, token: answer.token
         )
         do {
             try storage.save(JSONEncoder().encode(pairing))
@@ -80,17 +87,44 @@ public final class ServerConnection {
 
     /// Asks the server whether it still accepts this iPhone, and picks up a changed name.
     /// The outcome shows in `state` and `reach`.
-    public func check() async {
+    public func check() async { _ = try? await refresh() }
+
+    /// What `check` does, for a caller that can't go on without the answer.
+    func refresh() async throws -> MeAnswer {
         if state == .unreadable { load() }
-        guard case .paired(let asked) = state, let answer = try? await perform({ try await $0.me() }) else { return }
-        guard case .paired(var pairing) = state, pairing.token == asked.token else { return }
+        guard case .paired(let asked) = state else {
+            throw state == .unreadable ? ServerError.pairingUnreadable : .notPaired
+        }
+        let answer = try await perform { try await $0.me() }
+        guard case .paired(var pairing) = state, pairing.token == asked.token else { return answer }
         pairing.server = answer.server
         pairing.device = answer.device
         pairing.owner = answer.owner
-        guard pairing != asked else { return }
+        pairing.languageModel = answer.languageModel
+        pairing.tools = answer.tools
+        if pairing != asked {
+            state = .paired(pairing)
+            // The old name is only shown until the next check, so failing to save the new one is harmless.
+            try? storage.save(JSONEncoder().encode(pairing))
+        }
+        return answer
+    }
+
+    /// Lets questions go to the company at this host, and to no other.
+    public func allowQuestions(to host: String) {
+        guard case .paired(var pairing) = state else { return }
+        pairing.questionsHost = host
         state = .paired(pairing)
-        // The old name is only shown until the next check, so failing to save the new one is harmless.
+        // Without it the person is only asked again after a restart.
         try? storage.save(JSONEncoder().encode(pairing))
+    }
+
+    /// Takes that back. Throws when it can't be saved, because the old yes would count again after a restart.
+    public func stopQuestions() throws {
+        guard case .paired(var pairing) = state else { return }
+        pairing.questionsHost = nil
+        try storage.save(JSONEncoder().encode(pairing))
+        state = .paired(pairing)
     }
 
     /// Signs in as this iPhone. For requests that are only sent later; the rest go through `perform`.

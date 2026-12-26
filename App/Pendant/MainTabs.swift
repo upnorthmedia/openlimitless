@@ -30,6 +30,7 @@ struct MainTabs: View {
         .opensSearchField()
         .environment(navigation)
         .announcesBackup()
+        .explainsRecordingFirst()
     }
 }
 

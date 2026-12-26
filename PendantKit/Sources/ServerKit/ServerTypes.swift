@@ -20,6 +20,26 @@ public struct ServerOwner: Codable, Hashable, Sendable {
     public let name: String
 }
 
+/// Who is sent the words of every transcript, and of a question with the lines that may answer it.
+public struct LanguageModel: Codable, Hashable, Sendable {
+    public enum Provider: String, Codable, Sendable {
+        case none
+        /// It runs at a private address.
+        case local
+        /// It is a company's.
+        case hosted
+    }
+
+    public let provider: Provider
+    /// The company's host name, such as `api.openai.com`. Only with `hosted`.
+    public let host: String?
+}
+
+/// A program, such as Claude, that has a token and can read every transcript.
+public struct ServerTool: Codable, Hashable, Sendable {
+    public let name: String
+}
+
 // MARK: - Pairing
 
 public struct PairRequest: Encodable, Sendable {
@@ -41,12 +61,18 @@ public struct PairAnswer: Decodable, Sendable {
     public let device: ServerDevice
     public let owner: ServerOwner
     public let server: ServerInfo
+    /// Nil from a server that is too old to say, as `tools` is.
+    public let languageModel: LanguageModel?
+    public let tools: [ServerTool]?
 }
 
 public struct MeAnswer: Decodable, Sendable {
     public let device: ServerDevice
     public let owner: ServerOwner
     public let server: ServerInfo
+    /// Nil from a server that is too old to say, as `tools` is.
+    public let languageModel: LanguageModel?
+    public let tools: [ServerTool]?
 }
 
 // MARK: - Pages

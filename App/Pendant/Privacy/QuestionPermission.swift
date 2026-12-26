@@ -1,0 +1,35 @@
+import SwiftUI
+
+/// Asks, before the first question to a company, whether it may have it.
+struct QuestionPermission: View {
+    let host: String
+    let send: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        IconColumn {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Send your questions to \(host)?").font(.headline)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("The company that runs it would get this question, the lines that may answer it and the names you gave their speakers. Audio is never sent.")
+                    Text("It already gets the words of every transcript, because your server's own settings send them.")
+                    Text("Your yes covers later questions too. You can take it back in Settings.")
+                }
+                .font(.subheadline)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { buttons }
+                    VStack(alignment: .leading, spacing: 12) { buttons }
+                }
+            }
+        } icon: {
+            Image(systemName: "questionmark.bubble")
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Send question", action: send).filledButton()
+        Button("Don't send") { dismiss() }.buttonStyle(.bordered)
+    }
+}

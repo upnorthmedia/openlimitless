@@ -37,9 +37,19 @@ struct AnswerView: View {
 
     var body: some View {
         List {
-            if case .answered(let claims) = question.state {
+            switch question.state {
+            case .answered(let claims):
                 answer(claims)
-            } else {
+            case .needsPermission(let host):
+                Section {
+                    QuestionPermission(host: host) {
+                        server.allowQuestions(to: host)
+                        attempts += 1
+                    }
+                } header: {
+                    SectionTitle(question.text)
+                }
+            default:
                 Section { whyThereIsNone.listRowBackground(Color.clear) } header: { SectionTitle(question.text) }
             }
         }
@@ -55,6 +65,7 @@ struct AnswerView: View {
             switch new {
             case .answered: AccessibilityNotification.Announcement("Answer ready").post()
             case .nothing: AccessibilityNotification.Announcement("No answer found").post()
+            case .needsPermission(let host): AccessibilityNotification.Announcement("Send your questions to \(host)?").post()
             case .asking, .failed: break
             }
         }
@@ -62,7 +73,7 @@ struct AnswerView: View {
 
     @ViewBuilder private var whyThereIsNone: some View {
         switch question.state {
-        case .answered: EmptyView()
+        case .answered, .needsPermission: EmptyView()
         case .asking:
             VStack(spacing: 8) {
                 ProgressView("Looking through your transcripts")

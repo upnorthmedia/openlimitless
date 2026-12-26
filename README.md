@@ -135,6 +135,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 - [How accurate the transcripts are](docs/accuracy.md): both engines on hours of public speech, and the check that keeps them from getting worse.
 - [Speakers](docs/speakers.md): who said what, and the names you give them.
 - [Claude and other tools](docs/mcp.md): let them search your recordings and read them.
+- [Privacy](docs/privacy.md): what is recorded, where it is kept and who gets it.
 - [Export](docs/export.md): take your recordings out, as files other programs open.
 - [More workers, or audio in a bucket](docs/scaling.md): two optional ways to grow the server.
 - [Contributing](CONTRIBUTING.md): the layout, the tests and the rules a change has to keep.

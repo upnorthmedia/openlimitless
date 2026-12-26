@@ -1,8 +1,8 @@
 import SwiftUI
 
-enum SettingsPage: Hashable { case syncHistory, server }
+enum SettingsPage: Hashable { case syncHistory, server, words }
 
-/// The pendant and the server: how each is doing, and what to do about it.
+/// The pendant and the server: how each is doing, and what to do about it. Then who gets the words.
 struct SettingsView: View {
     @Environment(Navigation.self) private var navigation
 
@@ -24,12 +24,14 @@ struct SettingsView: View {
                 } header: {
                     SectionTitle("Server")
                 }
+                PrivacySection()
             }
             .mainScreen("Settings")
             .navigationDestination(for: SettingsPage.self) { page in
                 switch page {
                 case .syncHistory: SyncHistoryView()
                 case .server: ServerView()
+                case .words: WordsView()
                 }
             }
         }

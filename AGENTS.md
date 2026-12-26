@@ -74,6 +74,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
 | `server/src/openlimitless/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
+| `docs/privacy.md`, `App/Pendant/Privacy/` | What is recorded, stored and sent, and where the app says so | Privacy in the app |
 | `docs/export.md`, `server/src/openlimitless/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |
 | `web/`, `server/tests/test_web_app.py` | The web app, and its browser tests | Web app |
@@ -91,6 +92,7 @@ Several parts are built at once, each in its own worktree.
 - Repeat a new or edited test ten times once, on the final code. After a rebase, run the server suite once. Repeat the ten rounds or the journey only when what came in changes something they test.
 - Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
 - `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes, and `scripts/api-reference` rebuilds `docs/api/reference.md` from it. The server's tests refuse a route it does not describe and an example that does not fit it.
+- `docs/privacy.md` changes in the same pull request as anything that changes what is recorded, kept, sent or deleted. It states facts that the code bears out, and no policy. Settings opens it, so its address and its heading "Recording other people" stay.
 - Python runs with uv. JavaScript uses pnpm.
 - What a browser may do is decided in `auth.py`: a route that takes `SignedIn` also refuses a request that another site made the browser send.
 

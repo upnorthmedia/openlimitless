@@ -2,10 +2,11 @@ import PendantKit
 import ServerKit
 import SwiftUI
 
-/// A recording opened from a search, at the best place the search found in it.
+/// A recording opened from a search or an answer, at the best place that was found in it.
 struct FoundRecording: Hashable {
     let recording: Recording
     let matches: [SearchAnswer.Match]
+    var playsAtOnce = false
 }
 
 /// Finds what was said, in every recording the server has a transcript of.
@@ -14,7 +15,7 @@ struct SearchView: View {
     @Environment(Navigation.self) private var navigation
     @Environment(AppModel.self) private var model
     @State private var search = RecordingSearch()
-    @State private var path: [FoundRecording] = []
+    @State private var path = NavigationPath()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -28,7 +29,10 @@ struct SearchView: View {
                 }
             }
             .searchScreen("Search")
-            .navigationDestination(for: FoundRecording.self) { RecordingView(recording: $0.recording, matches: $0.matches) }
+            .navigationDestination(for: FoundRecording.self) {
+                RecordingView(recording: $0.recording, matches: $0.matches, playsAtOnce: $0.playsAtOnce)
+            }
+            .navigationDestination(for: AskedQuestion.self) { AnswerView(asked: $0) }
         }
         // What one server found says nothing about another.
         .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
@@ -84,6 +88,7 @@ struct SearchResults: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        if search.canAsk { AskRow(question: search.query) }
         switch search.state {
         case .searching:
             ProgressView("Searching").frame(maxWidth: .infinity).listRowBackground(Color.clear)
@@ -124,6 +129,15 @@ struct SearchResults: View {
     }
 }
 
+extension ServerRecording {
+    /// Such as "Yesterday, 9:04 AM".
+    /// - Parameter recording: the same one on this iPhone, if it is there.
+    func dayAndTime(_ recording: Recording?) -> String {
+        guard let start = recording?.startedAt ?? startedAt else { return "Recording \(firstPage), date unknown" }
+        return "\(start.dayTitle), \(start.formatted(date: .omitted, time: .shortened))"
+    }
+}
+
 private struct SearchResultRow: View {
     let result: SearchAnswer.Result
     /// Nil when only the server has it.
@@ -141,7 +155,7 @@ private struct SearchResultRow: View {
 
     private var label: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.headline)
+            Text(result.recording.dayAndTime(recording)).font(.headline)
             let layout = textSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
@@ -159,13 +173,6 @@ private struct SearchResultRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private var title: String {
-        guard let start = recording?.startedAt ?? result.recording.startedAt else {
-            return "Recording \(result.recording.firstPage), date unknown"
-        }
-        return "\(start.dayTitle), \(start.formatted(date: .omitted, time: .shortened))"
     }
 
     private var snippet: AttributedString {

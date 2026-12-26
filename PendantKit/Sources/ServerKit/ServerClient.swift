@@ -104,6 +104,12 @@ public struct ServerClient: Sendable {
         try await send("GET", "v1/search", query: ["q": text, "limit": limit.map(String.init)])
     }
 
+    /// Has the server's language model answer from the transcripts, which can take minutes.
+    public func ask(_ question: String) async throws -> AskAnswer {
+        // The server gives up a minute earlier, and then says why.
+        try await send(request("POST", "v1/ask", body: JSONEncoder.server.encode(["question": question]), timeout: 5 * 60))
+    }
+
     private func send<Answer: Decodable>(
         _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil
     ) async throws -> Answer {

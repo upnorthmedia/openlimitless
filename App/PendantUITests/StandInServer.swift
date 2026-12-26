@@ -92,7 +92,7 @@ final class StandInServer: Sendable {
     }
 
     /// Stops at the start of each such request, so that there is time to see what the app does
-    /// meanwhile. The rest of it, with its pages, hasn't arrived.
+    /// meanwhile. The rest of a large one, with its pages, hasn't arrived.
     /// - Parameter line: the method and path, such as `POST /v1/pages`.
     func hold(_ line: String) { state.withLock { $0.held = (line, []) } }
 
@@ -113,20 +113,25 @@ final class StandInServer: Sendable {
             guard let self else { return connection.cancel() }
             let received = earlier + (data ?? Data())
             if earlier.isEmpty, hold(received, on: connection) { return }
-            if let request = Request(received) {
-                answer(request, on: connection)
-            } else if isComplete || error != nil {
-                connection.cancel()
-            } else {
-                receive(on: connection, after: received)
-            }
+            takeIn(received, on: connection, isAll: isComplete || error != nil)
+        }
+    }
+
+    private func takeIn(_ received: Data, on connection: NWConnection, isAll: Bool = false) {
+        if let request = Request(received) {
+            answer(request, on: connection)
+        } else if isAll {
+            connection.cancel()
+        } else {
+            receive(on: connection, after: received)
         }
     }
 
     private func hold(_ start: Data, on connection: NWConnection) -> Bool {
         state.withLock {
             guard let line = $0.held?.line, start.starts(with: Data("\(line) ".utf8)) else { return false }
-            $0.held?.goOn.append { [weak self] in self?.receive(on: connection, after: start) }
+            // A small request can arrive whole, and then nothing more comes to wait for.
+            $0.held?.goOn.append { [weak self] in self?.takeIn(start, on: connection) }
             return true
         }
     }

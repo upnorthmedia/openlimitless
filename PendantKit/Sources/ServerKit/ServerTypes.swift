@@ -229,5 +229,25 @@ public struct SearchAnswer: Decodable, Sendable {
     }
 
     public let query: String
+    /// Whether the server can answer questions. Nil from a server older than that.
+    public let canAsk: Bool?
     public let results: [Result]
+}
+
+public struct AskAnswer: Decodable, Sendable {
+    /// One sentence of the answer.
+    public struct Claim: Decodable, Hashable, Sendable {
+        public let text: String
+        /// Where it was said. Never empty.
+        public let citations: [Citation]
+    }
+
+    public struct Citation: Decodable, Hashable, Sendable {
+        public let recording: ServerRecording
+        /// The time of the words the claim is based on, and the whole line they are in.
+        public let match: SearchAnswer.Match
+    }
+
+    /// Empty when nothing that was said answers the question.
+    public let claims: [Claim]
 }

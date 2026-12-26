@@ -563,11 +563,11 @@ struct BackupTests {
         #expect(server.pages.isEmpty)
         // The phone keeps every page, and the page database holds nothing of the backup's.
         #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(threeConversations.dropLast().map(\.index)))
-        var tables: [Int] = []
-        try SQLiteFile(phone.pagesFile, readOnly: true).run("SELECT count(*) FROM sqlite_master WHERE type = 'table'") {
-            tables.append($0.integer(0))
+        var tables: [String] = []
+        try SQLiteFile(phone.pagesFile, readOnly: true).run("SELECT CAST(name AS BLOB) FROM sqlite_master WHERE type = 'table' ORDER BY name") {
+            tables.append(String(decoding: $0.blob(0), as: UTF8.self))
             return true
         }
-        #expect(tables == [1])
+        #expect(tables == ["page", "page_sound"])
     }
 }

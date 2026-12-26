@@ -292,7 +292,7 @@ def test_recordings_stored_by_page_times_are_made_again_after_an_update(
     conn.execute("DELETE FROM recording")
     conn.execute("DELETE FROM job")
     conn.execute("ALTER TABLE page DROP COLUMN audio_from_ms, DROP COLUMN audio_to_ms")
-    conn.execute("DELETE FROM schema_migration WHERE number = 4")
+    conn.execute("DELETE FROM schema_migration WHERE number = 5")
     for first, last, milliseconds in [(100, 100, 20), (101, 109, 11_720)]:
         conn.execute(
             """
@@ -304,7 +304,7 @@ def test_recordings_stored_by_page_times_are_made_again_after_an_update(
             [owner, PENDANT, STORAGE, first, last, milliseconds, first],
         )
 
-    assert migrate(conn) == [4]
+    assert migrate(conn) == [5]
     work()
     made = only_recording(api)
     assert made | {"id": None} == whole | {"id": None}

@@ -148,18 +148,20 @@ _ONE_RANGE = re.compile(r"bytes=(\d+-\d*|-\d+)")
 # a bucket takes a request for every 1,000 files.
 _TO_ADD_UP = 6
 
+# boto3 tries again and limits only the wait for the next piece of an answer, so a slow one can outlast the
+# request that wanted it. All requests share these few threads, or each would leave one more behind.
+_ASIDE = ThreadPoolExecutor(4, "audio-size")
+
 
 def size_in_time(storage: AudioStorage, folder: str) -> int:
     """size, or Unavailable once _TO_ADD_UP has passed, whatever the storage is doing by then."""
-    # boto3 tries again and limits only the wait for the next piece of an answer. So another thread does the
-    # waiting, and ends by itself once that one answer is in or has failed.
-    aside = ThreadPoolExecutor(1)
+    adding_up = _ASIDE.submit(storage.size, folder)
     try:
-        return aside.submit(storage.size, folder).result(_TO_ADD_UP)
+        return adding_up.result(_TO_ADD_UP)
     except TimeoutError:
+        # Ends only one that still waits for a thread.
+        adding_up.cancel()
         raise Unavailable(f"The audio could not be added up within {_TO_ADD_UP} seconds") from None
-    finally:
-        aside.shutdown(wait=False)
 
 
 @cache

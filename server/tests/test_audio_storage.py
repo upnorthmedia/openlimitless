@@ -11,6 +11,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +27,7 @@ from test_transcripts import only_recording, packets_in, transcript_of
 
 from openlimitless.app import create_app
 from openlimitless.db import Connection
+from openlimitless.recordings import audio_storage
 from openlimitless.recordings.audio_storage import LocalStorage
 
 S3_IMAGE = "versity/versitygw:v1.12.0"
@@ -257,6 +259,46 @@ def test_a_slow_bucket_leaves_the_other_sizes_in_time_for_the_web_app(
     assert time.monotonic() - asked_at < 13
     assert (answer.status_code, answer.json()["audio_bytes"]) == (200, None)
     assert answer.json()["database_bytes"] > 0
+
+
+def test_asking_again_while_a_bucket_stalls_starts_no_more_listings(
+    api: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bug: the Server page asks for the sizes again and again, and each listing that nobody waited for
+    any more kept a thread and a connection until the bucket was done with it."""
+    let_go = threading.Event()
+    listings = []
+
+    class Held(NeverDone):
+        def do_GET(self) -> None:
+            listings.append(self.path)
+            let_go.wait(60)
+            file = "<Contents><Key>audio/1.opus</Key><Size>7</Size></Contents>"
+            body = f"<ListBucketResult>{file}</ListBucketResult>".encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    def audio_bytes(_: int = 0) -> int | None:
+        return api.get("/v1/storage").json()["audio_bytes"]
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Held)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    choose(monkeypatch, f"http://127.0.0.1:{server.server_port}", "recordings", "key", "secret")
+    try:
+        with monkeypatch.context() as hurried, ThreadPoolExecutor(6) as pages:
+            hurried.setattr(audio_storage, "_TO_ADD_UP", 1)
+            for _ in range(2):
+                assert list(pages.map(audio_bytes, range(6))) == [None] * 6
+        let_go.set()
+        assert audio_bytes() == 7
+    finally:
+        let_go.set()
+        server.shutdown()
+        server.server_close()
+    # The second six added none, and the last one got its answer.
+    assert len(listings) <= 6 + 1
 
 
 @pytest.mark.parametrize("made_by", ["worker", "api"])

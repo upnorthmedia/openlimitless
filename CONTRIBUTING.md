@@ -10,6 +10,7 @@ OpenLimitless is an iPhone app, a Swift package it is built on, a server in Pyth
 | `App/PendantUITests` | The app's tests in the iOS simulator |
 | `PendantKit/Sources/PendantKit` | Bluetooth, protocol, sync and storage. Also builds for macOS |
 | `PendantKit/Sources/PendantSimulator` | A simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there |
+| `PendantKit/Sources/SampleRecordings` | The sample recordings: their audio, a store of their own and a server's answers from inside the app |
 | `PendantKit/Sources/ServerKit` | The app's only client for the server, and the backup to it |
 | `server/src/openlimitless` | The server: `routes/` for the API, `jobs/` for the worker, `commands/` for the `openlimitless` command, `migrations/` for the database |
 | `web` | The web app. The server's image includes it, and [web/README.md](web/README.md) says how to work on it |
@@ -62,7 +63,7 @@ xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platfor
 
 `server/scripts/test` and `web/scripts/test` pass their arguments to pytest. `cd server && uv run ruff format .` fixes the server's format, and `pnpm format` in `web` the web app's.
 
-Recordings are private. They are never fixtures, examples or attachments. Tests use computer-generated speech, from the simulated pendant and in `server/tests/fixtures`, and the captured pages in `PendantKit/Tests/PendantKitTests/Fixtures`.
+Recordings are private. They are never fixtures, examples or attachments. Tests use computer-generated speech, from the simulated pendant and in `server/tests/fixtures`, and the captured pages in `PendantKit/Tests/PendantKitTests/Fixtures`. The sample recordings in the app are computer-generated too.
 
 ## Change the API
 

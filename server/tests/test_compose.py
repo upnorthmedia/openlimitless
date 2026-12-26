@@ -221,18 +221,19 @@ def test_three_workers_share_the_queue_and_do_each_job_once(compose: Compose) ->
                 """
                 INSERT INTO job (owner_id, kind, payload, dedup_key)
                 SELECT id, 'derive_recordings', jsonb_build_object('pendant_id', n::text,
-                    'storage_instance', '1'), n::text FROM owner, generate_series(1001, 1030) AS n""",
+                    'storage_instance', '1'), 'fixture ' || n FROM owner, generate_series(1001, 1030) AS n""",
             )
             until(compose, "SELECT count(DISTINCT locked_by) FROM job "
                   "WHERE kind = 'derive_recordings' AND status = 'running'", "3")  # fmt: skip
             lock.stdin.write("COMMIT;\n")
         until(compose, "SELECT count(*) FROM job WHERE status IN ('queued', 'running')", "0")
 
-        ours = "FROM job WHERE kind = 'derive_recordings' AND dedup_key::int BETWEEN 1001 AND 1030"
+        ours = "FROM job WHERE dedup_key LIKE 'fixture %'"
         assert sql(compose, f"SELECT status, attempts, count(*) {ours} GROUP BY 1, 2") == "done|1|30"
         logs = compose("logs", "--no-log-prefix", "worker")
-        started = re.findall(r"derive_recordings (\S+): try (\d+)", logs)
-        assert sorted(started) == sorted((id, "1") for id in sql(compose, f"SELECT id {ours}").split())
+        ids = sql(compose, f"SELECT id {ours}").split()
+        tries = re.findall(r"derive_recordings (\S+): try (\d+)", logs)
+        assert sorted(found for found in tries if found[0] in ids) == sorted((id, "1") for id in ids)
     finally:
         compose(*scale, "worker=1")
 

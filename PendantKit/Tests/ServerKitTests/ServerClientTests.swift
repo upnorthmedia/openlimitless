@@ -169,7 +169,7 @@ struct PairingLinkTests {
 
     @Test(arguments: [
         "https://recorder.example.com:8443/pair?code=Kx_7-Qw",
-        "openlimitless://pair?server=https%3A%2F%2Frecorder.example.com%3A8443&code=Kx_7-Qw",
+        "wordfob://pair?server=https%3A%2F%2Frecorder.example.com%3A8443&code=Kx_7-Qw",
     ])
     func readsTheSamePairingFromTheQRCodeAndTheButton(text: String) throws {
         let link = try PairingLink(text)
@@ -181,12 +181,12 @@ struct PairingLinkTests {
         #expect(try PairingLink("https://example.com/limitless/pair?code=K").address.url.absoluteString == "https://example.com/limitless")
     }
 
-    @Test(arguments: ["https://example.com/menu?code=K", "https://example.com/pair", "openlimitless://pair?code=K", "WIFI:S:Home;;", "tel:5551234"])
+    @Test(arguments: ["https://example.com/menu?code=K", "https://example.com/pair", "wordfob://pair?code=K", "WIFI:S:Home;;", "tel:5551234"])
     func refusesOtherCodes(text: String) {
         #expect(throws: PairingLink.NotAPairingLink()) { try PairingLink(text) }
     }
 
-    @Test(arguments: ["http://recorder.example.com/pair?code=K", "openlimitless://pair?server=http%3A%2F%2Frecorder.example.com&code=K"])
+    @Test(arguments: ["http://recorder.example.com/pair?code=K", "wordfob://pair?server=http%3A%2F%2Frecorder.example.com&code=K"])
     func refusesALinkToPlainHTTP(text: String) {
         #expect(throws: ServerAddress.Problem.notSecure) { try PairingLink(text) }
     }

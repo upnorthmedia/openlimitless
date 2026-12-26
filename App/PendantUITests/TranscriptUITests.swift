@@ -137,7 +137,7 @@ final class TranscriptUITests: XCTestCase {
 
     private func pairingLink(to server: StandInServer) -> URL {
         let address = server.address.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        return URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!
+        return URL(string: "wordfob://pair?server=\(address)&code=\(StandInServer.code)")!
     }
 
     private func acceptPairingLink() {

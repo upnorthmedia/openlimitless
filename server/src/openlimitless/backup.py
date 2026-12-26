@@ -22,13 +22,14 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent import futures
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from threading import Event
 from typing import Any, BinaryIO
+from uuid import UUID
 
 import psycopg
 from psycopg import errors, sql
@@ -285,7 +286,7 @@ def _back_up(
     """
     try:
         _clear_unfinished(conn, folder)
-        file, rows = dump(folder, run["started_at"], typed=typed)
+        file, rows = dump(folder, _beginning(conn, run["id"]), typed=typed)
     except (BackupError, OSError, psycopg.Error) as error:
         log.error("the backup failed: %s", error)
         return conn.execute(
@@ -319,6 +320,19 @@ def _back_up(
         """,
         [file.name, passed, detail, run["id"]],
     ).fetchone()
+
+
+@contextmanager
+def _beginning(conn: Connection, id: UUID) -> Iterator[datetime]:
+    """Records when a backup begins, and gives that. The copy of the database has to be taken inside it.
+
+    Erasing locks this table until what it removes is committed. So it is over before the backup begins, or
+    it waits until the copy is taken, and then the backup counts as one that has what was erased.
+    """
+    with conn.transaction():
+        yield conn.execute(
+            "UPDATE backup_run SET started_at = clock_timestamp() WHERE id = %s RETURNING started_at", [id]
+        ).fetchone()["started_at"]
 
 
 def _stem(started_at: datetime) -> str:
@@ -364,12 +378,14 @@ def settle_upgrade(conn: Connection, folder: Path) -> None:
 
 def dump(
     folder: Path,
-    started_at: datetime,
+    beginning: AbstractContextManager[datetime],
     partly: str = ".partial",
     unproven: str = f"{_UNPROVEN}.dump",
     typed: RecoveryKey | None = None,
 ) -> tuple[Path, dict[str, int]]:
     """Writes the database to a file and flushes it. Returns the file and the rows each table held.
+
+    What is written is the database as it is at the beginning, whose time is in the name.
 
     The two endings are what its name has while it is written, and after that. A locked one has its own
     after either.
@@ -377,7 +393,8 @@ def dump(
     with connect() as conn:
         # The rows are counted in the very snapshot that is dumped.
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-        snapshot = conn.execute("SELECT pg_export_snapshot() AS id").fetchone()["id"]
+        with beginning as started_at:
+            snapshot = conn.execute("SELECT pg_export_snapshot() AS id").fetchone()["id"]
         # Chosen after the snapshot: when the key is changed at the same time, what is recorded after
         # that is then never in a file that the one before it opens.
         key = backup_lock.key_for_next_backup(conn, typed)

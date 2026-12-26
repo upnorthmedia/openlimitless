@@ -7,7 +7,7 @@ for it: the live list is applied before anyone connects, and old backups expire 
 import argparse
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -767,6 +767,42 @@ def test_a_recording_erased_in_parts_is_in_backups_as_long_as_its_last_part(
     assert (holding(backups), in_backups()) == (1, [False, True, True])
     assert backup.back_up(backups, keep=1)
     assert (holding(backups), in_backups()) == (0, [False, False, False])
+
+
+@pytest.mark.parametrize("when", ["before its copy", "while it is taken", "after it"])
+def test_a_backup_during_which_a_recording_is_erased_counts_if_it_has_it(
+    backups: Path, worker: Callable[[], None], one_backup: None, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """The backup is in the history all the while. What it holds is the database as it is copied."""
+    make_server()
+    worker()
+    with Phone() as phone:
+        id = erase(phone, *MIDDLE)
+    beginning = backup._beginning
+    erased: list[Future] = []
+
+    @contextmanager
+    def beginning_while_a_recording_is_erased(*args: Any) -> Iterator[datetime]:
+        if when == "before its copy":
+            worker()
+        with beginning(*args) as begun:
+            if when == "while it is taken":
+                erased.append(beside.submit(worker))
+                with live() as other:
+                    until_stopped_or_done(other, erased[0])
+            yield begun
+        if when == "after it":
+            worker()
+
+    with ThreadPoolExecutor(1) as beside, monkeypatch.context() as patch:
+        patch.setattr(backup, "_beginning", beginning_while_a_recording_is_erased)
+        assert backup.back_up(backups, keep=1)
+    for job in erased:
+        job.result()
+    has_it = when != "before its copy"
+    with Phone() as phone:
+        assert status_of(phone, id) == "erased"
+        assert (holding(backups), last_copy(phone) is not None) == (has_it, has_it)
 
 
 def test_a_backup_that_begins_while_a_recording_is_erased_counts_if_it_has_it(

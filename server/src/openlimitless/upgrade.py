@@ -7,6 +7,7 @@ this process or the computer stops at any point, the live database is as it was.
 """
 
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -86,7 +87,7 @@ def upgrade(folder: Path, keep: int) -> None:
         log.info("an older version ran this database. Backing it up before the upgrade")
         ending = backup.upgrade_ending(conn)
         try:
-            file, rows = backup.dump(folder, started_at, ending, ending)
+            file, rows = backup.dump(folder, nullcontext(started_at), ending, ending)
         except BackupError:
             # pg_dump only has words for a lost connection. This one is lost with it, and says so itself.
             live.execute("SELECT")

@@ -118,7 +118,8 @@ def _note_last_backup(conn: Connection, pages: dict[str, Any]) -> None:
     Erasing can be done again for days before the audio is gone, with backups made meanwhile. So the first
     time stands.
     """
-    # The next backup waits for that commit. A dump that began before it would still have the pages.
+    # From here to that commit no backup begins. One that had begun has its copy of the database already, and
+    # one that is only in the history yet gets a later time. backup._beginning sees to both.
     conn.execute("LOCK TABLE backup_run IN SHARE MODE")
     conn.execute(
         f"""

@@ -129,7 +129,7 @@ final class HeldUpAudioUITests: XCTestCase {
         assertRecordingsSay("The pendant isn't sending some audio", words)
         app.attachScreenshot(to: self, named: "Largest text, Recordings")
         app.show("Settings")
-        let detail = app.staticTexts[words]
+        let detail = text(words)
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
         // One line at this size is about 60 points high.
         XCTAssertGreaterThan(detail.frame.height, 300)
@@ -169,6 +169,11 @@ final class HeldUpAudioUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
+    /// `staticTexts[words]` refuses more than 128 characters.
+    private func text(_ words: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch
+    }
+
     private func assertRecordingsSay(_ title: String, _ detail: String, line: UInt = #line) {
         XCTAssertTrue(row("\(title), \(detail)").waitForExistence(timeout: 40), app.debugDescription, line: line)
         XCTAssertTrue(app.buttons["Sync now"].exists, line: line)
@@ -176,7 +181,7 @@ final class HeldUpAudioUITests: XCTestCase {
 
     private func assertSettingsSay(_ title: String, _ detail: String, line: UInt = #line) {
         app.show("Settings")
-        for words in [title, detail] { XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 5), words, line: line) }
+        for words in [title, detail] { XCTAssertTrue(text(words).waitForExistence(timeout: 5), words, line: line) }
         XCTAssertFalse(app.staticTexts["Up to date"].exists, line: line)
     }
 

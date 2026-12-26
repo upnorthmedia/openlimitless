@@ -889,10 +889,11 @@ def test_an_answer_that_breaks_off_is_asked_for_again(
     """A bug in Safari's engine: leaving the page cut an answer off, and the page took the rest for one."""
     record(conn, owner)
     work()
+    # The recordings and the recaps, which are asked for together. One whole answer says the server is there.
     app.route(
-        "**/v1/recordings",
+        re.compile(r"/v1/(recordings|recaps\?limit=7)$"),
         lambda route: route.fulfill(content_type="application/json", body='{"restore_id": "9e6f4a5c'),
-        times=1,
+        times=2,
     )
     refresh(app)
     expect(app.get_by_role("heading", name="Server not reachable")).to_be_visible()

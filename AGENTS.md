@@ -36,6 +36,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
 | `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
 | `server/src/openlimitless/upgrade.py` | Trying an upgrade on a copy of the database first, and going back | Safe upgrades |
+| `server/src/openlimitless/backup_lock.py`, `commands/recovery_key.py` | Locking backup files, and the key that opens them | Locked backups |
 | `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
 | `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
 | `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |

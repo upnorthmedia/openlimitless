@@ -1,0 +1,219 @@
+"""Locks backup files with a recovery key, and opens them again.
+
+A locked file is an age file (https://age-encryption.org/v1) and the recovery key is one of age's own.
+The format is published and has several independent implementations, so a backup opens without this
+server too:
+
+    age --decrypt --identity <file with the key> <backup> | pg_restore --list
+
+pyrage is the format's Rust implementation, rage, for Python. It encrypts while pg_dump is still
+writing, so nothing readable ever reaches the backups folder. It gives out no byte that it has not
+checked, and tells a file that was cut off from a whole one.
+
+The keys are in the secrets volume, because the daily restore check needs them and nobody is there to
+type one. commands/recovery_key.py is the only thing that writes them.
+"""
+
+import getpass
+import os
+import sys
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import BinaryIO, Protocol
+
+import pyrage
+from pyrage import x25519
+
+from openlimitless.db import Connection
+
+SUFFIX = ".age"
+
+_SINCE = "# Since "
+_GIVE_IT_BACK = (
+    "Type the key you kept: docker compose run --rm recovery-key enter. "
+    "If you have none: docker compose run --rm recovery-key make"
+)
+
+
+class BackupError(Exception):
+    """Why a backup or a restore did not happen, in words for the person running the server."""
+
+
+class DamagedKeys(BackupError):
+    """The file with the keys is there, and what is in it is not a list of keys."""
+
+
+@dataclass(frozen=True)
+class RecoveryKey:
+    secret: str = field(repr=False)
+    since: datetime
+    """When this server began to lock backups with it."""
+
+    @staticmethod
+    def new() -> "RecoveryKey":
+        return RecoveryKey(str(x25519.Identity.generate()), _now())
+
+    @staticmethod
+    def typed(text: str) -> "RecoveryKey":
+        """The key a person typed or pasted, in whatever case and with whatever spaces."""
+        secret = "".join(text.split()).upper()
+        try:
+            x25519.Identity.from_str(secret)
+        except pyrage.IdentityError:
+            raise BackupError(
+                "That is not a recovery key. One has 74 characters and begins with AGE-SECRET-KEY-1. "
+                "One of them is missing or wrong. Nothing was changed."
+            ) from None
+        return RecoveryKey(secret, _now())
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(microsecond=0)
+
+
+def key_file() -> Path:
+    return Path(os.environ.get("OPENLIMITLESS_RECOVERY_KEY_FILE") or "/secrets/recovery-key")
+
+
+def read_keys() -> list[RecoveryKey]:
+    """The keys this server has: the one in use, then those that older backups were locked with."""
+    try:
+        lines = key_file().read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as error:
+        raise DamagedKeys(f"The server's recovery key cannot be read: {error}. {_GIVE_IT_BACK}") from None
+    keys = []
+    try:
+        for since, secret in zip(lines[::2], lines[1::2], strict=True):
+            x25519.Identity.from_str(secret)
+            keys.append(RecoveryKey(secret, datetime.fromisoformat(since.removeprefix(_SINCE))))
+    except (pyrage.IdentityError, ValueError):
+        keys = []
+    if not keys:
+        raise DamagedKeys(f"The file with the server's recovery key is damaged. {_GIVE_IT_BACK}")
+    return keys
+
+
+def as_text(keys: Iterable[RecoveryKey]) -> str:
+    """The keys as age's tools read them from a file, newest first."""
+    return "".join(f"{_SINCE}{key.since.isoformat()}\n{key.secret}\n" for key in keys)
+
+
+def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
+    """Replaces the keys the server had when the person was asked, in one step."""
+    file = key_file()
+    try:
+        now = read_keys()
+    except DamagedKeys:
+        now = []
+        file.replace(file.with_name(f"{file.name}.damaged"))
+    if now != instead_of:
+        raise BackupError("Someone else changed the recovery key just now. Nothing was changed.")
+    new = file.with_name(f"{file.name}.new")
+    new.unlink(missing_ok=True)
+    # Whoever owns the backups folder makes the backups, so the key cannot belong to one user. The
+    # volume it is in is as private as the password for the database, which is beside it.
+    descriptor = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with open(descriptor, "w") as writing:
+        writing.write(as_text(keys))
+        writing.flush()
+        os.fchmod(descriptor, 0o444)
+        os.fsync(descriptor)
+    new.replace(file)
+    folder = os.open(file.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def key_for_next_backup(conn: Connection) -> RecoveryKey | None:
+    """The key to lock a backup with, or None as long as nobody has kept one.
+
+    A server that has locked a backup never makes a readable one again, whatever became of its key.
+    """
+    if keys := read_keys():
+        return keys[0]
+    locked = conn.execute("SELECT FROM backup_run WHERE file LIKE %s LIMIT 1", [f"%{SUFFIX}"]).fetchall()
+    if locked:
+        raise BackupError(f"The server has lost its recovery key, so it makes no backups. {_GIVE_IT_BACK}")
+    return None
+
+
+def is_locked(file: Path) -> bool:
+    return file.name.endswith(SUFFIX)
+
+
+class _Writes(Protocol):
+    def write(self, part: bytes, /) -> int: ...
+
+
+class _ItOpens(Exception):
+    pass
+
+
+class _Stop:
+    """Ends the reading of a file at its first readable byte."""
+
+    def write(self, part: bytes) -> int:
+        raise _ItOpens
+
+
+def key_that_opens(file: Path, keys: Iterable[RecoveryKey]) -> RecoveryKey | None:
+    """Which of these keys a file was locked with. Only its beginning is read."""
+    for key in keys:
+        try:
+            unlock(file, _Stop(), [key])
+        except (_ItOpens, BrokenLock):
+            return key
+        except WrongKey:
+            continue
+    return None
+
+
+def ask_for_key(file: Path) -> RecoveryKey:
+    """The key that opens a file, from the person at the terminal."""
+    if sys.stdin.isatty():
+        print(f"{file.name} is locked with a recovery key that this server does not have.")
+        typed = getpass.getpass("Type that key. It is not shown: ")
+    else:
+        typed = sys.stdin.readline()
+    if not typed.strip():
+        raise BackupError(
+            f"{file.name} is locked, and this server does not have its recovery key. Nothing was changed. "
+            "Run this in a terminal and type the key."
+        )
+    key = RecoveryKey.typed(typed)
+    if not key_that_opens(file, [key]):
+        raise BackupError(f"{file.name} was locked with another recovery key. Nothing was changed.")
+    return key
+
+
+class WrongKey(BackupError):
+    """None of the keys opens the file, or its first bytes are damaged."""
+
+
+class BrokenLock(BackupError):
+    """The key fits, and the file is not what was written."""
+
+
+def lock(readable: BinaryIO, locked: BinaryIO, key: RecoveryKey) -> None:
+    try:
+        pyrage.encrypt_io(readable, locked, [x25519.Identity.from_str(key.secret).to_public()])
+    except pyrage.EncryptError as error:
+        # Its words are those of the disk that could not take the file.
+        raise BackupError(str(error)) from None
+
+
+def unlock(file: Path, readable: _Writes, keys: Iterable[RecoveryKey]) -> None:
+    """Writes what a locked file holds, up to the first byte that is not as it was locked."""
+    with file.open("rb") as locked:
+        try:
+            pyrage.decrypt_io(locked, readable, [x25519.Identity.from_str(key.secret) for key in keys])
+        except pyrage.DecryptError:
+            raise WrongKey(f"The recovery key does not open {file.name}.") from None
+        except OSError as error:
+            raise BrokenLock(f"The file was changed or cut off after it was locked: {error}.") from None

@@ -11,3 +11,4 @@ services:
       additional_contexts: { web: web, design: design }
   worker: *built
   backup: *built
+  recovery-key: *built

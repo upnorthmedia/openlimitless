@@ -128,21 +128,29 @@ def until_stopped(conn: Connection, requests: int) -> None:
 def backups(empty_database: str, postgres_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty backups folder, with the pg_dump and pg_restore of the Postgres container on PATH.
 
-    They run in that container, because only Docker and uv are needed to test. The file, which is the
-    last argument, goes through a pipe: Docker Desktop loses parts of files written to a shared folder
-    while other containers start and stop. In a trial that was 68 dumps of 900.
+    They run in that container, because only Docker and uv are needed to test. A file that is their last
+    argument goes through a pipe: Docker Desktop loses parts of files written to a shared folder while
+    other containers start and stop. In a trial that was 68 dumps of 900.
     """
     folder, programs = tmp_path.resolve() / "backups", tmp_path / "bin"
     folder.mkdir()
     programs.mkdir()
-    for name, pipe in (("pg_dump", '> "${file#--file=}"'), ("pg_restore", '< "$file"')):
+    for name, file, pipe in (
+        ("pg_dump", "--file=*", '> "${last#--file=}"'),
+        ("pg_restore", "/*", '< "$last"'),
+    ):
         program = programs / name
         program.write_text(
             f"""#!/bin/sh
+run() {{
+    exec docker exec --interactive --env PGHOST --env PGPORT=5432 --env PGUSER --env PGPASSWORD \\
+        --env PGDATABASE {postgres_name} {name} "$@"
+}}
+for last; do :; done
+case $last in {file}) ;; *) run "$@" ;; esac
 left=$#
-for file; do shift; [ $((left -= 1)) -eq 0 ] || set -- "$@" "$file"; done
-exec docker exec --interactive --env PGHOST --env PGPORT=5432 --env PGUSER --env PGPASSWORD \\
-    --env PGDATABASE {postgres_name} {name} "$@" {pipe}
+for argument; do shift; [ $((left -= 1)) -eq 0 ] || set -- "$@" "$argument"; done
+run "$@" {pipe}
 """
         )
         program.chmod(0o755)

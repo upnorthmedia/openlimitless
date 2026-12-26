@@ -12,7 +12,8 @@ Steps that change a disk are marked with how far they were tried. The other comm
 | --- | --- |
 | Audio, transcripts, search and playable audio files | Covered |
 | Backups in Docker's own storage | Covered, on the same disk |
-| Backups in a folder on another disk | Only if you encrypt that disk too |
+| Backups in a folder on another disk | Only if you encrypt that disk too, or [lock the backups with a recovery key](backups.md#lock-backups-with-a-recovery-key) |
+| A backup you copy somewhere else | Not covered: only its recovery key locks it |
 | Playable audio files you keep in a bucket (`docs/scaling.md`) | Not covered: each is only as private as the bucket |
 | Someone signed in to the running server, or a program running there | Not covered: the disk is open while the server runs |
 | Copies you export, or a Time Machine disk | Not covered: each is as private as the place you keep it |
@@ -110,6 +111,8 @@ What is on the disk stays there. If Finder doesn't offer Encrypt, the disk has t
 If setup already wrote a folder to `.env`, it won't ask again. Change `OPENLIMITLESS_BACKUP_FOLDER` there and run `docker compose up --detach --wait`.
 
 ## Passwords and recovery keys
+
+These open your disks. The recovery key that opens [locked backups](backups.md#lock-backups-with-a-recovery-key) is another one, made by the server, and you need to keep it too.
 
 You hold them, and nobody else does. This project has no copy and can't open your disk. On a Mac, you can also let your iCloud account unlock it, and then your Apple Account is a way in.
 

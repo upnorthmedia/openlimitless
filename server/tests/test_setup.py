@@ -107,15 +107,18 @@ BTRFS = "4981a240-4bc1-487e-a728-76aa72ea71d0"
 
 @pytest.fixture
 def setup(tmp_path: Path) -> Setup:
-    """Runs setup in a checkout of its own, beside a stand-in for the tailscale command.
+    """Runs setup in a checkout of its own, beside stand-ins for the tailscale and docker commands.
 
-    What it said is in the file `said`.
+    What it said is in the file `said`, and what it ran docker with in the file `docker`.
     """
     script = tmp_path / "server/scripts/setup"
     script.parent.mkdir(parents=True)
     shutil.copy(ROOT / "server/scripts/setup", script)
     tailscale = tmp_path / "bin/tailscale"
     tailscale.parent.mkdir()
+    docker = tailscale.with_name("docker")
+    docker.write_text('#!/bin/sh\necho "$@" >> docker\n')
+    docker.chmod(0o755)
 
     def run(status: str = HTTPS_OFF, typed: str | None = None) -> dict[str, str]:
         """With something typed, setup is in a terminal. Without, it has nobody to ask."""
@@ -188,6 +191,23 @@ def test_a_backups_folder_is_made_and_belongs_to_the_person(setup: Setup, tmp_pa
     assert settings["OPENLIMITLESS_BACKUP_FOLDER"] == f"'{folder}'"
     assert settings["OPENLIMITLESS_BACKUP_USER"] == f"{os.getuid()}:{os.getgid()}"
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+
+
+def test_the_recovery_key_is_made_where_someone_can_read_it(setup: Setup, tmp_path: Path) -> None:
+    """The plan for locked backups: setup shows the key once, so it needs someone in front of it."""
+    said = tmp_path / "said"
+    asked = "compose run --rm recovery-key make"
+    setup(HTTPS_ON)
+    assert asked not in (tmp_path / "docker").read_text()
+    assert "To lock backups with a recovery key, run server/scripts/setup in a terminal." in said.read_text()
+    setup(HTTPS_ON, typed="\n")
+    assert (tmp_path / "docker").read_text().splitlines()[-1] == asked
+
+    # Without Docker the rest of setup is still done, and it says what is missing.
+    (tmp_path / "bin/docker").write_text("#!/bin/sh\nexit 1\n")
+    (tmp_path / ".env").unlink()
+    assert "POSTGRES_PASSWORD" in setup(HTTPS_ON, typed="\n")
+    assert "Backups are not locked until there is a recovery key." in said.read_text()
 
 
 def stand_in(tmp_path: Path, command: str, answers: dict[str, str]) -> None:

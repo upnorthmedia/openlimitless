@@ -39,7 +39,7 @@ docker compose exec api openlimitless devices list
 docker compose exec api openlimitless devices revoke <id>
 ```
 
-Your recordings on the server are only as private as the disks they are on. `server/scripts/setup` says whether those are encrypted, and [Encrypt the disks](docs/encryption.md) says how to encrypt them.
+Your recordings on the server are only as private as the disks they are on. `server/scripts/setup` says whether those are encrypted, and [Encrypt the disks](docs/encryption.md) says how to encrypt them. It also makes a [recovery key](docs/backups.md#lock-backups-with-a-recovery-key) that locks each backup, so that nobody without the key can read one.
 
 [Set up OpenLimitless](docs/setup.md) goes through all of it, with backups, upgrading and troubleshooting.
 

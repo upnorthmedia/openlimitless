@@ -40,8 +40,11 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertLessThanOrEqual(Double(heard), 8.68 + Date.now.timeIntervalSince(tapped))
         app.attachScreenshot(to: self, named: "Playing from a word")
 
-        // The mark moves on to the next line, which starts at 9.8 seconds.
-        await fulfillment(of: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: line("the project notes"))], timeout: 10)
+        // The mark moves on at 9.8 seconds. The next line lasts 1.4 seconds, which a slow computer can spend
+        // between two looks at the screen, so the mark may already be on any line after the tapped one.
+        await fulfillment(of: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: line("when no real device"))], timeout: 10)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "isSelected == true")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(line("Hello from the simulated pendant").isSelected)
         app.buttons["Pause"].tap()
 
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })

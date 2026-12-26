@@ -554,8 +554,9 @@ def test_the_words_appear_when_the_server_finishes_them(
     work()
     refresh(app)
     expect(main.get_by_text("the project notes on Friday.")).to_be_visible()
-    until(app, "playing.duration > 11.7")
-    assert 200 < heard_at(app) < 2000
+    # The browser knows the longer file's length a moment before the page takes it back to its place.
+    until(app, "playing.duration > 11.7 && playing.currentTime > 0.2")
+    assert heard_at(app) < 2000
 
 
 def test_what_cannot_be_shown_says_why(
@@ -624,6 +625,25 @@ def test_an_answer_that_takes_longer_than_the_page_waits_to_ask_again_still_come
     refresh(app)
     refresh(app)
     held[0].continue_()
+    expect(app.get_by_role("link", name="9:04 AM")).to_be_visible()
+
+
+def test_coming_back_while_an_answer_is_on_its_way_asks_again_after_it(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A bug this found: the page dropped the question, and showed what was new half a minute later."""
+    empty = app.get_by_role("heading", name="No recordings yet")
+    expect(empty).to_be_visible()
+    held: list[Route] = []
+    app.route("**/v1/recordings", lambda route: held.append(route), times=1)
+    with app.expect_request("**/v1/recordings"):
+        refresh(app)
+    expect(empty).to_be_visible()
+    old = held[0].fetch()
+    record(conn, owner)
+    work("derive_recordings")
+    refresh(app)
+    held[0].fulfill(response=old)
     expect(app.get_by_role("link", name="9:04 AM")).to_be_visible()
 
 

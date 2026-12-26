@@ -186,19 +186,22 @@ export type Answer<T> =
 
 /**
  * The answer to one question, asked again when the server is back or `about` changes. The last answer stays
- * while a new one is on its way, so give a component that shows different things a `key`. `askAgain` does
- * nothing while an answer is on its way: asking more often than the server answers would never get one.
+ * while a new one is on its way, so give a component that shows different things a `key`. `askAgain` waits
+ * for an answer that is on its way: asking more often than the server answers would never get one, and that
+ * answer can be older than what somebody has come back to see.
  */
 export function useAnswer<T>(path: string | null, about: unknown = null): [Answer<T>, askAgain: () => void] {
   const [answer, setAnswer] = useState<Answer<T>>({ state: "asking" });
   const [times, setTimes] = useState(0);
   const isAway = useStore(away);
   const isOnItsWay = useRef(false);
+  const isAskedAgain = useRef(false);
   // `about` and `times` are here only to ask again.
   useEffect(() => {
     if (path === null || isAway) return;
     const leaving = new AbortController();
     isOnItsWay.current = true;
+    isAskedAgain.current = false;
     ask<T>(path, { signal: leaving.signal })
       .then(
         (value) => setAnswer({ state: "ready", value }),
@@ -207,12 +210,15 @@ export function useAnswer<T>(path: string | null, about: unknown = null): [Answe
         },
       )
       .finally(() => {
-        if (!leaving.signal.aborted) isOnItsWay.current = false;
+        if (leaving.signal.aborted) return;
+        isOnItsWay.current = false;
+        if (isAskedAgain.current) setTimes((times) => times + 1);
       });
     return () => leaving.abort();
   }, [path, isAway, about, times]);
   const askAgain = useCallback(() => {
-    if (!isOnItsWay.current) setTimes((times) => times + 1);
+    if (isOnItsWay.current) isAskedAgain.current = true;
+    else setTimes((times) => times + 1);
   }, []);
   return [answer, askAgain];
 }

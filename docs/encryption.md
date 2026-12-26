@@ -13,6 +13,7 @@ Steps that change a disk are marked with how far they were tried. The other comm
 | Audio, transcripts, search and playable audio files | Covered |
 | Backups in Docker's own storage | Covered, on the same disk |
 | Backups in a folder on another disk | Only if you encrypt that disk too |
+| Playable audio files you keep in a bucket (`docs/scaling.md`) | Not covered: each is only as private as the bucket |
 | Someone signed in to the running server, or a program running there | Not covered: the disk is open while the server runs |
 | Copies you export, or a Time Machine disk | Not covered: each is as private as the place you keep it |
 

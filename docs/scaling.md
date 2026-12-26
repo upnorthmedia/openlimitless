@@ -14,7 +14,7 @@ They take jobs from the same queue in Postgres, and no two take the same one. Mo
 
 - **The number is not remembered.** A later `docker compose up` without `--scale worker=3` goes back to one, so give it each time, after an update or a restore too.
 - **Each worker loads its own models.** With the default ones, allow about 2 GB of memory for each.
-- **They share the processor.** On a computer without cores to spare, more workers slow each other down and can get less done than one.
+- **They share the processor.** Each uses one thread to recognize speech unless `OMP_NUM_THREADS` says otherwise. More workers help most on a computer with cores to spare.
 - With a GPU, each worker takes its own share of the GPU's memory. Running more than one there has not been tried.
 
 `docker compose ps worker` lists them, and `docker compose logs worker` shows which one did what.

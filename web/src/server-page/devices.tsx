@@ -39,7 +39,8 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
 
   function welcome(name: string): void {
     setCode(null);
-    setSaid(`${name} is paired.`);
+    // It may have signed out since, so whether it has access is for the list to say.
+    setSaid(`${name} used your pairing code.`);
     heading.current?.focus();
     askAgain();
   }

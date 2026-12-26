@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { useAnswer, useEvery } from "../server.ts";
 import { timeOfDay } from "../text.ts";
 
@@ -25,16 +25,23 @@ interface Properties {
 /** Give it the code's id as its `key`. */
 export function Pairing({ code, welcome, renew, hide }: Properties) {
   const title = useRef<HTMLHeadingElement>(null);
-  const [isOver, setOver] = useState(false);
-  // Only the server knows: another code or a revoked device ends this one before its time.
+  const [isLate, setLate] = useState(false);
+  const [isEnded, setEnded] = useState(false);
+  const isOver = isLate || isEnded;
+  // Only the server knows whether another code or a revoked device ended this one before its time. It is
+  // asked after that time too, because a device can have used the code while this page got no answer.
   const [answer, askAgain] = useAnswer<{ device: { name: string } | null }>(
-    isOver ? null : `/v1/pairing-codes/${encodeURIComponent(code.id)}`,
+    isEnded ? null : `/v1/pairing-codes/${encodeURIComponent(code.id)}`,
   );
-  useEvery(3, askAgain);
+  const look = useCallback(() => {
+    setLate(Date.now() >= code.ends);
+    askAgain();
+  }, [code.ends, askAgain]);
+  useEvery(3, look);
   useEffect(() => title.current?.focus(), []);
   useEffect(() => {
     if (answer.state === "ready" && answer.value.device) welcome(answer.value.device.name);
-    if (answer.state === "refused" && answer.error.code === "not_found") setOver(true);
+    if (answer.state === "refused" && answer.error.code === "not_found") setEnded(true);
   }, [answer]);
 
   return (

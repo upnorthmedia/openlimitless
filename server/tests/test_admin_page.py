@@ -137,7 +137,7 @@ def test_a_phone_pairs_with_the_code_that_is_shown_on_request(
     expect(devices.get_by_text(code, exact=True)).to_be_visible()
     phone = {"code": code, "device_name": "New iPhone", "platform": "ios", "app_version": "1.0"}
     assert ask(playwright, server, "/v1/pair", **phone) == 201
-    expect(devices.get_by_role("status")).to_have_text("New iPhone is paired.")
+    expect(devices.get_by_role("status")).to_have_text("New iPhone used your pairing code.")
     expect(devices.get_by_role("button", name="Revoke New iPhone")).to_be_visible()
     expect(drawn).to_have_count(0)
 
@@ -174,6 +174,45 @@ def test_a_code_is_shown_for_as_long_as_it_works(
     devices.get_by_role("button", name="Make a new code").click()
     expect(drawn).to_be_visible()
     expect(devices.get_by_role("heading", name="Pair a device")).to_be_focused()
+
+
+def test_a_code_ends_on_time_without_the_server_and_its_use_is_told_later(
+    app: Page, server: Server, playwright: Playwright, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DESIGN.md, Server page: "Once the code pairs nothing any more, for whatever reason, the drawing
+    goes"."""
+    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.ts.net")
+    open_page(app)
+    devices = part(app, "Devices")
+    devices.get_by_role("button", name="Pair a device").click()
+    drawn = devices.get_by_role("img", name="QR code")
+    expect(drawn).to_be_visible()
+    code = devices.locator("dd").last.inner_text()
+    app.context.set_offline(True)
+    refresh(app)
+    away = app.get_by_role("heading", name="Server not reachable")
+    expect(away).to_be_visible()
+    expect(drawn).to_be_visible()
+
+    tablet = playwright.request.new_context(
+        base_url=server.address,
+        ignore_https_errors=True,
+        extra_http_headers={"Sec-Fetch-Site": "same-origin"},
+    )
+    assert tablet.post("/v1/session", data={"code": code, "device_name": "Kitchen iPad"}).ok
+    assert tablet.delete("/v1/session").ok
+    tablet.dispose()
+    app.clock.set_fixed_time((app.evaluate("Date.now()") + 10 * 60_000) / 1000)
+    expect(devices.get_by_role("heading", name="This code has ended")).to_be_visible()
+    expect(drawn).to_have_count(0)
+    expect(devices.get_by_text(code)).to_have_count(0)
+    expect(away).to_be_visible()
+
+    app.context.set_offline(False)
+    expect(devices.get_by_role("status")).to_have_text("Kitchen iPad used your pairing code.")
+    expect(devices.get_by_role("button", name="Pair a device")).to_be_visible()
+    # Only this browser: the tablet has no access any more, and nothing here says that it does.
+    expect(devices.get_by_role("listitem")).to_have_count(1)
 
 
 def picture(drawn: Locator, engine: Browser) -> memoryview:

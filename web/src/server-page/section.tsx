@@ -97,14 +97,19 @@ export function Details({ children }: { children: string }) {
 
 const FEW = 3;
 
-/** The first few of a long list, and the button that shows the rest. */
-export function useFew<T>(all: T[], name: string): [shown: T[], more: ComponentChildren] {
+/** The first few of a long list, and the button that shows the rest. `heading` is the one of their section. */
+export function useFew<T>(
+  all: T[],
+  name: string,
+  heading: RefObject<HTMLHeadingElement | null>,
+): [shown: T[], more: ComponentChildren] {
   const [showsAll, setShowsAll] = useState(() => wasOpened(name));
   // A button for one more would take the room of that one.
   if (showsAll || all.length <= FEW + 1) return [all, null];
   const showAll = () => {
     setShowsAll(true);
     keepOpened(name);
+    heading.current?.focus();
   };
   return [
     all.slice(0, FEW),

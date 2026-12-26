@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import { useAnswer, useEvery } from "../server.ts";
 import { moment } from "../text.ts";
 import { Problem, Section, useFew } from "./section.tsx";
@@ -15,11 +16,12 @@ interface Change {
 export function Changes({ changes }: { changes: number }) {
   const [answer, askAgain] = useAnswer<{ changes: Change[] }>("/v1/changes", changes);
   useEvery(30, askAgain);
-  const [shown, more] = useFew(answer.state === "ready" ? answer.value.changes : [], "changes");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [shown, more] = useFew(answer.state === "ready" ? answer.value.changes : [], "changes", heading);
   // Nobody misses a list that has never had anything in it.
   if (!shown.length && answer.state !== "refused") return null;
   return (
-    <Section title="Recent changes">
+    <Section title="Recent changes" heading={heading}>
       {answer.state === "refused" && <Problem askAgain={askAgain}>Can't show what was changed.</Problem>}
       <ul class="rows">
         {shown.map((change) => (

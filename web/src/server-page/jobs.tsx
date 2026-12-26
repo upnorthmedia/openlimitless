@@ -1,3 +1,4 @@
+import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon } from "../icon.tsx";
 import { Link } from "../link.tsx";
@@ -44,7 +45,7 @@ export function Jobs({ changes, onChange }: Part) {
       {answer.state === "ready" && (
         <>
           <Line waiting={answer.value.waiting} />
-          {failures > 0 && <FailedJobs {...answer.value} settle={settle} />}
+          {failures > 0 && <FailedJobs {...answer.value} heading={heading} settle={settle} />}
         </>
       )}
     </Section>
@@ -76,8 +77,12 @@ function failed(count: number): string {
   return count === 1 ? "1 job failed" : `${count.toLocaleString()} jobs failed`;
 }
 
-function FailedJobs({ failed: jobs, failed_count, settle }: Omit<Queue, "waiting"> & Settles) {
-  const [shown, more] = useFew(jobs, "failed jobs");
+interface FailedProperties extends Omit<Queue, "waiting">, Settles {
+  heading: RefObject<HTMLHeadingElement | null>;
+}
+
+function FailedJobs({ failed: jobs, failed_count, heading, settle }: FailedProperties) {
+  const [shown, more] = useFew(jobs, "failed jobs", heading);
   return (
     <div class="failed">
       <h3 class="state">

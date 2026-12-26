@@ -47,7 +47,7 @@ final class ServerUITests: XCTestCase {
     func testALinkConnectsOnlyAfterAsking() async throws {
         let server = try await StandInServer()
         let address = server.address.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        app.open(URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!)
+        app.open(URL(string: "wordfob://pair?server=\(address)&code=\(StandInServer.code)")!)
         XCTAssertTrue(app.staticTexts[server.address].waitForExistence(timeout: 5))
         XCTAssertEqual(server.requests, [])
         app.attachScreenshot(to: self, named: "Link")
@@ -56,7 +56,7 @@ final class ServerUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForNonExistence(timeout: 5))
         XCTAssertEqual(server.requests, [])
 
-        app.open(URL(string: "openlimitless://pair?server=\(address)&code=\(StandInServer.code)")!)
+        app.open(URL(string: "wordfob://pair?server=\(address)&code=\(StandInServer.code)")!)
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
         app.buttons["Connect to server"].firstMatch.tap()
         app.openServerScreen()

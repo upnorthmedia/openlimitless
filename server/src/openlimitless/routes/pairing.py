@@ -51,7 +51,7 @@ class PairRequest(CodeRequest):
 def pairing_page(request: Request, code: str) -> HTMLResponse:
     """Never looks the code up, so opening the page neither uses it nor says whether it is good."""
     address = configured_address() or address_used(request)
-    link = "openlimitless://pair?" + urlencode({"server": address, "code": code}, quote_via=quote, safe="")
+    link = "wordfob://pair?" + urlencode({"server": address, "code": code}, quote_via=quote, safe="")
     page = Template(_PAGE).substitute(link=escape(link), address=escape(address), code=escape(code))
     return HTMLResponse(page, headers=_PAGE_HEADERS)
 

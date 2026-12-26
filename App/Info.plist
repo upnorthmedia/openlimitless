@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDisplayName</key>
+	<string>Wordfob</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -9,10 +11,12 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER).pairing</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>openlimitless</string>
+				<string>wordfob</string>
 			</array>
 		</dict>
 	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAccessorySetupBluetoothCompanyIdentifiers</key>
 	<array>
 		<string>FFFF</string>

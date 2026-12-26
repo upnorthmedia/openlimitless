@@ -672,7 +672,11 @@ def test_an_action_item_plays_the_moment_it_was_said(
     items = app.get_by_role("main").locator(".items")
     app.evaluate("addEventListener('scrollend', () => { window.arrived = true })")
     items.get_by_role("button", name="Play from 5:48").press("Enter")
-    until(app, "!playing.paused")
+    # play() clears paused before WebKit has audio or has finished the initial seek.
+    until(
+        app,
+        "!playing.paused && playing.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !playing.seeking",
+    )
     assert said <= heard_at(app) < said + 1500
     until(app, "window.arrived")
     expect(word(app, "call", said).and_(app.locator(".transcript *"))).to_be_in_viewport()

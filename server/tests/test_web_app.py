@@ -214,7 +214,9 @@ def lines(tab: Page) -> Locator:
 
 def named(tab: Page, name: str) -> Locator:
     """The name above the first line that somebody says."""
-    return tab.locator(".transcript").get_by_role("button", name=name, exact=True).first
+    # The form below it can offer the same name to press, also while that name is still being saved.
+    above = tab.locator(".transcript .speaker > button")
+    return above.and_(tab.get_by_role("button", name=name, exact=True)).first
 
 
 def people(tab: Page) -> tuple[list[str], str | None]:

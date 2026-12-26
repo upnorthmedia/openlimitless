@@ -10,7 +10,11 @@ final class Selecting {
 
     var isOn: Bool { editMode.isEditing }
 
-    func start() { withAnimation { editMode = .active } }
+    func start() {
+        // The list also picks a recording that is only opened, and it would be shared unasked.
+        picked = []
+        withAnimation { editMode = .active }
+    }
 
     func stop() {
         withAnimation { editMode = .inactive }

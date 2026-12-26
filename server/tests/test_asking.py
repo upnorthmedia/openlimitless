@@ -8,7 +8,7 @@ Postgres. The model that reads the question and writes the answer is a stand-in 
 
 import re
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -21,6 +21,8 @@ from test_speakers import name, script, store_kitchen
 from test_transcripts import ask as get
 from test_transcripts import only_recording
 
+from openlimitless import llm
+from openlimitless.asking.scope import Scope, read_scope
 from openlimitless.db import Connection
 from openlimitless.jobs import embed_segments
 
@@ -257,10 +259,25 @@ def two_days(
     store_kitchen(conn, owner)
     store(conn, owner, audio_pages(conversation("garage")[0], first=200, started_at_ms=STARTED + A_DAY))
     work("derive_recordings", "transcribe", "label_speakers", "embed_segments")
-    model.meant = {"own_words": True, "first_day": "2026-12-24", "last_day": "2026-12-24"}
+    model.meant = {"first_day": "2026-12-24", "last_day": "2026-12-24"}
     emma = name(api, 100, 1, "Emma")["speakers"][0]["person"]["id"]
     adam = name(api, 100, 2, "Adam")["speakers"][1]["person"]["id"]
     return emma, adam
+
+
+def test_a_listener_is_not_the_speaker_and_today_is_not_a_week(model: AskedModel) -> None:
+    # A local model read "What did I tell Anna yesterday?" as Anna speaking two days ago.
+    today, yesterday = date(2026, 12, 26), date(2026, 12, 25)
+    people = {"a": "Anna", "s": "Sam"}
+    chosen = llm.load_model()
+    model.meant = {"said_by": ["Anna"], "first_day": "2026-12-24", "last_day": "2026-12-24"}
+    for question in ("What did I say yesterday?", "What did I tell Anna yesterday?"):
+        assert read_scope(chosen, question, today, people, "s") == Scope(["s"], yesterday, yesterday, True)
+    assert read_scope(chosen, "What did I say today?", today, people, None) == Scope(None, today, today, True)
+    thursday = date(2026, 12, 24)
+    assert read_scope(chosen, "What did I say on Thursday?", today, people, "a") == Scope(
+        ["a"], thursday, thursday, True
+    )
 
 
 def test_what_i_said_is_answered_only_from_my_lines_on_that_day(
@@ -269,7 +286,8 @@ def test_what_i_said_is_answered_only_from_my_lines_on_that_day(
     emma, adam = two_days
     mark(api, adam)
     model.reply = says("You had to call the plumber.", "call the plumber")
-    result = described(api.post("/v1/ask", json={"question": "What did I say yesterday?"}))
+    model.meant["said_by"] = ["Emma"]
+    result = described(api.post("/v1/ask", json={"question": "What did I tell Emma on December 24?"}))
     assert result["notice"] is None
     [claim] = result["claims"]
     [citation] = claim["citations"]
@@ -284,7 +302,7 @@ def test_what_i_said_is_answered_only_from_my_lines_on_that_day(
     # Emma was not there in the garage. A silent day is not a reason to look at everyone else.
     mark(api, emma)
     model.meant |= {"first_day": "2026-12-25", "last_day": "2026-12-25"}
-    result = described(api.post("/v1/ask", json={"question": "What did I say on Friday?"}))
+    result = described(api.post("/v1/ask", json={"question": "What did I say on December 25?"}))
     assert result["notice"] is None and result["claims"] == []
     assert len(model.texts) == 1
 
@@ -296,7 +314,8 @@ def test_without_a_mark_the_answer_says_it_searched_everyone_that_day(
     mark(api, emma)
     mark(api, None)
     model.reply = says("Someone had to call the plumber.", "call the plumber")
-    result = described(api.post("/v1/ask", json={"question": "What did I say yesterday?"}))
+    model.meant["own_words"] = True
+    result = described(api.post("/v1/ask", json={"question": "Repeat my words from December 24."}))
     assert "everyone" in result["notice"]
     [claim] = result["claims"]
     assert "call the plumber" in claim["citations"][0]["match"]["text"]
@@ -305,7 +324,7 @@ def test_without_a_mark_the_answer_says_it_searched_everyone_that_day(
     assert "engine light" not in given
 
     model.meant |= {"first_day": "2026-12-23", "last_day": "2026-12-23"}
-    empty = described(api.post("/v1/ask", json={"question": "What did I say on Wednesday?"}))
+    empty = described(api.post("/v1/ask", json={"question": "What did I say on December 23?"}))
     assert empty["claims"] == [] and empty["notice"] == result["notice"]
 
 

@@ -63,15 +63,49 @@ def read_scope(
     # Only names that are in the question anyway, because a hosted model is somebody else's computer.
     asked = _words(question)
     named = {id: name for id, name in people.items() if any(_is_in(word, asked) for word in _words(name))}
+    # A small model can take the listener for the speaker in "What did I tell Sam?" and turn
+    # "today" into a whole week. Only leave it what the wording does not settle.
+    me = [self_id] if self_id else None
+    rest = _my_words(question, named.values())
+    if rest == "":
+        return Scope(me, own_words=True)
+    if rest and (day := _single_day(rest, today)):
+        return Scope(me, day, day, own_words=True)
     meant = model.write(_READ, _written(question, today, named.values()), _Meant, _MOST_SECONDS)
-    if meant.own_words:
-        ids = [self_id] if self_id else None
-    else:
-        ids = sorted({id for name in meant.said_by for id in _called(name, named)}) or None
+    own_words = rest is not None or meant.own_words
+    ids = me if own_words else sorted({id for name in meant.said_by for id in _called(name, named)}) or None
     # Nothing was said tomorrow, so that day is what the question is about.
     if meant.first_day and meant.first_day > today:
-        return Scope(ids, own_words=meant.own_words)
-    return Scope(ids, meant.first_day, meant.last_day, meant.own_words)
+        return Scope(ids, own_words=own_words)
+    return Scope(ids, meant.first_day, meant.last_day, own_words)
+
+
+def _my_words(question: str, names: Iterable[str]) -> str | None:
+    """What follows an explicit question about my words. None for other phrasings and languages."""
+    text = " ".join(question.casefold().split()).rstrip("?.!")
+    mine = re.match(
+        r"(?:(?:what|when|who|why|where|how) )?did i (say|tell|ask|mention|promise|suggest)\b", text
+    )
+    if not mine:
+        return None
+    rest = text[mine.end() :].strip()
+    if mine[1] in ("tell", "ask"):
+        for name in sorted(names, key=len, reverse=True):
+            if (rest + " ").startswith(name.casefold() + " "):
+                return rest[len(name.casefold()) :].strip()
+    return rest
+
+
+def _single_day(text: str, today: date) -> date | None:
+    if text == "today":
+        return today
+    if text == "yesterday":
+        return today - timedelta(days=1)
+    for back in range(7):
+        day = today - timedelta(days=back)
+        if text == f"on {day:%A}".casefold():
+            return day
+    return None
 
 
 def _written(question: str, today: date, names: Iterable[str]) -> str:

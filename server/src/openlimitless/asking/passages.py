@@ -156,7 +156,7 @@ def _on_days(conn: Connection, owner_id: str, scope: Scope, zone: str) -> list[t
     what was recorded by then.
     """
     rows = conn.execute(
-        f"""
+        """
         WITH day AS (
             SELECT %(first)s::timestamp AT TIME ZONE %(zone)s AS starts,
                 %(after)s::timestamp AT TIME ZONE %(zone)s AS ends
@@ -166,7 +166,7 @@ def _on_days(conn: Connection, owner_id: str, scope: Scope, zone: str) -> list[t
             (extract(epoch FROM starts) * 1000)::bigint AS starts_ms,
             (extract(epoch FROM ends) * 1000)::bigint AS ends_ms,
             started_at < starts AS starts_before, ended_at > ends AS ends_after
-        FROM day CROSS JOIN {SHOWN_RECORDING} CROSS JOIN LATERAL (
+        FROM day CROSS JOIN recording CROSS JOIN LATERAL (
             SELECT coalesce(to_timestamp(max(page.started_at_ms + audio_to_ms) / 1000.0),
                 started_at + duration_ms * interval '1 ms') AS ended_at
             FROM page WHERE page.owner_id = recording.owner_id AND page.pendant_id = recording.pendant_id

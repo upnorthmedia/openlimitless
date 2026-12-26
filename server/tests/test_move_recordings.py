@@ -178,7 +178,7 @@ def test_recordings_the_new_app_already_has_are_not_replaced(move: Move, phone: 
     new = files(phone / "com.upnorthmedia.wordfob")
     done = move("load")
     assert done.returncode == 1
-    assert done.stderr.startswith("Stopped: Wordfob already has 1 pages that the saved ones lack.")
+    assert done.stderr.startswith("Stopped: Wordfob already has pages that the saved ones lack (1).")
     assert files(phone / "com.upnorthmedia.wordfob") == new
 
 

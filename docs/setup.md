@@ -211,7 +211,7 @@ For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings
 
 An app with a new bundle identifier starts empty, it cannot copy recordings back from the server, and the pendant no longer has what the old app cleared from it. `scripts/move-recordings` takes the recordings and the sync history from the old app to the new one, through a folder on your Mac. It checks every page against its hash and stops at the first thing that doesn't match. It never changes the old app.
 
-You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and room for a copy of the recordings. Both apps have to be installed from Xcode: iOS keeps the files of an app from TestFlight or the App Store closed.
+You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and room for two copies of the recordings while it checks them. Both apps have to be installed from Xcode: iOS keeps the files of an app from TestFlight or the App Store closed.
 
 1. In Pendant, wait until **Settings** says **Backed up**, if you have a server.
 2. Disconnect the pendant from the old app. Two connected apps would each clear recordings that only one of them has. Take the pendant out of the iPhone's range, wait until **Settings** says **Looking for your pendant**, and tap **Stop looking**. Don't open Pendant again after that, because it connects whenever it opens.

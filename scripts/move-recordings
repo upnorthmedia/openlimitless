@@ -193,7 +193,7 @@ def load(app: App, folder: Path) -> None:
             return
         if present - pages:
             raise Stop(
-                f"{app.name} already has {len(present - pages):,} pages that the saved ones lack. "
+                f"{app.name} already has pages that the saved ones lack ({len(present - pages):,}). "
                 "Loading would replace them, so nothing was changed."
             )
         print(f"Copying to {app.name}.", flush=True)

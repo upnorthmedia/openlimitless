@@ -74,6 +74,9 @@ actor BackupStore {
     /// Saved pages up to `lastSeenRow` that aren't confirmed.
     private var unconfirmed: [Place] = []
     private var lastSeenRow = 0
+    /// Rows the server is being asked about, until an upload that has them is answered. A check answered
+    /// after that may be the older of the two, so those are asked about again.
+    private var awaited = IndexSet()
 
     init(pages: URL, ledger: URL) {
         pagesURL = pages
@@ -141,6 +144,7 @@ actor BackupStore {
                 return true
             }
         }
+        awaited.formUnion(rows)
         return keys.isEmpty ? nil : Question(rows: rows, keys: keys)
     }
 
@@ -199,10 +203,12 @@ actor BackupStore {
         let deleted = answer.deleted ?? []
         guard (answer.missing + deleted).allSatisfy(rows.indices.contains) else { throw ServerError.unexpectedAnswer(status: 200) }
         let notHeld = IndexSet((answer.missing + deleted).map { rows[$0] })
+        let settled = question.rows.intersection(awaited)
+        awaited.subtract(settled)
         try change {
-            $0.confirm(question.rows.subtracting(notHeld), at: .now)
-            $0.stopDoubting(notHeld)
-            $0.setAside(IndexSet(deleted.map { rows[$0] }))
+            $0.stopDoubting(settled)
+            $0.confirm(settled.subtracting(notHeld), at: .now)
+            $0.setAside(settled.intersection(IndexSet(deleted.map { rows[$0] })))
         }
     }
 
@@ -214,6 +220,7 @@ actor BackupStore {
         guard answer.results.count == rows.count else { throw ServerError.unexpectedAnswer(status: 200) }
         let deleted = IndexSet(zip(rows, answer.results).filter { $1.status == .deleted }.map(\.0))
         let refused = IndexSet(zip(rows, answer.results).filter { $1.status != .stored }.map(\.0)).subtracting(deleted)
+        awaited.subtract(rows)
         try change {
             $0.setAside(deleted)
             if refused.isEmpty { $0.confirm(rows.subtracting(deleted), at: .now) } else { $0.refuse(refused) }

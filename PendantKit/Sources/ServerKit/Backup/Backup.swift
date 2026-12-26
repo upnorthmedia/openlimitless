@@ -365,6 +365,8 @@ public final class Backup {
                 let answer: PagesUploadAnswer = try await server.perform { try $0.answer(data, response) }
                 if try await store.record(answer, to: delivery.rows, from: Self.holder(pairing)) { backgroundUploadsHelped = true }
                 snapshot = try await store.snapshot()
+                // It may disagree with what is known, and the last run may have ended before it came.
+                if isInForeground { startRun() }
             } catch is BackupStore.ServerRestored {
                 start()
             } catch {

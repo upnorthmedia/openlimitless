@@ -42,8 +42,8 @@ private struct LanguageModelSection: View {
             case .hosted:
                 let host = model.host ?? ""
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(host).font(.headline)
-                    Text("Your server sends the words of every transcript to the company that runs this. It does that by its own settings, for titles, summaries and recaps, and this iPhone can't stop it.")
+                    HostName(host).font(.headline)
+                    Text("Your server sends the words of every transcript to the company behind this address, to make titles, summaries and recaps. Your server's own settings do that, so this iPhone can't stop it.")
                         .font(.subheadline)
                 }
                 Toggle("Send my questions too", isOn: Binding { allowsQuestions } set: { change(to: $0, host: host) })
@@ -63,7 +63,7 @@ private struct LanguageModelSection: View {
             SectionTitle("Language model")
         } footer: {
             if model.provider == .hosted {
-                Text("With a question go the lines that may answer it and the names you gave their speakers. Audio is never sent.")
+                Note("Each question is sent with the lines that may answer it and the names you gave their speakers. Audio is never sent.")
             }
         }
     }
@@ -90,9 +90,18 @@ private struct ToolsSection: View {
         } header: {
             SectionTitle("Tools")
         } footer: {
-            Text(tools.isEmpty
+            Note(tools.isEmpty
                 ? "A tool such as Claude can read your transcripts only after you make a token for it on your server."
-                : "Each can read every transcript, its summary and the names of speakers. What it reads goes to the company that runs its model. To stop one, take its token back on your server.")
+                : "Each can read every transcript, its summary and the names of speakers. What it reads goes to the company that runs its model. To stop one, take back the token you made for it on your server.")
         }
     }
+}
+
+/// What a switch or a tool does. It is here only, so it isn't gray as a list's other footers are.
+private struct Note: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View { Text(text).font(.subheadline).foregroundStyle(Color(.label)) }
 }

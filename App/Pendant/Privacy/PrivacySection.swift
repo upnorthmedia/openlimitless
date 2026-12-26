@@ -12,8 +12,9 @@ struct PrivacySection: View {
                     IconColumn {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Who gets your words")
-                            if let summary = pairing.whoGetsWords {
-                                Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                            // A line each: "api.openai.com and Claude on my laptop" reads as if both were on the laptop.
+                            ForEach(pairing.whoGetsWords, id: \.self) {
+                                HostName($0).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                     } icon: {
@@ -32,6 +33,15 @@ struct PrivacySection: View {
     }
 }
 
+/// An icon for `IconColumn`. The one with two people is wider than its column.
+struct PrivacyIcon: View {
+    let systemName: String
+
+    var body: some View {
+        Image(systemName: systemName).imageScale(systemName == "person.2" ? .small : .medium)
+    }
+}
+
 /// Opens a web page in the browser.
 private struct PageLink: View {
     let title: String
@@ -47,7 +57,7 @@ private struct PageLink: View {
     var body: some View {
         Link(destination: destination) {
             HStack {
-                IconColumn { Text(title) } icon: { Image(systemName: systemImage) }
+                IconColumn { Text(title) } icon: { PrivacyIcon(systemName: systemImage) }
                 Spacer()
                 Image(systemName: "arrow.up.right").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
             }
@@ -58,13 +68,13 @@ private struct PageLink: View {
 }
 
 private extension ServerConnection.Pairing {
-    /// "api.openai.com and 2 tools". Nil until the server has said.
-    var whoGetsWords: String? {
-        guard let languageModel, let tools else { return nil }
+    /// "api.openai.com" and "2 tools". Empty until the server has said.
+    var whoGetsWords: [String] {
+        guard let languageModel, let tools else { return [] }
         var names: [String] = []
         if let host = languageModel.host { names.append(host) }
         if tools.count == 1 { names.append(tools[0].name) }
         if tools.count > 1 { names.append("\(tools.count) tools") }
-        return names.isEmpty ? "Only your server" : names.formatted()
+        return names.isEmpty ? ["Only your server"] : names
     }
 }

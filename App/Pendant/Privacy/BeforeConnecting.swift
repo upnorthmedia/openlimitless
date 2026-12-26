@@ -25,11 +25,11 @@ private struct WhatIsRecorded: View {
             List {
                 Section {
                     Fact("It records the people around you", systemImage: "waveform") {
-                        Text("The pendant records all speech near it, not only yours. This app doesn't tell anyone that it does.")
+                        Text("The pendant records all speech near it, not only yours. This app doesn't tell the people it records.")
                     }
                     Fact("Recordings move to this iPhone", systemImage: "iphone") {
                         Text("They're then cleared from the pendant. If this iPhone is backed up to iCloud, they're in that backup too.")
-                        Text("If you connect a server you run, they're also backed up there and turned into text.")
+                        Text("If you connect a server you run, they're also backed up and transcribed there.")
                     }
                     Fact("Asking people is up to you", systemImage: "person.2") {
                         Text("In many places, everyone in a conversation has to agree before you record it.")
@@ -74,11 +74,11 @@ private struct Fact<Details: View>: View {
         IconColumn {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
-                details.font(.subheadline)
+                VStack(alignment: .leading, spacing: 8) { details }.font(.subheadline)
             }
             .accessibilityElement(children: .combine)
         } icon: {
-            Image(systemName: systemImage)
+            PrivacyIcon(systemName: systemImage)
         }
         .padding(.vertical, 4)
     }

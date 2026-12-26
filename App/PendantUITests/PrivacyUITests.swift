@@ -95,7 +95,7 @@ final class PrivacyUITests: XCTestCase {
             XCTAssertTrue(questions.wait(for: \.valueText, toEqual: value, timeout: 5))
         }
         app.goBack()
-        XCTAssertTrue(row.label.contains("api.openai.com and Claude on my laptop"), row.label)
+        for name in ["api.openai.com", "Claude on my laptop"] { XCTAssertTrue(row.label.contains(name), row.label) }
     }
 
     private func ask() {

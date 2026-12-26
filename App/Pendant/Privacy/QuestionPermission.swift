@@ -10,17 +10,18 @@ struct QuestionPermission: View {
     var body: some View {
         IconColumn {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Send your questions to \(host)?").font(.headline)
+                HostName("Send your questions to \(host)?").font(.headline)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("The company that runs it would get this question, the lines that may answer it and the names you gave their speakers. Audio is never sent.")
+                    Text("The company behind this address would get this question, the lines that may answer it and the names you gave their speakers. Audio is never sent.")
                     Text("It already gets the words of every transcript, because your server's own settings send them.")
-                    Text("Your yes covers later questions too. You can take it back in Settings.")
+                    Text("Your yes covers later questions too, until you turn it off in Settings.")
                 }
                 .font(.subheadline)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { buttons }
                     VStack(alignment: .leading, spacing: 12) { buttons }
                 }
+                .controlSize(.large)
             }
         } icon: {
             Image(systemName: "questionmark.bubble")

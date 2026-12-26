@@ -6,7 +6,7 @@ from itertools import groupby
 from typing import Any
 
 from openlimitless.db import Connection
-from openlimitless.routes.search import ASKED, near
+from openlimitless.routes.search import ASKED, nearest
 
 _MOST_FOUND = 40
 _AROUND = 3
@@ -38,16 +38,20 @@ def find_passages(
     """
     # Postgres text cannot hold a zero byte.
     question = question.replace("\0", " ")
-    by_meaning = near(conn, owner_id, question)[:_MOST_FOUND]
+    # Without the search's limit on how far a meaning may be. It keeps junk out of a list, but here it
+    # lost answers: "Is anything wrong with my car?" is just too far from worn brake pads. The model
+    # sees for itself what is beside the question.
+    by_meaning = nearest(conn, owner_id, question, _MOST_FOUND)
     rows = conn.execute(
         f"""
         WITH {ASKED}, said AS (
             SELECT segment.id, query FROM asked JOIN segment ON tsv @@ query AND segment.owner_id = %(owner)s
         ), telling AS (
             -- A word that is said all the time, such as "the", says little about where to look, and
-            -- one that nobody said shows how much of the question the others leave out.
-            SELECT query, ln(1 + (SELECT count(*) FROM segment WHERE owner_id = %(owner)s)::float8
-                / greatest(count(said.id), 1)) AS weight
+            -- one that nobody said shows how much of the question the others leave out. Squared, as in
+            -- TF-IDF, or "what did they say about it" together outweighs the one word that matters.
+            SELECT query, power(ln(1 + (SELECT count(*) FROM segment WHERE owner_id = %(owner)s)::float8
+                / greatest(count(said.id), 1)), 2) AS weight
             FROM asked LEFT JOIN said USING (query) GROUP BY query
         ), by_words AS (
             SELECT id, sum(weight) / (SELECT sum(weight) FROM telling) AS share,

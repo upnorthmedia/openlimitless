@@ -83,14 +83,12 @@ def test_an_answer_links_to_the_second_it_was_said(
 def test_a_question_with_no_support_gets_no_answer_and_no_links(
     api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel
 ) -> None:
-    remember(conn, owner, work, CAR, GARDEN)
-    # Nobody spoke of anything like it, so not even the model is asked.
-    model.reply = says("Physics is hard.", "brake pads")
-    assert answer(api, "quantum physics lecture") == []
+    # Nothing was said at all, so there is nothing to ask the model about.
+    assert answer(api, "How much did the mechanic charge?") == []
     assert model.requests == []
 
     # Close to something that was said, but the model finds no answer there.
-    model.reply = lambda _: {"claims": []}
+    remember(conn, owner, work, CAR, GARDEN)
     assert answer(api, "How much did the mechanic charge?") == []
     assert "brake pads" in model.texts[0]
 
@@ -159,29 +157,35 @@ def test_asking_is_offered_once_a_model_is_chosen(api: TestClient, choose: Calla
 
 
 @pytest.mark.parametrize(
-    ("question", "said", "around"),
+    ("question", "read_for_meaning"),
     [
         # None of the question's own words were said.
-        ("Is anything wrong with my car?", "worn all the way down", "mechanic called back"),
-        # A name means nothing to a model, so only the word finds it.
-        ("Which one was Wojciechowski again?", "Wojciechowski, 14B", "Next is the list"),
+        ("Is anything wrong with my car?", True),
+        # A new recording, or an old one after an update: until the worker gets to it, only words find it.
+        ("What did the mechanic say about it?", False),
     ],
 )
 def test_the_right_place_is_found_in_months_of_talk_and_fits_a_small_model(
     api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel,
-    question: str, said: str, around: str,
+    question: str, read_for_meaning: bool,
 ) -> None:  # fmt: skip
     chatter = [
-        *GARDEN,
-        "What time is it?",
-        "I don't know which one it was.",
-        "Can you pass me the salt?",
+        "I was thinking we could go up to the lake for the weekend, and take the kids if they want to come.",
+        "Which one of them was it again, the one who called about the tickets last week?",
+        "He said he would be late, because the train was held up outside the station for most of an hour.",
+        "What did your mother say about it when you told her on the phone?",
+        "She wants to paint the kitchen yellow, and I keep saying we should finish the hallway first.",
     ] * 60
-    names = ["Next is the list for the door.", "Wojciechowski, 14B.", "That is all of them."]
-    remember(conn, owner, work, [*chatter, *CAR, *chatter], [*chatter, *names, *chatter])
+    recordings = [[*chatter, *CAR, *chatter], chatter]
+    if read_for_meaning:
+        remember(conn, owner, work, *recordings)
+    else:
+        for first_page, said in enumerate(recordings):
+            add(conn, owner, first_page, said)
     answer(api, question)
     [given] = model.texts
-    assert said in given
-    assert around in given
-    # A local model reads 4,096 tokens at once unless told otherwise, and English has about 4 bytes in each.
+    # The line that answers it, and the one next to it.
+    assert all(said in given for said in CAR)
+    # A local model reads 4,096 tokens at once unless told otherwise, and English has about 4 bytes in
+    # each. Five eighths of them are for the question and what was found.
     assert len(given.encode()) < 4096 * 5 / 8 * 4

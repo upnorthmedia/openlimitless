@@ -34,12 +34,12 @@ def search(
 ) -> dict[str, Any]:
     # Postgres text cannot hold a zero byte.
     text = q.replace("\0", " ")
-    nearest = near(conn, caller.owner_id, text) if mode != "words" else []
+    near = _near(conn, caller.owner_id, text) if mode != "words" else []
     asked = {
         "owner": caller.owner_id,
         "words": text.split() if mode != "meaning" else [],
-        "near": [segment["segment_id"] for segment in nearest],
-        "distances": [segment["distance"] for segment in nearest],
+        "near": [segment["segment_id"] for segment in near],
+        "distances": [segment["distance"] for segment in near],
         "limit": limit,
     }
     # Every word asked for has to be somewhere in a recording, not all in one sentence, and such
@@ -94,14 +94,22 @@ def search(
     }
 
 
-def near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
+def _near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
     """The segments that mean something like the text, nearest first."""
+    furthest = load_embedder().furthest
+    return [
+        segment for segment in nearest(conn, owner_id, text, _MOST_NEAR) if segment["distance"] <= furthest
+    ]
+
+
+def nearest(conn: Connection, owner_id: str, text: str, most: int) -> list[dict[str, Any]]:
+    """The segments closest in meaning, however far that is."""
     if not any(letter.isalnum() for letter in text):
         return []
     embedder = load_embedder()
     [vector] = embedder.embed([text])
     # Every vector is compared, without an index: nothing is missed, and it is fast enough.
-    nearest = conn.execute(
+    return conn.execute(
         """
         SELECT segment_id::text, embedding <=> %(vector)s::halfvec AS distance FROM segment_embedding
         WHERE owner_id = %(owner)s AND model = %(model)s
@@ -111,10 +119,9 @@ def near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
             "vector": str(vector.tolist()),
             "owner": owner_id,
             "model": embedder.name,
-            "most": _MOST_NEAR,
+            "most": most,
         },
     ).fetchall()
-    return [segment for segment in nearest if segment["distance"] <= embedder.furthest]
 
 
 def _matches(

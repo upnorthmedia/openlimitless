@@ -26,6 +26,11 @@
   font: var(--type-section);
 }
 
+/* Without this the ring around a heading that has the focus touches the words under it. */
+.server-page h2 + [role="status"]:not(:empty) {
+  margin-top: var(--space-2);
+}
+
 .server-page :is(h3, h4) {
   margin: 0;
   font: var(--type-headline);

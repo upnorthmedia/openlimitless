@@ -12,6 +12,7 @@ from openlimitless.backup_lock import (
     RecoveryKey,
     as_text,
     locked_last_with,
+    newest_of,
     read_keys,
     save_keys,
 )
@@ -47,16 +48,24 @@ def _show() -> None:
             "This server has no recovery key. If you kept one: docker compose run --rm recovery-key enter. "
             "To make one: docker compose run --rm recovery-key make"
         )
-    print("# The recovery key. Keep a copy away from this server.")
-    print(as_text(keys[:1]), end="")
-    if keys[1:]:
+    newest = newest_of(keys)
+    if newest:
+        print("# The recovery key. Keep a copy away from this server.")
+        print(as_text([newest]), end="")
+    else:
+        print("# The server does not have its newest recovery key, so it makes no backups. To give it that:")
+        print(f"# {_SHOW} enter")
+    if older := [key for key in keys if key != newest]:
         print("# Older ones. Keep each until no backup you still have was locked with it.")
-        print(as_text(keys[1:]), end="")
+        print(as_text(older), end="")
 
 
 def _make() -> None:
     keys = _keys()
-    if keys:
+    if newest_of(keys):
+        # Someone may have changed who can read the key, and this command can read it either way. Saved
+        # again, it is one that the backup service can read, and what is said next is true.
+        save_keys(keys, instead_of=keys)
         print(f"Backups are locked with a recovery key. To see it again: {_SHOW}")
         return
     _needs_a_terminal()
@@ -71,7 +80,7 @@ def _make() -> None:
         print("No key was made. To make one later, run server/scripts/setup again.")
         return
     key = _new_key_that_was_kept()
-    save_keys([key], instead_of=keys)
+    save_keys([key, *keys], instead_of=keys)
     print("From now on the server locks its backups. The ones it has stay as they are, until newer ones")
     print(f"take their place. To see the key again: {_SHOW}")
 
@@ -103,26 +112,36 @@ def _enter() -> None:
     else:
         typed = sys.stdin.readline()
     key = RecoveryKey.typed(typed)
-    if key.secret in [known.secret for known in keys]:
-        print("The server has that key already. Nothing was changed.")
-        return
-    if not keys and locked_last_with() not in (None, "", key.public):
-        raise BackupError(
-            "That is not the key this server used last, so new backups must not be locked with it. "
-            "Type the one it used last. If you do not have it: docker compose run --rm recovery-key make. "
-            "Nothing was changed."
+    key = next((known for known in keys if known.secret == key.secret), key)
+    others = [known for known in keys if known != key]
+    last = locked_last_with()
+    if key.public == last or (last is None and not keys):
+        save_keys([key, *others], instead_of=keys)
+        print("From now on the server locks its backups with that key.")
+    elif newest_of(keys):
+        # It may be one that was changed because someone saw it. `change` is what makes a newer one.
+        save_keys([*others, key], instead_of=keys)
+        print(
+            "The server now opens older backups with that key. It locks new ones with its newest, as before."
         )
-    save_keys([key, *keys], instead_of=keys)
-    print("From now on the server locks its backups with that key.")
+    else:
+        raise BackupError(
+            "The server has no record that this key is its newest, so it does not lock new backups with it. "
+            "Type the newest one. If you do not have it, or this is it: "
+            "docker compose run --rm recovery-key make. Nothing was changed."
+        )
 
 
 def _keys() -> list[RecoveryKey]:
     """The keys to add one to. A damaged file has none, and saving sets it aside."""
     try:
-        return read_keys()
+        keys = read_keys()
     except DamagedKeys as damaged:
         print(f"{damaged.args[0].partition('. ')[0]}.")
         return []
+    if keys and not newest_of(keys):
+        print("The server has older recovery keys, and not its newest one.")
+    return keys
 
 
 def _needs_a_terminal() -> None:

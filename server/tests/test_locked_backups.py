@@ -66,9 +66,9 @@ def key(key_file: Path) -> str:
 
 
 def new_key() -> str:
-    """Gives a server that has no key one, as the command does once someone has kept it."""
-    key = RecoveryKey.new()
-    save_keys([key], instead_of=[])
+    """Gives a server a new key, as `make` and `change` do once someone has kept it."""
+    key, had = RecoveryKey.new(), read_keys()
+    save_keys([key, *had], instead_of=had)
     return key.secret
 
 
@@ -348,32 +348,104 @@ def test_a_key_lost_before_the_first_locked_backup_leaves_none_that_is_readable(
     assert back_up(folder).name.endswith(".age")
 
 
-@pytest.mark.parametrize("own", ["the newest key", "a new key"])
-def test_an_older_key_never_locks_what_is_live_now(
-    folder: Path, key: str, key_file: Path, monkeypatch: pytest.MonkeyPatch, own: str
+def test_a_key_with_no_record_of_the_newest_leaves_no_backup_that_is_readable(
+    folder: Path, key: str, key_file: Path
 ) -> None:
-    """The answer to "Which key should lock the safety backup?": "Require the current key or a new one".
+    """The plan locks every backup from the first key on, and this key may be one that was changed."""
+    key_file.with_name("backups-are-locked").unlink()
+    assert not backup.back_up(folder, keep=7)
+    assert list(folder.iterdir()) == []
+    assert "does not have its newest recovery key" in newest()["detail"]
 
-    A key is changed when someone may have seen it, and must not open what was recorded since.
-    """
+
+@pytest.mark.parametrize("own", ["the newest key", "a new key"])
+@pytest.mark.parametrize("left", ["no key", "the older key"])
+def test_an_older_key_never_locks_what_is_live_now(
+    folder: Path, key: str, key_file: Path, monkeypatch: pytest.MonkeyPatch, left: str, own: str
+) -> None:
+    """A key is changed when someone may have seen it, and must not open what was recorded since."""
     older = made_on("20261201", back_up(folder))
-    newest_key = RecoveryKey.new().secret
-    assert run(monkeypatch, "recovery-key", "enter", typed=newest_key) is None
+    before_the_change = key_file.read_text()
+    newest_key = new_key()
     back_up(folder)
-    key_file.unlink()
+    if left == "no key":
+        key_file.unlink()
+    else:
+        # So does a power cut in the middle of the change leave it, or someone who puts an old copy back.
+        overwrite(key_file, before_the_change)
     before, files = everything(), set(folder.iterdir())
     assert "Type the newest key you kept" in restore(monkeypatch, older, key)
-    assert "not the key this server used last" in run(monkeypatch, "recovery-key", "enter", typed=key)
-    assert not key_file.exists()
+    assert "no record that this key is its newest" in run(monkeypatch, "recovery-key", "enter", typed=key)
+    # It goes on to offer a new key, which needs someone at a terminal, and does not say that all is well.
+    assert "Run this in a terminal" in run(monkeypatch, "recovery-key", "make")
+    assert [known.secret for known in read_keys()] == ([] if left == "no key" else [key])
     assert (everything(), set(folder.iterdir())) == (before, files)
+    assert not backup.back_up(folder, keep=7)
+    assert "does not have its newest recovery key" in newest()["detail"]
+    assert set(folder.iterdir()) == files
 
     if own == "a new key":
-        newest_key = new_key()
+        terminal = Terminal("make")
+        terminal.until("Press Enter to make the key")
+        terminal.type("\n")
+        newest_key = shown_key(terminal)
+        terminal.type(f"{newest_key[-8:]}\n")
+        assert "From now on the server locks its backups." in terminal.ends()
     else:
         assert run(monkeypatch, "recovery-key", "enter", typed=newest_key) is None
-    assert restore(monkeypatch, older, key) is None
-    opens = [secret for secret in (key, newest_key) if opened_by(folder / newest()["file"], secret)]
-    assert opens == [newest_key]
+    assert [known.secret for known in read_keys()] == [newest_key, *([] if left == "no key" else [key])]
+    # The server takes the older key again, and only to open what it locked.
+    assert run(monkeypatch, "recovery-key", "enter", typed=key) is None
+    assert restore(monkeypatch, older) is None
+    for file in (folder / newest()["file"], back_up(folder)):
+        assert [secret for secret in (key, newest_key) if opened_by(file, secret)] == [newest_key]
+
+
+def test_a_key_that_is_changed_during_a_backup_opens_nothing_recorded_since(
+    folder: Path, key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    choose = backup.backup_lock.key_for_next_backup
+
+    def choose_and_be_overtaken(*asked: object) -> RecoveryKey | None:
+        chosen = choose(*asked)
+        new_key()
+        add_pages({7: b"recorded after the change"})
+        return chosen
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backup.backup_lock, "key_for_next_backup", choose_and_be_overtaken)
+        file = back_up(folder)
+    assert opened_by(file, key)
+    assert f"page {len(PAGES)}," in newest()["detail"]
+    assert stored_pages().keys() == PAGES.keys() | {7}
+
+
+def test_a_backup_waits_for_a_key_that_is_being_changed(folder: Path, key: str, key_file: Path) -> None:
+    """Between the two files that a change writes, the server looks as if it had lost its newest key."""
+    had, new = read_keys(), RecoveryKey.new()
+    marker = key_file.with_name("backups-are-locked")
+    with futures.ThreadPoolExecutor(1) as beside:
+        with marker.open("r+") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            held.write(new.public)
+            held.flush()
+            making = beside.submit(back_up, folder)
+            assert not futures.wait([making], timeout=1).done
+            overwrite(key_file, as_text([new, *had]))
+        assert opened_by(making.result(timeout=60), new.secret)
+
+
+@pytest.mark.parametrize("command", ["enter", "make"])
+def test_a_key_that_backups_cannot_read_is_readable_again(
+    key: str, key_file: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """The command runs as root and can read what the backup service cannot, so it would see no fault."""
+    marker = key_file.with_name("backups-are-locked")
+    for file in (key_file, marker):
+        file.chmod(0o600)
+    assert run(monkeypatch, "recovery-key", command, typed=key) is None
+    assert [known.secret for known in read_keys()] == [key]
+    assert [stat.S_IMODE(file.stat().st_mode) for file in (key_file, marker)] == [0o444, 0o644]
 
 
 def opened_by(file: Path, secret: str) -> bool:
@@ -438,10 +510,7 @@ def test_older_backups_open_with_older_keys_until_they_expire(
     plain = made_on("20261201", back_up(folder))
     first_key = new_key()
     first = made_on("20261202", back_up(folder))
-    # A key that is entered takes the place of the one before, as one that is changed does.
-    second_key = RecoveryKey.new().secret
-    assert run(monkeypatch, "recovery-key", "enter", typed=second_key) is None
-    assert run(monkeypatch, "recovery-key", "enter", typed=first_key) is None
+    second_key = new_key()
     assert [known.secret for known in read_keys()] == [second_key, first_key]
     second = made_on("20261203", back_up(folder))
     assert [line.partition("restore checked")[2] for line in backup.listing(folder)] == [
@@ -537,7 +606,7 @@ def test_an_upgrade_waits_for_a_lost_key(
     before = everything()
     become(monkeypatch, NEW, NEXT_SQL)
     upgrade.until_ready(backups, 7, OneTry())
-    assert "does not have its recovery key, so it makes none" in caplog.text
+    assert "does not have its newest recovery key, so it makes none" in caplog.text
     assert everything() == before
 
 

@@ -293,16 +293,17 @@ def dump(
     after either.
     """
     with connect() as conn:
+        # The rows are counted in the very snapshot that is dumped.
+        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        snapshot = conn.execute("SELECT pg_export_snapshot() AS id").fetchone()["id"]
+        # Chosen after the snapshot: when the key is changed at the same time, what is recorded after
+        # that is then never in a file that the one before it opens.
         key = backup_lock.key_for_next_backup(conn, typed)
-    locked = SUFFIX if key else ""
-    partial = folder / f"{_stem(started_at)}{partly}{locked}"
-    # Made here so that nobody else on the computer can read it, whatever the umask is.
-    partial.touch(mode=0o600, exist_ok=False)
-    try:
-        with connect() as conn:
-            # The rows are counted in the very snapshot that is dumped.
-            conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-            snapshot = conn.execute("SELECT pg_export_snapshot() AS id").fetchone()["id"]
+        locked = SUFFIX if key else ""
+        partial = folder / f"{_stem(started_at)}{partly}{locked}"
+        # Made here so that nobody else on the computer can read it, whatever the umask is.
+        partial.touch(mode=0o600, exist_ok=False)
+        try:
             rows = count_rows(conn)
             command = ["pg_dump", "--format=custom", "--compress=zstd", f"--snapshot={snapshot}"]
             if key:
@@ -310,12 +311,12 @@ def dump(
                     _tool(*command, output=lambda dumped: backup_lock.lock(dumped, writing, key))
             else:
                 _tool(*command, f"--file={partial}")
-        with partial.open("rb") as written:
-            os.fsync(written.fileno())
-        file = _rename(partial, f"{_stem(started_at)}-{_fingerprint(partial)}{unproven}{locked}")
-    except BaseException:
-        partial.unlink(missing_ok=True)
-        raise
+            with partial.open("rb") as written:
+                os.fsync(written.fileno())
+            file = _rename(partial, f"{_stem(started_at)}-{_fingerprint(partial)}{unproven}{locked}")
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
     return file, rows
 
 
@@ -615,7 +616,7 @@ def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connecti
             fresh["detail"],
         )
     log.info("%s is live", file.name)
-    if key and not backup_lock.keys_at_hand():
+    if key and not backup_lock.newest_of(backup_lock.keys_at_hand()):
         log.warning(
             "This server has no recovery key of its own, so it makes no more backups. "
             "To give it the key you typed: docker compose run --rm recovery-key enter"
@@ -636,14 +637,15 @@ def listing(folder: Path) -> list[str]:
     files = _files(folder)
     sizes = [f"{file.stat().st_size / 1e6:,.2f} MB" for file in files]
     keys = backup_lock.keys_at_hand()
+    newest = backup_lock.newest_of(keys)
     name, size = (max(map(len, column), default=0) for column in ([file.name for file in files], sizes))
     return [
-        f"{file.name:<{name}}  {of:>{size}}  {_about(file, keys)}"
+        f"{file.name:<{name}}  {of:>{size}}  {_about(file, keys, newest)}"
         for file, of in zip(files, sizes, strict=True)
     ]
 
 
-def _about(file: Path, keys: list[RecoveryKey]) -> str:
+def _about(file: Path, keys: list[RecoveryKey], newest: RecoveryKey | None) -> str:
     if not is_proven(file):
         return "cannot be restored"
     if not is_locked(file):
@@ -654,7 +656,7 @@ def _about(file: Path, keys: list[RecoveryKey]) -> str:
         return "restore checked, locked, but this server cannot read the file"
     if not key:
         return "restore checked, locked, and no key on this server opens it"
-    return f"restore checked, locked{'' if key == keys[0] else ' with an older key'}"
+    return f"restore checked, locked{'' if key == newest else ' with an older key'}"
 
 
 def is_proven(file: Path) -> bool:

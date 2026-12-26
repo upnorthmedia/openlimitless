@@ -80,7 +80,8 @@ services:
       start_interval: 1s
 
   # Runs only when it is asked to, as `docker compose run --rm recovery-key`: it shows the key that
-  # opens locked backups, and makes and changes it. Every other service can only read that key.
+  # opens locked backups, and makes and changes it. The API, the worker and the backup can only read
+  # what is in that volume. The database can write there, because it makes its own password.
   recovery-key:
     image: *image
     profiles: [recovery-key]

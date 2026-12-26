@@ -19,11 +19,11 @@ import getpass
 import os
 import sys
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO, Protocol, TextIO
+from typing import BinaryIO, Protocol
 
 import pyrage
 from pyrage import x25519
@@ -34,8 +34,8 @@ SUFFIX = ".age"
 
 _SINCE = "# Since "
 _GIVE_IT_BACK = (
-    "Type the key you kept: docker compose run --rm recovery-key enter. "
-    "If you have none: docker compose run --rm recovery-key make"
+    "Type the newest key you kept: docker compose run --rm recovery-key enter. "
+    "If you do not have it: docker compose run --rm recovery-key make"
 )
 
 
@@ -99,8 +99,17 @@ def locked_last_with() -> str | None:
         return ""
 
 
+def newest_of(keys: list[RecoveryKey]) -> RecoveryKey | None:
+    """The key that locks new backups, if it is one of these keys of the server.
+
+    A key file from before a change has only older ones, which open older backups and must lock no new
+    one. A power cut in the middle of a change leaves such a file, and so does putting an old copy back.
+    """
+    return keys[0] if keys and keys[0].public == locked_last_with() else None
+
+
 def read_keys(typed: RecoveryKey | None = None) -> list[RecoveryKey]:
-    """The keys this server has: the one in use, then those that older backups were locked with.
+    """The keys this server has: the newest, then those that older backups were locked with.
 
     One that a person typed comes last, and makes up for a damaged file.
     """
@@ -146,7 +155,10 @@ def as_text(keys: Iterable[RecoveryKey]) -> str:
 
 
 def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
-    """Replaces the keys the server had when the person was asked, in one step."""
+    """Replaces the keys the server had when the person was asked, in one step. The first locks new backups.
+
+    Both files end up as the backup service can read them, whatever their permissions were.
+    """
     file = key_file()
     with _only_writer() as locking:
         damaged = False
@@ -156,12 +168,12 @@ def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
             now, damaged = [], True
         if now != instead_of:
             raise BackupError("Someone else changed the recovery key just now. Nothing was changed.")
-        # Before the key itself, because after a crash in between the server only asks for the newer key
-        # when it did not have to. The other way round it would lock new recordings with a retired one.
-        locking.truncate(0)
-        locking.write(f"{keys[0].public}\n")
-        locking.flush()
-        os.fsync(locking.fileno())
+        # Before the key itself, because after a crash in between the server then asks for the newer key.
+        # The other way round it would lock new recordings with a retired one. The file is also the lock,
+        # so it is written over and not replaced, and is never empty on the way.
+        os.ftruncate(locking, os.pwrite(locking, f"{keys[0].public}\n".encode(), 0))
+        os.fchmod(locking, 0o644)
+        os.fsync(locking)
         new = file.with_name(f"{file.name}.new")
         new.unlink(missing_ok=True)
         # Whoever owns the backups folder makes the backups, so the key cannot belong to one user. The
@@ -183,15 +195,31 @@ def save_keys(keys: list[RecoveryKey], instead_of: list[RecoveryKey]) -> None:
 
 
 @contextmanager
-def _only_writer() -> Iterator[TextIO]:
-    """Makes other commands that change the keys wait.
+def _only_writer() -> Iterator[int]:
+    """Makes other commands that change the keys wait, and backups that need one.
 
     The file for it is made before the first key is saved and is never deleted. So a server that loses
     its key before it has locked a backup still knows that it must not make a readable one.
     """
-    with _locking_file().open("a") as held:
+    held = os.open(_locking_file(), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
         fcntl.flock(held, fcntl.LOCK_EX)
         yield held
+    finally:
+        os.close(held)
+
+
+@contextmanager
+def _no_writer() -> Iterator[None]:
+    """Keeps commands from changing the keys, so that the two files are read as they belong together."""
+    try:
+        held = _locking_file().open("rb")
+    except OSError:
+        held = None
+    with held or nullcontext():
+        if held:
+            fcntl.flock(held, fcntl.LOCK_SH)
+        yield
 
 
 def key_for_next_backup(conn: Connection, typed: RecoveryKey | None = None) -> RecoveryKey | None:
@@ -202,23 +230,24 @@ def key_for_next_backup(conn: Connection, typed: RecoveryKey | None = None) -> R
     the restore could not begin, but not when it may be an older one: a key is changed when someone else
     may have seen it, and the backup has what was recorded since.
     """
-    if keys := keys_at_hand() if typed else read_keys():
-        return keys[0]
-    last = locked_last_with()
+    with _no_writer():
+        keys, last = keys_at_hand() if typed else read_keys(), locked_last_with()
+        newest = newest_of(keys)
+    if newest:
+        return newest
     history = "SELECT FROM backup_run WHERE file LIKE %s LIMIT 1"
-    if last is None and not conn.execute(history, [f"%{SUFFIX}"]).fetchall():
+    if last is None and not keys and not conn.execute(history, [f"%{SUFFIX}"]).fetchall():
         return typed
     if not typed:
         raise BackupError(
-            "This server locks its backups and does not have its recovery key, so it makes none. "
+            "This server locks its backups and does not have its newest recovery key, so it makes none. "
             f"{_GIVE_IT_BACK}"
         )
     if typed.public != last:
         raise BackupError(
             "That key opens the backup. But the server first backs up what is live now, and locks that only "
             "with its newest key, which it does not have. Nothing was changed. "
-            "Type the newest key you kept: docker compose run --rm recovery-key enter. "
-            "If you do not have it: docker compose run --rm recovery-key make. Then try again."
+            f"{_GIVE_IT_BACK}. Then try again."
         )
     return typed
 

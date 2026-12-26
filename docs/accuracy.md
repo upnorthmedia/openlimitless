@@ -49,7 +49,7 @@ Whisper sometimes takes English for another language. It wrote Welsh for both st
 | Tuning, 3.1 hours | 8.0 | 7.1 |
 | Held back, 1.7 hours | 4.2 | 57.7 |
 
-The two groups have other names on the list as well as other speech. Nearly all of Parakeet's 96 held-back ones are the same few names, such as Ulrich and Natalia. An engine that cannot read a list gets its names from [a step of its own](transcription.md#after-an-engine-that-cannot-read-a-list), which wrote none.
+The two groups have other names on the list as well as other speech. One name can do most of the harm: Ulrich is 58 of Parakeet's 96 held-back ones. An engine that cannot read a list gets its names from [a step of its own](transcription.md#after-an-engine-that-cannot-read-a-list), which wrote none.
 
 | | Whisper `small` | Parakeet |
 | --- | --- | --- |

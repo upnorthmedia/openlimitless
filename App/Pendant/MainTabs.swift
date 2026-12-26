@@ -27,7 +27,17 @@ struct MainTabs: View {
             Tab("Settings", systemImage: "gearshape", value: .settings) { SettingsView() }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
+        .opensSearchField()
         .environment(navigation)
         .announcesBackup()
+    }
+}
+
+private extension View {
+    /// iOS 27 puts the search field in the menu only if choosing Search also starts a search. Otherwise
+    /// it goes to the navigation bar, which Search hides. iOS 26 needs no help, and with this it would
+    /// start a search on every visit.
+    @ViewBuilder func opensSearchField() -> some View {
+        if #available(iOS 27, *) { tabViewSearchActivation(.searchTabSelection) } else { self }
     }
 }

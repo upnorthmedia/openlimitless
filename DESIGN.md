@@ -198,6 +198,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 | Search, with the `.search` role | the field, what it found and the offer to ask | `magnifyingglass` |
 
 - **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
+- **The menu holds the search field from iOS 26 on.** iOS 26 puts it there by itself, and it waits for a tap. iOS 27 does so only if choosing Search also starts a search, which `.tabViewSearchActivation(.searchTabSelection)` asks for. Closing that search goes back to the screen before it.
 - **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable. Over a transcript, the bar gets iOS 26's hard edge for the same reason.
 - **Pages opened from there** have a small title in the bar, never a large one.
 - **A recording hides the menu.** The player takes its place.
@@ -365,7 +366,7 @@ A name above the first line of each turn, in the headline style, over the words 
 
 ### Search
 
-A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, and `.searchable` puts the field where each iOS has it.
+A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, with the field in the menu from iOS 26 on and in the navigation bar on iOS 18.
 
 - A result is the recording's day and time, the words around the match, and where in the recording it is: beside the words on iPhone, under them on the web. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
 - On the web, "Clear search" ends the label's line while there is a search, because not every browser puts a clear button in the field.

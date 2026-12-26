@@ -51,11 +51,6 @@ extension XCUIApplication {
         buttons["Connect to server"].tap()
     }
 
-    func syncPendant() {
-        buttons["Connect pendant"].tap()
-        XCTAssertTrue(staticTexts["Up to date"].waitForExistence(timeout: 40))
-    }
-
     func goBack() { navigationBars.buttons.firstMatch.tap() }
 
     func attachScreenshot(to test: XCTestCase, named name: String) {

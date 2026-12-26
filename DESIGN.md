@@ -68,7 +68,7 @@ The iPhone app and the web app use these six labels exactly, letter for letter. 
 - Count recordings, not pages or bytes. That's the unit in the list below, and a recording counts once all of it is confirmed.
 - If everything is already confirmed and the server goes away, keep "Backed up" and its time. It's still true.
 - "Server not reachable" is about the server, so it appears once per screen. The recordings say "Waiting to back up".
-- With no server set up, show none of these, and no search field.
+- With no server set up, show none of these, and no search field. On iPhone, Search says it needs a server and leads to Settings.
 
 ## Color
 
@@ -150,7 +150,7 @@ Apple's colors miss 4.5:1 in several places. What we do about it:
 
 The web uses Radio Canada. The iPhone app uses Apple's font.
 
-**On iPhone** that's SF through Apple's text styles. It grows with Dynamic Type, covers every language a transcript may be in and matches the rest of the phone, and the brand shows in the icon and the colors instead. Never set a size in points for text. The one fixed size in the app is the 64 pt play symbol, which is a control and not text.
+**On iPhone** that's SF through Apple's text styles. It grows with Dynamic Type, covers every language a transcript may be in and matches the rest of the phone, and the brand shows in the icon and the colors instead. Never set a size in points for text. The one fixed size in the app is the 54 pt play symbol, which is a control and not text.
 
 **On the web** it's [Radio Canada](https://github.com/cbcrc/radiocanadafonts), drawn for Canada's public broadcaster. It's plain enough for times and statuses, its digits line up, and it looks the same on every computer.
 
@@ -161,8 +161,8 @@ The web uses Radio Canada. The iPhone app uses Apple's font.
 
 | Role | Web token | Web | iPhone style | Use |
 | --- | --- | --- | --- | --- |
-| Title | `--type-title` | 28px semibold | `.largeTitle`, from the navigation bar | the page |
-| Section | `--type-section` | 20px semibold | the list's section header | days, messages |
+| Title | `--type-title` | 28px semibold | `.headline`, from the navigation bar | the page. The iPhone's three main screens show none |
+| Section | `--type-section` | 20px semibold | `.title3` semibold in the label color, through `SectionTitle` | days, sections, messages |
 | Headline | `--type-headline` | 16px semibold | `.headline` | card titles, row times, buttons |
 | Body | `--type-body` | 16px | `.body` | everything else |
 | Reading | `--type-reading` | 18px, 1.65 line height | `.body` with extra line spacing | transcripts |
@@ -183,9 +183,47 @@ Web spacing is 4, 8, 12, 16, 24, 40 and 64 px, as `--space-1` to `--space-7`. Th
 
 - 4 and 8 inside a line or a pair, 12 and 16 inside a component, 24 between components, 40 and 64 between parts of a page.
 - Radii: 3px behind a word, 8px on controls, 12px on the card, fully round for player buttons and progress. iPhone shapes come from the system.
-- **No shadows and no gradients.** Nothing floats, so nothing needs to look like it does.
+- **No shadows and no gradients.** On the web nothing floats, so nothing needs to look like it does. On iPhone only the menu and the player float, in the system's glass, which brings its own edge.
 - **One kind of filled card**, for status. Recordings, results and messages sit on the page, split by space and hairlines. If every row were a card, status would stop standing out.
 - On a phone-width page everything is one column. From 64rem wide, the web app may put the list beside the open recording. Below that, they're separate pages.
+
+## Navigation on iPhone
+
+The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass and iOS 18 draws its standard bar, and both bring VoiceOver, large text and new looks for free.
+
+| Screen | Holds | Icon |
+| --- | --- | --- |
+| Recordings, first | one row when the pendant needs you, then the days | `waveform` |
+| Settings | the pendant and Sync history, then the server and its backup | `gearshape` |
+| Search, with the `.search` role | the field and what it found | `magnifyingglass` |
+
+- **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
+- **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable.
+- **Pages opened from there** have a small title in the bar, never a large one.
+- **A recording hides the menu.** The player takes its place.
+- Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.
+
+### The row that needs you
+
+Recordings opens on your recordings, so the pendant's state is one tap away in Settings. What makes up for it is one row above the days, which appears only for these, the most urgent first:
+
+1. Your saved recordings can't be read or written.
+2. No pendant is connected or being looked for, or Bluetooth or pairing has a problem.
+3. Recording is off.
+4. The pendant's storage is over 80%.
+5. Some audio didn't arrive, or the last sync stopped early.
+
+- It uses the words and the button of the status card. Pressing the rest of the row opens Settings.
+- There's never a second row. Settings has the rest.
+- A pendant that is being looked for or is connecting shows no row. It's out of range most of the day.
+- With no recordings yet, the same words and button are in the middle of the page instead.
+
+### Glass
+
+- **Glass is for what floats over content you scroll: the menu and the player.** Nothing else gets it. Glass on a card or a row would make it look like a control.
+- The menu's glass is the system's. The player uses `.glassEffect(.regular)` with a 32 pt radius, and on iOS 18 `.bar`, the material of the system's own bars.
+- Never set a color, blur or opacity on it. Then Reduce Transparency and Increase Contrast turn it solid by themselves.
+- Symbols on glass are filled in, with `OnAccent` inside the play button, so words underneath don't show through a cut-out.
 
 ## Logo and app icon
 
@@ -245,7 +283,8 @@ An icon and a title, one line of detail, progress if something is running, then 
 
 - The title says the state in a few words. The detail says why, or what to do.
 - The button is filled when nothing else can happen until you press it, such as "Connect pendant", or when waiting could cost you audio, such as "Sync now" on a nearly full pendant. Otherwise "Sync now" is quiet, and so is "Stop looking".
-- Battery sits at the end of the title line. It turns red at 15% or less when it isn't charging.
+- On iPhone it's in Settings, and every line starts at the title's left edge, with the icon in a column of its own (`IconColumn`). At accessibility sizes the icon goes above the title.
+- Battery sits at the end of the title line, and under the title at accessibility sizes. Its icon turns red at 15% or less when it isn't charging.
 - Storage over 80% adds "It stops recording when it's full." in the act-now style.
 - The web app has no Bluetooth link to the pendant. It uses the same card for your server and your phones.
 
@@ -266,7 +305,7 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 - Play is the one filled control, and the largest.
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
 - Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
-- It stays in view while a long transcript scrolls under it.
+- It stays in view while a long transcript scrolls under it. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so it's in the middle of the page.
 
 ### Transcript
 
@@ -282,9 +321,9 @@ Lines with a start time at the left. Pressing a word plays from it. Pressing a t
 
 ### Search
 
-A field labeled "Search recordings", the number of recordings found, then results. On iPhone, use `.searchable`.
+A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, and `.searchable` puts the field at the bottom.
 
-- A result is the recording's day and time, the words around the match, and where in the recording it is. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
+- A result is the recording's day and time, then where in the recording the match is, beside the words around it. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.
 
 ### Empty and error states
@@ -292,7 +331,7 @@ A field labeled "Search recordings", the number of recordings found, then result
 An icon, a title and one or two sentences: what happened, then what still works or what to do. On iPhone, use `ContentUnavailableView`, which centers them. On the web they start at the left edge like everything else on the page.
 
 - Show a button only when pressing it can help. "Could not transcribe" has none until the server can try again.
-- An error that blocks one thing sits where that thing would be. Only "act now" problems go to the top of the screen.
+- An error that blocks one thing sits where that thing would be. Only what the pendant needs from you goes to the top of the screen.
 - Never show a raw error message or code on its own. Lead with a sentence from this document.
 
 ## Accessibility
@@ -327,7 +366,4 @@ These are requirements, not goals.
 
 Found while writing this, on iOS 26.5. Fix each one when you next touch its view, then remove it here.
 
-- `PendantCard` at the largest text size breaks "Connected" into "Con-nect-ed" and splits "82%" across two lines. The title line should stack.
-- `PendantCard` and `HomeView` set small text in red on white, at 3.57:1. The icon should be red and the words `.primary`.
 - "Could not save recordings" is followed by the database's own error text. It should say what to do.
-- "Sync now" stays quiet when the pendant is over 80% full. It should be the filled button then.

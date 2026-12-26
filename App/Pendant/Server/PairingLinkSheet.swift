@@ -47,7 +47,7 @@ private struct PairingLinkSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        // The address has to be easy to read, so Home does not show through behind it.
+        // The address has to be easy to read, so the screen behind it does not show through.
         .presentationBackground(Color(.systemGroupedBackground))
         .interactiveDismissDisabled(attempt.isRunning)
     }

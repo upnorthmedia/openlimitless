@@ -15,7 +15,6 @@ from openlimitless.deletions import deleted_ranges
 from openlimitless.erasing import making
 from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.grouping import PageCopy, Recording, fullest, group
-from openlimitless.recordings.shown import DELETED
 from openlimitless.recordings.store import (
     AudioFolder,
     DamagedCopies,
@@ -103,11 +102,7 @@ def _derive(conn: Connection, source: Source) -> None:
             # why it failed, and nothing else would try it again.
             _transcribe(conn, source, row["id"], recording)
     conn.execute(
-        f"""
-        DELETE FROM recording WHERE owner_id = %s AND id = ANY(%s)
-            -- Someone can have deleted it since its pages were read.
-            AND NOT EXISTS (SELECT FROM deletion WHERE {DELETED})
-        """,
+        "DELETE FROM recording WHERE owner_id = %s AND id = ANY(%s)",
         [source.owner_id, [row["id"] for row in shown if row is not kept.get(row["first_page"])]],
     )
 

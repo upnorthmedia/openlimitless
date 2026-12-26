@@ -186,11 +186,12 @@ def test_a_name_given_while_a_part_is_deleted_stays(
     first = delete(api, 115, 118)["id"]
     listen()
     name(api, 100, 2, "Ben")
-    named = transcript_at(api, 100)
+    named = ask(api, "GET", "recordings"), transcript_at(api, 100)
 
     store(conn, owner, {})
     listen()
-    assert transcript_at(api, 100) == named
+    # With the same id. One that was made again with every upload would be transcribed again each time.
+    assert (ask(api, "GET", "recordings"), transcript_at(api, 100)) == named
 
     kitchen.has(100, 109)
     second = delete(api, 110, 114)["id"]

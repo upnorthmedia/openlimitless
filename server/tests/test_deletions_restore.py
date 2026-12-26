@@ -366,8 +366,13 @@ def test_nothing_heard_in_a_former_end_of_a_recording_outlives_that_end(
             SELECT owner_id, 'transcribe', jsonb_build_object('recording_id', id), 'failed',
                 'ValueError: unicorn'
             FROM recording WHERE first_page = 100;
+            -- The model refused when it was asked about both, and by then the day had other summaries.
+            UPDATE recording SET started_at = '2026-12-24 15:04:05Z' WHERE first_page = 100;
+            INSERT INTO summary (owner_id, transcript_id, status, title, summary)
+            SELECT transcript.owner_id, transcript.id, 'ready', 'Morning', 'They said good morning.'
+            FROM transcript JOIN recording ON recording.id = recording_id WHERE first_page = 100;
             INSERT INTO recap (owner_id, day, status, error, summary_ids)
-            SELECT id, '2026-12-24', 'failed', 'Cannot write about: A unicorn.', '{}' FROM owner;
+            SELECT owner_id, '2026-12-24', 'failed', 'Cannot write about: A unicorn.', ARRAY[id] FROM summary;
         """)
     become(monkeypatch, NEW)
     upgrade.until_ready(backups, 7, OneTry())

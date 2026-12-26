@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel
 from test_deletions import (
+    HOUR,
     MIDDLE,
     SAID,
     everything,
@@ -592,6 +593,27 @@ def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_t
         index: body for index, body in pages.items() if not deleted[0] <= index <= deleted[1]
     }
     assert len(audio_files(data_dir)) == len(left)
+    assert tables_that_say(conn, "unicorn") == set()
+
+
+def test_a_recording_that_a_late_page_splits_keeps_nothing_of_its_former_end(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, two_parts: None
+) -> None:
+    """What is left begins on the same page as before. When its former end, now a recording of its own, is
+    deleted, erasing goes by pages and would not look in what is left."""
+    ears.words = SAID[109]
+    pages = audio_pages(speech(), 109)
+    del pages[113]
+    store(conn, owner, pages)
+    work()
+    assert "transcribed_part" in tables_that_say(conn, "unicorn")
+    ears.words = SAID[118]
+    store(conn, owner, audio_pages(speech()[:72], 113, STARTED + 3 * HOUR))
+    work()
+    erase(api, 114, 117)
+    work()
+    recordings = ask(api, "GET", "recordings")["recordings"]
+    assert [(one["first_page"], one["last_page"]) for one in recordings] == [(113, 113), (109, 112)]
     assert tables_that_say(conn, "unicorn") == set()
 
 

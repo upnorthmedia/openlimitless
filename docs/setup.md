@@ -192,13 +192,15 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 | `OPENLIMITLESS_PORT` | The port on the server's computer | 8080 |
 | `OPENLIMITLESS_SERVER_NAME` | What phones call this server | OpenLimitless |
 | `OPENLIMITLESS_TIME_ZONE` | Where one day ends, for the daily recap | UTC |
-| `OPENLIMITLESS_TRANSCRIBE_MODEL` | `tiny` and `base` are faster, `large-v3-turbo` hears better | `small` |
+| `OPENLIMITLESS_TRANSCRIBE_ENGINE` | `faster-whisper`, or `parakeet`, which made fewer mistakes for less computing in one test and needs more memory: [transcription.md](transcription.md) | `faster-whisper` |
+| `OPENLIMITLESS_TRANSCRIBE_MODEL` | Which Whisper model: `tiny` and `base` are faster, `large-v3-turbo` hears better | `small` |
 | `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE` | `float16`, or `float32` where a GPU has no `float16` | `int8` on the CPU |
 | `OMP_NUM_THREADS` | CPU threads for speech recognition. More can be faster on a computer with cores to spare. On a busy one they wait for each other, and transcription can nearly stop | 1 |
 
 `docker compose up` also reads `OPENLIMITLESS_IMAGE`, to keep to one version of the image. The backup settings are in [backups.md](backups.md#settings).
 
 - **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
+- **Names and other words it should know** go in a list, and older recordings can be transcribed again: [transcription.md](transcription.md).
 - **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Names go through the server's API for now: the iPhone app does not show them yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
 - **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts. The iPhone app does not offer questions yet, but the API does.
 - **More workers, or audio files in an S3-compatible bucket** are optional: [scaling.md](scaling.md). A bucket somewhere else receives your recordings' audio.

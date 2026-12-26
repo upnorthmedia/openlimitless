@@ -27,6 +27,8 @@ The first build takes a while. Use the same command after `git pull` to update.
 
 The first recording downloads the model. While one is being transcribed, `nvidia-smi` on the computer lists the worker's `python3` with its GPU memory.
 
+Only Whisper uses the GPU. With `OPENLIMITLESS_TRANSCRIBE_ENGINE=parakeet`, transcription stays on the CPU.
+
 The model runs in `float16`. GPUs from before Volta, such as the GTX 10 series, have no fast `float16`, so there it runs in `float32` and the worker's log says so. `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE` in `.env` chooses another type.
 
 A long recording keeps the GPU fully busy until it is done, and other programs on that GPU slow down meanwhile.

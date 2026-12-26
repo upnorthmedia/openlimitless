@@ -44,7 +44,7 @@ docker compose exec worker openlimitless vocabulary remove Kubernetes
 docker compose exec worker openlimitless vocabulary list
 ```
 
-The same list is at `/v1/vocabulary` in [the API](api/README.md). The iPhone app does not show it yet. The list counts for recordings transcribed from then on.
+The same list is at `/v1/vocabulary` in [the API](api/README.md). The iPhone app does not show it yet. The list counts for recordings transcribed from then on, and for what is new in one that is still growing.
 
 - **Put in what comes out wrong**, spelled as you want to read it. Words that already come out right do not need it.
 - **At most 40 entries**, of up to 50 characters. Whisper reads only about 220 tokens of the list, which is 40 short names. If yours are long, it leaves out the last ones, so put the important ones first.

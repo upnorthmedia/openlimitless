@@ -647,6 +647,39 @@ def test_a_transcript_is_never_put_together_from_two_models(
     assert transcript_of(api, only_recording(api))["model"] == "larger"
 
 
+@pytest.mark.parametrize("asked_in_part", [None, 1, 3, 6])
+def test_a_transcript_asked_for_again_is_made_from_nothing_heard_before(
+    api: TestClient, conn: Connection, owner: str, work: Work, listening: Listening, asked_in_part: int | None
+) -> None:
+    """Also when it is asked for during a run that has parts with the vocabulary of before."""
+
+    store(conn, owner, audio_pages(speech() * 6))
+    work()
+    recording = only_recording(api)
+    before, parts = transcript_of(api, recording)["text"], len(listening.given)
+    assert parts == 6
+    listening.given.clear()
+
+    def know(word: str) -> None:
+        assert api.put("/v1/vocabulary", json={"words": [word]}).status_code == 200
+        assert api.post(f"/v1/recordings/{recording['id']}/transcript").status_code == 202
+
+    def hear(sound: np.ndarray, vocabulary: list[str]) -> Transcription:
+        assert transcript_of(api, recording)["text"] == before, "it lost words before the new ones were ready"
+        listening.given.append(len(sound) / samples.RATE)
+        if len(listening.given) == asked_in_part:
+            know("newest")
+        return Transcription("en", [said("-".join(["heard", *vocabulary]))])
+
+    listening.transcribe = hear
+    know("newer")
+    work()
+    transcript = transcript_of(api, recording)
+    word = "heard-newest" if asked_in_part else "heard-newer"
+    assert (transcript["text"], transcript["again"]) == (" ".join([word] * parts), None)
+    assert len(listening.given) == parts + (asked_in_part or 0)
+
+
 def test_a_stretch_from_the_middle_sounds_as_it_does_in_the_whole() -> None:
     whole = samples.stretch(speech(), 0)
     part = samples.stretch(speech()[250 - samples.WARM_UP : 400], samples.WARM_UP)

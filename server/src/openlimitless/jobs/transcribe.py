@@ -72,8 +72,10 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
 
 
 def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> bool:
-    """Does the next part, and with the last one puts what an engine heard in the place of the words the
-    transcript has, if any. Returns whether there is more to do."""
+    """Does the next part. The last one puts all that was heard in the place of the words there are, if any.
+
+    Returns whether there is more to do.
+    """
     engine = load_engine()
     with conn.transaction():
         found = find_recording(conn, row)
@@ -99,6 +101,10 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
             return True
     else:
         heard = Transcription(None, [])
+    _hold_parts(conn, row)
+    if _done_until(conn, row, recording, engine) != start:
+        # The parts before this one were deleted or replaced meanwhile, so there would be a gap.
+        return True
     _finish(conn, row, mine, engine, start * PACKET_MS, heard)
     return False
 
@@ -122,11 +128,31 @@ def _done_until(conn: Connection, row: dict[str, Any], recording: Recording, eng
     return done
 
 
+def _hold_parts(conn: Connection, row: dict[str, Any]) -> bool:
+    """Keeps everyone else from changing the recording's parts until the caller commits.
+
+    Returns whether somebody asked for the transcript once more since this run began.
+    """
+    # Before the transcript, as when a recording is deleted. The other way around, the two could
+    # wait for each other.
+    conn.execute(
+        "SELECT FROM recording WHERE owner_id = %s AND id = %s FOR KEY SHARE", [row["owner_id"], row["id"]]
+    )
+    transcript = conn.execute(
+        "SELECT again FROM transcript WHERE owner_id = %s AND recording_id = %s FOR UPDATE",
+        [row["owner_id"], row["id"]],
+    ).fetchone()
+    return bool(transcript) and transcript["again"] == "queued"
+
+
 def _keep(
     conn: Connection, row: dict[str, Any], recording: Recording, start: int, stop: int,
     engine: Engine, heard: Transcription,
 ) -> None:  # fmt: skip
     """Saves a finished part, in place of any from here on that no longer fit the recording."""
+    if _hold_parts(conn, row):
+        # It may have been heard with an older vocabulary, and the next run would go by it.
+        return
     here = {"owner_id": row["owner_id"], "recording_id": row["id"], "start_ms": start * PACKET_MS}
     conn.execute(
         """

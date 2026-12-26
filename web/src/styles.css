@@ -642,12 +642,29 @@ input:not([type="range"]) {
 }
 
 .recap summary {
-  align-content: center;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   width: fit-content;
   min-height: var(--target);
   font: var(--type-headline);
   color: var(--color-accent);
+  list-style: none;
   cursor: pointer;
+}
+
+/* The browser's own marker looks like a play button. Safari draws it with this and not as a list's. */
+.recap summary::-webkit-details-marker {
+  display: none;
+}
+
+.recap summary .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.recap [open] > summary .icon {
+  transform: scaleY(-1);
 }
 
 /* What was written about a recording, and the heading that its words get then */
@@ -665,12 +682,17 @@ input:not([type="range"]) {
 }
 
 .summary h3 {
-  margin-top: var(--space-3);
+  margin-top: var(--space-5);
   font: var(--type-headline);
 }
 
+/* Each line starts with the room around what can be pressed, so a heading comes closer to be as near as it looks. */
+.summary .items {
+  margin-top: calc(-1 * var(--space-2));
+}
+
 .words {
-  margin-top: var(--space-4);
+  margin-block: var(--space-4) calc(-1 * var(--space-4));
 }
 
 /* Things to do. Each has its time at the left, as a line of the transcript does. */
@@ -718,6 +740,7 @@ input:not([type="range"]) {
 /* Wide enough for every time of day, so that what to do starts at one line. */
 .items a {
   grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr);
+  align-items: baseline;
 }
 
 /* With large text the words get the whole width, and the time goes above them. */

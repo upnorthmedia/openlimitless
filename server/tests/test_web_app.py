@@ -689,8 +689,10 @@ def test_an_action_item_plays_the_moment_it_was_said(
 def test_a_day_shows_its_recap_and_plays_what_there_is_to_do(
     app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
 ) -> None:
-    """The brief: "each day's recap" and "An action item plays the moment it was said." """
-    record(conn, owner)
+    """The brief: "each day's recap" and "An action item plays the moment it was said." DESIGN.md, Recap:
+    "from the newest recording to the oldest" """
+    record(conn, owner, STARTED - HOUR)
+    record(conn, owner, first=200)
     work()
     app.set_viewport_size({"width": 390, "height": 844})
     refresh(app)
@@ -698,8 +700,8 @@ def test_a_day_shows_its_recap_and_plays_what_there_is_to_do(
     expect(day.get_by_text(TOLD["text"])).to_be_visible()
     items = day.locator(".items").get_by_role("link")
     expect(items.first).to_be_hidden()
-    app.get_by_text("3 action items").click()
-    expect(items).to_have_text([f"9:04 AM{to_do}" for to_do in TO_DO])
+    app.get_by_text("6 action items").click()
+    expect(items).to_have_text([f"{time}{to_do}" for time in ("9:04 AM", "8:04 AM") for to_do in TO_DO])
     items.nth(1).click()
     expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?t=8280$"))
     until(app, "!playing.paused && playing.currentTime > 8.28")

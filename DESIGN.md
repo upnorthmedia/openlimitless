@@ -270,6 +270,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Encrypted | `lock` | `lock` |
 | Opens a recording | drawn by `NavigationLink` | `chevron-right` |
 | Back to the list | drawn by `NavigationStack` | `chevron-left` |
+| Unfolds what's under it, on the web | | `chevron-down`, turned over when open |
 | No recordings, no words in one | `waveform` | `audio-lines` |
 | Search | `magnifyingglass` | `search` |
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
@@ -309,7 +310,8 @@ Start time, length, backup state. The whole row opens the recording, and a chevr
 
 What happened on a day and what's left to do, on the web between the day's name and its recordings.
 
-- The text is in the open, in the body style. What's left to do is folded under its count, "3 action items", because a full day can have dozens and the recordings come after it.
+- The text is in the open, in the body style. What's left to do is folded under its count, "3 action items", because a full day can have dozens and the recordings come after it. A small chevron says it folds. The browser's own triangle looks like a play button.
+- They run from the newest recording to the oldest, as the list below does, and in spoken order within a recording.
 - Pressing one opens its recording and plays the moment it was said. The time beside it is the recording's own, so you can find it in the list below.
 - A recap stands with the recordings it's about, even when the server's days end at another hour than yours.
 - A day without a recap has nothing in its place.

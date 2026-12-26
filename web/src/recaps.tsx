@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { Icon } from "./icon.tsx";
 import { Link } from "./link.tsx";
 import { type Recap, type Recording, useAnswer, useEvery } from "./server.ts";
 import { NotWritten } from "./summary.tsx";
@@ -61,21 +62,31 @@ const opened = new Set<string>();
 
 /** What happened on a day, and what is left to do, folded because there can be many of those. */
 export function DayRecap({ recap: { day, status, text, recordings, action_items } }: { recap: Recap }) {
-  const names = new Map(recordings.map((recording) => [recording.id, nameOf(recording)]));
+  // The newest recording first, as in the list under it. Within a recording, in the order it was said.
+  const items = recordings
+    .toReversed()
+    .flatMap((recording) =>
+      action_items
+        .filter(({ recording_id }) => recording_id === recording.id)
+        .map((item) => ({ ...item, name: nameOf(recording) })),
+    );
   return (
     <div class="recap">
       {status === "failed" ? <NotWritten what="this day's recap" /> : text && <p>{text}</p>}
-      {action_items.length > 0 && (
+      {items.length > 0 && (
         <details
           open={opened.has(day)}
           onToggle={({ currentTarget }) => opened[currentTarget.open ? "add" : "delete"](day)}
         >
-          <summary>{counted(action_items.length, "action item")}</summary>
+          <summary>
+            {counted(items.length, "action item")}
+            <Icon name="down" />
+          </summary>
           <ul class="items">
-            {action_items.map(({ recording_id, text, start_ms }) => (
+            {items.map(({ recording_id, name, text, start_ms }) => (
               <li key={`${recording_id} ${start_ms} ${text}`}>
                 <Link to={{ recording: recording_id, at: start_ms }} plays>
-                  <span class="time">{names.get(recording_id)}</span>
+                  <span class="time">{name}</span>
                   <span>{text}</span>
                 </Link>
               </li>

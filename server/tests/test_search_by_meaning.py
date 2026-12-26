@@ -69,13 +69,10 @@ def found(api: TestClient, query: str, mode: str = "combined") -> list[str]:
 def test_a_paraphrase_finds_the_recording_where_keywords_do_not(
     api: TestClient, conn: Connection, owner: str, work: Work
 ) -> None:
-    store(conn, owner, audio_pages(speech()))
+    others = {add(conn, owner, first_page, said) for first_page, said in enumerate((CAR, GARDEN))}
+    store(conn, owner, audio_pages(speech()), storage="1733774400124")
     work()
-    [dentist] = [recording["id"] for recording in ask(api, "/v1/recordings")["recordings"]]
-    for first_page, said in enumerate((CAR, GARDEN)):
-        add(conn, owner, first_page, said)
-    embed_segments.queue_embedding(conn, owner)
-    work()
+    [dentist] = {recording["id"] for recording in ask(api, "/v1/recordings")["recordings"]} - others
     assert found(api, TEETH, "words") == []
     assert found(api, TEETH, "meaning") == [dentist]
     # The phone names no mode.
@@ -102,13 +99,18 @@ def test_something_nobody_spoke_of_finds_nothing(
 def test_an_exact_word_ranks_before_a_nearer_meaning(
     api: TestClient, conn: Connection, owner: str, work: Work
 ) -> None:
-    in_passing = add(conn, owner, 1, ["Parking by the dentist is awful, so I took the bus to the market."])
-    about_it = add(conn, owner, 2, ["My tooth hurts.", "I'm getting the cavity filled on Monday."])
+    # It says both words, but about other things, so nothing in it is near in meaning.
+    in_passing = add(conn, owner, 1, [
+        "We baked cookies all afternoon.", "Dogs have a sweet tooth too, so ours stole two of them.",
+        "The recipe wants more flour and butter.", "Traffic was slow downtown.",
+        "Finding a spot in that parking garage is a pain.", "We missed the start of the game.",
+    ])  # fmt: skip
+    about_it = add(conn, owner, 2, ["My molar hurts.", "I'm getting the cavity fixed next week."])
     embed_segments.queue_embedding(conn, owner)
     work()
-    assert found(api, "dentist for my tooth pain", "meaning")[0] == about_it
-    assert found(api, "dentist", "words") == [in_passing]
-    assert found(api, "dentist") == [in_passing, about_it]
+    assert found(api, "tooth pain", "words") == [in_passing]
+    assert found(api, "tooth pain", "meaning") == [about_it]
+    assert found(api, "tooth pain") == [in_passing, about_it]
 
 
 def test_a_result_opens_where_its_words_or_its_meaning_are_together(

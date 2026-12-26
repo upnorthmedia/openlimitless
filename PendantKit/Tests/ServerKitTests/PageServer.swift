@@ -82,6 +82,11 @@ final class PageServer: Sendable {
         }
     }
 
+    /// As after that deletion was undone. These never reached the server, or were lost with a restore.
+    func undo(_ deleted: some Sequence<Page> & Sendable) {
+        state.withLock { $0.deleted.subtract(deleted) }
+    }
+
     /// - Parameter fault: what goes wrong with an upload. They are counted from 1.
     func fail(_ fault: @escaping @Sendable (_ upload: Int, _ pages: [Page]) -> Fault?) {
         state.withLock { $0.fault = fault }

@@ -96,6 +96,15 @@ struct ServerClientTests {
         #expect(try server.requests.first?.json == json("pages-check-request"))
     }
 
+    /// A server from before recordings could be deleted names none, and phones get the app's update first.
+    @Test func readsWhichPagesAreMissingFromAnOlderServer() async throws {
+        let answered = #"{"restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10", "missing": [1]}"#
+        server.answer("POST /v1/pages/check", .json(200, Data(answered.utf8)))
+        let answer = try await client().checkPages(keys)
+        #expect(answer.missing == [1])
+        #expect(answer.deleted == nil)
+    }
+
     @Test func uploadsPagesByteForByte() async throws {
         try server.answer("POST /v1/pages", example: "pages-response-refused")
         let bodies = [

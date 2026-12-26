@@ -259,13 +259,13 @@ public final class Backup {
         guard let pairing = try await signIn() else { return true }
         if isInForeground {
             await uploads?.cancelAll()
+            for question in try await store.deletedPages() { try await ask(question, as: pairing) }
             for page in try await store.refusedPages() { try await send(page, as: pairing) }
         }
         while true {
             if let question = try await store.nextQuestion() {
                 begin()
-                let answer = try await server.perform { try await $0.checkPages(question.keys) }
-                try await store.record(answer, to: question, from: Self.holder(pairing))
+                try await ask(question, as: pairing)
             } else if !isInForeground {
                 try await handOver(as: pairing)
                 return true
@@ -308,6 +308,11 @@ public final class Backup {
         case .unreadable:
             return nil
         }
+    }
+
+    private func ask(_ question: BackupStore.Question, as pairing: ServerConnection.Pairing) async throws {
+        let answer = try await server.perform { try await $0.checkPages(question.keys) }
+        try await store.record(answer, to: question, from: Self.holder(pairing))
     }
 
     private func send(_ batch: BackupStore.Batch, as pairing: ServerConnection.Pairing) async throws {

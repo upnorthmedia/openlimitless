@@ -307,9 +307,9 @@ struct BackupTests {
     // MARK: Recordings deleted elsewhere
 
     /// The rules for deleting say that the phone never counts a deleted page as backed up. One that has
-    /// it sends it, or asks about it when the server was restored since.
+    /// it sends it once, or asks about it when the server was restored since. Undoing brings it back.
     @Test(arguments: [false, true])
-    func aDeletedRecordingIsNeverBackedUpAndHoldsUpNoOther(wasBackedUp: Bool) async throws {
+    func aDeletedRecordingIsNeverBackedUpNorSentAgainUntilThatIsUndone(wasBackedUp: Bool) async throws {
         let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
         let range = try #require(phone.recordings.dropFirst().first?.pages)
         let (deleted, others) = (
@@ -326,8 +326,25 @@ struct BackupTests {
         #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .waiting, .backedUp])
         #expect(!isBackedUp(phone.status))
         #expect(server.pages == onServer(others))
-        // It does not go on sending what nobody wants.
         #expect(phone.backup.retry == nil)
+        #expect(server.uploads.count { $0.contains(onServer(deleted[0])) } == 1)
+
+        // Each time the app is opened it only asks, and what is new goes up as always.
+        let (uploads, checks) = (server.uploads.count, server.checks.count)
+        let new = idlePages(1000..<1001)
+        try await phone.save(new)
+        for backup in [phone.backup, phone.relaunched()] {
+            backup.isInForeground = true
+            await backup.start().value
+        }
+        #expect(Array(server.uploads.dropFirst(uploads)) == [new.map(onServer)])
+        #expect(Array(server.checks.dropFirst(checks)) == [deleted, deleted].map { $0.map(onServer) })
+
+        server.undo(deleted.map(onServer))
+        phone.backup.start()
+        await phone.statuses(until: isBackedUp)
+        #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .backedUp, .backedUp])
+        #expect(server.pages == onServer(threeConversations.dropLast() + new))
     }
 
     // MARK: A server that lost pages

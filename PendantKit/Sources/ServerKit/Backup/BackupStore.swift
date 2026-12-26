@@ -103,10 +103,32 @@ actor BackupStore {
 
     /// The oldest pages to ask about before they count as confirmed again. Nil when there are none.
     func nextQuestion() throws -> Question? {
+        _ = try open()
+        let question = try question(about: ledger.doubted)
+        if question == nil, !ledger.doubted.isEmpty {
+            // They belonged to a page database this phone no longer has.
+            try change { $0.stopDoubting($0.doubted) }
+        }
+        return question
+    }
+
+    /// Whether what was deleted still is. Someone can undo that, and then this phone may have the only copy.
+    func deletedPages() throws -> [Question] {
+        _ = try open()
+        var questions: [Question] = []
+        var left = ledger.deleted
+        while let question = try question(about: left), let last = question.rows.last {
+            questions.append(question)
+            left.remove(integersIn: 0...last)
+        }
+        return questions
+    }
+
+    private func question(about asked: IndexSet) throws -> Question? {
         let pages = try open()
         var rows = IndexSet()
         var keys: [PageKey] = []
-        for range in ledger.doubted.rangeView where keys.count < ServerClient.maximumPagesPerCheck {
+        for range in asked.rangeView where keys.count < ServerClient.maximumPagesPerCheck {
             try pages.run(
                 """
                 SELECT rowid, device_id, storage_instance, page_index, sha256 FROM page
@@ -119,17 +141,13 @@ actor BackupStore {
                 return true
             }
         }
-        if keys.isEmpty, !ledger.doubted.isEmpty {
-            // They belonged to a page database this phone no longer has.
-            try change { $0.stopDoubting($0.doubted) }
-        }
         return keys.isEmpty ? nil : Question(rows: rows, keys: keys)
     }
 
     /// The oldest pages to send. Nil when there are none.
     /// - Parameter skipped: rows already on their way.
     func nextBatch(skipping skipped: IndexSet = []) throws -> Batch? {
-        let done = ledger.confirmed.union(ledger.doubted).union(ledger.refused).union(skipped)
+        let done = ledger.confirmed.union(ledger.doubted).union(ledger.refused).union(ledger.deleted).union(skipped)
         return try batch(of: IndexSet(integersIn: 1..<Int.max).subtracting(done))
     }
 
@@ -184,18 +202,22 @@ actor BackupStore {
         try change {
             $0.confirm(question.rows.subtracting(notHeld), at: .now)
             $0.stopDoubting(notHeld)
-            $0.refuse(IndexSet(deleted.map { rows[$0] }))
+            $0.setAside(IndexSet(deleted.map { rows[$0] }))
         }
     }
 
-    /// Confirms the rows if the server stored every one of them, and otherwise none.
+    /// Confirms the rows if the server stored every one of them that nobody deleted, and otherwise none.
     /// - Returns: whether it did.
     @discardableResult
     func record(_ answer: PagesUploadAnswer, to rows: IndexSet, from sender: BackupLedger.Holder) throws -> Bool {
         try confirm(sender, restoreId: answer.restoreId)
         guard answer.results.count == rows.count else { throw ServerError.unexpectedAnswer(status: 200) }
-        let refused = IndexSet(zip(rows, answer.results).filter { $1.status != .stored }.map(\.0))
-        try change { if refused.isEmpty { $0.confirm(rows, at: .now) } else { $0.refuse(refused) } }
+        let deleted = IndexSet(zip(rows, answer.results).filter { $1.status == .deleted }.map(\.0))
+        let refused = IndexSet(zip(rows, answer.results).filter { $1.status != .stored }.map(\.0)).subtracting(deleted)
+        try change {
+            $0.setAside(deleted)
+            if refused.isEmpty { $0.confirm(rows.subtracting(deleted), at: .now) } else { $0.refuse(refused) }
+        }
         return refused.isEmpty
     }
 

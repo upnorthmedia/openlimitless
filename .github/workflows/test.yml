@@ -66,7 +66,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
-          key: whisper-tiny-parakeet-v3-bekko-a8m-voices
+          key: &models whisper-tiny-parakeet-v3-bekko-a8m-voices
       - run: server/scripts/test
 
   web:
@@ -86,11 +86,11 @@ jobs:
       - run: uv run --directory server playwright install-deps chromium firefox webkit
       # Firefox doesn't play at all on a computer without a sound output. This gives it one that nobody hears.
       - run: sudo apt-get install --yes --no-install-recommends pulseaudio && pulseaudio --start --exit-idle-time=-1
-      # Search by meaning uses the model that the server's job keeps. Without it, 165 MB are downloaded.
+      # The models that the server's job keeps: these tests use the same ones.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
-          key: whisper-tiny-bekko-a8m
+          key: *models
       - run: web/scripts/test
       # The image builds the app from these two folders alone.
       - run: docker buildx build server --build-context web=web --build-context design=design --target web-build

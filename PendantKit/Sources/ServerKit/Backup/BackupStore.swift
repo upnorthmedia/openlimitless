@@ -178,11 +178,13 @@ actor BackupStore {
     func record(_ answer: PagesCheckAnswer, to question: Question, from sender: BackupLedger.Holder) throws {
         try confirm(sender, restoreId: answer.restoreId)
         let rows = Array(question.rows)
-        guard answer.missing.allSatisfy(rows.indices.contains) else { throw ServerError.unexpectedAnswer(status: 200) }
-        let missing = IndexSet(answer.missing.map { rows[$0] })
+        let deleted = answer.deleted ?? []
+        guard (answer.missing + deleted).allSatisfy(rows.indices.contains) else { throw ServerError.unexpectedAnswer(status: 200) }
+        let notHeld = IndexSet((answer.missing + deleted).map { rows[$0] })
         try change {
-            $0.confirm(question.rows.subtracting(missing), at: .now)
-            $0.stopDoubting(missing)
+            $0.confirm(question.rows.subtracting(notHeld), at: .now)
+            $0.stopDoubting(notHeld)
+            $0.refuse(IndexSet(deleted.map { rows[$0] }))
         }
     }
 

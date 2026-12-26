@@ -25,6 +25,7 @@ final class PageServer: Sendable {
     private struct State {
         var restoreId = "restore-1"
         var pages: [Page: Data] = [:]
+        var deleted: Set<Page> = []
         var uploads: [[Page]] = []
         var checks: [[Page]] = []
         var isAway = false
@@ -71,6 +72,16 @@ final class PageServer: Sendable {
         }
     }
 
+    /// As after another phone deleted the recording these pages belong to.
+    func delete(_ deleted: some Sequence<Page> & Sendable) {
+        state.withLock {
+            for page in deleted {
+                $0.deleted.insert(page)
+                $0.pages[page] = nil
+            }
+        }
+    }
+
     /// - Parameter fault: what goes wrong with an upload. They are counted from 1.
     func fail(_ fault: @escaping @Sendable (_ upload: Int, _ pages: [Page]) -> Fault?) {
         state.withLock { $0.fault = fault }
@@ -99,8 +110,9 @@ final class PageServer: Sendable {
         let asked = Self.pages(in: request).map(\.page)
         return state.withLock { state in
             state.checks.append(asked)
-            let missing = asked.indices.filter { state.pages[asked[$0]] == nil }
-            return .json(200, Self.json(["restore_id": state.restoreId, "missing": missing]))
+            let deleted = asked.indices.filter { state.deleted.contains(asked[$0]) }
+            let missing = asked.indices.filter { state.pages[asked[$0]] == nil && !deleted.contains($0) }
+            return .json(200, Self.json(["restore_id": state.restoreId, "missing": missing, "deleted": deleted]))
         }
     }
 
@@ -118,6 +130,7 @@ final class PageServer: Sendable {
                 guard SHA256.hash(data: body).map({ String(format: "%02x", $0) }).joined() == page.sha256 else {
                     return ["status": "hash_mismatch"]
                 }
+                if state.deleted.contains(page) { return ["status": "deleted"] }
                 state.pages[page] = body
                 return ["status": "stored"]
             }

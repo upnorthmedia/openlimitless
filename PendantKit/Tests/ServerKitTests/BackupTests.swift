@@ -304,6 +304,32 @@ struct BackupTests {
         #expect(server.pages == onServer(pages))
     }
 
+    // MARK: Recordings deleted elsewhere
+
+    /// The rules for deleting say that the phone never counts a deleted page as backed up. One that has
+    /// it sends it, or asks about it when the server was restored since.
+    @Test(arguments: [false, true])
+    func aDeletedRecordingIsNeverBackedUpAndHoldsUpNoOther(wasBackedUp: Bool) async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        let range = try #require(phone.recordings.dropFirst().first?.pages)
+        let (deleted, others) = (
+            threeConversations.dropLast().filter { range.contains($0.index) },
+            threeConversations.dropLast().filter { !range.contains($0.index) }
+        )
+        if wasBackedUp { await phone.finishBackup() }
+        server.delete(deleted.map(onServer))
+        if wasBackedUp { server.restore(losing: []) }
+        phone.backup.isInForeground = true
+        phone.backup.start()
+        await phone.backup.run?.value
+
+        #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .waiting, .backedUp])
+        #expect(!isBackedUp(phone.status))
+        #expect(server.pages == onServer(others))
+        // It does not go on sending what nobody wants.
+        #expect(phone.backup.retry == nil)
+    }
+
     // MARK: A server that lost pages
 
     @Test func aRestoredServerIsAskedAboutEveryPage() async throws {

@@ -137,6 +137,9 @@ public struct PagesCheckAnswer: Decodable, Sendable {
     public let restoreId: String
     /// Positions in the request of the pages the server does not have.
     public let missing: [Int]
+    /// Positions of the pages of deleted recordings. The server does not keep them and does not want them.
+    /// Nil from a server that is older than the list of deletions.
+    public let deleted: [Int]?
 }
 
 public struct PagesUploadAnswer: Decodable, Sendable {
@@ -145,6 +148,8 @@ public struct PagesUploadAnswer: Decodable, Sendable {
         case stored
         case hashMismatch = "hash_mismatch"
         case invalid
+        /// The page belongs to a deleted recording, so it was not stored.
+        case deleted
     }
 
     public struct Result: Decodable, Sendable {

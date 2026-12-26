@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -417,10 +418,10 @@ def test_pressing_a_word_plays_from_it_and_marks_each_word_as_it_is_said(
     )
     assert seen[0] == [pytest.approx(said, abs=500), ["dentist,"]]
     assert seen[-1][0] >= said + 2500
-    # A frame is drawn a moment after the time was read.
+    # What is drawn belongs to a time that the page read since the frame before.
     late = [
-        (at, marked) for at, marked in seen
-        if marked not in [[word] if word else [] for word in (said_at(at), said_at(at - 60))]
+        (before, at, marked) for (before, _), (at, marked) in pairwise(seen)
+        if marked not in [[word] if word else [] for word in map(said_at, range(before, at + 1))]
     ]  # fmt: skip
     assert late == []
     app.get_by_role("button", name="Pause").click()

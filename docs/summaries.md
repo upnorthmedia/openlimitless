@@ -61,7 +61,7 @@ Without it, days are in UTC. A recap is written again when another recording of 
 
 Type a question such as "What did the mechanic say about my car?" in the iPhone app's Search, then tap Ask above the results. Tapping a moment in the answer plays it. For other programs there is `POST /v1/ask`, which `docs/api/openapi.yaml` describes.
 
-- The model first reads the question alone, to tell whose words it asks for and of which days. It is given today's date, and of the people you named only those whose name is in the question.
+- The server can read simple questions like "What did I say yesterday?" itself. For other wording it asks the model whose words to look for and on which days. It gives the model today's date and only names in the question. A model can mistake a speaker or a date.
 - The server finds the lines that may answer it, the same way search does, by meaning and by words. The model sees those lines, with the day and time of each recording and the names you gave the speakers, and nothing else.
 - The model has to quote the words behind each sentence of its answer. The server looks those words up in the transcript to link to their second, and leaves out a sentence whose words nobody said.
 - When nothing was said about it, there is no answer. The server does not keep questions or answers.
@@ -70,7 +70,8 @@ Type a question such as "What did the mechanic say about my car?" in the iPhone 
 
 - Sam has to be a speaker you [gave a name](speakers.md#names-and-voices). A line that was given to the wrong speaker is missed, or answered from by mistake.
 - Without a speaker of that name, the answer comes from what anyone said.
-- The server does not know which speaker is you, so "What did I say yesterday?" looks at what everybody said that day.
+- [Mark which speaker is you](speakers.md#which-speaker-is-you) and "What did I say yesterday?" sends the model only your lines from that day. The model is told they are yours, without your name as a label. If you have no lines that day, there is no answer.
+- Without a mark the server looks at everyone's lines that day, and says so in `notice` even if it finds no answer. "What did Sam tell me?" still asks for Sam's words, not yours.
 - Days are in the time zone in `.env`, as for [the day](#the-day). What was said after midnight belongs to the next day, and a recording without a time to none.
 
 An answer takes a few seconds with a fast model and can take minutes with a slow one. With `OPENLIMITLESS_AI_CONTEXT_TOKENS` higher, the model sees more lines.

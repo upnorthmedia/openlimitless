@@ -9,7 +9,7 @@ from openlimitless.auth import SignedIn
 from openlimitless.body import json_body
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
-from openlimitless.people import lock, name_speaker, remove
+from openlimitless.people import lock, name_speaker, named_people, remove
 from openlimitless.recordings.wire import restore_id
 from openlimitless.routes.recordings import current_transcript, transcript_answer
 
@@ -44,13 +44,34 @@ def put_speaker(
 
 @router.get("/v1/people")
 def list_people(caller: SignedIn, conn: Database) -> dict[str, Any]:
-    people = conn.execute(
-        """
-        SELECT id::text, name FROM person WHERE owner_id = %s AND name IS NOT NULL ORDER BY lower(name)
-        """,
-        [caller.owner_id],
-    ).fetchall()
-    return {"restore_id": restore_id(conn), "people": people}
+    people, self_id = named_people(conn, caller.owner_id)
+    return {
+        "restore_id": restore_id(conn),
+        "people": [{"id": key, "name": name} for key, name in people.items()],
+        "self_id": self_id,
+    }
+
+
+class OwnVoice(BaseModel):
+    person_id: UUID | None
+
+
+@router.put("/v1/people/self", status_code=204)
+def mark_self(
+    caller: SignedIn,
+    asked: Annotated[OwnVoice, Depends(json_body(OwnVoice, 1024, "Send one person's id or null."))],
+    conn: Database,
+) -> None:
+    lock(conn, caller.owner_id)
+    # Clear first for the unique index. A missing or unnamed person rolls back both changes.
+    conn.execute("UPDATE person SET is_self = false WHERE owner_id = %s AND is_self", [caller.owner_id])
+    if asked.person_id is not None:
+        marked = conn.execute(
+            "UPDATE person SET is_self = true WHERE owner_id = %s AND id = %s AND name IS NOT NULL",
+            [caller.owner_id, asked.person_id],
+        )
+        if not marked.rowcount:
+            raise _nobody()
 
 
 @router.patch("/v1/people/{id}")

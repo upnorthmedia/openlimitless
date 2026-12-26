@@ -66,7 +66,7 @@ def find_passages(
     words to look for, so then the lines that rank nowhere follow, as many as fit.
     """
     places = _within(conn, owner_id, scope, zone)
-    narrowed = scope != Scope()
+    narrowed = bool(scope.people or scope.first_day or scope.last_day)
     # Postgres text cannot hold a zero byte.
     question = question.replace("\0", " ")
     # Without the search's limit on how far a meaning may be. It keeps junk out of a list, but here it
@@ -109,9 +109,12 @@ def find_passages(
             -- What is left of a recording from the evening before starts at midnight.
             to_char(greatest(found.started_at, %(first_day)s::timestamp AT TIME ZONE %(zone)s)
                 AT TIME ZONE %(zone)s, {DAY_AND_TIME}) AS started,
-            place.idx, start_ms, end_ms, place.text, words, speaker, meant
+            place.idx, start_ms, end_ms, place.text, words,
+            -- The model needs to know these are the asker's words, not their name.
+            CASE WHEN %(only_me)s THEN NULL ELSE speaker END AS speaker, meant
         FROM found JOIN place ON place.transcript_id = found.transcript_id
             AND place.idx BETWEEN found.idx - %(around)s AND found.idx + %(around)s
+        WHERE NOT %(only_me)s OR place.meant
         ORDER BY score DESC, found.started_at DESC NULLS LAST, found.recording_id, found.idx,
             abs(place.idx - found.idx), place.idx
         """,
@@ -120,6 +123,7 @@ def find_passages(
             "words": question.split(),
             "near": [segment["segment_id"] for segment in by_meaning],
             "narrowed": narrowed,
+            "only_me": scope.only_me,
             "most": _MOST_NARROWED if narrowed else _MOST_FOUND,
             "around": _AROUND_A_PERSON if scope.people else _AROUND,
         },

@@ -13,6 +13,7 @@ from openlimitless.auth import SignedIn
 from openlimitless.body import json_body
 from openlimitless.db import Connection
 from openlimitless.errors import ApiError
+from openlimitless.people import named_people
 from openlimitless.recordings.wire import RECORDING, wire_recording
 from openlimitless.summaries.store import time_zone
 from openlimitless.summaries.writing import most_bytes
@@ -59,21 +60,18 @@ def ask(
                 """,
                 [caller.owner_id, zone],
             ).fetchone()
-            people = {
-                row["id"]: row["name"]
-                for row in conn.execute(
-                    "SELECT id::text, name FROM person WHERE owner_id = %s AND name IS NOT NULL",
-                    [caller.owner_id],
-                )
-            }
+            people, self_id = named_people(conn, caller.owner_id)
         claims = []
+        notice = None
         if now["something_said"]:
-            scope = read_scope(model, asked.question, now["day"], people)
+            scope = read_scope(model, asked.question, now["day"], people, self_id)
+            if scope.own_words and self_id is None:
+                notice = "You haven't marked a speaker as yourself, so I searched everyone's lines."
             with pool.connection() as conn:
                 passages = find_passages(conn, caller.owner_id, asked.question, scope, zone, room)
             if passages:
                 left = _MOST_SECONDS - (time.monotonic() - asked_at)
-                claims = answer(model, asked.question, now["written"], passages, left)
+                claims = answer(model, asked.question, now["written"], passages, left, scope)
     except llm.ModelAway as error:
         log.warning("the model is away: %s", error)
         raise ApiError(
@@ -88,6 +86,7 @@ def ask(
         return {
             "restore_id": caller.restore_id,
             "question": asked.question,
+            "notice": notice,
             "claims": _wire_claims(conn, caller.owner_id, claims),
             "provider": model.provider,
             "model": model.name,

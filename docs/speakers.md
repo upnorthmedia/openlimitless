@@ -50,6 +50,15 @@ If a recording gets more pages after it was labeled, its new part is transcribed
 
 `docker compose exec worker openlimitless retry-transcripts` also tries again to label transcripts where that failed.
 
+## Which speaker is you
+
+For [questions](summaries.md#questions) such as "What did I say yesterday?", name your voice as you would anyone else's. Then:
+
+1. Find your `id` in `GET /v1/people`.
+2. Send `PUT /v1/people/self` with `{"person_id": "<your id>"}`. The server answers `204` and shows that id as `self_id` in `GET /v1/people`.
+
+The choice applies to all your devices. Choose another person to switch, or send `{"person_id": null}` to clear it. Renaming the person keeps the choice. Removing them clears it. No speaker labels change.
+
 ## Why these models
 
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0) runs both:

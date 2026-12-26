@@ -596,9 +596,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [restore_id, people]
+                required: [restore_id, people, self_id]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
+                  self_id:
+                    description: The id of the person you marked as yourself, or null if nobody.
+                    oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
                   people:
                     type: array
                     items: { $ref: "#/components/schemas/Person" }
@@ -606,6 +609,51 @@ paths:
                 people: { externalValue: examples/people.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "403": { $ref: "#/components/responses/OtherSite" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/people/self:
+    put:
+      operationId: markSelf
+      summary: Mark a named speaker as yourself
+      description: |
+        Choose one named person from `/v1/people` for questions about your own words.
+        This replaces your previous choice on all your devices. A rename keeps the choice.
+        Removing that person or sending null clears it. Nothing about the recordings changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [person_id]
+              properties:
+                person_id:
+                  type: [string, "null"]
+                  format: uuid
+                  description: The person's id from `/v1/people`, or null to clear your choice.
+            examples:
+              anna: { externalValue: examples/self-request.json }
+              clear: { externalValue: examples/self-clear.json }
+      responses:
+        "204":
+          description: The choice is saved. Read `self_id` in `/v1/people` to see it.
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404":
+          description: "`not_found`. No named person on your list has that id. Your choice stays as it was."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413":
+          description: "`too_large`. The request is over 1 KiB."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`invalid_request`. Send `person_id` as a UUID or null."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/people/{id}:
@@ -787,6 +835,10 @@ paths:
         When the question asks what a named person said, or names a day, only that person's lines and
         only those of that day are quoted. Days are in the server's time zone.
 
+        For "What did I say yesterday?", the model gets only yesterday's lines by the person
+        marked with `PUT /v1/people/self`. Without a choice the server searches everyone's lines
+        that day and says so in `notice`. Show it even when `claims` is empty.
+
         `claims` is empty when nothing that was said answers the question.
 
         The answer comes when the model is done, which can take minutes. The server gives the
@@ -809,10 +861,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [restore_id, question, claims, provider, model]
+                required: [restore_id, question, notice, claims, provider, model]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
                   question: { type: string }
+                  notice:
+                    type: [string, "null"]
+                    description: Why a search for your words included everyone's, or null otherwise.
                   claims:
                     type: array
                     description: The answer, a sentence at a time. Written by a model, so it can be wrong.

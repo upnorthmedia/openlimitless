@@ -19,6 +19,19 @@ def lock(conn: Connection, owner_id: str) -> None:
     conn.execute("SELECT FROM owner WHERE id = %s FOR NO KEY UPDATE", [owner_id])
 
 
+def named_people(conn: Connection, owner_id: str) -> tuple[dict[str, str], str | None]:
+    """Names by id, in name order, and the id the owner marked as their own, if any."""
+    rows = conn.execute(
+        """
+        SELECT id::text, name, is_self FROM person
+        WHERE owner_id = %s AND name IS NOT NULL ORDER BY lower(name)
+        """,
+        [owner_id],
+    ).fetchall()
+    self_id = next((row["id"] for row in rows if row["is_self"]), None)
+    return {row["id"]: row["name"] for row in rows}, self_id
+
+
 def recognize(conn: Connection, owner_id: str, voice: np.ndarray, model: str) -> str | None:
     """The named person who sounds like this, if one does."""
     row = conn.execute(

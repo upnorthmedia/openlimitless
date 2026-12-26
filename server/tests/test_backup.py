@@ -274,9 +274,11 @@ def test_a_backup_asked_for_begins_within_seconds_and_only_once(folder: Path) ->
 def test_a_request_outlasts_a_restart_and_a_backup_that_fails_ends_it(folder: Path) -> None:
     assert backup.back_up(folder, keep=7)
     assert ask_for_one()
+    # What the service asks itself when it starts.
+    assert backup._until_due(folder, DAY) <= timedelta(0)
     folder.chmod(0o500)
     try:
-        backup.run_forever(folder, DAY, 7, Restart())
+        assert not backup.back_up(folder, keep=7)
     finally:
         folder.chmod(0o700)
     assert newest()["status"] == "failed"

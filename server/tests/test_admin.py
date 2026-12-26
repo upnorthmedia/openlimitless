@@ -19,6 +19,8 @@ from conftest import until_stopped
 from description import API, described
 from fastapi.testclient import TestClient
 from pendant import audio_pages, speech, store
+from stand_in_model import StandInModel
+from test_summaries import DENTIST, hears, model, opened  # noqa: F401
 from test_transcripts import only_recording, said, transcript_of, use_engine  # noqa: F401
 
 from openlimitless import backup, queue
@@ -299,6 +301,31 @@ def test_a_retry_does_the_work_that_failed(
     better = transcript_of(api, only_recording(api))
     assert (better["text"], better["again"], better["error"]) == ("better", None, None)
     assert ask(api, "GET", "/v1/jobs")["failed"] == []
+
+
+def test_a_failed_summary_waits_again_once_it_is_tried_again(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    hears: Callable,  # noqa: F811
+    model: StandInModel,  # noqa: F811
+) -> None:
+    """Its job would run either way, but the day's recap waits only for a summary that says it's waiting."""
+    model.reply = lambda _: {"title": "No summary"}
+    hears("call the dentist")
+    store(conn, owner, audio_pages(speech()))
+    for _ in range(5):
+        work()
+        conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    [failed] = ask(api, "GET", "/v1/jobs")["failed"]
+    assert (failed["kind"], opened(api)["summary"]["status"]) == ("summarize", "failed")
+
+    ask(api, "POST", f"/v1/jobs/{failed['id']}/retry", 204)
+    assert (opened(api)["summary"]["status"], opened(api)["summary"]["error"]) == ("queued", None)
+    model.reply = lambda _: DENTIST
+    work()
+    assert opened(api)["summary"]["title"] == DENTIST["title"]
 
 
 def test_a_backup_is_asked_for_once_and_by_name(api: TestClient, conn: Connection) -> None:

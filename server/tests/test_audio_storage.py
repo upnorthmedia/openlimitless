@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import boto3
 import pytest
@@ -602,32 +603,66 @@ def test_a_recording_is_not_called_erased_while_the_key_may_not_see_old_versions
 
 def has_no_such_call(call: str) -> None:
     """Makes the store in use one that lacks a call, as Cloudflare R2 lacks those about old versions."""
-    said = b"<Error><Code>NotImplemented</Code><Message>ListObjectVersions not implemented</Message></Error>"
+    said = f"<Error><Code>NotImplemented</Code><Message>{call} not implemented</Message></Error>".encode()
 
     def answer(request: Any, **_: Any) -> AWSResponse:
         body = urllib3.HTTPResponse(io.BytesIO(said), preload_content=False)
         return AWSResponse(request.url, 501, {"content-type": "application/xml"}, body)
 
-    audio_storage._bucket()._client.meta.events.register(f"before-send.s3.{call}", answer)
+    audio_storage._bucket()._client.meta.events.register_first(f"before-send.s3.{call}", answer)
 
 
-@pytest.mark.parametrize("kept", [None, "Enabled", "Suspended"])
-def test_a_store_that_cannot_list_old_versions_is_believed_only_if_it_keeps_none(
-    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, kept: str | None
+def stands_in_for(monkeypatch: pytest.MonkeyPatch, bucket: Bucket, host: str) -> None:
+    """Has the server's settings name another store, whose requests come to this one, signed for that host."""
+    choose(monkeypatch, f"https://{host}", bucket.name, bucket.gateway.key, bucket.gateway.secret)
+
+    def lead_here(request: Any, **_: Any) -> None:
+        there = urlsplit(request.url)
+        assert there.hostname == host
+        request.headers["Host"] = host
+        request.url = f"{bucket.gateway.url}{there.path}?{there.query}"
+
+    audio_storage._bucket()._client.meta.events.register("before-send.s3", lead_here)
+
+
+@pytest.mark.parametrize("kept", ["Enabled", "Suspended", None])
+@pytest.mark.parametrize("says", [True, False])
+def test_a_store_that_cannot_list_old_versions_is_believed_only_when_it_says_it_keeps_none(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, says: bool, kept: str | None
 ) -> None:
+    """The plan for deleting: the server checks that no audio is left. A gateway that knows nothing of old
+    versions can be in front of a bucket that has them, so not knowing the calls says nothing."""
     has_no_such_call("ListObjectVersions")
+    if not says:
+        has_no_such_call("GetBucketVersioning")
     if kept:
         bucket.keep_versions()
-    else:
-        has_no_such_call("GetBucketVersioning")
     store(conn, owner, audio_pages(speech(), MIDDLE[0]))
     work("derive_recordings")
+    [audio] = bucket.objects()
     if kept == "Suspended":
         bucket.keep_versions(kept)
     id = erase(api, *MIDDLE)
     work("erase_deleted")
     assert bucket.objects() == {}
-    assert status_of(api, id) == ("erasing" if kept else "erased")
+    assert bucket.past() == ({audio} if kept else set())
+    assert status_of(api, id) == ("erased" if says and not kept else "erasing")
+
+
+def test_cloudflare_r2_needs_no_listing_of_old_versions(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its documentation says that no bucket can keep any."""
+    stands_in_for(monkeypatch, bucket, "0123456789abcdef.r2.cloudflarestorage.com")
+    for call in ("ListObjectVersions", "GetBucketVersioning"):
+        has_no_such_call(call)
+    store(conn, owner, audio_pages(speech(), MIDDLE[0]))
+    work("derive_recordings")
+    assert len(bucket.objects()) == 1
+    id = erase(api, *MIDDLE)
+    work("erase_deleted")
+    assert bucket.objects() == {}
+    assert status_of(api, id) == "erased"
 
 
 @pytest.mark.parametrize(

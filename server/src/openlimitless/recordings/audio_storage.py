@@ -16,6 +16,7 @@ from contextlib import contextmanager, suppress
 from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config
@@ -209,6 +210,11 @@ def size_in_time(storage: AudioStorage, folder: str) -> int:
         raise Unavailable(f"The audio could not be added up within {_TO_ADD_UP} seconds") from None
 
 
+# Cloudflare R2. Its documentation lists both reading and changing whether a bucket keeps old versions as
+# not implemented, so none of its buckets can.
+_KEEPS_NO_VERSIONS = ".r2.cloudflarestorage.com"
+
+
 @cache
 def _s3_storage(bucket: str, key: str, secret: str, endpoint: str | None, region: str) -> "S3Storage":
     """One client for the process: making one is slow, and it can be shared between threads."""
@@ -289,8 +295,8 @@ class S3Storage:
     def _versions(self, folder: str) -> list[tuple[str, str]]:
         """Every version of every file in a folder, and the marks that a bucket keeps of deleted ones.
 
-        A store that cannot list them has none only if it says so itself. A key without the right to ask,
-        or a store that is away, says nothing about what is there.
+        Raises when nobody can say what there is: a key without the right to ask, a store that is away, or
+        one that cannot list them and does not say either that it has none.
         """
         pages = self._client.get_paginator("list_object_versions").paginate(
             Bucket=self._bucket, Prefix=f"{folder}/"
@@ -302,18 +308,21 @@ class S3Storage:
                 for item in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]
             ]
         except ClientError as error:
-            if not _has_no_such_call(error) or self._keeps_versions():
-                raise
-            return []
+            if _has_no_such_call(error) and self._never_kept_versions():
+                return []
+            raise
 
-    def _keeps_versions(self) -> bool:
-        """Whether the bucket ever kept old versions. One that no longer does still has those it kept."""
+    def _never_kept_versions(self) -> bool:
+        """Whether that is certain. A bucket that no longer keeps old versions still has those it kept."""
         try:
-            return "Status" in self._client.get_bucket_versioning(Bucket=self._bucket)
+            return "Status" not in self._client.get_bucket_versioning(Bucket=self._bucket)
         except ClientError as error:
             if not _has_no_such_call(error):
                 raise
-            return False
+            # That says something of the store and not of the bucket: a gateway without either call can be
+            # in front of one that keeps old versions.
+            store = urlsplit(self._client.meta.endpoint_url)
+            return store.scheme == "https" and (store.hostname or "").endswith(_KEEPS_NO_VERSIONS)
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
         # A name changes with its content, so it serves to tell one version from another.

@@ -1,0 +1,396 @@
+"""No restore and no going back brings back what someone deleted, and backups lose it in time.
+
+ROADMAP.md, "Export, delete and retention rules across phone and server". The rules are those of the plan
+for it: the live list is applied before anyone connects, and old backups expire as new ones replace them.
+"""
+
+import argparse
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
+from test_backup import live, newest, one, stored_pages
+from test_deletions import HOUR, MIDDLE, ask, delete
+from test_erasing import erase, status_of
+from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
+
+from openlimitless import backup, migrate, upgrade
+from openlimitless.app import create_app
+from openlimitless.auth import token_hash
+from openlimitless.commands import worker as worker_command
+from openlimitless.db import connect
+from openlimitless.worker import Worker, load_handlers
+
+pytestmark = pytest.mark.usefixtures("backups", "data_dir")
+
+KEPT = audio_pages(speech())
+DELETED = audio_pages(speech(), MIDDLE[0], STARTED + HOUR)
+"""The recording right after it."""
+
+
+def make_server(newest_migration: int = max(REAL)) -> None:
+    """A database with two recordings and a phone, as a version leaves it that knew no newer migration."""
+    known = {number: sql for number, sql in REAL.items() if number <= newest_migration}
+    with pytest.MonkeyPatch.context() as patch, connect() as conn:
+        patch.setattr(migrate, "migrations", lambda: known)
+        migrate.migrate(conn)
+    with live() as conn:
+        owner = conn.execute("SELECT id::text FROM owner").fetchone()["id"]
+        conn.execute(
+            "INSERT INTO device (owner_id, name, platform, token_hash) VALUES (%s, 'iPhone', 'ios', %s)",
+            [owner, token_hash("the owner's token")],
+        )
+        store(conn, owner, KEPT | DELETED)
+
+
+class Phone:
+    """One of the owner's phones. The API runs only while it asks, because a restore needs it stopped."""
+
+    def __init__(self, token: str = "the owner's token") -> None:
+        self.token = token
+
+    def __enter__(self) -> TestClient:
+        headers = {"Authorization": f"Bearer {self.token}"}
+        self.client = TestClient(create_app(), headers=headers, raise_server_exceptions=False)
+        return self.client.__enter__()
+
+    def __exit__(self, *error: Any) -> None:
+        self.client.__exit__(*error)
+
+
+@pytest.fixture
+def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """What `openlimitless worker` does from its start until nothing is due, without any model."""
+
+    class UntilNothingIsDue(Worker):
+        def run_forever(self) -> None:
+            while self.run_one():
+                pass
+
+    kinds = {kind: load_handlers()[kind] for kind in ("derive_recordings", "erase_deleted")}
+    monkeypatch.setenv("OPENLIMITLESS_WORKER_ALIVE_FILE", str(tmp_path / "alive"))
+    monkeypatch.setattr(worker_command, "Worker", UntilNothingIsDue)
+    monkeypatch.setattr(worker_command, "load_handlers", lambda: kinds)
+    return lambda: worker_command.run(argparse.Namespace())
+
+
+def first_pages() -> list[int]:
+    with Phone() as phone:
+        return [one["first_page"] for one in ask(phone, "GET", "recordings")["recordings"]]
+
+
+@pytest.mark.parametrize("state", ["waiting", "due", "erased", "undone"])
+def test_a_restore_keeps_to_what_was_deleted_since_the_backup(
+    backups: Path, worker: Callable[[], None], state: str
+) -> None:
+    make_server()
+    worker()
+    with live() as conn:
+        conn.execute("""
+            WITH told AS (
+                INSERT INTO summary (owner_id, transcript_id, status, summary)
+                SELECT transcript.owner_id, transcript.id, 'ready', 'About a unicorn.'
+                FROM transcript JOIN recording ON recording.id = recording_id WHERE first_page = 109
+                RETURNING *)
+            INSERT INTO recap (owner_id, day, status, text, summary_ids)
+            SELECT told.owner_id, (started_at AT TIME ZONE 'UTC')::date, 'ready', 'A day with a unicorn.',
+                ARRAY[told.id]
+            FROM told, recording WHERE first_page = 109
+        """)
+    assert backup.back_up(backups, keep=7)
+    before = newest()["file"]
+    with live() as conn:
+        # The backup does not know the phone that deletes it.
+        conn.execute(
+            """
+            INSERT INTO device (owner_id, name, platform, token_hash)
+            SELECT id, 'New iPhone', 'ios', %s FROM owner
+            """,
+            [token_hash("the new phone's token")],
+        )
+    with Phone("the new phone's token") as phone:
+        id = erase(phone, *MIDDLE) if state == "erased" else delete(phone, *MIDDLE)["id"]
+        if state == "undone":
+            ask(phone, "POST", f"deletions/{id}/undo")
+    if state == "due":
+        # It runs out while the server is stopped for the restore.
+        with live() as conn:
+            conn.execute("UPDATE deletion SET erase_after = now()")
+    else:
+        worker()
+
+    backup.restore(backups, before)
+    # Nothing ran since. What can be undone is still there and hidden, and the rest is gone.
+    gone = state in ("due", "erased")
+    assert stored_pages() == (KEPT if gone else KEPT | DELETED)
+    assert one("SELECT count(*) AS found FROM recording")["found"] == (1 if gone else 2)
+    assert one("SELECT count(*) AS found FROM recap")["found"] == (1 if state == "undone" else 0)
+    assert first_pages() == ([109, 100] if state == "undone" else [100])
+    worker()
+    assert first_pages() == ([109, 100] if state == "undone" else [100])
+    with Phone() as phone:
+        assert status_of(phone, id) == ("erased" if state == "due" else state)
+        if state == "waiting":
+            ask(phone, "POST", f"deletions/{id}/undo")
+            assert stored_pages() == KEPT | DELETED
+    assert first_pages() == ([100] if gone else [109, 100])
+
+
+def test_a_restore_keeps_a_recording_erased_that_was_waiting_in_the_backup(
+    backups: Path, worker: Callable[[], None]
+) -> None:
+    """The backup has the deletion too, as it was then. The live one is what counts."""
+    make_server()
+    worker()
+    with Phone() as phone:
+        id = delete(phone, *MIDDLE)["id"]
+    assert backup.back_up(backups, keep=7)
+    before = newest()["file"]
+    with Phone() as phone:
+        ask(phone, "POST", f"deletions/{id}/erase")
+    worker()
+    backup.restore(backups, before)
+    assert stored_pages() == KEPT
+    with Phone() as phone:
+        assert status_of(phone, id) == "erased"
+        # A phone starts the list from its beginning after a restore, and finds every change in it.
+        [listed] = ask(phone, "GET", "deletions")["deletions"]
+        assert listed["id"] == id
+
+
+def test_a_new_server_goes_on_with_the_deletions_in_the_backup(
+    backups: Path, worker: Callable[[], None]
+) -> None:
+    """docs/backups.md, Move to another computer: its own list is empty and has another owner."""
+    make_server()
+    worker()
+    with Phone() as phone:
+        due, waiting = delete(phone, *MIDDLE)["id"], delete(phone, 100, 108)["id"]
+    assert backup.back_up(backups, keep=7)
+    before = newest()["file"]
+    with live() as conn:
+        # What a new computer's database has when it first starts, and something deleted on it.
+        conn.execute("TRUNCATE backup_run, owner CASCADE")
+        conn.execute("INSERT INTO owner (name) VALUES ('Owner')")
+        conn.execute(
+            """
+            INSERT INTO deletion (owner_id, id, pendant_id, storage_instance, first_page, last_page,
+                erase_after, change)
+            SELECT id, gen_random_uuid(), %s, %s, 100, 108, now(), 1 FROM owner
+            """,
+            [PENDANT, STORAGE],
+        )
+    backup.restore(backups, before)
+    with live() as conn:
+        conn.execute("UPDATE deletion SET erase_after = now() WHERE id = %s", [due])
+    assert first_pages() == []
+    worker()
+    assert stored_pages() == KEPT
+    with Phone() as phone:
+        assert (status_of(phone, due), status_of(phone, waiting)) == ("erased", "waiting")
+
+
+@pytest.mark.parametrize("way", ["restore", "go back"])
+def test_a_removed_person_and_their_voice_do_not_come_back(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    make_server()
+    become(monkeypatch, OLD)
+    upgrade.until_ready(backups, 7, OneTry())
+    with live() as conn:
+        conn.execute(
+            """
+            INSERT INTO person (owner_id, name, voice, voice_model)
+            SELECT owner.id, named.name, '[1,0]', 'stand-in'
+            FROM owner, (VALUES ('Adam'), ('Emma')) AS named (name)
+            """
+        )
+    if way == "restore":
+        assert backup.back_up(backups, keep=7)
+    else:
+        become(monkeypatch, NEW, NEXT_SQL)
+        upgrade.until_ready(backups, 7, OneTry())
+    before = newest()["file"]
+    adam = one("SELECT id::text FROM person WHERE name = 'Adam'")["id"]
+    with Phone() as phone:
+        ask(phone, "PATCH", f"people/{adam}", name="Adam B.")
+        assert phone.delete(f"/v1/people/{adam}").status_code == 204
+
+    if way == "restore":
+        backup.restore(backups, before)
+    else:
+        assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    with live() as conn:
+        left = conn.execute("SELECT name, voice::text FROM person").fetchall()
+    assert left == [{"name": "Emma", "voice": "[1,0]"}]
+
+
+def test_going_back_to_a_version_with_the_list_hides_and_erases_as_before(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, worker: Callable[[], None]
+) -> None:
+    make_server()
+    become(monkeypatch, OLD)
+    upgrade.until_ready(backups, 7, OneTry())
+    worker()
+    become(monkeypatch, NEW, NEXT_SQL)
+    upgrade.until_ready(backups, 7, OneTry())
+    with live() as conn:
+        owner = conn.execute("SELECT id::text FROM owner").fetchone()["id"]
+        since = audio_pages(speech(), 200, STARTED + 2 * HOUR)
+        store(conn, owner, since)
+    worker()
+    with Phone() as phone:
+        erase(phone, *MIDDLE)
+        # This recording came after the backup, so going back copies its pages.
+        waiting = delete(phone, 200, 208)["id"]
+    worker()
+
+    assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    become(monkeypatch, OLD)
+    assert stored_pages() == KEPT | since
+    worker()
+    assert first_pages() == [100]
+    with Phone() as phone:
+        ask(phone, "POST", f"deletions/{waiting}/undo")
+    worker()
+    assert first_pages() == [200, 100]
+
+
+BEFORE_THE_LIST = min(number for number, sql in REAL.items() if "removed_person" in sql) - 1
+
+
+def test_an_older_version_without_the_list_never_gets_what_was_deleted(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    worker: Callable[[], None],
+) -> None:  # fmt: skip
+    make_server(BEFORE_THE_LIST)
+    become(monkeypatch, NEW)
+    upgrade.until_ready(backups, 7, OneTry())
+    worker()
+    with Phone() as phone:
+        waiting = delete(phone, *MIDDLE)["id"]
+    # It says what will be lost before anything is, and which ones.
+    assert go_back(backups, monkeypatch) == "Nothing was changed."
+    warning = "Recordings deleted in the last 30 days (1)"
+    assert f"{warning} would be gone for good" in capsys.readouterr().out
+    assert stored_pages() == KEPT | DELETED
+    assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    assert f"{warning} are not in it" in capsys.readouterr().out
+    assert stored_pages() == KEPT
+    with live() as conn:
+        assert BEFORE_THE_LIST + 1 not in migrate.applied(conn)
+        # That version has no list to refuse a page by, so a phone sends what it still has.
+        owner = conn.execute("SELECT id::text FROM owner").fetchone()["id"]
+        store(conn, owner, DELETED)
+
+    upgrade.until_ready(backups, 7, OneTry())
+    worker()
+    assert first_pages() == [100]
+    with live() as conn:
+        conn.execute("UPDATE deletion SET erase_after = now()")
+    worker()
+    assert stored_pages() == KEPT
+    with Phone() as phone:
+        assert status_of(phone, waiting) == "erased"
+
+
+def test_what_an_older_version_let_back_in_is_erased_again(backups: Path, worker: Callable[[], None]) -> None:
+    make_server()
+    worker()
+    with Phone() as phone:
+        id = erase(phone, *MIDDLE)
+    worker()
+    first = one("SELECT erased_at FROM deletion")["erased_at"]
+    with live() as conn:
+        store(conn, conn.execute("SELECT id::text FROM owner").fetchone()["id"], DELETED)
+    worker()
+    assert stored_pages() == KEPT
+    with Phone() as phone:
+        assert status_of(phone, id) == "erased"
+    # Backups made in between held it, so the date they are gone by counts from the second time.
+    assert one("SELECT erased_at FROM deletion")["erased_at"] > first
+
+
+@pytest.fixture
+def two_backups(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("OPENLIMITLESS_BACKUP_KEEP", "2")
+    backup.schedule.cache_clear()
+    yield
+    backup.schedule.cache_clear()
+
+
+def last_copy(phone: TestClient) -> datetime | None:
+    [deletion] = ask(phone, "GET", "deletions")["deletions"]
+    until = deletion["in_backups_until"]
+    return until and datetime.fromisoformat(until)
+
+
+def test_the_last_backup_with_a_recording_goes_when_the_list_says(
+    backups: Path, worker: Callable[[], None], two_backups: None
+) -> None:
+    """Real backups, with two kept. The date is null exactly when no file has the recording any more."""
+
+    def holding() -> int:
+        found = 0
+        for file in backups.iterdir():
+            with backup.restored(file) as copy, connect(backup.conninfo(dbname=copy)) as conn:
+                found += conn.execute("SELECT FROM page WHERE page_index = 109").rowcount > 0
+        return found
+
+    make_server()
+    for _ in range(2):
+        assert backup.back_up(backups, keep=2)
+    with Phone() as phone:
+        erase(phone, *MIDDLE)
+    worker()
+    seen = []
+    for _ in range(3):
+        with Phone() as phone:
+            seen.append((holding(), last_copy(phone) is None))
+        assert backup.back_up(backups, keep=2)
+    assert seen == [(2, False), (1, False), (0, True)]
+
+
+def test_the_date_the_last_backup_goes_follows_the_backups(backups: Path) -> None:
+    """Undone for 30 days and then in 7 daily backups, so 37 days after it was deleted. And later than
+    that when backups fail, which the list says too."""
+    day = timedelta(days=1)
+    now = datetime.now(UTC).replace(microsecond=0)
+    add = """
+        INSERT INTO backup_run (started_at, finished_at, status, restore_checked_at, restore_check_status)
+        SELECT at, at, %(status)s, CASE WHEN %(proven)s::text IS NOT NULL THEN at END, %(proven)s
+        FROM (SELECT %(now)s - %(ago)s * interval '1 day' AS at)
+        """
+    good = {"now": now, "status": "ok", "proven": "passed"}
+
+    def days_go_by(days: int) -> None:
+        with live() as conn:
+            for column in ("started_at", "finished_at", "restore_checked_at"):
+                conn.execute(f"UPDATE backup_run SET {column} = {column} - %s * interval '1 day'", [days])
+            conn.execute("UPDATE deletion SET erased_at = erased_at - %s * interval '1 day'", [days])
+
+    make_server()
+    with Phone() as phone, live() as conn:
+        for ago in range(7):
+            conn.execute(add, good | {"ago": ago})
+        deletion = delete(phone, *MIDDLE)
+        assert last_copy(phone) == datetime.fromisoformat(deletion["asked_at"]) + 37 * day
+
+        # Erased half a day ago, so yesterday's backup is the last one that has it, and today's the first
+        # of the seven that push it out.
+        conn.execute("UPDATE deletion SET erased_at = %s", [now - day / 2])
+        assert last_copy(phone) == now + 6 * day
+        days_go_by(1)
+        conn.execute(add, good | {"ago": 0})
+        assert last_copy(phone) == now + 5 * day
+        assert ask(phone, "GET", "deletions")["backups"] == "ok"
+
+        # Then no backup worked for ten days. The next good one, the third of the seven, is due by now.
+        days_go_by(10)
+        conn.execute(add, good | {"ago": 0, "status": "failed", "proven": None})
+        assert abs(last_copy(phone) - (now + 4 * day)) < timedelta(minutes=1)
+        assert ask(phone, "GET", "deletions")["backups"] == "failed"

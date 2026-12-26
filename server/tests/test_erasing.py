@@ -7,13 +7,14 @@ for it: every stored copy and all that was made from it goes, a check follows, a
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Ears, until_stopped
+from conftest import Ears, others, until_stopped
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel
@@ -42,16 +43,27 @@ from test_speakers import (
 
 from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, label_speakers, transcribe
+from openlimitless.recordings.audio_storage import LocalStorage
 from openlimitless.recordings.speakers import Turn
 from openlimitless.routes import recordings as routes
 
 type Work = Callable[..., None]
 
+
+def until_stopped_or_done(conn: Connection, job: Future) -> None:
+    """Waits until the job waits for a lock. One that does not is let through to the end, so that the test
+    fails for what it did."""
+    deadline = time.monotonic() + 20
+    while not job.done() and others(conn, "wait_event_type = 'Lock'") < 1:
+        assert time.monotonic() < deadline, "it neither waited nor ended"
+        time.sleep(0.02)
+
+
 # What erasing does to each table that has an owner. A new table goes into one of them, and if it can
 # hold anything made from pages, into the first or the second.
 ERASED = {"page", "recording", "transcript", "transcribed_part", "segment", "segment_embedding", "summary"}
 REMADE = {"recap", "person", "job"}
-KEPT = {"device", "pairing_code", "vocabulary", "deletion", "removed_person"}
+KEPT = {"device", "pairing_code", "tool_token", "vocabulary", "deletion", "removed_person"}
 
 
 @pytest.fixture
@@ -126,11 +138,23 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
         """,
         middle,
     ).fetchall()
+    # What a job says when it fails can quote what it was given.
+    failed = conn.execute(
+        "UPDATE job SET last_error = 'ValueError: unicorn' WHERE payload->>'recording_id' = %(id)s", middle
+    )
+    assert failed.rowcount
     before = {table: rows(conn, table) for table in ERASED | KEPT}
     before["page"] = conn.execute("SELECT * FROM page ORDER BY page_index, sha256").fetchall()
+    # Someone listens to the first one, whose file is being made again, and the server had stopped while
+    # it made the one that goes.
+    paths = {
+        row["first_page"]: data_dir / row["audio_path"] for row in conn.execute("SELECT * FROM recording")
+    }
+    for first_page in (100, 109):
+        paths[first_page].with_name(f"{paths[first_page].name}.half").write_bytes(b"half")
     files = audio_files(data_dir)
-    assert len(files) == 3
-    assert tables_that_say(conn, "unicorn") >= {"segment", "transcribed_part", "summary", "recap"}
+    assert len(files) == 5
+    assert tables_that_say(conn, "unicorn") >= {"segment", "transcribed_part", "summary", "recap", "job"}
 
     id = erase(api, *MIDDLE)
     work("erase_deleted")
@@ -146,7 +170,7 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
     for table in KEPT - {"deletion", "device"}:
         assert rows(conn, table) == before[table]
     left = audio_files(data_dir)
-    assert left.items() < files.items() and len(left) == 2
+    assert left.items() < files.items() and len(left) == 3
 
     work()
     after = everything(api)
@@ -184,6 +208,8 @@ def test_a_recording_that_was_undone_is_not_erased_by_its_old_job(
     before = everything(api)
     id = delete(api, *MIDDLE)["id"]
     ask(api, "POST", f"deletions/{id}/undo")
+    # As 30 days later, when the job that was to erase it runs.
+    conn.execute("UPDATE deletion SET erase_after = now()")
     conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted'")
     work()
     assert everything(api) == before
@@ -246,7 +272,7 @@ def test_erasing_waits_for_a_job_that_is_making_the_recording(
             if not erasing:
                 id = erase(api, *MIDDLE)
                 erasing.append((id, threads.submit(work, "erase_deleted")))
-                until_stopped(conn, 1)
+                until_stopped_or_done(conn, erasing[0][1])
             return made
 
         monkeypatch.setattr(derive_recordings, "_with_audio", then_someone_erases_it)
@@ -274,7 +300,7 @@ def test_audio_that_is_being_made_for_a_listener_is_erased_too(
 
         def while_someone_erases_it(*args: Any) -> None:
             erasing.append((erase(api, *MIDDLE), threads.submit(work, "erase_deleted")))
-            until_stopped(conn, 1)
+            until_stopped_or_done(conn, erasing[0][1])
             real(*args)
 
         monkeypatch.setattr(routes, "write_audio", while_someone_erases_it)
@@ -298,6 +324,36 @@ def test_pages_that_arrive_while_their_recording_is_erased_are_erased_too(
             until_stopped(conn, 2)
         assert upload.result(timeout=20) == ["stored"] * 9
         id = deletion.result(timeout=20)
+    work()
+    assert status_of(api, id) == "erased"
+    assert nothing_left(conn, data_dir)
+
+
+@pytest.mark.parametrize("left", ["page", "audio"])
+def test_a_deletion_is_not_called_erased_while_something_of_it_is_there(
+    api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch, left: str,
+) -> None:  # fmt: skip
+    """The plan has it look afterwards, whatever may have brought something back."""
+    pages = audio_pages(speech(), 109)
+    store(conn, owner, pages)
+    work("derive_recordings")
+    real, came_back = LocalStorage.erase, []
+
+    def erase_and_bring_back(storage: LocalStorage, folder: str, keep: Any) -> None:
+        real(storage, folder, keep)
+        if not came_back:
+            came_back.append(left)
+            if left == "page":
+                store(conn, owner, {110: pages[110]})
+            else:
+                storage.write(f"{folder}/109-left.opus", b"left")
+
+    monkeypatch.setattr(LocalStorage, "erase", erase_and_bring_back)
+    id = erase(api, *MIDDLE)
+    work("erase_deleted")
+    assert (came_back, status_of(api, id)) == ([left], "erasing")
+    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted'")
     work()
     assert status_of(api, id) == "erased"
     assert nothing_left(conn, data_dir)

@@ -23,6 +23,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from conftest import docker
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
+from test_deletions import MIDDLE
+from test_erasing import erase, status_of
 from test_transcripts import only_recording, packets_in, transcript_of
 
 from openlimitless.app import create_app
@@ -68,8 +70,9 @@ def gateway() -> Iterator[Gateway]:
     name = f"openlimitless-test-{secrets.token_hex(6)}"
     key, secret = secrets.token_hex(10), secrets.token_hex(20)
     docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::7070", "--env",
-           f"ROOT_ACCESS_KEY={key}", "--env", f"ROOT_SECRET_KEY={secret}", "--tmpfs", "/data", S3_IMAGE,
-           "--port", ":7070", "posix", "/data")  # fmt: skip
+           f"ROOT_ACCESS_KEY={key}", "--env", f"ROOT_SECRET_KEY={secret}", "--tmpfs", "/data",
+           "--tmpfs", "/versions", S3_IMAGE, "--port", ":7070",
+           "posix", "--versioning-dir", "/versions", "/data")  # fmt: skip
     try:
         port = docker("port", name, "7070/tcp").strip().rpartition(":")[2]
         yield Gateway(name, f"http://127.0.0.1:{port}", key, secret)
@@ -446,6 +449,72 @@ def test_a_file_no_recording_uses_is_removed_after_an_hour(
     store(conn, owner, {})
     work()
     assert names() == {longer}
+
+
+@pytest.mark.parametrize("old_versions", [False, True], ids=["plain", "keeps old versions"])
+def test_erased_audio_leaves_the_bucket_and_the_data_folder(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work,
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, old_versions: bool,
+) -> None:  # fmt: skip
+    """The plan for deleting: what is erased goes from every stored copy, and can be read by nobody."""
+
+    def in_bucket() -> set[str]:
+        """The names in it, those of old versions and of the marks for deleted files included."""
+        listed = bucket.client.list_object_versions(Bucket=bucket.name) if old_versions else {}
+        old = [*listed.get("Versions", []), *listed.get("DeleteMarkers", [])]
+        return {item["Key"] for item in old} | set(bucket.objects())
+
+    if old_versions:
+        bucket.client.put_bucket_versioning(Bucket=bucket.name, VersioningConfiguration={"Status": "Enabled"})
+    # First kept in the data folder, then in the bucket, so both hold every file.
+    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "local")
+    store(conn, owner, audio_pages(speech()))
+    store(conn, owner, audio_pages(speech(), MIDDLE[0], STARTED + 3_600_000))
+    work()
+    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "s3")
+    store(conn, owner, {})
+    work()
+    paths = {row["first_page"]: row["audio_path"] for row in conn.execute("SELECT * FROM recording")}
+    assert in_bucket() == set(paths.values()) and len(files_in(data_dir)) == 2
+    if old_versions:
+        # Deleted by hand and made again, so there is an old version and a mark besides the file.
+        bucket.client.delete_object(Bucket=bucket.name, Key=paths[MIDDLE[0]])
+        store(conn, owner, {})
+        work()
+    kept = bucket.objects()[paths[100]]
+
+    id = erase(api, *MIDDLE)
+    work()
+    assert status_of(api, id) == "erased"
+    assert in_bucket() == {paths[100]}
+    assert bucket.objects() == {paths[100]: kept}
+    assert files_in(data_dir) == [data_dir / paths[100]]
+
+
+def test_a_recording_is_not_called_erased_until_the_bucket_can_be_reached(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However long the bucket is away: the job is tried 5 times and then asked for again."""
+    store(conn, owner, audio_pages(speech(), MIDDLE[0]))
+    work("derive_recordings")
+    [audio] = bucket.objects()
+    id = erase(api, *MIDDLE)
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    for tries in range(1, 8):
+        work("erase_deleted")
+        assert status_of(api, id) == "erasing"
+        waiting = conn.execute(
+            "UPDATE job SET run_at = now() WHERE kind = 'erase_deleted' AND status = 'queued'"
+        )
+        assert waiting.rowcount == 1, f"nothing tries again after {tries}"
+    assert set(bucket.objects()) == {audio}
+    # Nothing in the database is left to play it, though.
+    assert conn.execute("SELECT FROM recording").rowcount == conn.execute("SELECT FROM page").rowcount == 0
+
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", bucket.gateway.url)
+    work("erase_deleted")
+    assert status_of(api, id) == "erased"
+    assert bucket.objects() == {}
 
 
 @pytest.mark.parametrize(

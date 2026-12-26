@@ -10,7 +10,6 @@ it before anyone can connect.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -25,7 +24,6 @@ from openlimitless.deletions import (
     leave_out_of_recaps,
     queue_erasing,
 )
-from openlimitless.derive_queue import queue_derive
 from openlimitless.migrate import applied, migrations
 from openlimitless.queue import enqueue
 from openlimitless.recordings.audio_storage import every_storage, others
@@ -72,8 +70,9 @@ def _locked(conn: Connection, source: Source, how: str) -> Iterator[None]:
 def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int) -> int:
     """Removes these pages, in every copy, and all that was made from them. Returns how many rows went.
 
-    A recording that reaches past them goes too, and is made again from the pages it has left. A restored
-    database can be an older version's, without some of the tables.
+    A recording that reaches past them goes too. derive_recordings, which is queued when a deletion is
+    asked for and after every restore, makes another of the pages it has left. A restored database can be
+    an older version's, without some of the tables.
     """
     pages = vars(source) | {"first_page": first_page, "last_page": last_page}
     owner_id = source.owner_id
@@ -116,7 +115,6 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
         leave_out_of_recaps(conn, owner_id, summaries)
     if heard:
         _learn_voices_again(conn, owner_id, heard)
-    queue_derive(conn, **vars(source))
     return gone
 
 
@@ -240,15 +238,6 @@ def carry_over(restored: Connection, live: Connection) -> None:
     ]
     _put(restored, "deletion", listed)
     _put(restored, "removed_person", [row for row in removed if row["owner_id"] in owners])
-    # Phones start the list from its beginning after a restore. Both databases may have counted on.
-    restored.execute(
-        """
-        UPDATE deletion SET change = place FROM (
-            SELECT owner_id, id, row_number() OVER (PARTITION BY owner_id ORDER BY change, id) AS place
-            FROM deletion) AS ordered
-        WHERE deletion.owner_id = ordered.owner_id AND deletion.id = ordered.id
-        """
-    )
     restored.execute(
         """
         DELETE FROM person USING removed_person
@@ -266,7 +255,6 @@ def carry_over(restored: Connection, live: Connection) -> None:
     if knows_the_list:
         for owner_id in owners:
             leave_out_of_recaps(restored, owner_id, hidden_summaries(restored, owner_id))
-        catch_up(restored)
 
 
 def _put(conn: Connection, table: str, rows: list[dict[str, Any]]) -> None:
@@ -289,30 +277,18 @@ def _put(conn: Connection, table: str, rows: list[dict[str, Any]]) -> None:
     )
 
 
-def staying(live: Connection, restored: Connection) -> sql.Composable:
-    """Which of the live database's pages may go into a restored one, as a condition for a query on `page`."""
-    if not _has(live, "deletion"):
-        return sql.SQL("true")
-    return sql.SQL("""
-        NOT EXISTS (
-            SELECT FROM deletion WHERE deletion.owner_id = page.owner_id
-                AND deletion.pendant_id = page.pendant_id
-                AND deletion.storage_instance = page.storage_instance
-                AND page_index BETWEEN first_page AND last_page
-                AND undone_at IS NULL AND (erase_after <= now() OR NOT {}))
-        """).format(sql.Literal(_knows_the_list(restored)))
-
-
-def undoing_ends(conn: Connection, before: datetime) -> int:
-    """How many deletions could be undone, but not after going back to how the database was at some time:
-    the version that ran it then had no list, so it gets a database without those recordings."""
+def undoing_ends(conn: Connection) -> int:
+    """How many deletions can be undone now, but not after the last upgrade is: the version before it had
+    no list, so it gets a database without those recordings."""
     return conn.execute(
         """
         SELECT count(*) AS found FROM deletion
         WHERE undone_at IS NULL AND scope = 'all' AND erase_after > now()
-            AND EXISTS (SELECT FROM schema_migration WHERE number = %s AND applied_at > %s)
+            -- One upgrade applies all it brings in one transaction, so at one time.
+            AND (SELECT applied_at FROM schema_migration WHERE number = %s)
+                = (SELECT max(applied_at) FROM schema_migration)
         """,
-        [_MIGRATION, before],
+        [_MIGRATION],
     ).fetchone()["found"]
 
 

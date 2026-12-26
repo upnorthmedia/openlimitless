@@ -14,8 +14,10 @@ import pytest
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STORAGE, audio_pages, speech, store
 from psycopg.types.json import Jsonb
+from test_deletions import delete
 from test_transcripts import ask, eventually
 
+from openlimitless.asking import passages
 from openlimitless.db import Connection
 from openlimitless.jobs import embed_segments
 from openlimitless.recordings.embedding import Bekko
@@ -164,6 +166,26 @@ def test_a_result_opens_where_its_words_or_its_meaning_are_together(
     assert opens_at("the last time") == 12_100
     # Its words are all over the recording. What it asks about is in one place.
     assert opens_at("what about the brake pads he says are bad") == 6000
+
+
+def test_a_deleted_recording_takes_no_place_from_one_that_is_left(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rules for deleting say it is gone from search at once. Searching and asking both take the
+    nearest few segments first, and then look at which recordings they are in."""
+    add(conn, owner, 1, ["The brake pads are worn."] * 3)
+    left = add(conn, owner, 2, CAR)
+    embed_segments.queue_embedding(conn, owner)
+    work()
+    monkeypatch.setattr(search, "_MOST_NEAR", 2)
+    monkeypatch.setattr(passages, "_MOST_FOUND", 2)
+    question = "Are the brake pads worn?"
+    assert left not in found(api, question, "meaning")
+    delete(api, 1, 1)
+    assert found(api, question, "meaning") == [left]
+    assert found(api, question) == [left]
+    told = passages.find_passages(conn, owner, question, "UTC", 10_000)
+    assert [passage.recording_id for passage in told] == [left]
 
 
 def test_an_older_library_and_a_new_model_are_embedded_when_the_worker_starts(

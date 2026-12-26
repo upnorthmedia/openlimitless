@@ -28,7 +28,7 @@ def run(args: argparse.Namespace) -> None:
                 sys.exit(f"The database has not been upgraded, so there is nothing to undo.\n{before}")
             way = upgrade.way_back(conn, args.folder)
             same = upgrade.images_since(conn, way)
-            hidden = erasing.undoing_ends(conn, way.made_at) if way else 0
+            hidden = erasing.undoing_ends(conn) if way else 0
         if not way or not way.kept or not args.replace_live_database:
             _explain(way, same, hidden)
             sys.exit("Nothing was changed.")

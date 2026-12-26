@@ -24,6 +24,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `PendantKit/Sources/PendantKit` | Bluetooth, protocol, sync and storage | Background sync |
 | `PendantKit/Sources/PendantSimulator` | The simulated pendant | Background sync |
 | `PendantKit/Sources/ServerKit` | The app's only client for the server | iPhone pairing |
+| `PendantKit/Sources/ServerKit/Backup` | Uploading saved pages, and what the server confirmed | iPhone backup |
 | `compose.yaml` | The API, the worker and Postgres | Server foundation, then Private access and backups, then End-to-end proof |
 | `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
 | `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |

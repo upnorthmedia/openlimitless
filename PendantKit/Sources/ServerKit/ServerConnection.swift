@@ -93,15 +93,21 @@ public final class ServerConnection {
         try? storage.save(JSONEncoder().encode(pairing))
     }
 
+    /// Signs in as this iPhone. For requests that are only sent later; the rest go through `perform`.
+    var client: ServerClient? {
+        guard case .paired(let pairing) = state, let token = pairing.token else { return nil }
+        return ServerClient(address: pairing.address, token: token, session: session)
+    }
+
     /// Runs a request as this iPhone. When the server refuses the token, the pairing is cleared.
     public func perform<Answer: Sendable>(
         _ request: @Sendable (ServerClient) async throws -> Answer
     ) async throws -> Answer {
         if state == .unreadable { load() }
         if state == .unreadable { throw ServerError.pairingUnreadable }
-        guard case .paired(let pairing) = state, let token = pairing.token else { throw ServerError.notPaired }
+        guard case .paired(let pairing) = state, let token = pairing.token, let client else { throw ServerError.notPaired }
         do {
-            let answer = try await request(ServerClient(address: pairing.address, token: token, session: session))
+            let answer = try await request(client)
             note(.reachable, for: token)
             return answer
         } catch let error as ServerError {

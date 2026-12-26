@@ -91,7 +91,7 @@ struct ServerConnectionTests {
         #expect(storage.data == nil)
     }
 
-    @Test func tooManyWrongCodesSaysToWait() async throws {
+    @Test func tooManyWrongCodesPairNothing() async throws {
         try server.answer("POST /v1/pair", 429, example: "error-too-many-attempts")
         await #expect(throws: ServerError.tooManyAttempts) { try await open().pair(with: link()) }
     }

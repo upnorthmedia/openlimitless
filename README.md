@@ -20,13 +20,15 @@ If the pendant refuses, or what it reports afterwards does not fit what it was a
 
 `PendantCommand.freeStorage` is the only command that removes anything. It can only be built from `VerifiedPages`, which only `PageStore` can make. Resetting the pendant, erasing all its storage, changing its firmware and turning on audio encryption are not in the code, and a test checks what is sent.
 
-After a sync, this iPhone holds the only copy of a recording. Deleting the app deletes its recordings.
+After a sync, this iPhone holds the only copy of a recording until it is backed up. Deleting the app deletes its recordings.
+
+**Backed up** means your server has answered that it stored every page saved on this iPhone, each matching its hash. Freeing does not wait for the server: the rules above decide alone, with a server or without. Backing up deletes nothing, and the app cannot copy recordings back from the server.
 
 Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it freed 16,773 pages in 68 rounds, and every one was then found intact in the phone's database.
 
 ## Server
 
-A server you run yourself is being built, to back up, transcribe and search recordings. The app can connect to it, but doesn't back up recordings to it yet. `ROADMAP.md` says what works and what comes next.
+A server you run yourself is being built, to back up, transcribe and search recordings. Once connected to it, the app backs up its recordings by itself. `ROADMAP.md` says what works and what comes next.
 
 With Docker installed, this starts it:
 
@@ -68,11 +70,13 @@ docker compose exec api openlimitless devices revoke <id>
 
 A revoked phone is refused from its next request on. What it backed up stays on the server.
 
+A connected phone uploads after each sync, when the app opens and when the network returns. Home says where that stands, and so does each recording. iOS decides when uploads go on while the app is in the background, so they can take longer then.
+
 ## Layout
 
 - `App/Pendant`: the SwiftUI app.
 - `PendantKit/Sources/PendantKit`: Bluetooth, protocol, sync and storage. Also builds for macOS.
-- `PendantKit/Sources/ServerKit`: the app's only client for the server. Also builds for macOS.
+- `PendantKit/Sources/ServerKit`: the app's only client for the server, and the backup to it. Also builds for macOS.
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
 - `server`: the server, in Python. `compose.yaml` runs it.
 - `docs`: how to reach the server and back it up. `docs/api` is its API, with examples.

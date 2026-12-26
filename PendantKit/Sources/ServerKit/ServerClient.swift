@@ -28,7 +28,7 @@ extension ServerError: LocalizedError {
         case .notReachable: "Your server didn't answer. Check that it's running and that this iPhone can reach its network."
         case .notSecure: "The connection isn't secure. Check your server's https certificate."
         case .codeRefused: "Your server didn't accept that code. It may be mistyped, already used or expired. Make a new one on the server and try again."
-        case .tooManyAttempts: "Too many wrong codes. Wait a few minutes, then make a new one."
+        case .tooManyAttempts: "Too many wrong codes. Make a new one on the server and try again."
         case .deviceRefused: "Your server no longer accepts this iPhone. Connect again with a new code."
         case .notFound: "Your server doesn't have that."
         case .tooLarge: "That was too much to send at once."
@@ -76,7 +76,12 @@ public struct ServerClient: Sendable {
 
     /// Safe to repeat: a page the server already has is answered as stored.
     public func uploadPages(_ pages: [PageUpload]) async throws -> PagesUploadAnswer {
-        try await send("POST", "v1/pages", body: JSONEncoder.server.encode(["pages": pages]), timeout: 60)
+        try await send(uploadRequest(pages))
+    }
+
+    /// The request `uploadPages` makes, for a session that sends it later.
+    func uploadRequest(_ pages: [PageUpload]) throws -> URLRequest {
+        try request("POST", "v1/pages", body: JSONEncoder.server.encode(["pages": pages]), timeout: 60)
     }
 
     public func recordings(before: String? = nil, limit: Int? = nil) async throws -> RecordingsAnswer {
@@ -100,8 +105,14 @@ public struct ServerClient: Sendable {
     }
 
     private func send<Answer: Decodable>(
-        _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil, timeout: TimeInterval = 15
+        _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil
     ) async throws -> Answer {
+        try await send(request(method, path, query: query, body: body))
+    }
+
+    private func request(
+        _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil, timeout: TimeInterval = 15
+    ) -> URLRequest {
         var url = URLComponents(url: address.url.appending(path: path), resolvingAgainstBaseURL: false)!
         let items = query.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
         if !items.isEmpty {
@@ -117,13 +128,21 @@ public struct ServerClient: Sendable {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
+        return request
+    }
 
+    private func send<Answer: Decodable>(_ request: URLRequest) async throws -> Answer {
         let (data, response): (Data, URLResponse)
         do {
             (data, response) = try await session.data(for: request, delegate: RedirectRefuser.shared)
         } catch let error as URLError {
             throw try Self.failure(for: error)
         }
+        return try answer(data, response)
+    }
+
+    /// What the server said, or the error it answered with.
+    func answer<Answer: Decodable>(_ data: Data, _ response: URLResponse) throws -> Answer {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard 200..<300 ~= status else { throw failure(status: status, data) }
         do {

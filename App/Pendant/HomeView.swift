@@ -14,7 +14,10 @@ struct HomeView: View {
                         Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                     }
                     Section { PendantCard() }
-                    Section { ServerRow() }
+                    Section {
+                        BackupRow()
+                        ServerRow()
+                    }
                     ForEach(days, id: \.title) { day in
                         Section(day.title) {
                             ForEach(day.recordings) { recording in
@@ -65,14 +68,27 @@ struct HomeView: View {
 private struct RecordingRow: View {
     let recording: Recording
 
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        HStack {
-            Text(recording.title).font(.headline)
-            Spacer()
-            if recording.duration > 0 {
-                Text(recording.durationText).foregroundStyle(.secondary).monospacedDigit()
-            } else {
-                Label("Encrypted", systemImage: "lock").foregroundStyle(.secondary)
+        let backup = model.backup?.state(of: recording)
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(recording.title).font(.headline)
+                if let backup, backup != .backedUp { BackupLabel(state: backup) }
+            }
+            if !textSize.isAccessibilitySize { Spacer() }
+            HStack {
+                if recording.duration > 0 {
+                    Text(recording.durationText).foregroundStyle(.secondary).monospacedDigit()
+                } else {
+                    Label("Encrypted", systemImage: "lock").foregroundStyle(.secondary)
+                }
+                if backup == .backedUp {
+                    Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("Backed up")
+                }
             }
         }
     }

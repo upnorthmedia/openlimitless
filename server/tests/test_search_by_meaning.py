@@ -11,10 +11,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from deleting import delete
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STORAGE, audio_pages, speech, store
 from psycopg.types.json import Jsonb
-from test_deletions import delete
 from test_transcripts import ask, eventually
 
 from openlimitless.asking import passages

@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from deleting import ask, delete
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from test_backup import databases, live, newest, one, stored_pages
-from test_deletions import HOUR, MIDDLE, ask, delete
+from test_deletions import HOUR, MIDDLE
 from test_erasing import erase, status_of
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
 from test_upgrade import everything as rows_of_every_table

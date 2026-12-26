@@ -14,7 +14,7 @@ import httpx2
 import psycopg
 import pytest
 from conftest import Ears, until_stopped
-from description import described
+from deleting import SOURCE, ask, delete
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel
@@ -29,7 +29,6 @@ from openlimitless.recordings.store import Source
 type Work = Callable[..., None]
 
 HOUR = 3_600_000
-SOURCE = {"pendant_id": PENDANT, "storage_instance": STORAGE}
 # The recording that gets deleted, and those before and after it.
 MIDDLE = (109, 117)
 SAID = {
@@ -66,22 +65,6 @@ def three_recordings(conn: Connection, owner: str, work: Work, ears: Ears) -> No
         store(conn, owner, audio_pages(speech(), first, STARTED + hour * HOUR))
         work("derive_recordings", "transcribe")
     work()
-
-
-def ask(api: httpx2.Client, method: str, path: str, expect: int = 200, **json: Any) -> Any:
-    """The answer, once it fits what docs/api/openapi.yaml says of this route and status."""
-    answer = api.request(method, f"/v1/{path}", json=json or None)
-    assert answer.status_code == expect, answer.text
-    return described(answer)
-
-
-def delete(
-    api: httpx2.Client, first_page: int, last_page: int, expect: int = 200, **more: str
-) -> dict[str, Any]:
-    """Asks for these pages to be deleted, under a new id unless there is one among the rest."""
-    asked = SOURCE | {"id": str(uuid4()), "first_page": first_page, "last_page": last_page} | more
-    answer = ask(api, "POST", "deletions", expect, **asked)
-    return answer["deletion"] if expect == 200 else answer["error"]
 
 
 def everything(api: httpx2.Client) -> dict[str, Any]:

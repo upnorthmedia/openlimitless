@@ -15,15 +15,13 @@ from typing import Any
 
 import pytest
 from conftest import Ears, others, until_stopped
+from deleting import SOURCE, ask, delete
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel
 from test_deletions import (
     MIDDLE,
     SAID,
-    SOURCE,
-    ask,
-    delete,
     everything,
     repeats,
     sent,

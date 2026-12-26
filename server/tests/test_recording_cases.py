@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 from conftest import ROOT
+from deleting import delete
 from fastapi.testclient import TestClient
 from pendant import captured_page, page, store
-from test_deletions import delete
 
 from openlimitless.db import Connection
 from openlimitless.recordings.flash_page import DamagedPage, read_page

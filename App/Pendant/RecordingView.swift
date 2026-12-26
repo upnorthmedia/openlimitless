@@ -6,6 +6,8 @@ struct RecordingView: View {
     let recording: Recording
     /// Where a search found its words. The recording opens at the first one.
     var matches: [SearchAnswer.Match] = []
+    /// Where to open it otherwise, in milliseconds.
+    var start = 0
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
@@ -58,7 +60,7 @@ struct RecordingView: View {
                 try? FileManager.default.removeItem(at: url)
                 return
             }
-            if let match = matches.first { opened.seek(to: Double(match.startMs) / 1000) }
+            opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
             player = opened
         } catch {
             problem = error.localizedDescription

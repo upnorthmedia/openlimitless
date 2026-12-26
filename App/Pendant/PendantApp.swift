@@ -22,6 +22,7 @@ struct PendantApp: App {
             MainTabs()
                 .handlesPairingLinks()
                 .forgetsTranscriptsWhenDisconnected()
+                .followsSummaries()
                 .environment(model)
                 .environment(server)
                 // iOS 26.5 forgets the catalog's accent color, and draws its own blue, in an app whose

@@ -193,7 +193,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 
 | Screen | Holds | Icon |
 | --- | --- | --- |
-| Recordings, first | one row when the pendant needs you, then the days | `waveform` |
+| Recordings, first | one row when the pendant needs you, then the days, each with its recap | `waveform` |
 | Settings | the pendant and Sync history, then the server and its backup | `gearshape` |
 | Search, with the `.search` role | the field and what it found | `magnifyingglass` |
 
@@ -299,6 +299,17 @@ Start time, length, backup state. The whole row opens the recording, and a chevr
 - An encrypted recording says "Encrypted" with a lock where the length would be.
 - With no server set up, there's no backup state.
 - On the web, rows stop at `--measure`, so the length stays near the time it belongs to.
+- Once the recording has a summary, its title goes on a line of its own under the time. The time stays first and heaviest, so the list reads the same whether or not a model has been chosen.
+
+### Recap
+
+What happened on a day and what's left to do, between the day's name and its recordings.
+
+- The text is in the open, in the body style. What's left to do is folded under its count, "3 action items", because a full day can have dozens and the recordings come after it. On iPhone that's a `DisclosureGroup`.
+- They run from the newest recording to the oldest, as the list below does, and in spoken order within a recording.
+- Pressing one opens its recording at the second it was said. The time beside it is the recording's own, so you can find it in the list below. One whose recording isn't on this iPhone can't be pressed.
+- A recap stands with the recordings it's about, even when the server's days end at another hour than yours.
+- A day without a recap has nothing in its place.
 
 ### Player
 
@@ -308,6 +319,16 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
 - Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
 - It stays in view while a long transcript scrolls under it. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so it's in the middle of the page.
+
+### Summary
+
+The recording's title, a few sentences and "Action items", above the transcript. The transcript then gets the heading "Transcript".
+
+- The sentences are in the body style, because the larger reading style means words somebody said.
+- An action item looks and works like a line of the transcript: pressing its time or its words plays the moment it was said.
+- With no summary there's no heading and no message, because most people haven't chosen a model and nothing is missing. When the model gave up, one line says so and what to check.
+- A summary that arrives while you read doesn't move the words you're reading.
+- Titles, summaries and recaps are kept on this iPhone like transcripts, so they can be read while the server is away, and leave with them.
 
 ### Transcript
 

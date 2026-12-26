@@ -17,22 +17,29 @@ public final class RecordingTranscript {
     public private(set) var state = State.loading
     /// The recording has grown since the transcript in `state` was made.
     public private(set) var isMissingTheEnd = false
+    /// What was written about the transcript in `state`. Nil until then, and while nobody has chosen a model.
+    public private(set) var summary: Summary?
 
     private let key: RecordingKey
     private let lastPage: Int
     private let connection: ServerConnection
     private let cache: TranscriptCache
     private let retryDelay: Duration
+    private let summaryDelay: Duration
 
     /// - Parameter lastPage: the last page this iPhone has of the recording.
+    /// - Parameter summaryDelay: longer than `retryDelay`, because a slow model takes minutes and each
+    ///   answer brings the whole transcript again.
     public init(
-        of key: RecordingKey, lastPage: Int, connection: ServerConnection, cache: TranscriptCache, retryDelay: Duration = .seconds(5)
+        of key: RecordingKey, lastPage: Int, connection: ServerConnection, cache: TranscriptCache,
+        retryDelay: Duration = .seconds(5), summaryDelay: Duration = .seconds(30)
     ) {
         self.key = key
         self.lastPage = lastPage
         self.connection = connection
         self.cache = cache
         self.retryDelay = retryDelay
+        self.summaryDelay = summaryDelay
     }
 
     /// Returns once there is nothing more to wait for, or when the task is cancelled.
@@ -40,13 +47,13 @@ public final class RecordingTranscript {
         if let serverID = connection.serverID, let entry = await cache.entry(for: key, from: serverID),
            connection.serverID == serverID { show(entry) }
         while !Task.isCancelled {
-            guard await !fetch() else { return }
-            try? await Task.sleep(for: retryDelay)
+            guard let delay = await fetch() else { return }
+            try? await Task.sleep(for: delay)
         }
     }
 
-    /// - Returns: whether asking again would change nothing.
-    private func fetch() async -> Bool {
+    /// - Returns: when to ask again, or nil when that would change nothing.
+    private func fetch() async -> Duration? {
         let key = key, serverID = connection.serverID
         let result: Result<TranscriptAnswer, any Error>
         do {
@@ -58,44 +65,49 @@ public final class RecordingTranscript {
         }
         // While the answer was on its way, the person may have connected to another server. One
         // server's words must not be shown or kept as another's.
-        guard connection.serverID == serverID else { return false }
+        guard connection.serverID == serverID else { return retryDelay }
         do {
             let answer = try result.get()
             switch answer.transcript.status {
             case .ready:
-                guard let serverID else { return true }
+                guard let serverID else { return nil }
+                let isBeingWritten = [.queued, .running].contains(answer.summary?.status)
                 let entry = TranscriptCache.Entry(
-                    serverID: serverID, lastPage: answer.recording.lastPage, transcript: answer.transcript
+                    serverID: serverID, lastPage: answer.recording.lastPage, transcript: answer.transcript,
+                    // Until a new one is written, the one before it still tells what the recording is about.
+                    summary: isBeingWritten && summary?.status == .ready ? summary : answer.summary
                 )
                 show(entry)
                 // Without a saved copy the transcript is only missing the next time the server is away.
                 try? await cache.save(entry, for: key)
-                return !isMissingTheEnd
+                if isMissingTheEnd { return retryDelay }
+                return isBeingWritten ? summaryDelay : nil
             case .failed:
                 showUnlessReady(.failed)
-                return true
+                return nil
             case .none, .queued, .running:
                 showUnlessReady(.notReady)
-                return false
+                return retryDelay
             }
         } catch ServerError.notFound {
             showUnlessReady(.notReady)
-            return false
+            return retryDelay
         } catch ServerError.notPaired {
             // Reached when the server refused this iPhone earlier. The screen is hidden without a server.
             showUnlessReady(.unavailable(.deviceRefused))
-            return true
+            return nil
         } catch let error as ServerError {
             showUnlessReady(.unavailable(error))
-            return error == .deviceRefused
+            return error == .deviceRefused ? nil : retryDelay
         } catch {
-            return true
+            return nil
         }
     }
 
     private func show(_ entry: TranscriptCache.Entry) {
         // Unchanged words are left alone, so the page isn't drawn again while someone reads it.
         if state != .ready(entry.transcript) { state = .ready(entry.transcript) }
+        if summary != entry.summary { summary = entry.summary }
         isMissingTheEnd = entry.lastPage < lastPage
     }
 

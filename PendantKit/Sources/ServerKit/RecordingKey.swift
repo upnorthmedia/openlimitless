@@ -1,5 +1,5 @@
 /// What makes the server's recording and this iPhone's the same one.
-public struct RecordingKey: Hashable, Sendable {
+public struct RecordingKey: Codable, Hashable, Sendable {
     public let pendantId: UInt64
     public let storageInstance: UInt64
     public let firstPage: Int

@@ -62,7 +62,8 @@ public final class RecordingSearch {
         do {
             let results = try await connection.perform { try await $0.search(query, limit: Self.limit) }.results
             if !results.isEmpty { return .found(results) }
-            let transcribed = try? await transcribedRecordings(on: connection)
+            let known = try? await connection.allRecordings()
+            let transcribed = known.map { Set($0.filter { $0.transcriptStatus == .ready }.map(\.key)) }
             return .nothing(query: query, untranscribed: transcribed.map { recordings().subtracting($0).count })
         } catch let error as ServerError {
             return .failed(error)
@@ -70,16 +71,19 @@ public final class RecordingSearch {
             return .searching
         }
     }
+}
 
-    private func transcribedRecordings(on connection: ServerConnection) async throws -> Set<RecordingKey> {
-        var transcribed: Set<RecordingKey> = []
+extension ServerConnection {
+    /// Everything the server has, newest first.
+    func allRecordings() async throws -> [ServerRecording] {
+        var recordings: [ServerRecording] = []
         var before: String?
         repeat {
             let page = before
-            let answer = try await connection.perform { try await $0.recordings(before: page, limit: Self.limit) }
-            transcribed.formUnion(answer.recordings.filter { $0.transcriptStatus == .ready }.map(\.key))
+            let answer = try await perform { try await $0.recordings(before: page, limit: 100) }
+            recordings += answer.recordings
             before = answer.nextBefore
         } while before != nil
-        return transcribed
+        return recordings
     }
 }

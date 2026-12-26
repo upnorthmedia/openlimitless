@@ -7,6 +7,8 @@ import SwiftUI
 struct TranscriptScroller<Content: View, Controls: View>: View {
     let player: RecordingPlayer
     let transcript: Transcript?
+    /// What stands above the words. It can arrive after them.
+    let summary: Summary?
     @ViewBuilder let content: Content
     @ViewBuilder let controls: Controls
 
@@ -34,6 +36,7 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
                 // A place that is first shown with the page is jumped to.
                 show(new, in: scroller, animated: old != new && old != nil)
             }
+            .onChange(of: summary) { show(place, in: scroller, animated: false) }
             .environment(\.followsPlayback, $isFollowing)
         }
     }
@@ -98,10 +101,15 @@ struct TranscriptLines: View {
     }
 }
 
-private struct TranscriptLine: View {
-    let segment: Transcript.Segment
+/// A time in the recording, and beside it what was said then. Pressing the time plays from it.
+struct TimedLine<Words: View>: View {
+    /// For VoiceOver, which reads the whole line as one.
+    let text: String
+    let startMs: Int
     let player: RecordingPlayer
-    let matches: [SearchAnswer.Match]
+    var isBeingSpoken = false
+    /// Gets what plays from a time, in milliseconds.
+    @ViewBuilder let words: (_ play: @escaping (Int) -> Void) -> Words
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.followsPlayback) private var followsPlayback
@@ -110,9 +118,9 @@ private struct TranscriptLine: View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        let start = RecordingPlayer.text(for: segment.startMs, in: player)
+        let start = RecordingPlayer.text(for: startMs, in: player)
         layout {
-            Button { play(from: segment.startMs) } label: {
+            Button { play(from: startMs) } label: {
                 // As wide as the last time in the recording, so every line starts at the same place.
                 Text(RecordingPlayer.text(for: Int(player.duration * 1000), in: player)).hidden()
                     .overlay(alignment: .leading) { Text(start).underline().fixedSize() }
@@ -122,30 +130,41 @@ private struct TranscriptLine: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.borderless)
-            Text(words)
-                .lineSpacing(6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .environment(\.openURL, OpenURLAction { link in
-                    if let index = Int(link.absoluteString.dropFirst(Self.scheme.count)), segment.words.indices.contains(index) {
-                        play(from: segment.words[index].startMs)
-                    }
-                    return .handled
-                })
+            words(play).frame(maxWidth: .infinity, alignment: .leading)
         }
         // One stop for each line: a stop on every word would make an hour of talk unreadable.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(segment.text)
+        .accessibilityLabel(text)
         .accessibilityHint("Plays from \(start)")
         .accessibilityAddTraits(isBeingSpoken ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { play(from: segment.startMs) }
+        .accessibilityAction { play(from: startMs) }
     }
-
-    private static let scheme = "word:"
 
     private func play(from milliseconds: Int) {
         followsPlayback.wrappedValue = true
         player.play(fromMilliseconds: milliseconds)
     }
+}
+
+private struct TranscriptLine: View {
+    let segment: Transcript.Segment
+    let player: RecordingPlayer
+    let matches: [SearchAnswer.Match]
+
+    var body: some View {
+        TimedLine(text: segment.text, startMs: segment.startMs, player: player, isBeingSpoken: isBeingSpoken) { play in
+            Text(words)
+                .lineSpacing(6)
+                .environment(\.openURL, OpenURLAction { link in
+                    if let index = Int(link.absoluteString.dropFirst(Self.scheme.count)), segment.words.indices.contains(index) {
+                        play(segment.words[index].startMs)
+                    }
+                    return .handled
+                })
+        }
+    }
+
+    private static let scheme = "word:"
 
     private var isBeingSpoken: Bool {
         player.milliseconds > 0 && segment.startMs <= player.milliseconds && player.milliseconds < segment.endMs

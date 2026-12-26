@@ -27,6 +27,8 @@ NAME = f"openlimitless-journey-{secrets.token_hex(4)}"
 IMAGE = os.environ.get("OPENLIMITLESS_IMAGE")
 
 # Whisper's smallest model, as the server's own tests use: 75 MB, and it hears this speech well enough.
+# One thread, because on a computer that is busy with other checkouts' tests several threads mostly
+# wait for each other: 35 seconds of speech took 7 seconds with one, and over 40 with the usual four.
 SETTINGS = """
 services:
   api: &own
@@ -36,6 +38,7 @@ services:
     env_file: !reset []
     environment:
       OPENLIMITLESS_TRANSCRIBE_MODEL: tiny
+      OMP_NUM_THREADS: 1
 """
 
 type Page = tuple[int, int, int, str]

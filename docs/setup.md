@@ -255,7 +255,10 @@ The phone was revoked, or the server was restored to a backup made before it was
 
 ### `healthz` says `unavailable`
 
-The API cannot reach the database. `docker compose up --detach --wait` starts whatever stopped, and `docker compose logs db` says why it did.
+`"database"` in the same answer says which of these it is:
+
+- `unreachable`: the API cannot reach the database. `docker compose up --detach --wait` starts whatever stopped, and `docker compose logs db` says why it did.
+- `not_upgraded`: a new version has not upgraded the database yet, and nothing in it has changed. `docker compose logs backup` says why. See [What an update does first](backups.md#what-an-update-does-first).
 
 ### No transcript appears
 

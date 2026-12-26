@@ -197,7 +197,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 | Screen | Holds | Icon |
 | --- | --- | --- |
 | Recordings, first | one row when the pendant needs you, then the days, each with its recap | `waveform` |
-| Settings | the pendant and Sync history, then the server and its backup, then privacy | `gearshape` |
+| Settings | the pendant and Sync history, then the server, its backup and the word list, then privacy | `gearshape` |
 | Search, with the `.search` role | the field, what it found and the offer to ask | `magnifyingglass` |
 
 - **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
@@ -271,7 +271,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 
 - **iPhone:** SF Symbols.
 - **Web:** [Lucide](https://lucide.dev), under the ISC license. Apple's terms keep SF Symbols to apps on its own platforms. Copy the icons in, don't load them from another site, and keep the license notice with them.
-- An icon supports words. It stands alone only in the player, as the check on a backed-up row and as the share button in a recording's bar, where Apple's apps have the same one. There it has a spoken label.
+- An icon supports words. It stands alone only in the player, as the check on a backed-up row and as the share and More buttons in a recording's bar, where Apple's apps have the same ones. There it has a spoken label.
 
 | Meaning | SF Symbol | Lucide |
 | --- | --- | --- |
@@ -291,6 +291,9 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Ask, No answer found | `questionmark.bubble` | `message-circle-question-mark` |
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
 | Share | `square.and.arrow.up` | `share` |
+| More | `ellipsis` | |
+| Transcribe again | `arrow.clockwise` | |
+| Word list | `character.book.closed` | |
 | Who gets your words | `text.quote` | |
 | Privacy policy | `hand.raised` | |
 | Other people in a recording | `person.2` | |
@@ -369,6 +372,9 @@ Lines with the time they were said at the left. Pressing a word plays from it. P
 - The spoken mark never changes the space a word takes, so lines don't reflow during playback.
 - The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is, even if the audio you already asked to play starts late.
 - With no transcript, show "Transcript not ready" or "Could not transcribe" where the words would be, with the player still above.
+- **"Transcribe again" is in the More menu**, because it's done once in a while. It asks first and says that the old transcript stays until the new one is ready, then which engine made it. After "Could not transcribe" it asks nothing, because nothing is replaced. The next engine is the server's setting, so the app doesn't name one.
+- While a new one is made, one note at the top of the page says so, above the summary too, and one in `.primary` says when it failed and how to try again. The words stay readable and playable through both.
+- When it can't be pressed, the menu says why under it: "Connect to your server first", or that one is on its way.
 
 ### Speakers
 
@@ -406,6 +412,17 @@ A first row above the search results, "Ask", then what was typed in quotation ma
 - Under the answer, one note says that a language model wrote it and that it can be wrong.
 - When nothing was said about it, say "No answer found". When the model is off, busy or not set up, say "Can't answer" with the server's reason and "Try again". The two must never look alike: one is about your recordings and the other isn't.
 
+### Word list
+
+The names and other words your server should know, on a page of its own from Settings, on iPhone.
+
+- The field and "Add word" come first, then the words in the server's order. Return adds a word and keeps the keyboard, because names come several at a time.
+- Removing has a button behind Edit as well as the swipe. Edit puts the keyboard away, because it would cover the words.
+- A word leaves the screen as you remove it, and comes back if the server didn't take it off.
+- When the list is full, a sentence takes the field's place.
+- The note under the words says where to go for an older recording, because the list alone changes no transcript. Above them it would leave no word on the first screen at the largest text.
+- With no server, the page says that it needs one and leads there. The row in Settings stays.
+
 ### Server page
 
 Only on the web. It has a part each for devices, tools, storage, backups and jobs, then who changed what. Each says how things are first. Its button comes after that. When jobs or the last backup failed, or the next backup is late, a line under the page's title says so and leads there, because that part can be far down on a phone.
@@ -425,7 +442,7 @@ Only on the web. It has a part each for devices, tools, storage, backups and job
 
 An icon, a title and one or two sentences: what happened, then what still works or what to do. On iPhone, use `ContentUnavailableView`, which centers them. On the web they start at the left edge like everything else on the page.
 
-- Show a button only when pressing it can help. "Could not transcribe" has none: its job is on the Server page, with the reason and "Try again".
+- Show a button only when pressing it can help. On iPhone, "Could not transcribe" has "Try again", which replaces nothing and so asks nothing first. On the web its job is on the Server page, with the reason and "Try again".
 - If something can't come along when you share several, ask before the share sheet opens. A file that is missing later is easy to overlook. An open recording already says it on its page.
 - An error that blocks one thing sits where that thing would be. Only what the pendant needs from you goes to the top of the screen.
 - Never show a raw error message or code on its own. Lead with a sentence from this document.

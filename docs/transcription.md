@@ -40,13 +40,15 @@ If an engine cannot start, recordings still appear and play, and everything else
 
 An engine writes the words it knows. A name it does not know comes out as something that sounds like it: both engines heard the made-up name Tavrin as "Tavern" or "Taverin", and got it right once it was in the list.
 
+In the iPhone app, open Settings, then Word list. Or on the server:
+
 ```sh
 docker compose exec worker openlimitless vocabulary add Tavrin "Oskeva Lane" Kubernetes
 docker compose exec worker openlimitless vocabulary remove Kubernetes
 docker compose exec worker openlimitless vocabulary list
 ```
 
-The same list is at `/v1/vocabulary` in [the API](api/README.md). The iPhone app does not show it yet. The list counts for recordings transcribed from then on, and for what is new in one that is still growing.
+It is one list, also at `/v1/vocabulary` in [the API](api/README.md). It counts for recordings transcribed from then on, and for what is new in one that is still growing.
 
 - **Put in what comes out wrong**, spelled as you want to read it. Words that already come out right do not need it.
 - **At most 40 entries**, of up to 50 characters. Whisper reads only about 220 tokens of the list, which is 40 short names. If yours are long, it leaves out the last ones, so put the important ones first.
@@ -88,7 +90,7 @@ docker compose exec worker openlimitless transcribe-again --since 2026-12-24
 docker compose exec worker openlimitless transcribe-again --all
 ```
 
-`POST /v1/recordings/{id}/transcript` does it for one recording.
+For one recording, open it in the iPhone app and choose Transcribe again from the More menu at the top. The API has it as `POST /v1/recordings/{id}/transcript`.
 
 Each recording keeps the transcript it has until the new one is done. If the new one fails, the old one stays and the API says why. New recordings come first, so asking for all of them does not hold up today's. Speakers are worked out again and people you named are recognized by their voice, and the summary is written again if you use a model for that.
 

@@ -224,6 +224,104 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertFalse(app.searchFields.firstMatch.exists)
     }
 
+    /// The intent is that a person can ask for a recording's transcript again, that the old one stays
+    /// until the new one is ready, and that without a server the menu says what is missing.
+    func testTranscribesAgainAndKeepsTheOldWordsMeanwhile() async throws {
+        app.staticTexts[long].firstMatch.tap()
+        openMenu()
+        XCTAssertFalse(transcribeAgain.isEnabled)
+        XCTAssertTrue(transcribeAgain.label.contains("Connect to your server first"), transcribeAgain.label)
+        app.attachScreenshot(to: self, named: "Transcribe again without a server")
+        closeMenu()
+        app.goBack()
+
+        let server = try await StandInServer()
+        server.answer("GET /v1/transcript", Examples.transcript)
+        app.connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+        server.answer("POST /v1/recordings/\(Examples.recordingID)/transcript") { (_: Request) in
+            // From here on, as the server does it.
+            server.answer("GET /v1/transcript") { Examples.transcript(for: $0, again: "queued") }
+            return .json("202 Accepted", Examples.transcript(for: Examples.query(of: asked), again: "queued")!)
+        }
+        openMenu()
+        app.attachScreenshot(to: self, named: "Transcribe again")
+        transcribeAgain.tap()
+        let question = app.alerts["Transcribe again?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.staticTexts.element(boundBy: 1).label.contains("faster-whisper"))
+        app.attachScreenshot(to: self, named: "Asking to transcribe again")
+        question.buttons["Transcribe again"].tap()
+
+        XCTAssertTrue(note("Your server is making a new transcript").waitForExistence(timeout: 5))
+        XCTAssertTrue(line("Hello from the simulated pendant").exists)
+        app.attachScreenshot(to: self, named: "Transcribing again")
+        openMenu()
+        XCTAssertFalse(transcribeAgain.isEnabled)
+        closeMenu()
+
+        // The new one takes its place without leaving the screen.
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, hearing: "Greetings", insteadOf: "Hello") }
+        XCTAssertTrue(line("Greetings from the simulated pendant").waitForExistence(timeout: 10))
+        XCTAssertFalse(line("Hello from the simulated pendant").exists)
+        XCTAssertFalse(note("Your server is making a new transcript").exists)
+        app.goBack()
+
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, again: "failed") }
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(note("Your server couldn't make a new transcript").waitForExistence(timeout: 5))
+        XCTAssertTrue(line("Hello from the simulated pendant").exists)
+        app.attachScreenshot(to: self, named: "No new transcript")
+    }
+
+    /// DESIGN.md: "Could not transcribe" has a button now that the server can try again.
+    func testTriesAgainWhenARecordingCouldNotBeTranscribed() async throws {
+        let server = try await StandInServer()
+        server.answer("GET /v1/transcript") { Examples.withoutWords("failed", for: $0) }
+        app.connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Could not transcribe"].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Could not transcribe")
+
+        // The server doesn't have it any more.
+        app.buttons["Try again"].tap()
+        XCTAssertTrue(app.alerts["Can't transcribe this again"].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Can't transcribe this again")
+        app.alerts.buttons["Close"].tap()
+
+        let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+        server.answer("POST /v1/recordings/\(Examples.wordlessID)/transcript") { (_: Request) in
+            server.answer("GET /v1/transcript") { Examples.withoutWords("queued", for: $0) }
+            return .json("202 Accepted", Examples.withoutWords("queued", for: Examples.query(of: asked))!)
+        }
+        app.buttons["Try again"].tap()
+        XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
+        server.answer("GET /v1/transcript", Examples.transcript)
+        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 10))
+    }
+
+    private var transcribeAgain: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Transcribe again'")).firstMatch
+    }
+
+    private func openMenu() {
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5))
+        app.buttons["More"].tap()
+        XCTAssertTrue(transcribeAgain.waitForExistence(timeout: 5))
+    }
+
+    private func closeMenu() {
+        // Beside the back button. Further down, the tap could reach a word and play it.
+        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
+        XCTAssertTrue(transcribeAgain.waitForNonExistence(timeout: 5))
+    }
+
+    private func note(_ start: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
     private var elapsed: XCUIElement { app.staticTexts["elapsed"] }
 
     /// Whether a search result or a moment has the time of what was said some seconds after the title's.

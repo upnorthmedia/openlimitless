@@ -152,7 +152,9 @@ function Playable({
     30,
     useCallback(() => isLabeling && askAgain(), [isLabeling, askAgain]),
   );
-  const naming = useNaming(id, Boolean(transcript?.speakers.length), showTranscript);
+  // Only a server with a language model writes summaries.
+  const has = { hasSpeakers: Boolean(transcript?.speakers.length), canAsk: summary !== null };
+  const naming = useNaming(id, has, showTranscript);
 
   return (
     <>

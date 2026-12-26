@@ -1509,6 +1509,9 @@ def test_one_person_is_marked_as_yourself_and_that_can_be_taken_back(
 
     mark = app.get_by_label("This is me")
     named(app, "Emma").click()
+    expect(mark).to_be_visible()
+    # DESIGN.md, Ask: "With no language model on the server, show nothing about asking."
+    expect(app.get_by_text("questions about what you said")).to_have_count(0)
     with app.expect_response("**/v1/people/self"):
         mark.check()
     assert people(app) == (["Adam", "Emma"], "Emma")
@@ -1527,6 +1530,21 @@ def test_one_person_is_marked_as_yourself_and_that_can_be_taken_back(
     with app.expect_response("**/v1/people/self"):
         mark.uncheck()
     assert people(app)[1] is None
+
+
+def test_marking_yourself_says_that_questions_use_it(
+    app: Page, work: Work, talk: Callable[..., None], model: StandInModel
+) -> None:
+    """The ask that came with asking on the web: a short line beside "This is me" saying that it helps
+    questions about what you said."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    name_both(app)
+    named(app, "Emma").click()
+    expect(app.get_by_label("This is me")).to_have_accessible_description(
+        "Used for questions about what you said."
+    )
 
 
 def test_an_older_answer_does_not_uncheck_who_you_are(

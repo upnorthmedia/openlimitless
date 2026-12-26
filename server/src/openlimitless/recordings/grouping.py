@@ -8,12 +8,15 @@ import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import zip_longest
 
 PACKET_MS = 20
 # The pendant stops storing audio when nobody is speaking. A longer pause starts a new recording.
 _MAXIMUM_PAUSE_MS = 5 * 60 * 1000
 # 2020-01-01. Earlier values are time since the pendant started, not dates.
 _EARLIEST_DATE_MS = 1_577_836_800_000
+# Neighboring pages further apart than this had the clock changed between them, or the pendant off.
+_CLOCK_JUMP_MS = 60 * 60 * 1000
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -40,6 +43,8 @@ class PageCopy:
 class Recording:
     pages: tuple[PageCopy, ...]
     """The pages with audio, encrypted or not. Pages without any are left out."""
+    unset_clock: bool = False
+    """Its date is what the pendant's clock said before it was told the time."""
 
     @property
     def first_page(self) -> int:
@@ -53,8 +58,10 @@ class Recording:
     def started_at(self) -> datetime | None:
         """None when the pendant did not know the time."""
         started = self.pages[0].started_at_ms
+        if self.unset_clock or started < _EARLIEST_DATE_MS:
+            return None
         try:
-            return _EPOCH + timedelta(milliseconds=started) if started >= _EARLIEST_DATE_MS else None
+            return _EPOCH + timedelta(milliseconds=started)
         except OverflowError:
             return None
 
@@ -89,4 +96,19 @@ def group(copies: Iterable[PageCopy]) -> list[Recording]:
             groups[-1].append(page)
         else:
             groups.append([page])
-    return [Recording(tuple(pages)) for pages in groups]
+    return [
+        Recording(tuple(pages), unset_clock=_has_unset_clock(pages[0], following))
+        for pages, following in zip_longest(groups, groups[1:])
+    ]
+
+
+def _has_unset_clock(page: PageCopy, following: list[PageCopy] | None) -> bool:
+    """The rule of hasUnsetClock in Recording.swift, which says why."""
+    return (
+        following is not None
+        and not page.encrypted_count
+        and page.packet_count * PACKET_MS < 1000
+        and following[0].index == page.index + 1
+        and following[0].started_at_ms >= _EARLIEST_DATE_MS
+        and abs(following[0].started_at_ms - page.started_at_ms) > _CLOCK_JUMP_MS
+    )

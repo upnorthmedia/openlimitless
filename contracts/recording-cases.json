@@ -153,6 +153,62 @@
         { "first_page": 4, "last_page": 4, "started_at": null, "duration_ms": 1440, "has_encrypted_audio": false },
         { "first_page": 3, "last_page": 3, "started_at": null, "duration_ms": 840, "has_encrypted_audio": false }
       ]
+    },
+    {
+      "name": "a page under a second long, dated over an hour from the very next page, was written before the pendant knew the time",
+      "pages": [
+        { "page_index": 100, "started_at_ms": 1767225600000, "packets": 31 },
+        { "page_index": 101, "started_at_ms": 1798000000000, "packets": 72 },
+        { "page_index": 102, "started_at_ms": 1798000001440, "packets": 10 },
+        { "page_index": 200, "started_at_ms": 1798096399999, "packets": 49 },
+        { "page_index": 201, "started_at_ms": 1798100000000, "packets": 72 }
+      ],
+      "recordings": [
+        { "first_page": 201, "last_page": 201, "started_at": "2026-12-24T08:13:20Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 101, "last_page": 102, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 1640, "has_encrypted_audio": false },
+        { "first_page": 200, "last_page": 200, "started_at": null, "duration_ms": 980, "has_encrypted_audio": false },
+        { "first_page": 100, "last_page": 100, "started_at": null, "duration_ms": 620, "has_encrypted_audio": false }
+      ]
+    },
+    {
+      "name": "a short recording keeps its date unless it is one page, under a second, and the very next page is dated over an hour away",
+      "pages": [
+        { "page_index": 200, "started_at_ms": 1797000000000, "packets": 50 },
+        { "page_index": 201, "started_at_ms": 1798000000000, "packets": 72 },
+        { "page_index": 300, "started_at_ms": 1797100000000, "packets": 49 },
+        { "page_index": 302, "started_at_ms": 1798100000000, "packets": 72 },
+        { "page_index": 400, "started_at_ms": 1797200000000, "packets": 20 },
+        { "page_index": 401, "started_at_ms": 1797200000400, "packets": 20 },
+        { "page_index": 402, "started_at_ms": 1798200000000, "packets": 72 },
+        { "page_index": 500, "started_at_ms": 1797300000000, "packets": 0, "encrypted": 40 },
+        { "page_index": 501, "started_at_ms": 1798300000000, "packets": 72 },
+        { "page_index": 600, "started_at_ms": 1797400000000, "packets": 49 },
+        { "page_index": 601, "started_at_ms": 41000, "packets": 72 },
+        { "page_index": 700, "started_at_ms": 1797500000000, "packets": 49 },
+        { "page_index": 701, "started_at_ms": 1798500000000, "packets": 72, "storage_instance": "1733774400124" },
+        { "page_index": 800, "started_at_ms": 1797600000000, "packets": 1 },
+        { "page_index": 801, "started_at_ms": 1797600323000, "packets": 72 },
+        { "page_index": 900, "started_at_ms": 1797700000000, "packets": 49 },
+        { "page_index": 901, "started_at_ms": 1797703600000, "packets": 72 }
+      ],
+      "recordings": [
+        { "first_page": 701, "last_page": 701, "started_at": "2026-12-28T23:20:00Z", "duration_ms": 1440, "has_encrypted_audio": false, "storage_instance": "1733774400124" },
+        { "first_page": 501, "last_page": 501, "started_at": "2026-12-26T15:46:40Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 402, "last_page": 402, "started_at": "2026-12-25T12:00:00Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 302, "last_page": 302, "started_at": "2026-12-24T08:13:20Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 201, "last_page": 201, "started_at": "2026-12-23T04:26:40Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 901, "last_page": 901, "started_at": "2026-12-19T18:06:40Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 900, "last_page": 900, "started_at": "2026-12-19T17:06:40Z", "duration_ms": 980, "has_encrypted_audio": false },
+        { "first_page": 801, "last_page": 801, "started_at": "2026-12-18T13:25:23Z", "duration_ms": 1440, "has_encrypted_audio": false },
+        { "first_page": 800, "last_page": 800, "started_at": "2026-12-18T13:20:00Z", "duration_ms": 20, "has_encrypted_audio": false },
+        { "first_page": 700, "last_page": 700, "started_at": "2026-12-17T09:33:20Z", "duration_ms": 980, "has_encrypted_audio": false },
+        { "first_page": 600, "last_page": 600, "started_at": "2026-12-16T05:46:40Z", "duration_ms": 980, "has_encrypted_audio": false },
+        { "first_page": 500, "last_page": 500, "started_at": "2026-12-15T02:00:00Z", "duration_ms": 0, "has_encrypted_audio": true },
+        { "first_page": 400, "last_page": 401, "started_at": "2026-12-13T22:13:20Z", "duration_ms": 800, "has_encrypted_audio": false },
+        { "first_page": 300, "last_page": 300, "started_at": "2026-12-12T18:26:40Z", "duration_ms": 980, "has_encrypted_audio": false },
+        { "first_page": 200, "last_page": 200, "started_at": "2026-12-11T14:40:00Z", "duration_ms": 1000, "has_encrypted_audio": false },
+        { "first_page": 601, "last_page": 601, "started_at": null, "duration_ms": 1440, "has_encrypted_audio": false }
+      ]
     }
   ]
 }

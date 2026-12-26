@@ -31,7 +31,7 @@ def run(conn: Connection, job: Job) -> None:
             row["first_page"]: row
             for row in conn.execute(
                 """
-                SELECT recording.id::text, first_page, recording.content_sha256, audio_path,
+                SELECT recording.id::text, first_page, recording.content_sha256, audio_path, started_at,
                     transcript.status AS transcript_status
                 FROM recording LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
                     AND transcript.recording_id = recording.id
@@ -63,10 +63,11 @@ def run(conn: Connection, job: Job) -> None:
             recording_id = _save(conn, source, recording, audio_path)
             _transcribe(conn, source, recording_id, recording if audio_path else None)
             continue
-        if row["audio_path"] != audio_path:
+        # The date can change while the pages do not: it can depend on the page after them.
+        if (row["audio_path"], row["started_at"]) != (audio_path, recording.started_at):
             conn.execute(
-                "UPDATE recording SET audio_path = %s WHERE owner_id = %s AND id = %s",
-                [audio_path, source.owner_id, row["id"]],
+                "UPDATE recording SET audio_path = %s, started_at = %s WHERE owner_id = %s AND id = %s",
+                [audio_path, recording.started_at, source.owner_id, row["id"]],
             )
         if row["transcript_status"] == "failed" and looked_into & set(recording.pages):
             # The same pages came again because their stored bytes were damaged. That may be

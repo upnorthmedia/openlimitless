@@ -26,7 +26,7 @@ The browser tests are in `server/tests/test_web_app.py`, and those for the Serve
 ## How it's built
 
 - **[Preact](https://preactjs.com), TypeScript and [Vite](https://vite.dev).** The page holds the key to someone's private recordings, so everything that runs in it should be small enough to know. Preact is one package with no others behind it, about 5 KB on the wire, and its components are plain TypeScript that `tsc` checks. The whole app is about 30 KB.
-- **No router and no state library.** There are three pages: the list, a recording and the server. `src/place.ts` reads and writes the address, and `src/store.ts` is the only way a component hears about a change.
+- **No router and no state library.** There are four pages: the list, a recording, an answer and the server. `src/place.ts` reads and writes the address, and `src/store.ts` is the only way a component hears about a change.
 - **Static files.** The build puts `index.html` and `assets/` in `dist/`. `server/src/openlimitless/routes/web.py` serves them, with a security policy that lets the page load and send nothing beyond its own server.
 - **Looks** come from `DESIGN.md` and `design/tokens.css`. Colors, sizes and the font are not written a second time here.
 

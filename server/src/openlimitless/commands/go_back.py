@@ -27,7 +27,7 @@ def run(args: argparse.Namespace) -> None:
                 sys.exit(f"The database has not been upgraded, so there is nothing to undo.\n{before}")
             way = upgrade.way_back(conn, args.folder)
             same = upgrade.images_since(conn, way)
-        if not way or not args.replace_live_database:
+        if not way or not way.kept or not args.replace_live_database:
             _explain(way, same)
             sys.exit("Nothing was changed.")
         added = upgrade.go_back(args.folder, way)
@@ -46,6 +46,12 @@ def _explain(way: upgrade.WayBack | None, same: list[str]) -> None:
         print("\n".join(f"  OPENLIMITLESS_IMAGE={image}" for image in same))
     if not way:
         print("There has been no upgrade to undo.")
+        return
+    if not way.kept:
+        print(
+            "The last upgrade cannot be undone any more: "
+            f"{way.file}, the backup made before it, is no longer in the backups folder."
+        )
         return
     print(
         f"The last upgrade was on {way.made_at.astimezone(UTC):%Y-%m-%d at %H:%M} UTC, from "

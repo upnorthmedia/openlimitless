@@ -108,13 +108,13 @@ That takes a little longer than a daily backup and needs the same room. Until it
 
 If a step fails or the computer stops half way, the live database is as it was. `/healthz` says `not_upgraded`, and `docker compose logs backup` says why, such as a full disk. It tries again every hour. To try at once, run `docker compose restart backup`. The version before still runs too: put its name in `.env`, as below.
 
-Once a newer version has changed the database, an older one does not start with it. Its log names the version to use.
+Once a newer version has changed the database, an older one does not start with it. Its log names the version to use. The first versions, which did not note their name, lack that check and start anyway, so go back as below before you start one of them.
 
 ### Go back to the version before
 
 This undoes the last change an update made to the database, and keeps every page that came since. It needs the backup made just before that change, which is kept as long as any other: a week, unless you changed the settings above.
 
-1. See what it would do. This changes nothing.
+1. See what it would do. This changes nothing. If other versions ran the database as it is now, it lists them first: to run one of those, put its line in `.env` and go on with step 4.
 
    ```sh
    docker compose exec backup openlimitless go-back

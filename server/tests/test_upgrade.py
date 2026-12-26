@@ -14,6 +14,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from conftest import until_stopped
 from description import described
 from fastapi.testclient import TestClient
 from test_backup import PAGES, PENDANT, add_pages, databases, live, newest, one, stored_pages
@@ -232,6 +233,70 @@ def test_an_upgrade_that_is_killed_leaves_the_database_as_it_was_and_starts_over
     assert databases() == {os.environ["PGDATABASE"]}
 
 
+def test_an_upgrade_that_an_older_version_still_writes_into_starts_over_in_a_minute(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    make_older(3)
+    service = OneTry()
+    with live() as watching, live() as older, ThreadPoolExecutor(1) as services:
+        # Postgres ends whichever of the two has waited this long first. Here that is the upgrade.
+        older.execute("SET deadlock_timeout = '1min'")
+        monkeypatch.setenv("PGOPTIONS", "-c deadlock_timeout=3s")
+        with older.transaction():
+            older.execute("UPDATE page SET received_from = NULL")
+            upgrading = services.submit(upgrade.until_ready, backups, 7, service)
+            until_stopped(watching, 1)
+            older.execute("INSERT INTO job (owner_id, kind) SELECT id, 'old' FROM owner")
+        upgrading.result(timeout=40)
+    assert "deadlock detected" in caplog.text
+    assert service.waited == 60
+    upgrade.until_ready(backups, 7, OneTry())
+    assert stored_pages() == PAGES
+    assert [file.name for file in backups.iterdir()] == [newest()["file"]]
+
+
+# What everyone at work in the database sees of a Postgres that stops.
+CUT_OFF = """
+    SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+    WHERE starts_with(datname, current_database()) AND pid <> pg_backend_pid()"""
+
+
+@pytest.mark.parametrize("during", ["the dump", "the trial"])
+def test_an_upgrade_that_loses_postgres_starts_over_in_a_minute(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, during: str
+) -> None:
+    make_older(3)
+    before = everything()
+    service = OneTry()
+    with monkeypatch.context() as patch, held() as until_a_migration_waits:
+        become(patch, NEW, NEXT_SQL + HOLD.format(ON_THE_COPY))
+        if during == "the dump":
+            programs = backups.parent / "other programs"
+            programs.mkdir()
+            (programs / "pg_dump").write_text(
+                f"""#!/bin/sh
+                '{sys.executable}' -c 'import os, psycopg; psycopg.connect().execute(os.environ["CUT_OFF"])'
+                echo 'pg_dump: error: query failed: server closed the connection unexpectedly' >&2
+                exit 1"""
+            )
+            (programs / "pg_dump").chmod(0o755)
+            patch.setenv("PATH", str(programs), prepend=os.pathsep)
+            patch.setenv("CUT_OFF", CUT_OFF)
+        with ThreadPoolExecutor(1) as services:
+            upgrading = services.submit(upgrade.until_ready, backups, 7, service)
+            if during == "the trial":
+                until_a_migration_waits()
+                with live() as conn:
+                    conn.execute(CUT_OFF)
+            upgrading.result(timeout=40)
+    assert service.waited == 60, caplog.text
+    assert everything() == before
+    upgrade.until_ready(backups, 7, OneTry())
+    assert stored_pages() == PAGES
+    assert [file.name for file in backups.iterdir()] == [newest()["file"]]
+    assert databases() == {os.environ["PGDATABASE"]}
+
+
 class PowerCut(BaseException):
     """Ends an upgrade where it is, with nothing of it done after that."""
 
@@ -402,19 +467,23 @@ def test_the_older_version_runs_after_going_back_and_can_be_upgraded_again(
 
 
 def test_the_way_back_lasts_as_long_as_the_backup_is_kept(
-    backups: Path, monkeypatch: pytest.MonkeyPatch
+    backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     make_older(3)
-    upgrade.until_ready(backups, 7, OneTry())
+    for image in (OLD, NEW):
+        become(monkeypatch, image)
+        upgrade.until_ready(backups, 7, OneTry())
     first = newest()["file"]
     assert backup.back_up(backups, keep=2)
     assert (backups / first).exists()
     assert backup.back_up(backups, keep=2)
     assert not (backups / first).exists()
     before = everything()
-    assert f"{first}, the backup made before the last upgrade, is no longer" in go_back(
-        backups, monkeypatch, "--replace-live-database"
-    )
+    assert go_back(backups, monkeypatch, "--replace-live-database") == "Nothing was changed."
+    said = capsys.readouterr().out
+    assert f"{first}, the backup made before it, is no longer" in said
+    # That version upgraded the database, so it needs no backup to run it again.
+    assert f"  OPENLIMITLESS_IMAGE={OLD}\n" in said
     assert everything() == before
 
 

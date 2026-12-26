@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Event
 
 import psycopg
-from psycopg import sql
+from psycopg import errors, sql
 
 from openlimitless import backup
 from openlimitless.backup import BackupError, Busy
@@ -40,10 +40,11 @@ def until_ready(folder: Path, keep: int, stop: Event) -> None:
         try:
             upgrade(folder, keep)
             continue
-        except (Busy, psycopg.errors.LockNotAvailable) as error:
-            log.warning("no upgrade yet: %s", _said(error))
-            wait = _TRY_AGAIN
         except (BackupError, OSError, psycopg.Error) as error:
+            if _passes(error):
+                log.warning("trying the upgrade again in a minute: %s", _said(error))
+                stop.wait(_TRY_AGAIN.total_seconds())
+                continue
             log.error(
                 "The upgrade did not happen, and the live database is as it was. %s "
                 "The next try is in an hour, or right after: docker compose restart backup. %s",
@@ -52,8 +53,17 @@ def until_ready(folder: Path, keep: int, stop: Event) -> None:
                 if before
                 else "Until then the version before this one still runs.",
             )
-            wait = _TRY_AGAIN_AFTER_A_FAILURE
-        stop.wait(wait.total_seconds())
+            stop.wait(_TRY_AGAIN_AFTER_A_FAILURE.total_seconds())
+
+
+def _passes(error: Exception) -> bool:
+    """Whether what stopped an upgrade goes away by itself: someone else at work, or Postgres restarting."""
+    if isinstance(error, Busy | errors.LockNotAvailable | errors.DeadlockDetected):
+        return True
+    if not isinstance(error, psycopg.OperationalError):
+        return False
+    # A connection that breaks off gives no code, and 57P is Postgres saying that it stops or starts.
+    return error.sqlstate is None or error.sqlstate.startswith("57P")
 
 
 def _said(error: Exception) -> str:
@@ -74,7 +84,12 @@ def upgrade(folder: Path, keep: int) -> None:
         started_at = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
         log.info("an older version ran this database. Backing it up before the upgrade")
         ending = backup.upgrade_ending(conn)
-        file, rows = backup.dump(folder, started_at, ending, ending)
+        try:
+            file, rows = backup.dump(folder, started_at, ending, ending)
+        except BackupError:
+            # pg_dump only has words for a lost connection. This one is lost with it, and says so itself.
+            live.execute("SELECT")
+            raise
         try:
             finished_at = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
             log.info("checking that the backup restores")
@@ -128,6 +143,8 @@ class WayBack:
     made_at: datetime
     image: str | None
     """The version that ran the database until then, unless it noted no name."""
+    kept: bool
+    """Whether that backup is still in the folder."""
 
 
 def way_back(conn: Connection, folder: Path) -> WayBack | None:
@@ -140,13 +157,7 @@ def way_back(conn: Connection, folder: Path) -> WayBack | None:
         """,
         [max(applied(conn))],
     ).fetchone()
-    if not last:
-        return None
-    if not (folder / last["file"]).is_file():
-        raise BackupError(
-            f"{last['file']}, the backup made before the last upgrade, is no longer in the backups folder."
-        )
-    return WayBack(**last)
+    return WayBack(**last, kept=(folder / last["file"]).is_file()) if last else None
 
 
 def images_since(conn: Connection, way: WayBack | None) -> list[str]:

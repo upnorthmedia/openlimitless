@@ -60,7 +60,7 @@ class Hears:
 
     name, model = HEARD["engine"], HEARD["model"]
 
-    def transcribe(self, samples: np.ndarray) -> Transcription:
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         said = []
         for at in range(0, len(samples) // 16, SPEECH_MS):
             for segment in HEARD["segments"]:
@@ -73,12 +73,12 @@ class Hears:
 
 
 class HearsNothing(Hears):
-    def transcribe(self, samples: np.ndarray) -> Transcription:
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         return Transcription(None, [])
 
 
 class Breaks(Hears):
-    def transcribe(self, samples: np.ndarray) -> Transcription:
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         raise MemoryError("the model does not fit")
 
 

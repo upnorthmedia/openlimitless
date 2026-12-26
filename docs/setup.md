@@ -221,6 +221,7 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 - **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Names go through the server's API for now: the iPhone app and the browser do not show them yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
 - **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). A local model keeps the words of your transcripts on your own computers. A hosted model is sent them. The iPhone app and the browser do not offer questions yet, but the API does.
 - **Claude and other tools** can search your recordings and read them, each with a token you make for it: [mcp.md](mcp.md). They can change nothing. The words a tool reads go to the company that runs its model, unless that runs on your own computer.
+- **Your recordings as files**, all of them or some days: [export.md](export.md).
 - **More workers, or audio files in an S3-compatible bucket** are optional: [scaling.md](scaling.md). A bucket somewhere else receives your recordings' audio.
 - **Search** goes by meaning as well as by words. A small model in the server's image does this on the CPU and takes about 0.4 GB of memory in each of the API and the worker once used.
 

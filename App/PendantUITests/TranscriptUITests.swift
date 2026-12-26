@@ -147,7 +147,7 @@ final class TranscriptUITests: XCTestCase {
 }
 
 /// The API description's own examples, made to fit the simulated pendant's recordings.
-private enum Examples {
+enum Examples {
     /// The words of the speech, once for each time it is repeated in the long recording.
     @Sendable static func transcript(for query: [String: String]) -> Data? {
         var answer = example("transcript")

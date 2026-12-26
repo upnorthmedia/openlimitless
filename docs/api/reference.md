@@ -11,7 +11,7 @@ A phone signs in with its token. A browser signs in with a cookie, which works o
 requests that the server's own pages make: they carry `Sec-Fetch-Site: same-origin`, which
 browsers write themselves. A cookie that another page sends is refused with `other_site`.
 
-- Everything is JSON except the pages, their files and a recording's audio.
+- Everything is JSON except the pages, their files, a recording's audio and an export.
 - Every signed-in JSON answer carries `restore_id`, except those of `/mcp`, whose form the
   Model Context Protocol sets. It changes when the server's database is restored from a
   backup. A client that sees a new one checks its pages again before it calls anything
@@ -60,6 +60,7 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`PATCH /v1/people/{id}`](#patch-v1peopleid) | Change someone's name in every recording |
 | [`DELETE /v1/people/{id}`](#delete-v1peopleid) | Forget someone's name and voice |
 | [`GET /v1/recordings/{id}/audio`](#get-v1recordingsidaudio) | A recording's audio, as Opus in an Ogg or MP4 file |
+| [`GET /v1/export`](#get-v1export) | Recordings in open formats, as a zip |
 | [`GET /v1/search`](#get-v1search) | Find recordings by their words and by what they mean |
 | [`POST /v1/ask`](#post-v1ask) | Answer a question from what was said |
 | [`GET /v1/recaps`](#get-v1recaps) | What happened on each day, newest first |
@@ -4640,6 +4641,147 @@ Body: [Error](#error).
 #### Answer 503
 
 `unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/export
+
+Recordings in open formats, as a zip.
+
+Needs a device token or a browser's session.
+
+One recording, those of some days, or without parameters all of them. The zip has a folder
+for each day, in the time zone set on the server. For each recording there is the audio as
+recorded (`.opus`), the transcript as text once there is one (`.txt`), and a `.json` with
+what [GET /v1/recordings/{id}/transcript](#get-v1recordingsidtranscript) answers, word
+times included. `SHA256SUMS` lists each file's SHA-256. If something had to be left out,
+such as audio that is encrypted, `MISSING.txt` says what.
+
+The zip is made while it is sent, so its size is not known before. If the server has to
+stop on the way, the connection breaks off and what arrived does not open as a zip.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `recording` | query | [Id](#id) | no | Only this one. It cannot be asked for together with days. |
+| `from` | query | string (date) | no | The first day, such as `2026-12-24`. Recordings without a date are left out. |
+| `to` | query | string (date) | no | The last day. Recordings without a date are left out. |
+
+#### Answer 200
+
+The zip. `Content-Disposition` has a name to save it under.
+
+Sent as `application/zip`.
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such recording, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
 
 Sent as `application/json`.
 

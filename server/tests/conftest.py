@@ -14,6 +14,7 @@ from openlimitless.app import create_app
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection, Pool, connect, open_pool
 from openlimitless.migrate import migrate
+from openlimitless.recordings.engine import load_engine
 from openlimitless.settings import settings
 from openlimitless.worker import Worker, load_handlers
 
@@ -201,3 +202,16 @@ def choose(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
             monkeypatch.setenv(f"OPENLIMITLESS_AI_{name.upper()}", value)
 
     return choose
+
+
+@pytest.fixture
+def choose_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
+    """Changes the engine's settings, and drops the loaded one as a worker that starts again does."""
+
+    def choose(engine: str, model: str = "tiny") -> None:
+        monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_ENGINE", engine)
+        monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_MODEL", model)
+        load_engine.cache_clear()
+
+    yield choose
+    load_engine.cache_clear()

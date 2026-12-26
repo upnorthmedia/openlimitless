@@ -10,6 +10,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from openlimitless import vocabulary
 from openlimitless.db import Connection
 from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job, enqueue
@@ -38,7 +39,7 @@ def run(conn: Connection, job: Job) -> None:
         return
     mine = {"id": row["transcript_id"], "owner_id": job.owner_id}
     try:
-        _transcribe(conn, row, mine)
+        transcribe(conn, row, mine)
     except BaseException:
         conn.rollback()
         with conn.transaction():
@@ -62,19 +63,23 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
     )
 
 
-def _transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> None:
+def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> None:
+    """Puts what an engine hears in a recording in the place of the words its transcript has, if any."""
     with conn.transaction():
         found = find_recording(conn, row)
         if not found:
             raise RuntimeError("The recording's pages do not match it")
         packets = read_packets(conn, *found)
+        words = vocabulary.read(conn, mine["owner_id"])
     engine = load_engine()
-    language, text, segments = _listen(engine, packets, row["duration_ms"])
+    language, text, segments = _listen(engine, packets, words, row["duration_ms"])
 
     saved = conn.execute(
         """
         UPDATE transcript SET status = 'ready', engine = %(engine)s, model = %(model)s,
-            language = %(language)s, text = %(text)s, speakers = 'queued'
+            language = %(language)s, text = %(text)s, error = NULL, speakers = 'queued',
+            -- Asked for once more while this was made: that has a job waiting.
+            again = CASE again WHEN 'queued' THEN again END
         WHERE id = %(id)s AND owner_id = %(owner_id)s
         """,
         mine | {"engine": engine.name, "model": engine.model, "language": language, "text": text},
@@ -109,12 +114,14 @@ def _transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> 
     queue_embedding(conn, mine["owner_id"])
 
 
-def _listen(engine: Engine, packets: list[bytes], duration_ms: int) -> tuple[str | None, str, list[Segment]]:
+def _listen(
+    engine: Engine, packets: list[bytes], words: list[str], duration_ms: int
+) -> tuple[str | None, str, list[Segment]]:
     """The language most of it is in, the whole text, and the segments with times that fit the recording."""
     languages: Counter[str | None] = Counter()
     found: list[tuple[int, Segment]] = []
     for start_ms, samples in windows(packets):
-        heard = engine.transcribe(samples)
+        heard = engine.transcribe(samples, words)
         segments = [segment for segment in heard.segments if segment.text.strip()]
         languages[heard.language] += sum(len(segment.text) for segment in segments)
         found += [(start_ms, segment) for segment in segments]

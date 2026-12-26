@@ -19,6 +19,7 @@
     "model": "small",
     "text": "Good morning. Did you sleep well after the long drive back from the lake? I did thank you. The new bed is much better than the old one we had. That is good to hear. I am making coffee now and there is bread on the table. Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again. Ask him about the garden tap as well. It has been dripping since last week. Good idea. I will write both of them down so that I do not forget.",
     "error": null,
+    "again": null,
     "segments": [
       {
         "start_ms": 0,

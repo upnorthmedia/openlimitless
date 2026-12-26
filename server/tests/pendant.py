@@ -23,6 +23,11 @@ def speech() -> list[bytes]:
     return _packets(PACKAGE / "Sources/PendantSimulator/Resources/speech.opuspackets")
 
 
+def invoice() -> list[bytes]:
+    """A computer-generated voice that says a made-up name twice. fixtures/README.md has the words."""
+    return _packets(FIXTURES / "invoice.opuspackets")
+
+
 def conversation(name: str) -> tuple[list[bytes], list[dict[str, Any]]]:
     """Two computer-generated voices taking turns, and who says what when. fixtures/README.md has more."""
     turns = json.loads((FIXTURES / f"{name}.json").read_text())

@@ -52,6 +52,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `docs/summaries.md` | Choosing a model for summaries and answers | Summaries and recap |
 | `docs/setup.md`, `CONTRIBUTING.md`, `docs/api/README.md`, `scripts/api-reference` | Setting up, contributing and the API reference | Docs |
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
+| `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
 | `web/` | The web app | Web app |
 
 A folder in this table may not exist yet.
@@ -96,7 +97,7 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - No two workers have the same job. A worker renews its lock while it works; a job whose worker died goes to another once the lock ends, after a minute.
 - A failed job waits 10 seconds, then twice as long each time, and is marked failed after 5 tries. A handler therefore has to be safe to repeat.
 - A worker takes only the kinds it has a handler for. Other kinds stay queued.
-- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2 and recaps 3.
+- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2, recaps 3 and transcripts made again 4.
 - Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again.
 - With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
 

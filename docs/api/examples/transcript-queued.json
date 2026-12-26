@@ -19,6 +19,7 @@
     "model": null,
     "text": "",
     "error": null,
+    "again": null,
     "segments": [],
     "speakers_status": "none",
     "speakers": []

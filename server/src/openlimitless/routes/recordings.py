@@ -10,6 +10,7 @@ from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
+from openlimitless.recordings.again import transcribe_again
 from openlimitless.recordings.audio_storage import Unavailable, audio_storage
 from openlimitless.recordings.store import (
     DamagedCopies,
@@ -98,6 +99,13 @@ def get_transcript(caller: SignedIn, conn: Database, id: str) -> dict[str, Any]:
     return transcript_answer(conn, caller.owner_id, current_transcript(conn, caller.owner_id, id))
 
 
+@router.post("/v1/recordings/{id}/transcript", status_code=202)
+def make_transcript_again(caller: SignedIn, conn: Database, id: str) -> dict[str, Any]:
+    recording = current_transcript(conn, caller.owner_id, id)
+    transcribe_again(conn, caller.owner_id, [recording["id"]])
+    return transcript_answer(conn, caller.owner_id, current_transcript(conn, caller.owner_id, id))
+
+
 def current_transcript(conn: Connection, owner_id: str, id: str) -> dict[str, Any]:
     """The recording, with the id of its transcript. Answers 404 if it has none."""
     return _with_transcript(conn, "recording.owner_id = %s AND recording.id = %s", [owner_id, _known(id)])
@@ -113,7 +121,7 @@ def _with_transcript(conn: Connection, condition: str, values: list[Any]) -> dic
 def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]) -> dict[str, Any]:
     transcript = conn.execute(
         """
-        SELECT status, language, engine, model, coalesce(text, '') AS text, error,
+        SELECT status, language, engine, model, coalesce(text, '') AS text, error, again,
             speakers AS speakers_status,
             (SELECT coalesce(jsonb_agg(jsonb_build_object(
                     'start_ms', start_ms, 'end_ms', end_ms, 'speaker', speaker, 'text', segment.text,

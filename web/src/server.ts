@@ -1,6 +1,6 @@
 /** Asks the server. Its answers are described in docs/api/openapi.yaml. */
 
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Store, useStore } from "./store.ts";
 
 export interface Me {
@@ -66,6 +66,8 @@ export class NoAnswer extends Error {}
 
 export type Session =
   | { state: "asking" }
+  /** The first answer was not about signing in: the server has a problem, or a proxy does. */
+  | { state: "refused" }
   | { state: "in"; me: Me }
   /** `ended` when it was not this browser that signed out. */
   | { state: "out"; ended: boolean };
@@ -81,41 +83,53 @@ interface Question {
   signal?: AbortSignal;
 }
 
-export async function ask<T>(path: string, { method = "GET", body, signal }: Question = {}): Promise<T> {
-  let answer: Response;
+/**
+ * How long an answer may take to begin and then to end, in milliseconds. A computer that is asleep doesn't
+ * refuse a request, so without a limit it would stay open. A long transcript takes a while on a slow line.
+ */
+const TO_BEGIN = 15_000;
+const TO_END = 60_000;
+
+/** Throws when there is no answer, or only a part of one. */
+async function reach(path: string, { method = "GET", body, signal }: Question) {
+  const late = new AbortController();
+  let timer = setTimeout(() => late.abort(), TO_BEGIN);
   try {
-    answer = await fetch(path, {
+    const answer = await fetch(path, {
       method,
-      signal: signal ?? null,
+      signal: signal ? AbortSignal.any([signal, late.signal]) : late.signal,
       ...(body !== undefined && {
         body: JSON.stringify(body),
         headers: { "Content-Type": "application/json" },
       }),
     });
-  } catch (error) {
+    clearTimeout(timer);
+    timer = setTimeout(() => late.abort(), TO_END);
+    const { ok, status } = answer;
+    // 503 is the server without its database. The other two are a proxy without the server.
+    if ([502, 503, 504].includes(status)) throw new Error(`${status}`);
+    if (status === 204) return { ok, status };
+    const said = await answer.json().catch((error) => {
+      // A proxy may refuse with a page. Any other answer that isn't JSON has broken off.
+      if (ok || late.signal.aborted) throw error;
+    });
+    return { ok, status, said };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function ask<T>(path: string, question: Question = {}): Promise<T> {
+  const { signal } = question;
+  const { ok, status, said } = await reach(path, question).catch((error) => {
     signal?.throwIfAborted();
     away.set(true);
     throw new NoAnswer("no answer", { cause: error });
-  }
-  // 503 is the server without its database. The other two are a proxy without the server.
-  if ([502, 503, 504].includes(answer.status)) {
-    away.set(true);
-    throw new NoAnswer(`${answer.status}`);
-  }
-  if (answer.status === 204) {
-    away.set(false);
-    return undefined as T;
-  }
-  const said = await answer.json().catch(() => null);
+  });
   signal?.throwIfAborted();
-  // The connection can break between the first line of an answer and its end.
-  if (answer.ok && said === null) {
-    away.set(true);
-    throw new NoAnswer("cut off");
-  }
   away.set(false);
-  if (answer.ok) return said;
-  const refused = new Refused(answer.status, said?.error?.code ?? "unknown");
+  if (ok) return said;
+  const refused = new Refused(status, said?.error?.code ?? "unknown");
   if (refused.code === "token_invalid") signedOut(true);
   throw refused;
 }
@@ -136,12 +150,24 @@ function signedIn(me: Me): void {
   session.set({ state: "in", me });
 }
 
-/** Who is signed in. Says nothing when the server is away, because `away` already does. */
-export async function openSession(): Promise<void> {
+let opening: Promise<void> | null = null;
+
+/** Who is signed in. Asks once at a time, or a late "no answer" would come after a newer answer. */
+export function openSession(): Promise<void> {
+  opening ??= askWho().finally(() => {
+    opening = null;
+  });
+  return opening;
+}
+
+async function askWho(): Promise<void> {
   try {
     signedIn(await ask<Me>("/v1/me"));
   } catch (error) {
-    if (!(error instanceof Refused || error instanceof NoAnswer)) throw error;
+    // Without an answer there is nothing to add, because `away` says so.
+    if (error instanceof NoAnswer) return;
+    if (!(error instanceof Refused)) throw error;
+    if (session.value.state === "asking") session.set({ state: "refused" });
   }
 }
 
@@ -160,25 +186,35 @@ export type Answer<T> =
 
 /**
  * The answer to one question, asked again when the server is back or `about` changes. The last answer stays
- * while a new one is on its way, so give a component that shows different things a `key`.
+ * while a new one is on its way, so give a component that shows different things a `key`. `askAgain` does
+ * nothing while an answer is on its way: asking more often than the server answers would never get one.
  */
 export function useAnswer<T>(path: string | null, about: unknown = null): [Answer<T>, askAgain: () => void] {
   const [answer, setAnswer] = useState<Answer<T>>({ state: "asking" });
   const [times, setTimes] = useState(0);
   const isAway = useStore(away);
+  const isOnItsWay = useRef(false);
   // `about` and `times` are here only to ask again.
   useEffect(() => {
     if (path === null || isAway) return;
     const leaving = new AbortController();
-    ask<T>(path, { signal: leaving.signal }).then(
-      (value) => setAnswer({ state: "ready", value }),
-      (error) => {
-        if (error instanceof Refused) setAnswer({ state: "refused", error });
-      },
-    );
+    isOnItsWay.current = true;
+    ask<T>(path, { signal: leaving.signal })
+      .then(
+        (value) => setAnswer({ state: "ready", value }),
+        (error) => {
+          if (error instanceof Refused) setAnswer({ state: "refused", error });
+        },
+      )
+      .finally(() => {
+        if (!leaving.signal.aborted) isOnItsWay.current = false;
+      });
     return () => leaving.abort();
   }, [path, isAway, about, times]);
-  return [answer, useCallback(() => setTimes((times) => times + 1), [])];
+  const askAgain = useCallback(() => {
+    if (!isOnItsWay.current) setTimes((times) => times + 1);
+  }, []);
+  return [answer, askAgain];
 }
 
 /** Calls back every so often, but only while somebody can see the page, and at once when they return to it. */

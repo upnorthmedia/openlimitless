@@ -42,7 +42,7 @@ export function address({ recording = null, query = "", at = null }: Partial<Add
 
 export function open(to: Partial<Address>): void {
   history.replaceState({ ...history.state, scrolled: scrollY }, "");
-  history.pushState({ inside: true }, "", address(to));
+  history.pushState({ before: address(place.value) }, "", address(to));
   move("press", 0);
 }
 
@@ -53,10 +53,14 @@ export function searchFor(query: string): void {
   place.set({ ...place.value, query });
 }
 
-/** Back to the list, by the browser's own history where there is one, so that its back button agrees. */
+/**
+ * To the list, by the browser's own history when the list is what they came from, so that its back button
+ * agrees. Beside the list, on a wide page, they can also come from another recording.
+ */
 export function leaveRecording(): void {
-  if (history.state?.inside) history.back();
-  else open({ query: place.value.query });
+  const { query } = place.value;
+  if (history.state?.before === address({ query })) history.back();
+  else open({ query });
 }
 
 function move(by: Place["by"], scrolled: number): void {

@@ -25,7 +25,16 @@ import pytest
 import uvicorn
 from conftest import ROOT
 from pendant import STARTED, audio_pages, page, speech, store
-from playwright.sync_api import Browser, BrowserContext, Locator, Page, Playwright, expect, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Locator,
+    Page,
+    Playwright,
+    Route,
+    expect,
+    sync_playwright,
+)
 
 from openlimitless.app import create_app
 from openlimitless.commands import devices
@@ -480,6 +489,24 @@ def test_search_opens_a_recording_at_the_exact_second(
     expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
 
 
+def test_a_search_by_meaning_opens_and_marks_the_whole_line(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Search: "When the words you typed were not said, it is the sentence that means about the
+    same." """
+    record(conn, owner)
+    work()
+    refresh(app)
+    app.get_by_role("searchbox", name="Search recordings").fill("that talk about the teeth appointment")
+    result = app.get_by_role("link", name=re.compile("Yesterday, 9:04 AM"))
+    expect(result).to_contain_text("call the dentist")
+    result.click()
+    [line] = [segment["text"] for segment in HEARD["segments"] if "dentist" in segment["text"]]
+    expect(app.get_by_role("main").locator("mark")).to_have_text(line)
+    app.get_by_role("main").locator(".word", has_text="dentist,").click()
+    expect(app.locator("mark .spoken")).to_have_text("dentist,")
+
+
 def test_a_search_without_results_says_what_it_could_not_look_through(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:
@@ -495,7 +522,7 @@ def test_a_search_without_results_says_what_it_could_not_look_through(
     expect(app.get_by_role("status")).to_contain_text("1 recording doesn't have a transcript yet")
     work()
     field.fill("unicorns")
-    expect(app.get_by_role("status")).to_contain_text("Search finds whole words.")
+    expect(app.get_by_role("status")).to_contain_text("Try other words for what was said.")
     app.get_by_role("button", name="Clear search").click()
     expect(app.get_by_role("heading", name="Yesterday")).to_be_visible()
     expect(field).to_have_value("")
@@ -538,6 +565,8 @@ def test_what_cannot_be_shown_says_why(
     expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
     app.goto(f"{server.address}/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4")
     expect(app.get_by_role("heading", name="Recording not found")).to_be_visible()
+    app.get_by_role("button", name="Recordings").click()
+    expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
 
     store(conn, owner, {300: page(STARTED, [], encrypted=3)})
     work()
@@ -567,6 +596,44 @@ def test_a_server_that_goes_away_is_said_once_and_ends_by_itself(
     server.start()
     expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0)
     expect(app.get_by_role("link", name="10:04 AM")).to_be_visible()
+
+
+def test_a_server_that_never_answers_is_not_reachable_either(app: Page, server: Server) -> None:
+    """DESIGN.md, Fixed status words: "the server didn't answer". A computer that is asleep doesn't refuse
+    a request, and the page has to stop waiting by itself."""
+    expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
+    server.stop()
+    with socket.create_server(("127.0.0.1", server.port)):
+        refresh(app)
+        expect(app.get_by_role("heading", name="Server not reachable")).to_be_visible(timeout=25_000)
+    server.start()
+    expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(0, timeout=25_000)
+
+
+def test_an_answer_that_takes_longer_than_the_page_waits_to_ask_again_still_comes(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A bug the review found: each new question ended the one before it, and a slow server's answer was
+    never used."""
+    record(conn, owner)
+    work("derive_recordings")
+    held: list[Route] = []
+    app.route("**/v1/recordings", lambda route: held.append(route))
+    with app.expect_request("**/v1/recordings"):
+        refresh(app)
+    refresh(app)
+    refresh(app)
+    held[0].continue_()
+    expect(app.get_by_role("link", name="9:04 AM")).to_be_visible()
+
+
+def test_a_problem_at_the_first_answer_is_said_and_can_be_tried_again(app: Page) -> None:
+    """DESIGN.md, Empty and error states: "what happened, then what still works or what to do"."""
+    app.route("**/v1/me", lambda route: route.fulfill(status=500, body="Internal Server Error"), times=1)
+    app.reload()
+    expect(app.get_by_role("heading", name="Can't show your recordings")).to_be_visible()
+    app.get_by_role("button", name="Try again").click()
+    expect(app.get_by_role("heading", name="No recordings yet")).to_be_visible()
 
 
 def test_an_answer_that_breaks_off_is_asked_for_again(
@@ -604,6 +671,23 @@ def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
     app.get_by_role("button", name="Recordings").press("Enter")
     expect(row).to_be_focused()
     expect(row).to_be_in_viewport()
+
+
+def test_the_way_back_leads_to_the_list_from_a_second_recording_too(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Accessibility: "Going back returns it to the row you came from", also for somebody who
+    opened two recordings beside the list and then turned the tablet."""
+    record(conn, owner)
+    record(conn, owner, STARTED - HOUR, first=200)
+    work("derive_recordings")
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    app.get_by_role("link", name="8:04 AM").click()
+    app.set_viewport_size({"width": 390, "height": 844})
+    app.get_by_role("button", name="Recordings").click()
+    expect(app).to_have_url(f"{server.address}/")
+    expect(app.get_by_role("link", name="8:04 AM")).to_be_focused()
 
 
 def test_on_a_phone_the_name_the_way_back_and_the_player_stay_above_the_words(

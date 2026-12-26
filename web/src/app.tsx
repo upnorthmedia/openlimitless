@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, Mark } from "./icon.tsx";
-import { Message, Waiting } from "./message.tsx";
+import { Message, ServerProblem, Waiting } from "./message.tsx";
 import { leaveRecording, type Place, place } from "./place.ts";
 import { RecordingPage } from "./recording.tsx";
 import { Recordings, useTimeline } from "./recordings.tsx";
@@ -27,14 +27,18 @@ export function App() {
   }, []);
   if (now.state === "out") return <SignIn ended={now.ended} />;
   if (now.state === "in") return <Home me={now.me} />;
-  if (!isAway) return <Waiting>Loading recordings</Waiting>;
+  if (now.state === "asking" && !isAway) return <Waiting>Loading recordings</Waiting>;
   return (
     <>
       <header>
         <Mark />
       </header>
       <main>
-        <Unreachable />
+        {isAway ? (
+          <Unreachable />
+        ) : (
+          <ServerProblem title="Can't show your recordings" askAgain={openSession} />
+        )}
       </main>
     </>
   );
@@ -59,6 +63,8 @@ function Home({ me }: { me: Me }) {
 
   const notice = isAway && <Unreachable />;
   const isInList = hasList && (isWide || !shown);
+  // Beside the page there can also be no list to choose from, once the server has said so.
+  const isAlone = !isWide || (!hasList && (timeline.problem || timeline.recordings !== null));
   const list = hasList && (
     <>
       <SearchField query={here.query} />
@@ -88,7 +94,7 @@ function Home({ me }: { me: Me }) {
               matches={result?.matches ?? NO_MATCHES}
               here={here}
               onAnswer={timeline.update}
-              back={!isWide && <Back to={here.query ? "Results" : "Recordings"} />}
+              back={isAlone && <Back to={here.query ? "Results" : "Recordings"} />}
               notice={!isInList && notice}
             />
           ) : (
@@ -124,7 +130,7 @@ function useArrival(here: Place, hasRecording: boolean): void {
     if (here.recording || !here.from) return;
     document
       .querySelector<HTMLElement>(`a[data-recording="${CSS.escape(here.from)}"]`)
-      ?.focus({ preventScroll: true });
+      ?.focus({ preventScroll: here.by === "history" });
   }, [here.visit]);
 }
 

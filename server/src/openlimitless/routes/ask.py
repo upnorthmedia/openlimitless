@@ -73,7 +73,9 @@ def ask(
                 if not passages:
                     claims = []
                     break
-                left = max(_MOST_SECONDS - (time.monotonic() - asked_at), 1)
+                left = _MOST_SECONDS - (time.monotonic() - asked_at)
+                if left <= 0:
+                    raise llm.ModelError("The time it has for an answer was over.")
                 claims = answer(model, asked.question, now["written"], passages, left, scope)
                 read = {passage.recording_id for passage in passages}
                 with pool.connection() as conn:

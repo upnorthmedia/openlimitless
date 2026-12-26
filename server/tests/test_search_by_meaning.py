@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 from test_transcripts import ask, eventually
 
 from openlimitless.asking import passages
+from openlimitless.asking.scope import Scope
 from openlimitless.db import Connection
 from openlimitless.jobs import embed_segments
 from openlimitless.recordings.embedding import Bekko
@@ -184,7 +185,7 @@ def test_a_deleted_recording_takes_no_place_from_one_that_is_left(
     delete(api, 1, 1)
     assert found(api, question, "meaning") == [left]
     assert found(api, question) == [left]
-    told = passages.find_passages(conn, owner, question, "UTC", 10_000)
+    told = passages.find_passages(conn, owner, question, Scope(), "UTC", 10_000)
     assert [passage.recording_id for passage in told] == [left]
 
 

@@ -44,6 +44,8 @@ class Transcription:
 class Engine(Protocol):
     name: str
     model: str
+    reads_vocabulary: bool
+    """Whether transcribe uses the vocabulary. Where it cannot, listed_names.py does it afterwards."""
 
     def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
         """Takes 16 kHz mono float samples. Times count from the first one.
@@ -56,6 +58,7 @@ class Engine(Protocol):
 
 class FasterWhisper:
     name = "faster-whisper"
+    reads_vocabulary = True
 
     def __init__(self, model: str, device: str, compute_type: str) -> None:
         # Imported here because it takes seconds, and only a worker with audio to transcribe needs it.
@@ -140,10 +143,29 @@ class EngineUnavailable(Exception):
     """Why there is no engine, in words for the person running the server."""
 
 
+# Listens again for the names on the list, after an engine that cannot read it. How often it is right
+# was measured with this one: docs/transcription.md.
+_NAMES_MODEL = "small"
+
+
 def _faster_whisper() -> Engine:
+    return _whisper(os.environ.get("OPENLIMITLESS_TRANSCRIBE_MODEL") or "small")
+
+
+def _second_listen() -> Engine:
+    try:
+        return _whisper(_NAMES_MODEL)
+    except Exception as error:
+        raise EngineUnavailable(
+            f"Whisper {_NAMES_MODEL}, which spells the names on the word list, did not load. "
+            f"{type(error).__name__}: {error}"
+        ) from error
+
+
+def _whisper(model: str) -> Engine:
     device = os.environ.get("OPENLIMITLESS_TRANSCRIBE_DEVICE") or "cpu"
     return FasterWhisper(
-        model=os.environ.get("OPENLIMITLESS_TRANSCRIBE_MODEL") or "small",
+        model=model,
         device=device,
         compute_type=os.environ.get("OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE")
         or ("int8" if device == "cpu" else "float16"),
@@ -169,6 +191,11 @@ def load_engine() -> Engine:
             f"OPENLIMITLESS_TRANSCRIBE_ENGINE is {name!r}, and this server has {' and '.join(ENGINES)}"
         )
     try:
-        return ENGINES[name]()
+        engine = ENGINES[name]()
     except Exception as error:
         raise EngineUnavailable(f"The {name} engine did not load. {type(error).__name__}: {error}") from error
+    if engine.reads_vocabulary:
+        return engine
+    from openlimitless.recordings.listed_names import ListedNames
+
+    return ListedNames(engine, _second_listen)

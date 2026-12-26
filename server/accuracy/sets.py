@@ -17,6 +17,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
+from functools import cache
 from pathlib import Path
 from time import sleep
 from typing import Any
@@ -35,10 +36,12 @@ from openlimitless.recordings.samples import RATE
 TUNING = ("worn", "table", "room", "accents", "terms")
 HELD_BACK = tuple(f"held-{name}" for name in TUNING)
 GROUPS = {"tuning": TUNING, "held-back": HELD_BACK}
-# Only these come with a word list, so an engine hears them a second time with it.
-LISTED = ("terms", "people", "held-terms", "held-people")
 SILENT = ("silence", "held-silence")
 SETS = (*TUNING, "people", "silence", *HELD_BACK, "held-people", "held-silence")
+# An engine hears these a second time with a word list.
+LISTED = tuple(name for name in SETS if name not in SILENT)
+# In these nobody says a name from the list, so each one written is a mistake.
+NAMELESS = tuple(name for name in LISTED if name.rpartition("-")[2] not in ("terms", "people"))
 
 _CHIME = ("chimechallenge/chime6", "efe5ac217c6d630ecd9cb94786baa8cd355cce4b")
 _NOTSOFAR = ("microsoft/NOTSOFAR", "ba8fd0f034ce185fe4d24f47e53b4b8194795f07")
@@ -148,6 +151,18 @@ def pendant_packets(sound: Sound) -> list[bytes]:
         packets += map(bytes, encoder.encode(frame))
     # What comes out at the end is the encoder's own delay, not sound.
     return packets
+
+
+def word_list(stretch: dict[str, Any]) -> list[str]:
+    """What the owner would have listed for it. A conversation gets the names of 40 people not in it."""
+    group = "held-people" if stretch["set"].startswith("held-") else "people"
+    return stretch["listed"] or sorted({row["name"] for row in _names() if row["set"] == group})
+
+
+@cache
+def _names() -> list[dict[str, str]]:
+    lines = Path(__file__).with_name("names.tsv").read_text().splitlines()
+    return list(csv.DictReader(lines, delimiter="\t", quoting=csv.QUOTE_NONE))
 
 
 def _chime(downloads: Path) -> Found:
@@ -369,8 +384,7 @@ def _kokoro(downloads: Path) -> Found:
     """
     import onnxruntime
 
-    lines = Path(__file__).with_name("names.tsv").read_text().splitlines()
-    rows = list(csv.DictReader(lines, delimiter="\t", quoting=csv.QUOTE_NONE))
+    rows = _names()
     symbols = json.loads(_file(_KOKORO, "tokenizer.json", downloads, "model").read_text())["model"]["vocab"]
     options = onnxruntime.SessionOptions()
     # Several threads add numbers up in another order each time, and the sound changes a little.

@@ -30,6 +30,7 @@ _WHOLE = 0.9
 class Parakeet:
     name = "parakeet"
     model = "parakeet-tdt-0.6b-v3"
+    reads_vocabulary = True
 
     def __init__(self, threads: int) -> None:
         # Imported here for the reason in engine.py: only a worker with audio needs it.

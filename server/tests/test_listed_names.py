@@ -1,0 +1,154 @@
+"""Names from the word list, after an engine that cannot read it.
+
+The plan the owner approved: a second listen spells them, only where Whisper wrote the entry at that
+moment, and it adds, removes and moves nothing. The engine here is Parakeet without the part of it that
+takes a list, and Whisper is its smallest model. How often the server's own is right on public speech
+is in docs/accuracy.md.
+"""
+
+from collections.abc import Callable, Iterator, Sequence
+from typing import Any
+
+import ctranslate2
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from pendant import audio_pages, conversation, invoice, moving, speech, store
+
+from openlimitless.db import Connection
+from openlimitless.recordings import engine as engines
+from openlimitless.recordings.engine import EngineUnavailable, FasterWhisper, Transcription, load_engine
+from openlimitless.recordings.parakeet import Parakeet
+from openlimitless.recordings.samples import stretch
+
+
+class NoList:
+    name = "no-list"
+    model = Parakeet.model
+    reads_vocabulary = False
+
+    def __init__(self) -> None:
+        self._parakeet = Parakeet(threads=4)
+
+    def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
+        assert not vocabulary
+        return self._parakeet.transcribe(samples)
+
+
+@pytest.fixture(scope="module")
+def no_list() -> NoList:
+    return NoList()
+
+
+@pytest.fixture
+def chosen(no_list: NoList, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setitem(engines.ENGINES, "no-list", lambda: no_list)
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_ENGINE", "no-list")
+    monkeypatch.setattr(engines, "_NAMES_MODEL", "tiny")
+    # Where Whisper is unsure it draws lots.
+    ctranslate2.set_random_seed(1)
+    load_engine.cache_clear()
+    yield
+    load_engine.cache_clear()
+
+
+def written(heard: Transcription) -> str:
+    text = "".join(segment.text for segment in heard.segments).strip()
+    # The text and the words are shown in different places, and have to agree.
+    assert text.split() == [word.text for segment in heard.segments for word in segment.words]
+    return text
+
+
+def times(heard: Transcription) -> dict[str, tuple[int, int]]:
+    return {word.text: (word.start_ms, word.end_ms) for segment in heard.segments for word in segment.words}
+
+
+@pytest.mark.usefixtures("chosen")
+def test_a_transcript_has_the_listed_name_where_the_engine_misheard_it(
+    api: TestClient, conn: Connection, owner: str, work: Callable[..., None]
+) -> None:
+    store(conn, owner, audio_pages(invoice()))
+    api.put("/v1/vocabulary", json={"words": ["Tavrin"]})
+    work()
+    [recording] = api.get("/v1/recordings").json()["recordings"]
+    transcript = api.get(f"/v1/recordings/{recording['id']}/transcript").json()["transcript"]
+    assert transcript["text"] == (
+        "Please ask Tavrin about the invoice. Tavrin will be at the office on Monday."
+    )
+    # The owner chose this one. Whisper only helped it.
+    assert transcript["engine"] == "no-list"
+
+
+@pytest.mark.usefixtures("chosen")
+def test_only_names_change_and_every_word_keeps_its_time(no_list: NoList) -> None:
+    samples = stretch(moving(), 0)
+    plain = no_list.transcribe(samples)
+    assert written(plain) == (
+        "And Jolly is moving to Oskava Lane in March. Then we need Kovalchik's ladder back."
+    )
+    # "Lane" is right already, and a part of another entry that is not.
+    heard = load_engine().transcribe(samples, ["Lane", "Kowalczyk", "Anjali", "Oskeva Lane"])
+    assert written(heard) == (
+        "Anjali is moving to Oskeva Lane in March. Then we need Kowalczyk's ladder back."
+    )
+    before, after = times(plain), times(heard)
+    assert after.pop("Anjali") == (before.pop("And")[0], before.pop("Jolly")[1])
+    assert after.pop("Oskeva") == before.pop("Oskava")
+    assert after.pop("Kowalczyk's") == before.pop("Kovalchik's")
+    assert after == before
+
+
+@pytest.mark.usefixtures("chosen")
+def test_an_entry_of_two_words_heard_as_one_shares_its_time(no_list: NoList) -> None:
+    samples = stretch(speech(), 0)
+    start, end = times(no_list.transcribe(samples))["made-up"]
+    heard = times(load_engine().transcribe(samples, ["made up"]))
+    assert "made-up" not in heard
+    assert start == heard["made"][0] < heard["made"][1] == heard["up"][0] < heard["up"][1] == end
+
+
+@pytest.mark.usefixtures("chosen")
+def test_a_word_stays_when_whisper_does_not_write_the_entry_it_sounds_like(no_list: NoList) -> None:
+    """Somebody has a dentist and knows a company called Dentsu."""
+    samples = stretch(speech(), 0)
+    plain = written(no_list.transcribe(samples))
+    assert "call the dentist, and" in plain
+    assert written(load_engine().transcribe(samples, ["Dentsu"])) == plain
+
+
+@pytest.mark.usefixtures("chosen")
+def test_an_everyday_word_stays_when_a_listed_name_sounds_like_it(no_list: NoList) -> None:
+    """Whisper by itself writes "I am making Kofi now" here. Gard is also inside "garden"."""
+    samples = stretch(conversation("kitchen")[0], 0)
+    plain = written(no_list.transcribe(samples))
+    assert "making coffee" in plain
+    assert "garden" in plain
+    assert written(load_engine().transcribe(samples, ["Kofi", "Gard"])) == plain
+
+
+@pytest.mark.usefixtures("chosen")
+@pytest.mark.parametrize("vocabulary", [[], ["Lindqvist", "C#", "李明"]])
+def test_whisper_is_not_loaded_unless_something_sounds_like_an_entry(
+    no_list: NoList, monkeypatch: pytest.MonkeyPatch, vocabulary: list[str]
+) -> None:
+    def whisper(*_: Any) -> None:
+        raise AssertionError("It takes over a gigabyte")
+
+    monkeypatch.setattr(engines, "FasterWhisper", whisper)
+    samples = stretch(invoice(), 0)
+    assert load_engine().transcribe(samples, vocabulary) == no_list.transcribe(samples)
+
+
+@pytest.mark.usefixtures("chosen")
+def test_a_whisper_that_does_not_load_is_named_as_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engines, "_NAMES_MODEL", "no-such-model")
+    with pytest.raises(EngineUnavailable, match="spells the names on the word list, did not load"):
+        load_engine().transcribe(stretch(invoice(), 0), ["Tavrin"])
+
+
+@pytest.mark.parametrize(("name", "kind"), [("faster-whisper", FasterWhisper), ("parakeet", Parakeet)])
+def test_an_engine_that_reads_the_list_itself_has_no_second_listen(
+    choose_engine: Callable[..., None], name: str, kind: type
+) -> None:
+    choose_engine(name)
+    assert type(load_engine()) is kind

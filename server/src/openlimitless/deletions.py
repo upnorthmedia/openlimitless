@@ -17,6 +17,7 @@ from openlimitless import llm, people
 from openlimitless.db import Connection
 from openlimitless.derive_queue import queue_derive
 from openlimitless.queue import enqueue
+from openlimitless.recordings.saving import take_names
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import Source, find_recording, source_of
 from openlimitless.summaries.store import TOLD, queue_recaps, queue_summary, time_zone, try_summary
@@ -258,10 +259,7 @@ def _join(conn: Connection, source: Source) -> None:
             whole = row
             continue
         # Someone can have named a voice in it meanwhile.
-        if found := find_recording(conn, whole):
-            start = found[1].start_of(row["first_page"])
-            if people.carry_names(
-                conn, source.owner_id, whole["id"], row["id"], shift_ms=start, duration_ms=row["duration_ms"]
-            ):
-                people.label_again(conn, source.owner_id, whole["id"])
+        joined, part = find_recording(conn, whole), find_recording(conn, row)
+        if joined and part and take_names(conn, source, whole["id"], joined[1], row["id"], part[1]):
+            people.label_again(conn, source.owner_id, whole["id"])
         conn.execute("DELETE FROM recording WHERE owner_id = %s AND id = %s", [source.owner_id, row["id"]])

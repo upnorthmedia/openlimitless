@@ -16,6 +16,7 @@ from deleting import ask, delete
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from test_backup import databases, live, newest, one, stored_pages
+from test_deleting_a_part import PACKETS, go_to_the_kitchen, lines, name_both, recordings, said
 from test_deletions import HOUR, MIDDLE
 from test_erasing import erase, status_of, tables_that_say
 from test_locked_backups import new_key, volumes_of
@@ -37,7 +38,7 @@ DELETED = audio_pages(speech(), MIDDLE[0], STARTED + HOUR)
 """The recording right after it."""
 
 
-def make_server(known: dict[int, str] = REAL) -> None:
+def make_server(known: dict[int, str] = REAL, pages: dict[int, bytes] = KEPT | DELETED) -> None:
     """A database with two recordings and a phone, as a version with these migrations leaves it."""
     with pytest.MonkeyPatch.context() as patch, connect() as conn:
         patch.setattr(migrate, "migrations", lambda: known)
@@ -48,7 +49,7 @@ def make_server(known: dict[int, str] = REAL) -> None:
             "INSERT INTO device (owner_id, name, platform, token_hash) VALUES (%s, 'iPhone', 'ios', %s)",
             [owner, token_hash("the owner's token")],
         )
-        store(conn, owner, KEPT | DELETED)
+        store(conn, owner, pages)
 
 
 def make_transcripts() -> None:
@@ -510,6 +511,31 @@ def test_what_was_deleted_before_a_restore_is_erased_after_it(
     assert stored_pages() == KEPT
     with Phone() as phone:
         assert status_of(phone, id) == "erased"
+
+
+def test_names_stay_on_what_is_left_of_a_recording_in_a_backup(
+    backups: Path, worker: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The time to undo the deletion of its end is over when a backup from before it is put back. So the end
+    is erased there before the rest was ever a recording of its own."""
+    kitchen = go_to_the_kitchen(monkeypatch)
+    make_server(pages=audio_pages(PACKETS))
+    worker("transcribe", "label_speakers")
+    with Phone() as phone:
+        name_both(phone)
+    assert backup.back_up(backups, keep=7)
+    before = newest()["file"]
+    with Phone() as phone:
+        id = delete(phone, 110, 118)["id"]
+    with live() as conn:
+        conn.execute("UPDATE deletion SET erase_after = now()")
+    backup.restore(backups, before)
+    kitchen.has(100, 109)
+    worker("transcribe", "label_speakers")
+    with Phone() as phone:
+        assert status_of(phone, id) == "erased"
+        assert recordings(phone) == [(100, 109)]
+        assert lines(phone, 100) == said(100, 109)
 
 
 @pytest.fixture

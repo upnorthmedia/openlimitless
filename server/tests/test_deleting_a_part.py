@@ -75,12 +75,16 @@ class Kitchen:
         return np.array(VOICES[next(self._next)], np.float32)
 
 
+def go_to_the_kitchen(patch: pytest.MonkeyPatch) -> Kitchen:
+    kitchen = Kitchen()
+    patch.setattr(transcribe, "load_engine", lambda: kitchen)
+    patch.setattr(label_speakers, "load_listener", lambda: kitchen)
+    return kitchen
+
+
 @pytest.fixture
 def kitchen(monkeypatch: pytest.MonkeyPatch) -> Kitchen:
-    kitchen = Kitchen()
-    monkeypatch.setattr(transcribe, "load_engine", lambda: kitchen)
-    monkeypatch.setattr(label_speakers, "load_listener", lambda: kitchen)
-    return kitchen
+    return go_to_the_kitchen(monkeypatch)
 
 
 @pytest.fixture
@@ -109,6 +113,10 @@ def said(first: int, last: int) -> Lines:
     return [
         (turn["text"], turn["voice"]) for turn in TURNS if turn["start_ms"] < end and turn["end_ms"] > start
     ]
+
+
+def with_ben(first: int, last: int) -> Lines:
+    return [(text, "Ben" if voice == "Adam" else voice) for text, voice in said(first, last)]
 
 
 def recordings(api: TestClient) -> list[tuple[int, int]]:
@@ -151,9 +159,10 @@ def test_names_stay_on_what_is_left_and_undoing_brings_back_the_rest(
 
 
 @PARTS
+@pytest.mark.parametrize("regrouping", ["waits", "has failed for good"])
 def test_names_stay_on_what_is_left_of_a_recording_when_the_rest_is_erased_first(
     api: TestClient, conn: Connection, owner: str, work: Work, kitchen: Kitchen,
-    listen: Callable[[], None], deleted: tuple[int, int], left: list[tuple[int, int]],
+    listen: Callable[[], None], deleted: tuple[int, int], left: list[tuple[int, int]], regrouping: str,
 ) -> None:  # fmt: skip
     """With two workers, one can begin to erase before the other has made the recording of what is left."""
     store(conn, owner, audio_pages(PACKETS))
@@ -162,11 +171,11 @@ def test_names_stay_on_what_is_left_of_a_recording_when_the_rest_is_erased_first
     for part in left:
         kitchen.has(*part)
     id = erase(api, *deleted)
+    if regrouping == "has failed for good":
+        conn.execute("UPDATE job SET status = 'failed' WHERE kind = 'derive_recordings'")
     work("erase_deleted")
-    listen()
-    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted' AND status = 'queued'")
-    listen()
     assert status_of(api, id) == "erased"
+    listen()
     assert recordings(api) == left
     assert [lines(api, first) for first, _ in left] == [said(*part) for part in left]
 
@@ -175,10 +184,6 @@ def test_a_name_given_while_a_part_is_deleted_stays(
     api: TestClient, conn: Connection, owner: str, kitchen: Kitchen, listen: Callable[[], None]
 ) -> None:
     """Whatever comes next: another upload, the deletion of more of the recording, or undoing both."""
-
-    def with_ben(first: int, last: int) -> Lines:
-        return [(text, "Ben" if voice == "Adam" else voice) for text, voice in said(first, last)]
-
     store(conn, owner, audio_pages(PACKETS))
     listen()
     name_both(api)
@@ -206,20 +211,50 @@ def test_a_name_given_while_a_part_is_deleted_stays(
     assert lines(api, 100) == with_ben(100, 118)
 
 
+def test_the_latest_names_stay_when_more_of_a_recording_is_erased(
+    api: TestClient, conn: Connection, owner: str, work: Work, kitchen: Kitchen, listen: Callable[[], None]
+) -> None:
+    """The whole recording is still there, hidden, with the names it had when its end was deleted. They are
+    for that end, which can be undone still, and no longer for the rest."""
+    store(conn, owner, audio_pages(PACKETS))
+    listen()
+    name_both(api)
+    kitchen.has(100, 114)
+    end = delete(api, 115, 118)["id"]
+    listen()
+    name(api, 100, 2, "Ben")
+
+    for part in ((100, 109), (115, 118)):
+        kitchen.has(*part)
+    erase(api, 110, 114)
+    work("erase_deleted")
+    listen()
+    assert recordings(api) == [(100, 109)]
+    assert lines(api, 100) == with_ben(100, 109)
+    ask(api, "POST", f"deletions/{end}/undo")
+    listen()
+    assert recordings(api) == [(100, 109), (115, 118)]
+    assert (lines(api, 100), lines(api, 115)) == (with_ben(100, 109), said(115, 118))
+
+
 def test_names_stay_on_a_recording_that_a_late_page_splits(
     api: TestClient, conn: Connection, owner: str, kitchen: Kitchen, listen: Callable[[], None]
 ) -> None:
-    """Nothing is deleted here, but what is left of the recording is made the same way."""
+    """Nothing is deleted here, but what is left of the recording is made the same way. The late page is from
+    another time. Emma speaks there, right before a page where someone said that it is Adam."""
     pages = audio_pages(PACKETS)
-    late = {110: page(STARTED + 3 * HOUR, PACKETS[10 * 72 : 11 * 72])}
+    late = {110: page(STARTED + 3 * HOUR, PACKETS[72 : 2 * 72])}
     del pages[110]
     kitchen.has(100, 109, 111, 118)
     store(conn, owner, pages)
     listen()
     name_both(api)
-    for part in ((100, 109), (110, 110), (111, 118)):
+    for part in ((100, 109), (101, 101), (111, 118)):
         kitchen.has(*part)
     store(conn, owner, late)
     listen()
     assert recordings(api) == [(100, 109), (111, 118), (110, 110)]
     assert (lines(api, 100), lines(api, 111)) == (said(100, 109), said(111, 118))
+    # Nobody has said who that is, so it goes by the voice, which has the wrong name still.
+    [(heard, _)] = said(101, 101)
+    assert lines(api, 110) == [(heard, "Bella")]

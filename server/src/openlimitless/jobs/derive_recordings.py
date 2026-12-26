@@ -13,8 +13,9 @@ from openlimitless import people
 from openlimitless.db import Connection
 from openlimitless.deletions import deleted_ranges
 from openlimitless.erasing import making
-from openlimitless.queue import Job, enqueue
+from openlimitless.queue import Job
 from openlimitless.recordings.grouping import PageCopy, Recording, fullest, group
+from openlimitless.recordings.saving import save, take_names, transcribe
 from openlimitless.recordings.store import (
     AudioFolder,
     DamagedCopies,
@@ -62,7 +63,7 @@ def _derive(conn: Connection, source: Source) -> None:
     # Where undoing left two that start together, the longer one is the original.
     same_start = {row["first_page"]: row for row in sorted(shown, key=lambda row: row["last_page"])}
     kept: dict[int, dict[str, Any]] = {}
-    cut: dict[int, dict[str, Any]] = {}
+    cut: dict[int, tuple[str, Recording]] = {}
     for recording, _ in recordings:
         row = same_start.get(recording.first_page)
         # One that lost its end is a new one. In its old row it would have parts of its transcript from
@@ -82,10 +83,10 @@ def _derive(conn: Connection, source: Source) -> None:
     for recording, audio_path in recordings:
         row = kept.get(recording.first_page)
         if not row or row["content_sha256"] != recording.content_sha256:
-            recording_id = _save(conn, source, recording, audio_path, row and row["id"])
+            recording_id = save(conn, source, recording, audio_path, row and row["id"])
             if former := cut.get(recording.first_page):
-                people.carry_names(conn, source.owner_id, recording_id, **former)
-            _transcribe(conn, source, recording_id, recording if audio_path else None)
+                take_names(conn, source, recording_id, recording, *former)
+            transcribe(conn, source, recording_id, recording)
             continue
         # The date can change while the pages do not: it can depend on the page after them.
         same = (row["audio_path"], row["started_at"]) == (audio_path, recording.started_at)
@@ -100,7 +101,7 @@ def _derive(conn: Connection, source: Source) -> None:
         if row["transcript_status"] == "failed" and looked_into & set(recording.pages):
             # The same pages came again because their stored bytes were damaged. That may be
             # why it failed, and nothing else would try it again.
-            _transcribe(conn, source, row["id"], recording)
+            transcribe(conn, source, row["id"], recording)
     conn.execute(
         "DELETE FROM recording WHERE owner_id = %s AND id = ANY(%s)",
         [source.owner_id, [row["id"] for row in shown if row is not kept.get(row["first_page"])]],
@@ -109,8 +110,8 @@ def _derive(conn: Connection, source: Source) -> None:
 
 def _cut_from(
     recording: Recording, before: list[dict[str, Any]], known: list[PageCopy]
-) -> dict[str, Any] | None:
-    """The recording this new one was a part of and where in it, as people.carry_names takes them."""
+) -> tuple[str, Recording] | None:
+    """The recording this new one was a part of, and its id."""
     held = [row for row in before if row["first_page"] <= recording.first_page <= row["last_page"]]
     if not held:
         return None
@@ -118,14 +119,7 @@ def _cut_from(
     row = min(held, key=lambda row: row["last_page"] - row["first_page"])
     copies = [copy for copy in known if row["first_page"] <= copy.index <= row["last_page"]]
     old = Recording(tuple(fullest(copies)))
-    if old.content_sha256 != row["content_sha256"]:
-        return None
-    start = old.start_of(recording.first_page)
-    return {
-        "old_id": row["id"],
-        "shift_ms": -start,
-        "duration_ms": min(old.duration_ms - start, recording.duration_ms),
-    }
+    return (row["id"], old) if old.content_sha256 == row["content_sha256"] else None
 
 
 def _with_audio(
@@ -146,49 +140,3 @@ def _with_audio(
             damaged = [copy for copy in copies if (copy.index, copy.sha256) in error.copies]
             unusable += [replace(copy, packet_count=0, encrypted_count=0) for copy in damaged]
             copies = [copy for copy in copies if copy not in damaged]
-
-
-def _save(
-    conn: Connection, source: Source, recording: Recording, audio_path: str | None, id: str | None
-) -> str:
-    """Writes a new recording, or what one has become. Returns its id."""
-    return conn.execute(
-        """
-        INSERT INTO recording (id, owner_id, pendant_id, storage_instance, first_page, last_page, started_at,
-            duration_ms, has_encrypted_audio, content_sha256, audio_path, clock)
-        VALUES (coalesce(%(id)s, uuidv7()), %(owner_id)s, %(pendant_id)s, %(storage_instance)s,
-            %(first_page)s, %(last_page)s, %(started_at)s, %(duration_ms)s, %(has_encrypted_audio)s,
-            %(content_sha256)s, %(audio_path)s, %(clock)s)
-        ON CONFLICT (id) DO UPDATE
-        SET last_page = excluded.last_page, started_at = excluded.started_at,
-            duration_ms = excluded.duration_ms, has_encrypted_audio = excluded.has_encrypted_audio,
-            content_sha256 = excluded.content_sha256, audio_path = excluded.audio_path,
-            clock = excluded.clock
-        RETURNING id::text
-        """,
-        vars(source)
-        | {
-            "id": id,
-            "first_page": recording.first_page,
-            "last_page": recording.last_page,
-            "started_at": recording.started_at,
-            "duration_ms": recording.duration_ms,
-            "has_encrypted_audio": recording.has_encrypted_audio,
-            "content_sha256": recording.content_sha256,
-            "audio_path": audio_path,
-            "clock": Jsonb(recording.clock),
-        },
-    ).fetchone()["id"]
-
-
-def _transcribe(conn: Connection, source: Source, recording_id: str, recording: Recording | None) -> None:
-    """Drops the transcript it has, whose word times belong to other audio, and queues a new one."""
-    conn.execute(
-        "DELETE FROM transcript WHERE owner_id = %s AND recording_id = %s", [source.owner_id, recording_id]
-    )
-    if recording:
-        conn.execute(
-            "INSERT INTO transcript (owner_id, recording_id, content_sha256) VALUES (%s, %s, %s)",
-            [source.owner_id, recording_id, recording.content_sha256],
-        )
-        enqueue(conn, source.owner_id, "transcribe", {"recording_id": recording_id}, dedup_key=recording_id)

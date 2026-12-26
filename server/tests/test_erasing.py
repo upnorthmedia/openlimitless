@@ -564,8 +564,8 @@ def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_t
     deleted: tuple[int, int], left: list[tuple[int, int]], regrouped: str,
 ) -> None:  # fmt: skip
     """A phone that had not received every page yet deletes a shorter recording than the server's. Whichever
-    job runs first, no word that was heard in the deleted pages is left. Erasing waits until what is left has
-    been regrouped, but not for ever."""
+    job runs first, no word that was heard in the deleted pages is left. All that was not deleted is there
+    again, and nobody has to send a page for that."""
     ears.words = SAID[109]
     pages = audio_pages(speech(), 109)
     store(conn, owner, pages)
@@ -575,15 +575,10 @@ def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_t
     ears.words = SAID[118]
     if regrouped == "before":
         work("derive_recordings")
-        # A phone that is still sending pages has that done again and again.
-        store(conn, owner, {})
     elif regrouped == "after that had failed":
         conn.execute("UPDATE job SET status = 'failed' WHERE kind = 'derive_recordings'")
     work("erase_deleted")
-    assert (status_of(api, id) == "erased") == (regrouped != "after")
-    # Any upload has the pages grouped again.
-    store(conn, owner, {})
-    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'erase_deleted' AND status = 'queued'")
+    assert status_of(api, id) == "erased"
     work()
     recordings = ask(api, "GET", "recordings")["recordings"]
     assert [(one["first_page"], one["last_page"]) for one in reversed(recordings)] == left

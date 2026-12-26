@@ -7,8 +7,7 @@ A run that stops anywhere before that does all of it again.
 
 from openlimitless import deletions, erasing, people
 from openlimitless.db import Connection
-from openlimitless.derive_queue import is_deriving
-from openlimitless.queue import FIRST_RETRY, LONGEST_RETRY, Job
+from openlimitless.queue import LONGEST_RETRY, Job
 from openlimitless.recordings.store import source_of
 
 
@@ -32,11 +31,6 @@ def run(conn: Connection, job: Job) -> None:
                 return
             if wait["wait"].total_seconds() > 0:
                 deletions.queue_erasing(conn, job.owner_id, deletion["id"], wait["wait"])
-                return
-            if erasing.is_yet_to_be_cut(conn, source, *pages) and is_deriving(conn, **vars(source)):
-                # The recording is what the names in the rest of it are taken from. With several workers this
-                # job can come before the one that does that.
-                deletions.queue_erasing(conn, job.owner_id, deletion["id"], FIRST_RETRY)
                 return
             erasing.erase_rows(conn, source, *pages)
         erasing.erase_audio(conn, source)

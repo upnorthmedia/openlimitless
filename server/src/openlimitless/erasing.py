@@ -23,11 +23,14 @@ from openlimitless.deletions import (
     leave_out_of_recaps,
     queue_erasing,
 )
+from openlimitless.derive_queue import queue_derive
 from openlimitless.migrate import applied, migrations
 from openlimitless.queue import enqueue
 from openlimitless.recordings.audio_storage import every_storage, others
+from openlimitless.recordings.grouping import group
+from openlimitless.recordings.saving import save, take_names, transcribe
 from openlimitless.recordings.shown import SHOWN_RECORDING
-from openlimitless.recordings.store import Source, audio_path, source_of
+from openlimitless.recordings.store import Source, audio_path, find_recording, source_of
 
 # Any number works, as long as nothing else takes locks under it.
 _LOCK = 0x4F4C4552
@@ -68,33 +71,14 @@ def _locked(conn: Connection, source: Source, how: str) -> Iterator[None]:
         raise
 
 
-def is_yet_to_be_cut(conn: Connection, source: Source, first_page: int, last_page: int) -> bool:
-    """Whether a recording with these pages has others too, which are not in one of their own so far."""
-    found = conn.execute(
-        f"""
-        SELECT FROM recording AS whole JOIN page USING (owner_id, pendant_id, storage_instance)
-        WHERE {SAME_SOURCE} AND {OVERLAPS}
-            AND page_index BETWEEN whole.first_page AND whole.last_page AND packet_count + encrypted_count > 0
-            AND NOT EXISTS (
-                SELECT FROM deletion WHERE {SAME_SOURCE} AND undone_at IS NULL AND scope = 'all'
-                    AND page_index BETWEEN deletion.first_page AND deletion.last_page)
-            AND NOT EXISTS (
-                SELECT FROM {SHOWN_RECORDING} WHERE {SAME_SOURCE}
-                    AND page_index BETWEEN recording.first_page AND recording.last_page)
-        LIMIT 1
-        """,
-        vars(source) | {"first_page": first_page, "last_page": last_page},
-    )
-    return bool(found.rowcount)
-
-
 def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int) -> int:
     """Removes these pages, in every copy, and all that was made from them. Returns how many rows went.
 
-    A recording that reaches past them goes too. derive_recordings, which is queued when a deletion is
-    asked for and after every restore, makes another of the pages it has left.
+    A recording that reaches past them goes too, and what it has left becomes a recording of its own. The
+    caller has the owner locked, or a database that nobody else uses.
     """
     pages = vars(source) | {"first_page": first_page, "last_page": last_page}
+    _keep_the_rest(conn, source, pages)
     # Transcripts and what was made from them go with their recording. It comes first, because that is
     # the order in which other jobs take these rows.
     gone = conn.execute(f"DELETE FROM recording WHERE {SAME_SOURCE} AND {OVERLAPS}", pages).rowcount
@@ -117,7 +101,45 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     )
     leave_out_of_recaps(conn, source.owner_id)
     _learn_voices_again(conn, pages)
+    # What is left has no audio file yet, and pages can have come that nobody has looked into.
+    queue_derive(conn, **vars(source))
     return gone
+
+
+def _keep_the_rest(conn: Connection, source: Source, pages: dict[str, Any]) -> None:
+    """Makes a recording of each part that is left of those with these pages, if none has it yet.
+
+    derive_recordings does that when a deletion is asked for. But it can be waiting still or have failed for
+    good, and a backup can be older than the deletion. What people said about who speaks goes with the
+    recording, so it has to be on what is left before then.
+    """
+    rows = conn.execute(
+        f"""
+        SELECT *, recording.id::text FROM recording WHERE {SAME_SOURCE} AND {OVERLAPS}
+        -- The shortest is the latest: of one that lost pages twice, the first is still there too.
+        ORDER BY last_page - first_page
+        """,
+        pages,
+    ).fetchall()
+    for row in rows:
+        found = find_recording(conn, row)
+        # Its pages have changed since, so nobody can say which audio its names are for.
+        if not found:
+            continue
+        for left in group(found[1].pages, [(pages["first_page"], pages["last_page"])]):
+            there = conn.execute(
+                f"""
+                SELECT FROM recording WHERE {SAME_SOURCE} AND NOT ({OVERLAPS})
+                    AND first_page <= %(from)s AND last_page >= %(to)s
+                """,
+                pages | {"from": left.first_page, "to": left.last_page},
+            )
+            if there.rowcount:
+                continue
+            name = audio_path(source, left.first_page, left.content_sha256) if left.duration_ms else None
+            id = save(conn, source, left, name)
+            take_names(conn, source, id, left, row["id"], found[1])
+            transcribe(conn, source, id, left)
 
 
 def _learn_voices_again(conn: Connection, pages: dict[str, Any]) -> None:

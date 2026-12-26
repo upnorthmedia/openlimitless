@@ -171,18 +171,17 @@ def said_by(conn: Connection, owner_id: str, recording_id: str) -> dict[str, lis
 
 
 def carry_names(
-    conn: Connection, owner_id: str, new_id: str, old_id: str, shift_ms: int, duration_ms: int
+    conn: Connection, owner_id: str, new_id: str, old_id: str, new_ms: int, old_ms: int, duration_ms: int
 ) -> bool:
-    """Gives a recording the names in another that has some of the same audio, in place of its own there.
+    """Gives a stretch of a recording the names that the same audio has in another, in place of its own.
 
-    The old one's audio starts at shift_ms in the new one, which is below 0 when the new one starts later.
-    They have duration_ms in common. The caller has the owner locked. Returns whether any name changed.
+    It starts at new_ms in the one and at old_ms in the other. The caller has the owner locked. Returns
+    whether any name changed.
     """
     before = said_by(conn, owner_id, new_id)
-    start = max(shift_ms, 0)
     carried = {
-        "owner": owner_id, "new": new_id, "old": old_id, "shift": shift_ms,
-        "start": start, "end": start + duration_ms,
+        "owner": owner_id, "new": new_id, "old": old_id, "shift": new_ms - old_ms,
+        "start": new_ms, "end": new_ms + duration_ms,
     }  # fmt: skip
     conn.execute(
         """

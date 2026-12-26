@@ -23,16 +23,3 @@ def queue_derive(conn: Connection, owner_id: str, pendant_id: str, storage_insta
         {"pendant_id": pendant_id, "storage_instance": storage_instance},
         dedup_key=dedup_key(pendant_id, storage_instance),
     )
-
-
-def is_deriving(conn: Connection, owner_id: str, pendant_id: str, storage_instance: str) -> bool:
-    """Whether the job is waiting or at work. One that failed for good is neither."""
-    return bool(
-        conn.execute(
-            """
-            SELECT FROM job WHERE owner_id = %s AND kind = %s AND dedup_key = %s
-                AND status IN ('queued', 'running') LIMIT 1
-            """,
-            [owner_id, KIND, dedup_key(pendant_id, storage_instance)],
-        ).rowcount
-    )

@@ -104,9 +104,24 @@ class Recording:
     def duration_ms(self) -> int:
         return sum(page.packet_count for page in self.pages) * PACKET_MS
 
-    def start_of(self, index: int) -> int:
-        """Where the audio of the page with this index starts, in milliseconds."""
-        return sum(page.packet_count for page in self.pages if page.index < index) * PACKET_MS
+    def audio_in(self, other: "Recording") -> list[tuple[int, int, int]]:
+        """The audio of the pages that another recording has too: where it starts here, where it starts there
+        and how long it is, in milliseconds. Pages that follow each other in both are given as one.
+
+        A page that came later can lie between the other's pages and hold something else, so page numbers
+        alone do not say what they share.
+        """
+        there = dict(zip(other.pages, [0, *other._packets_until], strict=False))
+        shared: list[tuple[int, int, int]] = []
+        for page, start in zip(self.pages, [0, *self._packets_until], strict=False):
+            if page not in there:
+                continue
+            here, elsewhere, packets = shared[-1] if shared else (start, there[page], 0)
+            if (here + packets, elsewhere + packets) == (start, there[page]):
+                shared[-1:] = [(here, elsewhere, packets + page.packet_count)]
+            else:
+                shared.append((start, there[page], page.packet_count))
+        return [tuple(packets * PACKET_MS for packets in run) for run in shared]
 
     def audio_before(self, moment_ms: int) -> int:
         """How many milliseconds of its audio were recorded before a moment.

@@ -1,0 +1,88 @@
+import XCTest
+
+/// Pictures for the pull request, not part of it.
+@MainActor
+final class PicturesUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    private func take(_ name: String) async throws {
+        try await Task.sleep(for: .seconds(1))
+        app.attachScreenshot(to: self, named: name)
+    }
+
+    private func reach(_ element: XCUIElement) {
+        _ = element.waitForExistence(timeout: 5)
+        for _ in 0..<12 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+    }
+
+    func testPictures() async throws {
+        app.launchArguments = ["-NothingSaved"]
+        if ProcessInfo.processInfo.environment["LARGEST"] != nil {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        try await Task.sleep(for: .seconds(2))
+        try await take("1 recordings, empty")
+        app.swipeUp(velocity: .slow)
+        try await take("2 recordings, empty, further down")
+        app.show("Settings")
+        try await take("3 settings")
+        app.swipeUp(velocity: .slow)
+        try await take("4 settings, further down")
+        guard ProcessInfo.processInfo.environment["WHICH"] == "after" else { return }
+        app.show("Recordings")
+        reach(app.buttons["Try sample recordings"])
+        app.buttons["Try sample recordings"].tap()
+        XCTAssertTrue(app.buttons["Leave samples"].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "5 samples, syncing")
+        XCTAssertTrue(app.staticTexts["19 sec"].waitForExistence(timeout: 20))
+        try await take("6 samples")
+        reach(app.staticTexts["19 sec"])
+        app.staticTexts["19 sec"].tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(1))
+        app.buttons["Play"].tap()
+        try await take("7 sample transcript, playing")
+        app.goBack()
+        app.show("Search")
+        let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("dentist")
+        try await take("8 sample search")
+        app.typeText("\n")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        try await take("9 sample opened from search")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try await take("9b sample on its side")
+        XCUIDevice.shared.orientation = .portrait
+        app.goBack()
+        if !field.waitForExistence(timeout: 2) { app.show("Search") }
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "dentist".count) + "When can I pick up the car?")
+        try await take("9c sample question")
+        let ask = app.buttons["Ask “When can I pick up the car?”"]
+        reach(ask)
+        ask.tap()
+        try await take("9d sample answer")
+        app.swipeUp(velocity: .slow)
+        try await take("9e sample answer, further down")
+        app.goBack()
+        app.show("Recordings")
+        reach(app.buttons["Select recordings"])
+        app.buttons["Select recordings"].tap()
+        reach(app.staticTexts["19 sec"])
+        app.staticTexts["19 sec"].tap()
+        try await take("9f selecting samples")
+        app.buttons["Share"].tap()
+        XCTAssertTrue(app.shareSheet.waitForExistence(timeout: 20))
+        try await take("9g sharing a sample")
+        app.closeShareSheet()
+        app.buttons["Cancel"].tap()
+        app.show("Settings")
+        try await take("10 sample settings")
+        app.swipeUp(velocity: .slow)
+        try await take("11 sample settings, further down")
+    }
+}

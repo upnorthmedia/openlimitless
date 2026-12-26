@@ -36,6 +36,9 @@ A token goes in the header `Authorization: Bearer <token>`. The token a device g
 | [`GET /v1/recordings`](#get-v1recordings) | Recordings, newest first |
 | [`GET /v1/transcript`](#get-v1transcript) | The transcript of a recording the phone knows by its pages |
 | [`GET /v1/recordings/{id}/transcript`](#get-v1recordingsidtranscript) | The transcript of a recording |
+| [`POST /v1/recordings/{id}/transcript`](#post-v1recordingsidtranscript) | Transcribe a recording once more, with the engine and the vocabulary of now |
+| [`GET /v1/vocabulary`](#get-v1vocabulary) | The words the server should know, such as names |
+| [`PUT /v1/vocabulary`](#put-v1vocabulary) | Replace the list |
 | [`PUT /v1/recordings/{id}/speakers/{number}`](#put-v1recordingsidspeakersnumber) | Say who a speaker is |
 | [`GET /v1/people`](#get-v1people) | Everyone who has been named, by name |
 | [`PATCH /v1/people/{id}`](#patch-v1peopleid) | Change someone's name in every recording |
@@ -944,6 +947,7 @@ Sent as `application/json`.
     "model": "small.en",
     "text": "Hello from the simulated pendant, this is a made up recording, used to test the app when no real device is connected, remember to buy coffee, call the dentist, and send the project notes on Friday.",
     "error": null,
+    "again": null,
     "segments": [
       {
         "start_ms": 0,
@@ -1249,6 +1253,7 @@ Sent as `application/json`.
     "model": null,
     "text": "",
     "error": null,
+    "again": null,
     "segments": [],
     "speakers_status": "none",
     "speakers": []
@@ -1284,6 +1289,7 @@ Sent as `application/json`.
     "model": null,
     "text": "",
     "error": "The worker stopped without finishing it, 5 times",
+    "again": null,
     "segments": [],
     "speakers_status": "none",
     "speakers": []
@@ -1438,6 +1444,7 @@ Sent as `application/json`.
     "model": "small.en",
     "text": "Hello from the simulated pendant, this is a made up recording, used to test the app when no real device is connected, remember to buy coffee, call the dentist, and send the project notes on Friday.",
     "error": null,
+    "again": null,
     "segments": [
       {
         "start_ms": 0,
@@ -1743,6 +1750,7 @@ Sent as `application/json`.
     "model": null,
     "text": "",
     "error": null,
+    "again": null,
     "segments": [],
     "speakers_status": "none",
     "speakers": []
@@ -1778,6 +1786,7 @@ Sent as `application/json`.
     "model": null,
     "text": "",
     "error": "The worker stopped without finishing it, 5 times",
+    "again": null,
     "segments": [],
     "speakers_status": "none",
     "speakers": []
@@ -1826,6 +1835,622 @@ Body: [Error](#error).
   "error": {
     "code": "not_found",
     "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/recordings/{id}/transcript
+
+Transcribe a recording once more, with the engine and the vocabulary of now.
+
+Needs a device token.
+
+A finished transcript stays as it is until the new one replaces it, and `again` says how
+that goes. One that failed is tried again. One that is still `queued` or `running` is left
+alone. New recordings come first, so this can take a while.
+
+The new transcript has other segments, and its speakers and summary are worked out again.
+People who were named are recognized by their voice.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Answer 202
+
+The recording and the transcript it has for now.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `recording` | [Recording](#recording) | yes |  |
+| `transcript` | [Transcript](#transcript) | yes |  |
+| `summary` | [Summary](#summary) or null | yes |  |
+
+<details>
+<summary>Example: again</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recording": {
+    "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "started_at": "2026-12-24T15:04:05Z",
+    "duration_ms": 11740,
+    "has_encrypted_audio": false,
+    "transcript_status": "ready",
+    "title": "Test recording and three reminders"
+  },
+  "transcript": {
+    "status": "ready",
+    "language": "en",
+    "engine": "faster-whisper",
+    "model": "small.en",
+    "text": "Hello from the simulated pendant, this is a made up recording, used to test the app when no real device is connected, remember to buy coffee, call the dentist, and send the project notes on Friday.",
+    "error": null,
+    "again": "queued",
+    "segments": [
+      {
+        "start_ms": 0,
+        "end_ms": 4680,
+        "speaker": 1,
+        "text": "Hello from the simulated pendant, this is a made up recording, used to test the app",
+        "words": [
+          {
+            "w": "Hello",
+            "s": 0,
+            "e": 260,
+            "p": 0.88
+          },
+          {
+            "w": "from",
+            "s": 260,
+            "e": 520,
+            "p": 0.96
+          },
+          {
+            "w": "the",
+            "s": 520,
+            "e": 660,
+            "p": 0.91
+          },
+          {
+            "w": "simulated",
+            "s": 660,
+            "e": 1140,
+            "p": 0.94
+          },
+          {
+            "w": "pendant,",
+            "s": 1140,
+            "e": 1620,
+            "p": 0.9
+          },
+          {
+            "w": "this",
+            "s": 2000,
+            "e": 2140,
+            "p": 0.79
+          },
+          {
+            "w": "is",
+            "s": 2140,
+            "e": 2320,
+            "p": 1.0
+          },
+          {
+            "w": "a",
+            "s": 2320,
+            "e": 2440,
+            "p": 0.99
+          },
+          {
+            "w": "made",
+            "s": 2440,
+            "e": 2600,
+            "p": 0.95
+          },
+          {
+            "w": "up",
+            "s": 2600,
+            "e": 2760,
+            "p": 0.57
+          },
+          {
+            "w": "recording,",
+            "s": 2760,
+            "e": 3300,
+            "p": 1.0
+          },
+          {
+            "w": "used",
+            "s": 3660,
+            "e": 3820,
+            "p": 0.99
+          },
+          {
+            "w": "to",
+            "s": 3820,
+            "e": 4060,
+            "p": 1.0
+          },
+          {
+            "w": "test",
+            "s": 4060,
+            "e": 4300,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 4300,
+            "e": 4480,
+            "p": 1.0
+          },
+          {
+            "w": "app",
+            "s": 4480,
+            "e": 4680,
+            "p": 0.95
+          }
+        ]
+      },
+      {
+        "start_ms": 4680,
+        "end_ms": 9800,
+        "speaker": 1,
+        "text": "when no real device is connected, remember to buy coffee, call the dentist, and send",
+        "words": [
+          {
+            "w": "when",
+            "s": 4680,
+            "e": 4880,
+            "p": 0.99
+          },
+          {
+            "w": "no",
+            "s": 4880,
+            "e": 5020,
+            "p": 0.98
+          },
+          {
+            "w": "real",
+            "s": 5020,
+            "e": 5240,
+            "p": 0.99
+          },
+          {
+            "w": "device",
+            "s": 5240,
+            "e": 5620,
+            "p": 0.98
+          },
+          {
+            "w": "is",
+            "s": 5620,
+            "e": 5860,
+            "p": 1.0
+          },
+          {
+            "w": "connected,",
+            "s": 5860,
+            "e": 6340,
+            "p": 1.0
+          },
+          {
+            "w": "remember",
+            "s": 6700,
+            "e": 7020,
+            "p": 0.87
+          },
+          {
+            "w": "to",
+            "s": 7020,
+            "e": 7320,
+            "p": 1.0
+          },
+          {
+            "w": "buy",
+            "s": 7320,
+            "e": 7520,
+            "p": 0.97
+          },
+          {
+            "w": "coffee,",
+            "s": 7520,
+            "e": 7960,
+            "p": 0.98
+          },
+          {
+            "w": "call",
+            "s": 8280,
+            "e": 8480,
+            "p": 0.99
+          },
+          {
+            "w": "the",
+            "s": 8480,
+            "e": 8680,
+            "p": 0.99
+          },
+          {
+            "w": "dentist,",
+            "s": 8680,
+            "e": 8980,
+            "p": 1.0
+          },
+          {
+            "w": "and",
+            "s": 9460,
+            "e": 9600,
+            "p": 0.99
+          },
+          {
+            "w": "send",
+            "s": 9600,
+            "e": 9800,
+            "p": 1.0
+          }
+        ]
+      },
+      {
+        "start_ms": 9800,
+        "end_ms": 11240,
+        "speaker": 1,
+        "text": "the project notes on Friday.",
+        "words": [
+          {
+            "w": "the",
+            "s": 9800,
+            "e": 10000,
+            "p": 0.98
+          },
+          {
+            "w": "project",
+            "s": 10000,
+            "e": 10360,
+            "p": 0.95
+          },
+          {
+            "w": "notes",
+            "s": 10360,
+            "e": 10700,
+            "p": 1.0
+          },
+          {
+            "w": "on",
+            "s": 10700,
+            "e": 10960,
+            "p": 1.0
+          },
+          {
+            "w": "Friday.",
+            "s": 10960,
+            "e": 11240,
+            "p": 0.89
+          }
+        ]
+      }
+    ],
+    "speakers_status": "ready",
+    "speakers": [
+      {
+        "number": 1,
+        "person": null
+      }
+    ]
+  },
+  "summary": {
+    "status": "ready",
+    "title": "Test recording and three reminders",
+    "summary": "A made-up recording used to test the app without a real device. It ends with three reminders: buy coffee, call the dentist and send the project notes on Friday.",
+    "action_items": [
+      {
+        "text": "Buy coffee",
+        "start_ms": 7320,
+        "end_ms": 7960
+      },
+      {
+        "text": "Call the dentist",
+        "start_ms": 8280,
+        "end_ms": 8980
+      },
+      {
+        "text": "Send the project notes on Friday",
+        "start_ms": 9600,
+        "end_ms": 11240
+      }
+    ],
+    "provider": "local",
+    "model": "gemma4",
+    "error": null
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such recording, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### GET /v1/vocabulary
+
+The words the server should know, such as names.
+
+Needs a device token.
+
+#### Answer 200
+
+The list, most important first.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `words` | [Vocabulary](#vocabulary) | yes |  |
+
+<details>
+<summary>Example: vocabulary</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "words": ["Tavrin", "Oskeva Lane", "Kubernetes"]
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### PUT /v1/vocabulary
+
+Replace the list.
+
+Needs a device token.
+
+Counts for recordings transcribed from now on. To use it on an older one, ask for its
+transcript again.
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `words` | [Vocabulary](#vocabulary) | yes |  |
+
+<details>
+<summary>Example: vocabulary</summary>
+
+```json
+{
+  "words": ["Tavrin", "Oskeva Lane", "Kubernetes"]
+}
+```
+
+</details>
+
+#### Answer 200
+
+The list, most important first.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `words` | [Vocabulary](#vocabulary) | yes |  |
+
+<details>
+<summary>Example: vocabulary</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "words": ["Tavrin", "Oskeva Lane", "Kubernetes"]
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 413
+
+`too_large`. Send fewer pages at a time.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too large</summary>
+
+```json
+{
+  "error": {
+    "code": "too_large",
+    "message": "Send at most 256 pages and 4 MiB at a time."
   }
 }
 ```
@@ -1953,6 +2578,7 @@ Sent as `application/json`.
     "model": "small",
     "text": "Good morning. Did you sleep well after the long drive back from the lake? I did thank you. The new bed is much better than the old one we had. That is good to hear. I am making coffee now and there is bread on the table. Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again. Ask him about the garden tap as well. It has been dripping since last week. Good idea. I will write both of them down so that I do not forget.",
     "error": null,
+    "again": null,
     "segments": [
       {
         "start_ms": 0,
@@ -3848,14 +4474,23 @@ Written by the model the server's owner chose. It can be wrong.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `status` | one of `queued`, `running`, `ready`, `failed` | yes |  |
-| `language` | string or null | yes | Such as `en`. Null until ready. |
+| `language` | string or null | yes | Such as `en`. Null until ready, and from an engine that does not say. |
 | `engine` | string or null | yes |  |
 | `model` | string or null | yes |  |
 | `text` | string | yes |  |
-| `error` | string or null | yes | Why it failed, for people. Null unless `status` is `failed`. |
+| `error` | string or null | yes | Why it failed, for people. Null unless `status` or `again` is `failed`. |
+| `again` | one of `queued`, `running`, `failed`, `null` | yes | What became of asking for this transcript once more. Null when nobody did, or when this is the new one.<br>- `queued` or `running`: a new one is on its way, and this one stays until then.<br>- `failed`: this one stays, and `error` says why there is no new one. |
 | `segments` | array of [Segment](#segment) | yes |  |
 | `speakers_status` | one of `none`, `queued`, `ready`, `failed` | yes | - `none`: the words are not ready, so nobody has looked for speakers.<br>- `queued`: the words are ready and the speakers follow.<br>- `ready`: every segment has its speaker, as far as the server can tell.<br>- `failed`: the server tried and gave up. The words are unaffected. |
 | `speakers` | array of [Speaker](#speaker) | yes | In the order they first speak. Empty until `speakers_status` is `ready`. |
+
+### Vocabulary
+
+Most important first. The server drops spaces around a word and words that are there twice.
+Whisper reads about 220 tokens of it, which is 40 names of one word. A name that sounds like
+an everyday word can appear in its place.
+
+Array of string, at most 40 items.
 
 ### Speaker
 

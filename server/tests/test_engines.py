@@ -19,6 +19,7 @@ from openlimitless.__main__ import main
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection
 from openlimitless.jobs import transcribe
+from openlimitless.recordings import parakeet
 from openlimitless.recordings.engine import Segment, Transcription, Word, load_engine
 
 type Work = Callable[..., None]
@@ -95,6 +96,29 @@ def test_whisper_gets_a_list_that_ends_even_when_it_cannot_take_all_of_it(
     assert cut.endswith(".")
     # What faster-whisper leaves whole.
     assert 200 < len(whisper._whisper.hf_tokenizer.encode(f" {cut}", add_special_tokens=False)) <= 223
+
+
+def test_parakeet_uses_the_vocabulary_only_where_that_loses_nothing(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine
+) -> None:
+    """The way it takes a vocabulary left out whole sentences of a public meeting."""
+    choose_engine("parakeet")
+    engine = load_engine()
+    plain = "Ask Tavern about it. Then call the dentist."
+
+    def hears(listing: str, vocabulary: list[str]) -> str:
+        def stand_in(recognizer: Any, stream: Any, samples: np.ndarray) -> Any:
+            text = plain if recognizer is engine._plain else listing
+            return SimpleNamespace(text=text, tokens=text.split())
+
+        monkeypatch.setattr(parakeet, "_decode", stand_in)
+        return engine._hear(np.zeros(16_000, np.float32), vocabulary).text
+
+    named = "Ask Tavrin about it. Then call the dentist."
+    assert hears(named, ["Tavrin"]) == named
+    assert hears(named, []) == plain
+    assert hears("Ask Tavrin about it.", ["Tavrin"]) == plain
+    assert hears("Ask Tavern about it. When call the dentist.", ["Tavrin"]) == plain
 
 
 def test_another_engine_replaces_a_transcript_only_once_it_is_done(

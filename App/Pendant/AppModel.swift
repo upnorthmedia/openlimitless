@@ -197,6 +197,9 @@ final class AppModel {
     }
 
     private func update(_ snapshot: PendantSnapshot) async {
+        var snapshot = snapshot
+        // The link ends for the system's sheet and comes back after it, so nobody has to connect anything.
+        if snapshot.link == .stopped, let setup, setup.isRunning, setup.hasPendant { snapshot.link = .searching }
         let syncEnded = switch (pendant.sync, snapshot.sync) {
         case (let old, .finished), (let old, .failed): old != snapshot.sync
         default: false

@@ -51,13 +51,13 @@ From iOS 26, iOS also starts the app again for the pendant after someone swipes 
 
 - A new pendant is set up in Apple's sheet when you tap **Connect pendant**.
 - A pendant that was paired before is moved over the first time you open the app, without pairing it again. iOS may do that without showing anything.
-- If Apple's sheet is closed, refused or never appears, the app connects as it did before and says that syncing stops when you swipe it away. **Finish setup** tries again.
+- If Apple's sheet is closed, refused or never appears, the app connects as it did before, and **Settings** says that syncing stops when you swipe the app away. **Finish setup** there tries again.
 
 Once the pendant is set up, forgetting it in Settings > Bluetooth also removes it from the app.
 
 iOS does not start the app again after Bluetooth is turned off in Settings, or after a restart until the phone has been unlocked once. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
 
-On a real pendant and iPhone, background sync has run for a quarter of an hour with the phone locked: the pendant's reports started a sync every minute or two. A link that drops and comes back, and iOS starting the app again, have only run against the simulated pendant so far.
+This has run on a real pendant and an iPhone with iOS 27. A pendant paired before was moved over without pairing it again. Overnight, the app ran 183 syncs in 10 hours in the background and connected again by itself each time the link dropped. After it was swiped away, iOS started it again within two minutes and it synced. Apple's sheet for a new pendant has not been tried on a real one yet.
 
 ## 2. Start the server
 

@@ -287,6 +287,7 @@ An icon and a title, one line of detail, progress if something is running, then 
 - On iPhone it's in Settings, and every line starts at the title's left edge, with the icon in a column of its own (`IconColumn`). At accessibility sizes the icon goes above the title.
 - Battery sits at the end of the title line, and under the title at accessibility sizes. Its icon turns red at 15% or less when it isn't charging.
 - Storage over 80% adds "It stops recording when it's full." in the act-now style.
+- When the app connects without the iPhone's accessory setup, the card ends with what that costs, and "Finish setup".
 - The web app has no Bluetooth link to the pendant. It uses the same card for your server and your phones.
 
 ### Recording row

@@ -72,7 +72,11 @@ private struct SelectingBar: ViewModifier {
                             selecting.stop()
                         }
                     }
-                    ToolbarItem(placement: .status) { Text(status).font(.subheadline).monospacedDigit().fixedSize() }
+                    ToolbarItem(placement: .status) {
+                        Text(status).font(.subheadline).monospacedDigit().fixedSize()
+                            // iOS 26 draws glass around it, close to the words.
+                            .padding(.horizontal, 12)
+                    }
                     ToolbarItem(placement: .bottomBar) {
                         Button("Share") {
                             sharing.share(picked, asksFirst: true, model: model, server: server)

@@ -100,7 +100,9 @@ final class SharingUITests: XCTestCase {
     private var sheet: XCUIElement { app.otherElements["ActivityListView"].firstMatch }
 
     private func closeSheet() {
-        app.buttons["Close"].firstMatch.tap()
+        // From iOS 26 on it has no button for it, and closes when something beside it is pressed.
+        let close = app.buttons["Close"].firstMatch
+        if close.exists { close.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 

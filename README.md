@@ -74,6 +74,8 @@ On a real pendant and iPhone, background sync has run for a quarter of an hour w
 
 It backs itself up every day and checks that each backup restores. `docs/backups.md` says how to put backups on another disk and how to put one back.
 
+Its data is only as private as the disks it is on. `server/scripts/setup` says whether they are encrypted, and `docs/encryption.md` says how to encrypt them.
+
 `docker compose down` stops it and keeps its data.
 
 It runs the image built from `main`. To update it, back up first and then get the new files and the new image together:
@@ -125,7 +127,7 @@ A connected phone uploads after each sync, when the app opens and when the netwo
 - `PendantKit/Sources/PendantSimulator`: a simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there.
 - `server`: the server, in Python.
 - `compose.yaml`: runs the server from the published image. `compose.build.yaml` builds it from this checkout instead, and `compose.gpu.yaml` builds it for an NVIDIA GPU.
-- `docs`: how to reach the server, back it up, run it on a GPU and have it write summaries. `docs/api` is its API, with examples.
+- `docs`: how to reach the server, back it up, encrypt its disks, run it on a GPU and have it write summaries. `docs/api` is its API, with examples.
 - `scripts/journey`: the app and the server tested together.
 - `DESIGN.md`, `design`: how the app looks and why.
 

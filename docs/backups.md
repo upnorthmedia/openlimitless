@@ -4,7 +4,7 @@ The server backs itself up. The first backup is made when it first starts, and t
 
 A backup holds everything in the database: the pages from the pendant exactly as they came, the recordings and transcripts made from them, and the phones that are connected. Playable audio files are not in it, because the server makes them again from the pages.
 
-**A backup is not encrypted.** Whoever can read the file can read your recordings. On the server only the user that runs the backups can. Look after the disk you put them on.
+**A backup is not encrypted.** Whoever can read the file can read your recordings. On the server only the user that runs the backups can. [Encrypt the disk you put them on](encryption.md), and look after it.
 
 ## Put backups on another disk
 

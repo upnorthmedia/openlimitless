@@ -64,7 +64,8 @@ Several parts are built at once, each in its own worktree.
 
 - Add files. Do not edit a file another part owns. If a shared file has to change, keep it to the lines you need.
 - Routes, jobs and commands are found by module name, so adding one edits no list. Each package's `__init__.py` says what a module needs.
-- A new migration takes the next free number when its branch is rebased onto `main`. Never edit a merged migration: databases that have run it will not run it again. A migration keeps every page and its bytes, or the upgrade refuses it.
+- A new migration gets its number when its part starts, one that no open change holds, and keeps it whatever merges first. Never edit a merged migration: databases that have run it will not run it again. A migration keeps every page and its bytes, or the upgrade refuses it.
+- Repeat a new or edited test ten times once, on the final code. After a rebase, run the server suite once. Repeat the ten rounds or the journey only when what came in changes something they test.
 - Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
 - `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes, and `scripts/api-reference` rebuilds `docs/api/reference.md` from it. The server's tests refuse a route it does not describe and an example that does not fit it.
 - Python runs with uv. JavaScript uses pnpm.

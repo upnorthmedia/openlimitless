@@ -161,7 +161,9 @@ def test_no_compose_file_opens_a_port_to_other_computers(file: str) -> None:
 
 
 def test_health_follows_the_database_and_recovers(compose: Compose) -> None:
-    before = health(compose)[1]
+    # Stopping the database cuts off the first backup if a busy computer is still making it. That one is
+    # then rightly called failed until the next try is done, and a later test reads how the first went.
+    before = eventually(compose, lambda answer: answer["backups"] != "none")
     compose("stop", "--timeout", "2", "db")
     status, answer = health(compose)
     assert (status, answer["status"], answer["database"]) == (503, "unavailable", "unreachable")

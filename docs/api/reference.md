@@ -300,7 +300,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -386,7 +386,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -539,7 +539,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -735,7 +735,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -866,7 +866,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -1362,7 +1362,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -1856,7 +1856,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -2678,7 +2678,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -2760,7 +2760,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -2949,7 +2949,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -3033,7 +3033,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -3128,7 +3128,7 @@ The range is outside the file.
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -3302,7 +3302,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 
@@ -3683,7 +3683,7 @@ Body: [Error](#error).
 
 #### Answer 503
 
-`unavailable`. The server cannot reach its database. Try again shortly.
+`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly.
 
 Sent as `application/json`.
 

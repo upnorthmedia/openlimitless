@@ -62,6 +62,8 @@ Nothing is copied. A recording's file is made again in the new place when somebo
 
 To go back to the server's disk, remove `OPENLIMITLESS_AUDIO_STORAGE` from `.env` and start it again. It works the same way.
 
+`docker compose down --volumes` deletes the server's data but not what is in the bucket. Delete that there too if you are removing the server.
+
 ### When the bucket cannot be reached
 
 Recordings still appear, with their transcripts and search, because those come from the pages. Playing one fails until the bucket is back. `docker compose logs api worker` says why, such as `The bucket refused GetObject: AccessDenied`.

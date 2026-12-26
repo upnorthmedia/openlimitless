@@ -35,6 +35,9 @@ struct RecordingBuilder {
     static let maximumPause: Int64 = 5 * 60 * 1000
     /// 2020-01-01. Earlier values are time since the pendant started, not dates.
     private static let earliestDate: Int64 = 1_577_836_800_000
+    /// While the pendant runs, one page covers a few minutes of quiet at most. Neighboring pages
+    /// further apart than this had the clock changed between them, or the pendant off.
+    private static let clockJump: Int64 = 60 * 60 * 1000
 
     private var finished: [Recording] = []
     private var current: [Page] = []
@@ -56,18 +59,20 @@ struct RecordingBuilder {
     }
 
     /// The pendant can date its first page before it has been told the time. That page is left alone,
-    /// under a second long and far from the very next page, which has the right date.
+    /// under a second long, and the very next page has a date far from it. Being followed by the
+    /// very next page also means no earlier page shares its recording.
     ///
     /// Only the date is dropped. Nothing stored shows that the page's audio runs on into the next
     /// recording, and moving it there would change the first page the phone finds a transcript by.
     private static func hasUnsetClock(_ page: Page, followedBy next: Page) -> Bool {
         page.encryptedChunks == 0 && Double(page.packets) * FlashPage.packetDuration < 1
             && next.source == page.source && next.index == page.index + 1 && next.startedAt >= earliestDate
+            && abs(next.startedAt - page.startedAt) > clockJump
     }
 
     private mutating func close(before next: Page?) {
         guard let first = current.first, let last = current.last else { return }
-        let unsetClock = current.count == 1 && next.map { Self.hasUnsetClock(first, followedBy: $0) } == true
+        let unsetClock = next.map { Self.hasUnsetClock(first, followedBy: $0) } == true
         finished.append(Recording(
             source: first.source,
             pages: first.index...last.index,

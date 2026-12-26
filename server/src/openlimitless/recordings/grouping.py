@@ -15,6 +15,8 @@ PACKET_MS = 20
 _MAXIMUM_PAUSE_MS = 5 * 60 * 1000
 # 2020-01-01. Earlier values are time since the pendant started, not dates.
 _EARLIEST_DATE_MS = 1_577_836_800_000
+# Neighboring pages further apart than this had the clock changed between them, or the pendant off.
+_CLOCK_JUMP_MS = 60 * 60 * 1000
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -95,18 +97,18 @@ def group(copies: Iterable[PageCopy]) -> list[Recording]:
         else:
             groups.append([page])
     return [
-        Recording(tuple(pages), unset_clock=following is not None and _has_unset_clock(pages, following[0]))
+        Recording(tuple(pages), unset_clock=_has_unset_clock(pages[0], following))
         for pages, following in zip_longest(groups, groups[1:])
     ]
 
 
-def _has_unset_clock(pages: list[PageCopy], following: PageCopy) -> bool:
+def _has_unset_clock(page: PageCopy, following: list[PageCopy] | None) -> bool:
     """The rule of hasUnsetClock in Recording.swift, which says why."""
-    page = pages[0]
     return (
-        len(pages) == 1
+        following is not None
         and not page.encrypted_count
         and page.packet_count * PACKET_MS < 1000
-        and following.index == page.index + 1
-        and following.started_at_ms >= _EARLIEST_DATE_MS
+        and following[0].index == page.index + 1
+        and following[0].started_at_ms >= _EARLIEST_DATE_MS
+        and abs(following[0].started_at_ms - page.started_at_ms) > _CLOCK_JUMP_MS
     )

@@ -359,7 +359,7 @@ A name above the first line of each turn, in the headline style, over the words 
 - **Pressing "Speaker 1"** asks "Who is this?", with a name field and the people you named before. It says that the name is also used in other recordings with this voice.
 - **Pressing a name** offers "This is me", "Change name", "Someone else spoke here" and "Remove Emma". A change of name goes for every recording, and someone else for this one only. Each says so.
 - **Removing a person** asks once more, and says what goes and what stays. The way back is "Keep Emma".
-- "This is me" is a checkbox. One person can have it, so beside anybody else it says who has it now.
+- "This is me" is a checkbox. One person can have it, so beside anybody else it says who has it now. When the recording has a summary, which takes a language model, it also says that it's used for questions about what you said.
 - On the web all of this unfolds under the name, and the words move down to make room.
 - When a name can't be saved, the reason is under the field and what you typed is still in it.
 
@@ -376,10 +376,11 @@ A field labeled "Search recordings", the number of recordings found, then result
 A first row above the search results, "Ask", then what was typed in quotation marks. It leads to a page called "Answer".
 
 - Show it whenever the server says it can answer, for a single word too. The app can't tell a question from other words in every language. With no language model on the server, show nothing about asking.
-- **Never ask before someone presses it.** An answer can take minutes, and a hosted model bills for each one. For the same reason the question goes on while another screen is open, and coming back doesn't ask it again.
-- The question leads the page, because it scrolled away in the search field.
+- **Never ask before someone presses it.** An answer can take minutes, and a hosted model bills for each one. For the same reason the question goes on while another screen is open, and coming back doesn't ask it again. On the web, loading the page again shows the search for the same words, with its offer to ask.
+- The question leads the page, because it scrolled away in the search field. On a wide page the search and its results stay beside the answer.
 - Each part of the answer is followed by the moments it is based on: the time, the words that were said and the recording's day and time. Moments are smaller than the answer, so the answer is read first.
-- **Pressing a moment plays it at once**, unlike a search result, which only opens there. Someone who presses it wants to hear whether the answer is right. A moment that isn't on this iPhone says so and can't be pressed.
+- What the server has to say about how it looked, such as that it searched everyone's words for yours, stands between the question and the answer. It's there without an answer too, because then it can be the reason.
+- **Pressing a moment plays it at once**, unlike a search result, which only opens there. Someone who presses it wants to hear whether the answer is right. On the web the way back from there is called "Answer". A moment that isn't on this iPhone says so and can't be pressed.
 - Under the answer, one note says that a language model wrote it and that it can be wrong.
 - When nothing was said about it, say "No answer found". When the model is off, busy or not set up, say "Can't answer" with the server's reason and "Try again". The two must never look alike: one is about your recordings and the other isn't.
 
@@ -413,9 +414,9 @@ These are requirements, not goals.
 
 - **Targets** are at least 44 by 44 px (`--target`). Words in a transcript, and links inside a sentence, are the exceptions. The time beside each line does the same job at full size.
 - **Focus** is always visible: a 3px accent ring with a 2px gap (`--focus-ring`, `--focus-offset`), on `:focus-visible`. It's at least 13.55:1 against the page and the card. The gap keeps it visible around a filled button. Never remove an outline without drawing this one.
-- **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. Don't use `tabindex` above 0.
+- **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. In an answer: back, question, moments. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
-- Opening a recording moves focus to its title. Going back returns it to the row you came from.
+- Opening a recording moves focus to its title. Going back returns it to the row or the moment you came from.
 - Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.

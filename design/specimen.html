@@ -75,7 +75,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   /* The recording that is open beside the list. Forced colors drop the background and draw the clear outline. The chevron would offer what is already open. */
   .rows [aria-current] { background: var(--color-surface); }
   .rows [aria-current]:not(:focus-visible) { outline: 2px solid transparent; outline-offset: -2px; }
-  .rows [aria-current] > .icon { visibility: hidden; }
+  .rows [aria-current] > .icon:last-child { visibility: hidden; }
   /* Wraps at large text sizes, so the length drops under the time and the chevron stays at the end. */
   .row .body { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); flex: 1; min-width: 0; }
   .row .when { display: grid; font: var(--type-headline); margin-inline-end: auto; }
@@ -169,6 +169,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .result > span { display: grid; gap: var(--space-1); }
   .result .when { font: var(--type-headline); }
 
+  /* What was said is smaller than what the model made of it, so the answer is read first. */
+  main > section > .answer { gap: var(--space-5); max-width: var(--measure); }
+  .answer .notice { font: var(--type-secondary); color: var(--color-text-secondary); }
+  .moments a { grid-template-columns: 3.5rem 1fr; font: var(--type-secondary); }
+  .moments .said { display: block; margin-top: var(--space-1); color: var(--color-text-secondary); }
+  .answer .note { font: var(--type-small); }
+
   .message { display: grid; gap: var(--space-2); justify-items: start; align-content: start; max-width: 26rem; }
   .message .icon { width: 1.75rem; height: 1.75rem; color: var(--color-text-secondary); stroke-width: 1.75; }
   .message h4 { font: var(--type-section); }
@@ -252,6 +259,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   <symbol id="alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
   <symbol id="lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="ask" viewBox="0 0 24 24"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5M12 17h.01"/></symbol>
   <symbol id="play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></symbol>
   <symbol id="back" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/><text x="12" y="14.75" font-size="7.5" font-weight="600" text-anchor="middle" fill="currentColor" stroke="none">15</text></symbol>
@@ -274,6 +282,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
       <li><a href="#recordings">Recording rows</a></li>
       <li><a href="#playback">Player and transcript</a></li>
       <li><a href="#searching">Search</a></li>
+      <li><a href="#asking">Ask</a></li>
       <li><a href="#messages">Empty and error</a></li>
       <li><a href="#logo">Logo and icon</a></li>
       <li><a href="#color">Color</a></li>
@@ -445,15 +454,36 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
       </div>
     </section>
 
+    <section id="asking">
+      <h2>Ask</h2>
+      <p class="note">The offer stands above the results of a search. The answer is in the body style, and the moments it is based on are smaller. Pressing one plays it.</p>
+      <div class="rows">
+        <a class="row" href="#asking"><svg class="icon muted" aria-hidden="true"><use href="#ask"/></svg><span class="body"><span class="about">Ask "When is the dentist?"</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a>
+      </div>
+      <div class="answer">
+        <h3>When is the dentist?</h3>
+        <p class="notice">You haven't marked a speaker as yourself, so I searched everyone's lines.</p>
+        <div>
+          <p>It was moved to Thursday.</p>
+          <ul class="items moments">
+            <li><a href="#asking"><span class="time">0:31</span><span>"I moved the dentist to Thursday, so I can pick you up after school instead."<span class="said">Today, 9:05 AM</span></span></a></li>
+          </ul>
+        </div>
+        <p class="note">A language model wrote this, and it can be wrong. Press a moment to hear what was said.</p>
+      </div>
+    </section>
+
     <section id="messages">
       <h2>Empty and error states</h2>
       <p class="note">Each says what happened, then what still works or what to do. A button appears only when pressing it can help.</p>
       <div class="pair-grid">
         <div class="message"><svg class="icon" aria-hidden="true"><use href="#audio"/></svg><h4>No recordings yet</h4><p>Wear your pendant and talk. Recordings appear here after they sync.</p></div>
         <div class="message"><svg class="icon" aria-hidden="true"><use href="#search"/></svg><h4>No results for "dentist"</h4><p>2 recordings don't have a transcript yet, so search can't find words in them.</p></div>
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#ask"/></svg><h4>No answer found</h4><p>Nothing in your transcripts answers this. Try asking it in other words.</p></div>
         <div class="message"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg><h4>Transcript not ready</h4><p>It appears here when your server finishes it. You can play the recording now.</p></div>
         <div class="message"><svg class="icon" aria-hidden="true"><use href="#alert"/></svg><h4>Could not transcribe</h4><p>Your server couldn't turn this recording into text. You can still play it.</p></div>
         <div class="message"><svg class="icon" aria-hidden="true"><use href="#alert"/></svg><h4>Server not reachable</h4><p>Check that your server is on and that you're on the same private network.</p><button class="button" type="button">Try again</button></div>
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#alert"/></svg><h4>Can't answer</h4><p>The language model is off or too busy. Check that it is running, then ask again.</p><button class="button" type="button">Try again</button></div>
         <div class="message"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg><h4>Can't play this recording</h4><p>It was encrypted for the Limitless app, and only Limitless had the key.</p></div>
       </div>
       <div>

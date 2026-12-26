@@ -14,8 +14,14 @@ export interface Place extends Address {
   by: "address" | "press" | "history";
   /** How far down the page was when they left it. */
   scrolled: number;
-  /** The recording they came from. */
+  /** The recording they came from, and the whole address of that place. */
   from: string | null;
+  left: string | null;
+  /**
+   * The question whose answer this is, or whose answer led to this recording. Not in the address, so that a
+   * page loaded again, or a link from somewhere else, never asks the model.
+   */
+  question: string | null;
   /** Whether it starts to play at `at`. Not in the address, so that a page loaded again stays quiet. */
   plays: boolean;
   /** Counts the moves, because somebody can open the same thing twice. Typing a search is no move. */
@@ -27,6 +33,8 @@ export const place = new Store<Place>({
   by: "address",
   scrolled: 0,
   from: null,
+  left: null,
+  question: null,
   plays: false,
   visit: 0,
 });
@@ -49,9 +57,16 @@ export function address({ recording = null, query = "", at = null }: Partial<Add
   return `${recording ? `/recordings/${encodeURIComponent(recording)}` : "/"}${search}`;
 }
 
-export function open(to: Partial<Address>, plays = false): void {
+export type Target = Partial<Address> & { question?: string | null };
+
+/** Tells an answer from the search for the same words, which has the same address. */
+function nameOf(target: Target): string {
+  return JSON.stringify([address(target), target.question ?? null]);
+}
+
+export function open(to: Target, plays = false): void {
   history.replaceState({ ...history.state, scrolled: scrollY }, "");
-  history.pushState({ before: address(place.value) }, "", address(to));
+  history.pushState({ before: nameOf(place.value), question: to.question ?? null }, "", address(to));
   move("press", 0, plays);
 }
 
@@ -63,18 +78,22 @@ export function searchFor(query: string): void {
 }
 
 /**
- * To the list, by the browser's own history when the list is what they came from, so that its back button
- * agrees. Beside the list, on a wide page, they can also come from another recording.
+ * From a recording to the answer that led to it, and otherwise to the list. By the browser's own history
+ * when that is what they came from, so that its back button agrees. Beside the list, on a wide page, they
+ * can also come from another recording.
  */
-export function leaveRecording(): void {
-  const { query } = place.value;
-  if (history.state?.before === address({ query })) history.back();
-  else open({ query });
+export function goBack(): void {
+  const { recording, query, question } = place.value;
+  const to = { query, question: recording ? question : null };
+  if (history.state?.before === nameOf(to)) history.back();
+  else open(to);
 }
 
 function move(by: Place["by"], scrolled: number, plays = false): void {
   const { recording, visit } = place.value;
-  place.set({ ...read(), by, scrolled, from: recording, plays, visit: visit + 1 });
+  const question = history.state?.question ?? null;
+  const left = address(place.value);
+  place.set({ ...read(), question, by, scrolled, from: recording, left, plays, visit: visit + 1 });
 }
 
 // The browser would scroll before the page it scrolls has been drawn.

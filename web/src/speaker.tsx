@@ -17,6 +17,8 @@ interface Naming {
   people: Answer<People>;
   /** Which of them is the owner. */
   selfId: string | null;
+  /** Whether the server has a language model to answer questions with. */
+  canAsk: boolean;
   /** Each of these is done once the page shows it, and throws when the server did not do it. */
   call: (speaker: Speaker, name: string) => Promise<void>;
   rename: (person: Person, name: string) => Promise<void>;
@@ -29,7 +31,11 @@ const NamingContext = createContext<Naming | null>(null);
 export const NamingProvider = NamingContext.Provider;
 
 /** What can be said about the speakers of one recording. `show` puts a transcript on the page. */
-export function useNaming(id: string, hasSpeakers: boolean, show: (transcript: Transcript) => void): Naming {
+export function useNaming(
+  id: string,
+  { hasSpeakers, canAsk }: { hasSpeakers: boolean; canAsk: boolean },
+  show: (transcript: Transcript) => void,
+): Naming {
   // Asked for with the transcript, so that a form opens with the names in it and doesn't grow under a finger.
   const [people, askAgain] = useAnswer<People>(hasSpeakers ? "/v1/people" : null);
   // What was pressed last, over what the list says: one that was asked for before can still come in after.
@@ -54,6 +60,7 @@ export function useNaming(id: string, hasSpeakers: boolean, show: (transcript: T
     return {
       people,
       selfId: marked === undefined && people.state === "ready" ? people.value.self_id : (marked ?? null),
+      canAsk,
       call: ({ number }, name) =>
         change(ask(`${recording}/speakers/${number}`, { method: "PUT", body: { name } })),
       rename: (person, name) => change(ask(personAt(person), { method: "PATCH", body: { name } })),
@@ -71,7 +78,7 @@ export function useNaming(id: string, hasSpeakers: boolean, show: (transcript: T
         }
       },
     };
-  }, [people, marked, askAgain, recording, show]);
+  }, [people, marked, canAsk, askAgain, recording, show]);
 }
 
 /** On one line, as the server takes it. */
@@ -355,7 +362,8 @@ function Named({ person, ...step }: Step & { person: Person }) {
 }
 
 function ThisIsMe({ person, isBusy, send }: Pick<Step, "isBusy" | "send"> & { person: Person }) {
-  const { people, selfId, markSelf } = useNamingContext();
+  const { people, selfId, canAsk, markSelf } = useNamingContext();
+  const id = useId();
   if (people.state !== "ready") return null;
   const isMe = selfId === person.id;
   const other = people.value.people.find(({ id }) => id === selfId && id !== person.id);
@@ -366,10 +374,16 @@ function ThisIsMe({ person, isBusy, send }: Pick<Step, "isBusy" | "send"> & { pe
           type="checkbox"
           checked={isMe}
           aria-disabled={isBusy}
+          aria-describedby={canAsk ? id : undefined}
           onChange={() => send(() => markSelf(isMe ? null : person), { stays: true })}
         />
         This is me
       </label>
+      {canAsk && (
+        <p id={id} class="secondary">
+          Used for questions about what you said.
+        </p>
+      )}
       {other && <p class="secondary">You're marked as {other.name} now.</p>}
     </div>
   );

@@ -59,7 +59,7 @@ Without it, days are in UTC. A recap is written again when another recording of 
 
 ## Questions
 
-Type a question such as "What did the mechanic say about my car?" in the iPhone app's Search, then tap Ask above the results. Tapping a moment in the answer plays it. For other programs there is `POST /v1/ask`, which `docs/api/openapi.yaml` describes.
+Type a question such as "What did the mechanic say about my car?" into the search, on the iPhone or in the browser, then press Ask above the results. Pressing a moment in the answer plays it. For other programs there is `POST /v1/ask`, which `docs/api/openapi.yaml` describes.
 
 - The server can read simple questions like "What did I say yesterday?" itself. For other wording it asks the model whose words to look for and on which days. It gives the model today's date and only names in the question. It keeps to a day only if the question names one as the time something was said or happened: "Who called me?" and "What is the plan for Monday?" look at every day. A model can still mistake a speaker or a date.
 - The server finds the lines that may answer it, the same way search does, by meaning and by words. The model sees those lines, with the day and time of each recording and the names you gave the speakers, and nothing else.

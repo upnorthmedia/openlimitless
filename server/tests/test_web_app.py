@@ -36,6 +36,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 from stand_in_model import Reply, StandInModel
+from test_asking import AskedModel, says
 from test_speakers import ScriptEngine, StandInListener
 
 from openlimitless.app import create_app
@@ -135,6 +136,19 @@ class Server:
         self._running.should_exit = True
         self._thread.join()
 
+    def lose_power(self) -> None:
+        """Ends without a word to anybody who waits. `stop` still answers them with a 500."""
+
+        def cut() -> None:
+            # Nothing may connect any more, because Chromium sends a request again when its connection is cut.
+            for listening in self._running.servers:
+                listening.close()
+            for connection in list(self._running.server_state.connections):
+                connection.transport.abort()
+
+        self._running.servers[0].get_loop().call_soon_threadsafe(cut)
+        self.stop()
+
 
 @pytest.fixture(scope="session")
 def certificate(tmp_path_factory: pytest.TempPathFactory) -> Path:
@@ -200,7 +214,9 @@ def lines(tab: Page) -> Locator:
 
 def named(tab: Page, name: str) -> Locator:
     """The name above the first line that somebody says."""
-    return tab.locator(".transcript").get_by_role("button", name=name, exact=True).first
+    # The form below it can offer the same name to press, also while that name is still being saved.
+    above = tab.locator(".transcript .speaker > button")
+    return above.and_(tab.get_by_role("button", name=name, exact=True)).first
 
 
 def people(tab: Page) -> tuple[list[str], str | None]:
@@ -227,6 +243,19 @@ def model(choose: Callable[..., None], monkeypatch: pytest.MonkeyPatch) -> Itera
     with StandInModel(writes) as model:
         # Room for the longest recording here, which would otherwise be read in parts.
         choose(provider="local", url=model.url, model="stand-in", context_tokens="64000")
+        yield model
+
+
+@pytest.fixture
+def asked(
+    app: Page, conn: Connection, owner: str, work: Work, choose: Callable[..., None]
+) -> Iterator[AskedModel]:
+    """A model for questions, chosen once a recording had its transcript. The app shows that recording."""
+    record(conn, owner)
+    work()
+    with AskedModel() as model:
+        choose(provider="local", url=model.url, model="stand-in")
+        refresh(app)
         yield model
 
 
@@ -658,6 +687,161 @@ def test_a_search_without_results_says_what_it_could_not_look_through(
     expect(app.get_by_role("button", name="Clear search")).to_have_count(0)
 
 
+TEETH = "What did I want to do about my teeth?"
+DENTIST = "You wanted to call the dentist."
+
+
+def ask(tab: Page, question: str) -> None:
+    tab.get_by_role("searchbox", name="Search recordings").fill(question)
+    tab.get_by_role("link", name=f'Ask "{question}"').click()
+    expect(tab.get_by_role("heading", level=1)).to_have_text(question)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_question_gets_an_answer_whose_moments_play(app: Page, asked: AskedModel, width: int) -> None:
+    """The brief of asking on the web: "offers a question from search", "shows the answer with its links, and
+    plays the exact moment when a link is pressed". DESIGN.md, Ask: "Never ask before someone presses it",
+    and "coming back doesn't ask it again"."""
+    asked.reply = says(DENTIST, "call the dentist")
+    app.set_viewport_size({"width": width, "height": 844})
+    app.get_by_role("searchbox", name="Search recordings").fill(TEETH)
+    expect(app.get_by_role("link", name=f'Ask "{TEETH}"')).to_be_visible()
+    assert asked.requests == []
+    ask(app, TEETH)
+    expect(app.get_by_role("heading", level=1)).to_be_focused()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    expect(app.get_by_role("status").filter(has_text="Answer ready")).to_be_attached()
+    expect(app.get_by_text("A language model wrote this, and it can be wrong.")).to_be_visible()
+    [line] = [segment["text"] for segment in HEARD["segments"] if "dentist" in segment["text"]]
+    moment = app.locator(".moments").get_by_role("link")
+    expect(moment).to_have_text(f'Play from 0:08"{line}"Yesterday, 9:04 AM')
+
+    moment.click()
+    expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?q=.*&t=8280$"))
+    until(app, "!playing.paused && playing.currentTime > 8.28")
+    assert heard_at(app) < 8280 + 1500
+    expect(app.get_by_role("main").locator("mark")).to_have_text(["call", "the", "dentist,"])
+
+    app.get_by_role("button", name="Answer").click()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    expect(moment).to_be_focused()
+    assert len(asked.texts) == 1
+
+
+def test_no_answer_and_the_servers_notice_are_both_said(app: Page, asked: AskedModel) -> None:
+    """The brief: "It shows the nullable notice from POST /v1/ask with an answer and with an empty result",
+    and no answer found says so plainly."""
+    notice = app.get_by_text("You haven't marked a speaker as yourself, so I searched everyone's lines.")
+    ask(app, "What did I say about scuba diving?")
+    expect(app.get_by_role("heading", name="No answer found")).to_be_visible()
+    expect(notice).to_be_visible()
+    expect(app.get_by_role("button", name="Try again")).to_have_count(0)
+
+    asked.reply = says(DENTIST, "call the dentist")
+    ask(app, "What did I say about the dentist?")
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    expect(notice).to_be_visible()
+
+    # Somebody else's words need no such notice.
+    ask(app, "Who is called about the teeth?")
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    expect(notice).to_have_count(0)
+
+
+@pytest.mark.parametrize("trouble", ["off", "busy", "refuses"])
+def test_a_model_that_cannot_answer_says_so_and_can_be_asked_again(
+    app: Page, asked: AskedModel, choose: Callable[..., None], trouble: str
+) -> None:
+    """The brief: "a model that is off and a model that is busy each say so plainly". DESIGN.md, Ask: "say
+    "Can't answer" with the server's reason and "Try again"", which never looks like "No answer found"."""
+    reason = "The language model is off or too busy. Check that it is running, then ask again."
+    if trouble == "off":
+        with socket.create_server(("127.0.0.1", 0)) as nobody:
+            choose(url=f"http://localhost:{nobody.getsockname()[1]}/v1")
+    elif trouble == "busy":
+        asked.reply = lambda _: (503, {"error": {"message": "server busy, please try again"}})
+    else:
+        asked.reply = lambda _: (400, {"error": {"message": "no such model"}})
+        reason = "The language model gave no answer."
+    ask(app, TEETH)
+    problem = app.get_by_role("alert")
+    expect(problem.get_by_role("heading", name="Can't answer")).to_be_visible()
+    expect(problem).to_contain_text(reason)
+    expect(app.get_by_role("heading", name="No answer found")).to_have_count(0)
+
+    choose(url=asked.url)
+    asked.reply = says(DENTIST, "call the dentist")
+    problem.get_by_role("button", name="Try again").click()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    expect(problem).to_have_count(0)
+
+
+def test_a_server_without_a_model_never_offers_to_answer(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """The brief: "a server with no model set never offers it"."""
+    record(conn, owner)
+    work()
+    refresh(app)
+    app.get_by_role("searchbox", name="Search recordings").fill("dentist")
+    expect(app.get_by_role("status")).to_have_text("1 recording")
+    expect(app.get_by_role("link", name=re.compile("^Ask"))).to_have_count(0)
+    app.get_by_role("searchbox", name="Search recordings").fill("unicorn")
+    expect(app.get_by_role("heading", name='No results for "unicorn"')).to_be_visible()
+    expect(app.get_by_role("link", name=re.compile("^Ask"))).to_have_count(0)
+
+
+def test_a_question_goes_on_behind_another_page_and_is_asked_once(app: Page, asked: AskedModel) -> None:
+    """DESIGN.md, Ask: "the question goes on while another screen is open, and coming back doesn't ask it
+    again", and "Never ask before someone presses it", also when the page is loaded again."""
+    may_answer = threading.Event()
+
+    def reply(given: str) -> Reply:
+        may_answer.wait(30)
+        return says(DENTIST, "call the dentist")(given)
+
+    asked.reply = reply
+    ask(app, TEETH)
+    expect(app.get_by_text("Looking through your transcripts")).to_be_visible()
+    app.get_by_role("link", name=re.compile("Yesterday, 9:04 AM")).click()
+    expect(app.get_by_role("heading", level=1)).to_have_text("9:04 AM")
+    with app.expect_response("**/v1/ask"):
+        may_answer.set()
+    app.go_back()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    app.get_by_role("link", name=f'Ask "{TEETH}"').click()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+
+    app.reload()
+    expect(app.get_by_role("link", name=f'Ask "{TEETH}"')).to_be_visible()
+    expect(app.get_by_text(DENTIST)).to_have_count(0)
+    assert len(asked.texts) == 1
+
+
+def test_a_server_that_goes_away_before_it_answers_is_not_asked_again_by_itself(
+    app: Page, server: Server, asked: AskedModel
+) -> None:
+    """DESIGN.md, Fixed status words: "it appears once per screen". And Ask: "a hosted model bills for each
+    one", so a page that keeps trying must not repeat a question."""
+    may_answer = threading.Event()
+    asked.reply = lambda _: {"claims": []} if may_answer.wait(30) else {}
+    ask(app, TEETH)
+    until_asked = time.monotonic() + 15
+    while not asked.texts:
+        assert time.monotonic() < until_asked, "the question never got to the model"
+        time.sleep(0.02)
+    server.lose_power()
+    expect(app.get_by_role("heading", name="Server not reachable")).to_have_count(1)
+    expect(app.get_by_role("heading", name="Can't answer")).to_have_count(0)
+    may_answer.set()
+    server.start()
+    expect(app.get_by_role("heading", name="Can't answer")).to_be_visible()
+    expect(app.get_by_role("alert")).to_contain_text("lost before the answer came")
+    assert len(asked.texts) == 1
+    app.get_by_role("button", name="Try again").click()
+    expect(app.get_by_role("heading", name="No answer found")).to_be_visible()
+
+
 def test_the_words_appear_when_the_server_finishes_them(
     app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -676,6 +860,7 @@ def test_the_words_appear_when_the_server_finishes_them(
     work()
     refresh(app)
     expect(main.get_by_role("heading", name="No words found")).to_be_visible()
+    place = app.evaluate("playing.currentTime")
 
     # The pendant was still recording it. The rest has arrived now.
     monkeypatch.setattr(transcribe, "load_engine", Hears)
@@ -684,7 +869,8 @@ def test_the_words_appear_when_the_server_finishes_them(
     refresh(app)
     expect(main.get_by_text("the project notes on Friday.")).to_be_visible()
     # The browser knows the longer file's length a moment before the page takes it back to its place.
-    until(app, "playing.duration > 11.7 && playing.currentTime > 0.2")
+    # The page keeps its place in whole milliseconds.
+    until(app, f"playing.duration > 11.7 && Math.abs(playing.currentTime - {place}) < 0.001")
     assert heard_at(app) < 2000
 
 
@@ -1325,6 +1511,9 @@ def test_one_person_is_marked_as_yourself_and_that_can_be_taken_back(
 
     mark = app.get_by_label("This is me")
     named(app, "Emma").click()
+    expect(mark).to_be_visible()
+    # DESIGN.md, Ask: "With no language model on the server, show nothing about asking."
+    expect(app.get_by_text("questions about what you said")).to_have_count(0)
     with app.expect_response("**/v1/people/self"):
         mark.check()
     assert people(app) == (["Adam", "Emma"], "Emma")
@@ -1343,6 +1532,21 @@ def test_one_person_is_marked_as_yourself_and_that_can_be_taken_back(
     with app.expect_response("**/v1/people/self"):
         mark.uncheck()
     assert people(app)[1] is None
+
+
+def test_marking_yourself_says_that_questions_use_it(
+    app: Page, work: Work, talk: Callable[..., None], model: StandInModel
+) -> None:
+    """The ask that came with asking on the web: a short line beside "This is me" saying that it helps
+    questions about what you said."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    name_both(app)
+    named(app, "Emma").click()
+    expect(app.get_by_label("This is me")).to_have_accessible_description(
+        "Used for questions about what you said."
+    )
 
 
 def test_an_older_answer_does_not_uncheck_who_you_are(
@@ -1443,3 +1647,18 @@ def test_naming_a_speaker_scrolls_nothing_sideways(
         app.get_by_role("button", name=step).click()
         fits()
         app.get_by_role("button", name=f"Keep {'W' * 100}").click()
+
+
+@pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])
+def test_an_answer_does_not_scroll_sideways(app: Page, asked: AskedModel, width: int, text: str) -> None:
+    """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
+    website = f"https://example.com/{'teeth' * 12}"
+    asked.reply = says(f"You wanted to call the dentist, as {website} says.", "call the dentist")
+    app.set_viewport_size({"width": width, "height": 844})
+    app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
+    ask(app, f"What did I want to do about {website}?")
+    expect(app.locator(".moments").get_by_role("link")).to_be_visible()
+    assert app.evaluate("document.documentElement.scrollWidth") == width
+    app.get_by_role("button", name="Results").click()
+    expect(app.get_by_role("link", name=re.compile("^Ask"))).to_be_visible()
+    assert app.evaluate("document.documentElement.scrollWidth") == width

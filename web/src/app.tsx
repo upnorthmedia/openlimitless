@@ -1,8 +1,10 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { AnswerPage } from "./answer.tsx";
+import { questions } from "./asking.ts";
 import { Icon, Mark } from "./icon.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
-import { leaveRecording, type Place, place } from "./place.ts";
+import { goBack, type Place, place } from "./place.ts";
 import { type Recaps, useRecaps } from "./recaps.tsx";
 import { RecordingPage } from "./recording.tsx";
 import { Recordings, type Timeline, useTimeline } from "./recordings.tsx";
@@ -57,22 +59,32 @@ function Home({ me }: { me: Me }) {
   // Stays the same when a newer one arrives, so that nobody loses what they are listening to.
   const first = useRef<string | null>(null);
   first.current ??= timeline.recordings?.[0]?.id ?? null;
-  const shown = here.recording ?? (isWide ? first.current : null);
-  const answer = search[0].state === "ready" && search[0].value.query === here.query ? search[0].value : null;
-  const result = here.query ? answer?.results.find(({ recording }) => recording.id === shown) : undefined;
-  const known = timeline.recordings?.find(({ id }) => id === shown) ?? result?.recording;
+  // Not there after the page was loaded again. Then the search for the same words offers to ask.
+  const asked = useStore(questions).get(here.question ?? "");
+  const hasAnswer = Boolean(asked && !here.recording);
+  const shown = here.recording ?? (isWide && !hasAnswer ? first.current : null);
+  const cited = useMemo(() => {
+    if (asked?.state !== "answered") return undefined;
+    const citations = asked.answer.claims.flatMap((claim) => claim.citations);
+    return citations.find(({ recording, match }) => recording.id === shown && match.start_ms === here.at);
+  }, [asked, shown, here.at]);
+  const matches = useMemo(() => cited && [cited.match], [cited]);
+  const found = search[0].state === "ready" && search[0].value.query === here.query ? search[0].value : null;
+  const result = here.query ? found?.results.find(({ recording }) => recording.id === shown) : undefined;
+  const known = timeline.recordings?.find(({ id }) => id === shown) ?? result?.recording ?? cited?.recording;
   useArrival(here, shown !== null);
 
   const notice = isAway && <Unreachable />;
-  const isInList = hasList && (isWide || !shown);
+  const isInList = hasList && (isWide || !(shown || hasAnswer));
   // Beside the page there can also be no list to choose from, once the server has said so.
   const isAlone = !isWide || (!hasList && (timeline.problem || timeline.recordings !== null));
+  const toList = <Back to={here.query ? "Results" : "Recordings"} />;
   const list = hasList && (
     <>
       <SearchField query={here.query} />
       {isInList && notice}
       {here.query ? (
-        <Results search={search} query={here.query} current={shown} />
+        <Results search={search} query={here.query} current={shown} question={asked ? here.question : null} />
       ) : (
         <Recordings timeline={timeline} recaps={recaps} current={shown} />
       )}
@@ -80,7 +92,7 @@ function Home({ me }: { me: Me }) {
   );
   return (
     <>
-      {(isWide || !shown) && <Header server={me.server.name} />}
+      {(isWide || !(shown || hasAnswer)) && <Header server={me.server.name} />}
       <div class={isWide && hasList ? "columns" : undefined}>
         {isWide && hasList && (
           <nav key="list" aria-label="Recordings">
@@ -93,10 +105,19 @@ function Home({ me }: { me: Me }) {
               key={shown}
               id={shown}
               known={known}
-              matches={result?.matches ?? NO_MATCHES}
+              matches={matches ?? result?.matches ?? NO_MATCHES}
               here={here}
               onAnswer={timeline.update}
-              back={isAlone && <Back to={here.query ? "Results" : "Recordings"} />}
+              back={asked ? <Back to="Answer" /> : isAlone && toList}
+              notice={!isInList && notice}
+            />
+          ) : asked && here.question ? (
+            <AnswerPage
+              key={here.question}
+              question={here.question}
+              asked={asked}
+              here={here}
+              back={isAlone && toList}
               notice={!isInList && notice}
             />
           ) : (
@@ -117,7 +138,7 @@ function Home({ me }: { me: Me }) {
 
 function Back({ to }: { to: string }) {
   return (
-    <button type="button" class="back" onClick={leaveRecording}>
+    <button type="button" class="back" onClick={goBack}>
       <Icon name="left" />
       {to}
     </button>
@@ -131,10 +152,14 @@ function useArrival(here: Place, hasRecording: boolean): void {
     // The words that are here already have gone to the moment, because a child's effects run before its parent's.
     const isAtMoment = here.recording && here.at !== null && document.querySelector(".transcript");
     if (!isAtMoment) scrollPage(hasRecording ? 0 : here.scrolled);
-    if (here.recording || !here.from) return;
-    document
-      .querySelector<HTMLElement>(`.rows a[data-recording="${CSS.escape(here.from)}"]`)
-      ?.focus({ preventScroll: here.by === "history" });
+    // A new answer starts at its question. The row that asked it stays beside it, with the address they left.
+    if (here.recording || (here.question && !here.from)) return;
+    const links = [...document.querySelectorAll<HTMLElement>(".rows a, .moments a")];
+    // An answer can lead to one recording many times.
+    const link =
+      links.find((link) => link.getAttribute("href") === here.left) ??
+      links.find((link) => here.from && link.dataset.recording === here.from);
+    link?.focus({ preventScroll: here.by === "history" });
   }, [here.visit]);
 }
 

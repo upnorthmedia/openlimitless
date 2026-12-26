@@ -27,7 +27,7 @@ from openlimitless.auth import token_hash
 from openlimitless.commands import retry_transcripts
 from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, transcribe
-from openlimitless.migrate import migrate
+from openlimitless.migrate import migrate, migrations
 from openlimitless.recordings import samples
 from openlimitless.recordings.engine import Segment, Transcription, Word, whole_words
 
@@ -281,6 +281,7 @@ def test_recordings_stored_by_page_times_are_made_again_after_an_update(
 ) -> None:
     """The server used to split off a first sound that came late on a quiet page, and date it by the page."""
     use_engine(lambda: said("Hello"))
+    [update] = [number for number, sql in migrations().items() if "ADD COLUMN audio_from_ms" in sql]
     quiet = 322_800
     first_sound = {100: page(STARTED - quiet, speech()[:1], audio_at_ms=[quiet])}
     pages = first_sound | audio_pages(speech()[1:], first=101, started_at_ms=STARTED + 21)
@@ -292,7 +293,7 @@ def test_recordings_stored_by_page_times_are_made_again_after_an_update(
     conn.execute("DELETE FROM recording")
     conn.execute("DELETE FROM job")
     conn.execute("ALTER TABLE page DROP COLUMN audio_from_ms, DROP COLUMN audio_to_ms")
-    conn.execute("DELETE FROM schema_migration WHERE number = 5")
+    conn.execute("DELETE FROM schema_migration WHERE number = %s", [update])
     for first, last, milliseconds in [(100, 100, 20), (101, 109, 11_720)]:
         conn.execute(
             """
@@ -304,7 +305,7 @@ def test_recordings_stored_by_page_times_are_made_again_after_an_update(
             [owner, PENDANT, STORAGE, first, last, milliseconds, first],
         )
 
-    assert migrate(conn) == [5]
+    assert migrate(conn) == [update]
     work()
     made = only_recording(api)
     assert made | {"id": None} == whole | {"id": None}

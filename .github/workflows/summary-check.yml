@@ -12,12 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{part: breaks, ios: "26"}, {part: once, ios: "18"}]
+        include: [{part: breaks, ios: "26"}, {part: once, ios: "18"}, {part: pictures, ios: "26", folders: "."}]
     name: ${{ matrix.part }} iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.ios == '18' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 90
     env:
       part: ${{ matrix.part }}
+      folders: ${{ matrix.folders }}
       ios: ${{ matrix.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

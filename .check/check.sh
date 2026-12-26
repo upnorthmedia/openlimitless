@@ -48,7 +48,7 @@ pictures)
   cp App/PendantUITests/{AppSteps,Examples,StandInServer}.swift before/App/PendantUITests/
   xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
   for f in ${folders:-before .}; do
-    build $f; w=after; [ $f = before ] && w=before
+    build $f; w=after; [ $f = before ] && w=before; [ $w = before ] && export TEST_RUNNER_BEFORE=1 || unset TEST_RUNNER_BEFORE
     for mode in light dark; do
       xcrun simctl ui "$id" appearance $mode
       tests $f "$w-$mode-L" || failed=1

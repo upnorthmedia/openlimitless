@@ -57,16 +57,17 @@ final class PicturesUITests: XCTestCase {
         try await take("2 list, further down")
         top()
         let folded = app.staticTexts["3 action items"]
-        if folded.waitForExistence(timeout: 2) {
+        let hasRecap = ProcessInfo.processInfo.environment["BEFORE"] == nil
+        if hasRecap {
             reach(folded)
+            try await take("3a folded")
             folded.tap()
             try await take("3 action items")
             app.swipeUp(velocity: .slow)
             try await take("4 action items, further down")
-            folded.exists ? () : top()
-            top()
         }
         reach(app.staticTexts["2 min, 56 sec"].firstMatch)
+        try await take("4b the row")
         app.staticTexts["2 min, 56 sec"].firstMatch.tap()
         try await Task.sleep(for: .seconds(3))
         try await take("5 recording")
@@ -77,10 +78,11 @@ final class PicturesUITests: XCTestCase {
         // Opened from an action item, where the page is at the words.
         app.goBack()
         let item = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Call the dentist'")).firstMatch
-        if folded.exists || app.staticTexts["Tiles and paint for the kitchen"].exists {
+        if hasRecap {
             top()
             reach(item)
-            if item.exists { item.tap(); try await take("9 opened from an action item") }
+            item.tap()
+            try await take("9 opened from an action item")
         }
     }
 }

@@ -99,8 +99,7 @@ export function Lines({
   // Once for each time it is opened: the words of a recording that has grown don't take the page back there.
   useLayoutEffect(() => {
     if (at === null || lastOpened.current === visit) return;
-    const opened = spokenAt(segments, at);
-    const element = opened && list.current?.children[opened.line];
+    const element = list.current?.children[spokenAt(segments, at)?.line ?? 0];
     if (!element) return;
     show(element, "instant");
     lastOpened.current = visit;

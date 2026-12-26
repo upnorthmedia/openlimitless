@@ -126,7 +126,9 @@ function Back({ to }: { to: string }) {
 function useArrival(here: Place, hasRecording: boolean): void {
   // Once for each move, and not when the layout changes.
   useLayoutEffect(() => {
-    scrollPage(hasRecording ? 0 : here.scrolled);
+    // The words that are here already have gone to the moment, because a child's effects run before its parent's.
+    const isAtMoment = here.recording && here.at !== null && document.querySelector(".transcript");
+    if (!isAtMoment) scrollPage(hasRecording ? 0 : here.scrolled);
     if (here.recording || !here.from) return;
     document
       .querySelector<HTMLElement>(`a[data-recording="${CSS.escape(here.from)}"]`)

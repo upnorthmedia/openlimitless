@@ -72,6 +72,15 @@ class Hears:
         return Transcription(HEARD["language"], said)
 
 
+class HearsTheDentistOnce(Hears):
+    """The others leave nothing to search for that is said only near the end."""
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        language, said = HEARD["language"], super().transcribe(samples, vocabulary).segments
+        last = said[-len(HEARD["segments"]) :]
+        return Transcription(language, [line for line in said if "dentist" not in line.text or line in last])
+
+
 class HearsNothing(Hears):
     def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         return Transcription(None, [])
@@ -487,6 +496,27 @@ def test_search_opens_a_recording_at_the_exact_second(
     # Somebody can keep or share the address.
     app.reload()
     expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+
+
+def test_a_result_in_the_recording_that_is_open_goes_to_its_moment(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DESIGN.md, Search: "Pressing it opens the recording at that moment." On a wide page the newest
+    recording is open before anything is pressed."""
+    monkeypatch.setattr(transcribe, "load_engine", HearsTheDentistOnce)
+    record(conn, owner, times=30)
+    work()
+    refresh(app)
+    expect(word(app, "Hello", SPEECH_MS)).to_be_attached()
+    app.mouse.move(800, 600)
+    app.mouse.wheel(0, 300)
+    until(app, "scrollY > 0")
+    app.get_by_role("searchbox", name="Search recordings").fill("dentist")
+    result = app.get_by_role("link", name=re.compile("dentist"))
+    for _ in range(2):
+        result.click()
+        expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+        expect(app.get_by_role("main").locator("mark")).to_be_in_viewport()
 
 
 def test_a_search_by_meaning_opens_and_marks_the_whole_line(

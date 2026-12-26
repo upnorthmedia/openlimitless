@@ -147,6 +147,34 @@ def test_audio_is_written_to_the_bucket_and_served_from_it_in_ranges(
     assert (several.status_code, several.content) == (200, kept)
 
 
+def test_the_web_app_plays_audio_from_the_bucket(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The web app asks for MP4, "a second format rather than re-encode everything" in its brief."""
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    [(key, kept)] = bucket.objects().items()
+    url = audio_of(api) + "?format=mp4"
+    whole = api.get(url)
+    assert (whole.status_code, whole.headers["content-type"]) == (200, "audio/mp4")
+    assert packets_in(whole.content) == (speech(), 11.74)
+    assert whole.content.endswith(kept)
+
+    behind = len(whole.content) - len(kept)
+    for start, end in ((0, 2), (behind - 10, behind + 10), (behind + 5000, behind + 5100)):
+        part = api.get(url, headers={"Range": f"bytes={start}-{end - 1}"})
+        assert (part.status_code, part.content) == (206, whole.content[start:end])
+
+    bucket.client.delete_object(Bucket=bucket.name, Key=key)
+    assert api.get(url).content == whole.content
+    assert (bucket.objects(), files_in(data_dir)) == ({key: kept}, [])
+
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    away = api.get(url)
+    assert (away.status_code, away.json()["error"]["code"]) == (503, "unavailable")
+
+
 @pytest.mark.parametrize("made_by", ["worker", "api"])
 def test_audio_deleted_from_the_bucket_is_made_again_from_the_pages(
     bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, made_by: str

@@ -35,11 +35,14 @@ _PAGE_HEADERS = {
 _PRINTABLE = r"^[^\x00-\x1f\x7f-\x9f]*$"
 
 
-class PairRequest(BaseModel):
+class CodeRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
     code: str
     device_name: Annotated[str, Field(min_length=1, max_length=200, pattern=_PRINTABLE)]
+
+
+class PairRequest(CodeRequest):
     platform: Annotated[str, Field(min_length=1, max_length=50, pattern=_PRINTABLE)]
     app_version: Annotated[str, Field(max_length=50)]
 
@@ -71,15 +74,15 @@ def pair(
 ) -> dict:
     token, device_id, owner_id = pair_device(conn, asked.code, asked.device_name, asked.platform)
     response.headers["Cache-Control"] = "no-store"
-    return {"token": token, **_who(conn, owner_id, device_id)}
+    return {"token": token, **who(conn, owner_id, device_id)}
 
 
 @router.get("/v1/me")
 def me(caller: SignedIn, conn: Database) -> dict:
-    return _who(conn, caller.owner_id, caller.device_id)
+    return who(conn, caller.owner_id, caller.device_id)
 
 
-def _who(conn: Connection, owner_id: str, device_id: str) -> dict:
+def who(conn: Connection, owner_id: str, device_id: str) -> dict:
     row = conn.execute(
         """
         SELECT device.id::text AS device_id, device.name AS device_name,

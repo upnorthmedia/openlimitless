@@ -5,7 +5,7 @@ import zlib
 from collections.abc import Iterable, Iterator
 
 # Ogg counts Opus time in 48 kHz samples whatever the audio's own rate. A packet is 20 ms.
-_SAMPLES_PER_PACKET = 960
+SAMPLES_PER_PACKET = 960
 _PACKETS_PER_PAGE = 50
 _FIRST, _LAST = 2, 4
 
@@ -28,13 +28,13 @@ def _audio_pages(packets: Iterable[bytes]) -> Iterator[tuple[list[bytes], int]]:
     for packet in packets:
         needed = len(packet) // 255 + 1
         if page and (len(page) == _PACKETS_PER_PAGE or lacing + needed > 255):
-            yield page, count * _SAMPLES_PER_PACKET
+            yield page, count * SAMPLES_PER_PACKET
             page, lacing = [], 0
         page.append(packet)
         lacing += needed
         count += 1
     if page:
-        yield page, count * _SAMPLES_PER_PACKET
+        yield page, count * SAMPLES_PER_PACKET
 
 
 def _page(packets: list[bytes], granule: int, serial: int, number: int, last: bool) -> bytes:

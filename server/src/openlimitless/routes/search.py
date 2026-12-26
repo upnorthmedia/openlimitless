@@ -32,10 +32,19 @@ def search(
     mode: Literal["combined", "words", "meaning"] = "combined",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, Any]:
+    # Without this, finding nothing would look like nobody ever said it.
+    untranscribed = conn.execute(
+        f"""
+        SELECT count(*) AS found FROM ({RECORDING} WHERE recording.owner_id = %s) AS recording
+        WHERE duration_ms > 0 AND transcript_status <> 'ready'
+        """,
+        [caller.owner_id],
+    ).fetchone()["found"]
     return {
         "restore_id": restore_id(conn),
         "query": q,
         "can_ask": llm.is_on(),
+        "untranscribed": untranscribed,
         "results": [
             {"recording": recording, **_wire_matches(matches)}
             for recording, matches in find(conn, caller.owner_id, q, mode, limit)

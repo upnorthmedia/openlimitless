@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { browserName, clock, day, length } from "./text.ts";
+
+const [SECOND, MINUTE, HOUR] = [1000, 60_000, 3_600_000];
+
+// DESIGN.md: "Start time, length" of a row such as "2 min, 56 sec", and the player's "0:48".
+test("a length has its two largest units, as on the iPhone", () => {
+  const said = [
+    length(0),
+    length(11_740),
+    length(59_600),
+    length(2 * MINUTE + 56 * SECOND),
+    length(HOUR + 20 * SECOND),
+    length(HOUR + 4 * MINUTE + 59 * SECOND),
+  ];
+  assert.deepEqual(said, ["0 sec", "12 sec", "1 min", "2 min, 56 sec", "1 hr", "1 hr, 4 min"]);
+});
+
+test("a time has hours wherever its recording has them", () => {
+  assert.equal(clock(48_999, 3 * MINUTE), "0:48");
+  assert.equal(clock(12 * MINUTE + 3 * SECOND, 59 * MINUTE), "12:03");
+  assert.equal(clock(48_000, 2 * HOUR), "0:00:48");
+  assert.equal(clock(11 * HOUR + 2 * MINUTE + 9 * SECOND, 12 * HOUR), "11:02:09");
+});
+
+// DESIGN.md: "Rows are grouped by day: Today, Yesterday, then the full date."
+test("days are the reader's own, also when the clocks change", () => {
+  process.env.TZ = "America/Chicago";
+  // The day before had 23 hours there, because summer time began on March 14.
+  const now = new Date("2027-03-15T00:30:00-05:00");
+  assert.equal(day(new Date("2027-03-15T00:00:00-05:00"), now), "Today");
+  assert.equal(day(new Date("2027-03-14T23:59:00-05:00"), now), "Yesterday");
+  assert.equal(day(new Date("2027-03-14T00:00:00-06:00"), now), "Yesterday");
+  // Written as this computer's language does.
+  assert.match(day(new Date("2027-03-13T23:59:00-06:00"), now), /13.*2027|2027.*13/);
+});
+
+// The web app's brief: a session is "tied to a device row that devices revoke can end", so its name has to be known.
+test("a browser is called what its owner calls it", () => {
+  const webkit = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)";
+  const chrome = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0";
+  const names: [string, number, string][] = [
+    [`${mac} ${webkit} Version/27.0 Safari/605.1.15`, 0, "Safari on Mac"],
+    [`${mac} ${webkit} Version/27.0 Safari/605.1.15`, 5, "Safari on iPad"],
+    [`${iphone} ${webkit} Version/27.0 Mobile/15E148 Safari/604.1`, 5, "Safari on iPhone"],
+    [`${iphone} ${webkit} CriOS/159.0.0.0 Mobile/15E148 Safari/604.1`, 5, "Chrome on iPhone"],
+    [`${iphone} ${webkit} FxiOS/162.0 Mobile/15E148 Safari/605.1.15`, 5, "Firefox on iPhone"],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Safari/537.36`, 0, "Chrome on Windows"],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Safari/537.36 Edg/159.0.0.0`, 0, "Edge on Windows"],
+    [`Mozilla/5.0 (Linux; Android 10; K) ${chrome} Mobile Safari/537.36`, 5, "Chrome on Android"],
+    ["Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0", 0, "Firefox on Linux"],
+    ["something else", 0, "Browser"],
+  ];
+  for (const [agent, touchPoints, name] of names) assert.equal(browserName(agent, touchPoints), name);
+});

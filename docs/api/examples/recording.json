@@ -1,0 +1,14 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recording": {
+    "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "started_at": "2026-12-24T15:04:05Z",
+    "duration_ms": 11740,
+    "has_encrypted_audio": false,
+    "transcript_status": "ready"
+  }
+}

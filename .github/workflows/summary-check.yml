@@ -1,18 +1,18 @@
-name: Summary check
+name: Summary check on iOS 18
 on:
   push:
-    branches: ['tmp/check-iphone-summaries']
+    branches: ['tmp/check-iphone-summaries-18']
 permissions:
   contents: read
 concurrency:
-  group: summary-check-tests
+  group: summary-check-18
   cancel-in-progress: true
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        include: [{part: breaks, ios: "26"}, {part: once, ios: "18"}, {part: pictures, ios: "26", folders: "."}]
+        include: [{part: once, ios: "18"}]
     name: ${{ matrix.part }} iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.ios == '18' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 90

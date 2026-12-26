@@ -152,15 +152,17 @@ def ensure_audio(
     """
     if not recording.duration_ms:
         return None
-    content = recording.content_sha256
-    name = audio_path(source, recording.first_page, content)
-    storage = audio_storage()
-    if name in stored if stored is not None else storage.exists(name):
+    name = audio_path(source, recording.first_page, recording.content_sha256)
+    if name in stored if stored is not None else audio_storage().exists(name):
         return name
     with conn.transaction():
         packets = read_packets(conn, source, recording)
-    storage.write(name, ogg_opus(packets, serial=int.from_bytes(content[:4])))
+    write_audio(name, recording, packets)
     return name
+
+
+def write_audio(name: str, recording: Recording, packets: list[bytes]) -> None:
+    audio_storage().write(name, ogg_opus(packets, serial=int.from_bytes(recording.content_sha256[:4])))
 
 
 class AudioFolder:
@@ -196,7 +198,10 @@ class AudioFolder:
             return None
         if self._files is not None:
             try:
-                return ensure_audio(conn, self._source, recording, self._files)
+                name = ensure_audio(conn, self._source, recording, self._files)
+                # The job starts over after a damaged page, and must find what it has written.
+                self._files.setdefault(name, time.time())
+                return name
             except Unavailable as error:
                 log.warning("%s", error)
                 # Each try waits for a timeout, so the rest are left to be made when asked for.

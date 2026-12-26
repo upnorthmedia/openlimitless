@@ -11,7 +11,14 @@ from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
 from openlimitless.recordings.audio_storage import Unavailable, audio_storage
-from openlimitless.recordings.store import DamagedCopies, audio_path, ensure_audio, find_recording, source_of
+from openlimitless.recordings.store import (
+    DamagedCopies,
+    audio_path,
+    find_recording,
+    read_packets,
+    source_of,
+    write_audio,
+)
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
 from openlimitless.summaries.store import wire_summary
 
@@ -142,10 +149,14 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
 
 
 @router.get("/v1/recordings/{id}/audio")
-def get_audio(caller: SignedIn, conn: Database, request: Request, id: str) -> Response:
-    row = conn.execute(
-        "SELECT * FROM recording WHERE owner_id = %s AND id = %s", [caller.owner_id, _known(id)]
-    ).fetchone()
+def get_audio(caller: SignedIn, request: Request, id: str) -> Response:
+    # Not Database, which holds a connection until the route returns: a bucket that does not answer
+    # would have a few requests hold them all, and every other route would fail with them.
+    database = request.app.state.pool.connection
+    with database() as conn:
+        row = conn.execute(
+            "SELECT * FROM recording WHERE owner_id = %s AND id = %s", [caller.owner_id, _known(id)]
+        ).fetchone()
     if not row or not row["duration_ms"]:
         raise _not_found()
     name = audio_path(source_of(row), row["first_page"], row["content_sha256"])
@@ -154,8 +165,11 @@ def get_audio(caller: SignedIn, conn: Database, request: Request, id: str) -> Re
         answer = storage.response(name, request.headers)
         if not answer:
             # Backups hold pages and no audio files, so after a restore one is made when it is asked for.
-            found = find_recording(conn, row)
-            if found and ensure_audio(conn, *found):
+            with database() as conn:
+                found = find_recording(conn, row)
+                packets = read_packets(conn, *found) if found else None
+            if found and packets is not None:
+                write_audio(name, found[1], packets)
                 answer = storage.response(name, request.headers)
     except DamagedCopies:
         raise _not_found() from None
@@ -167,12 +181,14 @@ def get_audio(caller: SignedIn, conn: Database, request: Request, id: str) -> Re
     if not answer:
         raise _not_found()
     if row["audio_path"] != name:
-        conn.execute(
-            """
-            UPDATE recording SET audio_path = %s WHERE owner_id = %s AND id = %s AND content_sha256 = %s
-            """,
-            [name, caller.owner_id, row["id"], row["content_sha256"]],
-        )
+        with database() as conn:
+            conn.execute(
+                """
+                UPDATE recording SET audio_path = %s
+                WHERE owner_id = %s AND id = %s AND content_sha256 = %s
+                """,
+                [name, caller.owner_id, row["id"], row["content_sha256"]],
+            )
     return answer
 
 

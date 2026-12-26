@@ -6,6 +6,9 @@ which checks each request's signature as a hosted one does.
 
 import os
 import secrets
+import shutil
+import socket
+import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -17,11 +20,12 @@ import pytest
 from botocore.exceptions import BotoCoreError, ClientError
 from conftest import docker
 from fastapi.testclient import TestClient
-from pendant import audio_pages, speech, store
+from pendant import STARTED, audio_pages, speech, store
 from test_transcripts import only_recording, packets_in, transcript_of
 
 from openlimitless.app import create_app
 from openlimitless.db import Connection
+from openlimitless.recordings.audio_storage import LocalStorage
 
 S3_IMAGE = "versity/versitygw:v1.12.0"
 
@@ -201,6 +205,61 @@ def test_a_bucket_that_is_away_delays_only_the_audio(
     choose(monkeypatch, bucket.gateway.url, bucket.name, bucket.gateway.key, bucket.gateway.secret)
     assert packets_in(api.get(audio_of(api)).content)[0] == speech()
     assert files_in(data_dir) == []
+
+
+def test_a_bucket_that_stops_answering_holds_no_database_connection(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """docs/scaling.md: recordings still appear while the bucket cannot be reached."""
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    url = audio_of(api)
+    answers: list[int] = []
+    asking = [threading.Thread(target=lambda: answers.append(api.get(url).status_code)) for _ in range(10)]
+    held = []
+    # Takes connections and says nothing, as a store that has stalled does.
+    with socket.create_server(("127.0.0.1", 0), backlog=20) as stalled:
+        stalled.settimeout(30)
+        monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", f"http://127.0.0.1:{stalled.getsockname()[1]}")
+        try:
+            for thread in asking:
+                thread.start()
+            # One for each request the database pool has a connection for, all waiting on the store.
+            held = [stalled.accept()[0] for _ in asking]
+            assert api.get("/v1/recordings").status_code == 200
+        finally:
+            stalled.close()
+            for connection in held:
+                connection.close()
+            for thread in asking:
+                thread.join()
+    assert answers == [503] * 10
+
+
+def test_a_damaged_page_does_not_have_finished_audio_written_again(
+    api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job leaves the damaged page out and starts over, with the files it has already written."""
+    written: list[str] = []
+    write = LocalStorage.write
+
+    def noted(storage: LocalStorage, name: str, data: bytes) -> None:
+        written.append(name)
+        write(storage, name, data)
+
+    monkeypatch.setattr(LocalStorage, "write", noted)
+    later = audio_pages(speech(), first=300, started_at_ms=STARTED + 3_600_000)
+    store(conn, owner, audio_pages(speech()) | later)
+    work("derive_recordings")
+    # Damaged after it was first read, so the job only finds out as it makes the audio again.
+    conn.execute("UPDATE page SET body = %s WHERE page_index = 308", [later[308][:-4] + bytes(4)])
+    shutil.rmtree(data_dir)
+    written.clear()
+    store(conn, owner, {})
+    work("derive_recordings")
+
+    first = conn.execute("SELECT audio_path FROM recording WHERE first_page = 100").fetchone()["audio_path"]
+    assert written.count(first) == 1
 
 
 @pytest.mark.parametrize("storage", ["local", "s3"])

@@ -466,7 +466,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "416":
           description: The range is outside the file.
-        "503": { $ref: "#/components/responses/Unavailable" }
+        "503": { $ref: "#/components/responses/AudioUnavailable" }
 
   /v1/search:
     get:
@@ -658,6 +658,13 @@ components:
           examples:
             invalid_request: { externalValue: examples/error-invalid-request.json }
     Unavailable:
+      description: "`unavailable`. The server cannot reach its database. Try again shortly."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            unavailable: { externalValue: examples/error-unavailable.json }
+    AudioUnavailable:
       description: "`unavailable`. The server cannot reach its database, or the storage a recording's audio is in. Try again shortly."
       content:
         application/json:

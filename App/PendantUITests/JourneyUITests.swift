@@ -33,21 +33,32 @@ final class JourneyUITests: XCTestCase {
 
         app.searchFields["Search recordings"].tap()
         app.searchFields["Search recordings"].typeText("dentist")
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist' AND label CONTAINS 'At 0:08'")).firstMatch
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist' AND label CONTAINS 'At '")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "4 Search results")
+        // Any repeat is right. The server's sentences for looped speech differ from run to run,
+        // and search opens at the one nearest in meaning.
+        let opened = String(try XCTUnwrap(result.label.firstMatch(of: /At (\d+:\d\d)/)).1)
+        try assertClock(opened, isAtAWordSaid: 8.7)
         result.tap()
         let elapsed = app.staticTexts["elapsed"]
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
-        XCTAssertEqual(elapsed.label, "0:08")
+        XCTAssertEqual(elapsed.label, opened)
 
-        // "test" is said 4 seconds in: after its line starts, and before the word that was searched for.
+        // "test" is said 4 seconds into each repeat: after its line starts, and before the word that was searched for.
         try app.coordinate(ofWord: "test").tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
-        XCTAssertTrue(["0:04", "0:05", "0:06"].contains(elapsed.label), elapsed.label)
+        try assertClock(elapsed.label, isAtAWordSaid: 4.1)
         app.attachScreenshot(to: self, named: "5 Playing from a word")
 
         // The pages are compared next, and none may arrive meanwhile.
         app.terminate()
+    }
+
+    /// The speech repeats every 11.74 seconds. A clock rounds down, and may have played on a little.
+    private func assertClock(_ clock: String, isAtAWordSaid second: Double) throws {
+        let seconds = try clock.split(separator: ":").reduce(0) { $0 * 60 + (try XCTUnwrap(Double($1))) }
+        let since = (seconds + 1 - second).truncatingRemainder(dividingBy: 11.74)
+        XCTAssertTrue((0..<4).contains(since), clock)
     }
 }

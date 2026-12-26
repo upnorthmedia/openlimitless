@@ -1,6 +1,6 @@
 # What is recorded, where it is kept and who gets it
 
-OpenLimitless is an app on your iPhone and, if you want one, a server that you run yourself. The people who make it run neither, and get none of your recordings, words or statistics.
+OpenLimitless is an app on your iPhone, called Wordfob, and a server that you run yourself if you want one. The people who make it run neither, and get none of your recordings, words or statistics.
 
 This page says what the software does. It is not a privacy policy, which has yet to be written, and it is not legal advice.
 

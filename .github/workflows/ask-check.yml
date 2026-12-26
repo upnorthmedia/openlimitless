@@ -1,0 +1,30 @@
+name: Ask check
+on:
+  push:
+    branches: ['tmp/check-iphone-asking']
+permissions:
+  contents: read
+concurrency:
+  group: ask-check
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{part: same-main-1, ios: "26"}, {part: same-change-1, ios: "26"}, {part: same-main-2, ios: "26"}, {part: same-change-2, ios: "26"}]
+    name: ${{ matrix.part }} iOS ${{ matrix.ios }}
+    runs-on: ${{ matrix.ios == '18' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 45
+    env:
+      part: ${{ matrix.part }}
+      ios: ${{ matrix.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 4}
+      - run: bash .check/check.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.part }}-${{ matrix.ios }}
+          path: out

@@ -179,7 +179,7 @@ When the new version has to change the database, the server backs it up first an
 
 To run the version before again, without losing a recording: [Go back to the version before](backups.md#go-back-to-the-version-before).
 
-A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached.
+A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached. So do speaker labels.
 
 If you transcribe on a GPU, the image is built on your computer, so upgrade as [gpu.md](gpu.md#start-it) says instead of with the last two commands.
 

@@ -9,7 +9,7 @@ from openlimitless.auth import SignedIn
 from openlimitless.body import json_body
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
-from openlimitless.people import lock, name_speaker
+from openlimitless.people import lock, name_speaker, remove
 from openlimitless.recordings.wire import restore_id
 from openlimitless.routes.recordings import current_transcript, transcript_answer
 
@@ -74,12 +74,7 @@ def rename_person(caller: SignedIn, asked: Named, conn: Database, id: str) -> di
 
 @router.delete("/v1/people/{id}", status_code=204)
 def remove_person(caller: SignedIn, conn: Database, id: str) -> None:
-    lock(conn, caller.owner_id)
-    removed = conn.execute(
-        "DELETE FROM person WHERE owner_id = %s AND id = %s AND name IS NOT NULL",
-        [caller.owner_id, _known(id)],
-    )
-    if not removed.rowcount:
+    if not remove(conn, caller.owner_id, _known(id)):
         raise _nobody()
 
 

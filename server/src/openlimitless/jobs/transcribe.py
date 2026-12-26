@@ -17,17 +17,11 @@ from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.engine import Engine, Segment, Transcription, Word, load_engine
 from openlimitless.recordings.grouping import PACKET_MS, Recording
-from openlimitless.recordings.samples import RATE, WARM_UP, quietest, stretch
-from openlimitless.recordings.store import find_recording, read_packets
+from openlimitless.recordings.parts import done_until, fingerprint, read_part
+from openlimitless.recordings.store import find_recording
 from openlimitless.summaries.store import queue_summary
 
 slow = True
-
-# In packets. A shorter part loses less when it is cut off or its recording grows, and a longer one
-# gives the engine more to tell the language from. What is left at the end can be a minute longer,
-# so that it is never just a few words.
-_PART = 5 * 60 * 1000 // PACKET_MS
-_SHORTEST_END = 60 * 1000 // PACKET_MS
 
 
 def run(conn: Connection, job: Job) -> bool:
@@ -83,20 +77,12 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
             raise RuntimeError("The recording's pages do not match it")
         source, recording = found
         start = _done_until(conn, row, recording, engine)
-        left = row["duration_ms"] // PACKET_MS - start
-        is_last = left <= _PART + _SHORTEST_END
-        stop = start + (left if is_last else _PART)
-        before = min(start, WARM_UP)
-        pages, skip = recording.holding(start - before, stop)
         words = vocabulary.read(conn, row["owner_id"])
-        packets = read_packets(conn, source, pages)[skip : skip + before + stop - start] if left else []
-    if packets:
-        samples = stretch(packets, before)
-        if not is_last:
-            samples = samples[: quietest(samples)]
+        part = read_part(conn, source, recording, start)
+    if part.packets:
+        samples, stop = part.sound()
         heard = engine.transcribe(samples, words)
-        if not is_last:
-            stop = start + len(samples) * 1000 // RATE // PACKET_MS
+        if not part.is_last:
             _keep(conn, row, recording, start, stop, engine, heard)
             return True
     else:
@@ -118,14 +104,7 @@ def _done_until(conn: Connection, row: dict[str, Any], recording: Recording, eng
         """,
         [row["owner_id"], row["id"], engine.name, engine.model],
     )
-    done = 0
-    for part in parts:
-        start, stop = part["start_ms"] // PACKET_MS, part["end_ms"] // PACKET_MS
-        pages, _ = recording.holding(start, stop)
-        if start != done or not pages.pages or pages.content_sha256 != part["content_sha256"]:
-            break
-        done = stop
-    return done
+    return done_until(recording, parts)
 
 
 def _hold_parts(conn: Connection, row: dict[str, Any]) -> bool:
@@ -161,7 +140,6 @@ def _keep(
         """,
         here,
     )
-    pages, _ = recording.holding(start, stop)
     conn.execute(
         """
         INSERT INTO transcribed_part (owner_id, recording_id, start_ms, end_ms, content_sha256, engine,
@@ -174,7 +152,7 @@ def _keep(
         here
         | {
             "end_ms": stop * PACKET_MS,
-            "content_sha256": pages.content_sha256,
+            "content_sha256": fingerprint(recording, start, stop),
             "engine": engine.name,
             "model": engine.model,
             "language": heard.language,

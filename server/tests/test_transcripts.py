@@ -28,7 +28,7 @@ from openlimitless.commands import retry_transcripts
 from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, transcribe
 from openlimitless.migrate import migrate, migrations
-from openlimitless.recordings import samples
+from openlimitless.recordings import parts, samples
 from openlimitless.recordings.engine import Segment, Transcription, Word, whole_words
 from openlimitless.worker import Stopping
 
@@ -565,8 +565,8 @@ def test_long_recordings_are_cut_where_nobody_speaks_and_keep_their_word_times(
 
 
 def short_parts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(transcribe, "_PART", 15 * 50)
-    monkeypatch.setattr(transcribe, "_SHORTEST_END", 3 * 50)
+    monkeypatch.setattr(parts, "_PART", 15 * 50)
+    monkeypatch.setattr(parts, "_SHORTEST_END", 3 * 50)
 
 
 class Listening:

@@ -101,7 +101,7 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - `queue.enqueue` runs in the caller's transaction, so work is queued only if what it depends on is saved.
 - No two workers have the same job. A worker renews its lock while it works; a job whose worker died goes to another once the lock ends, after a minute.
 - A failed job waits 10 seconds, then twice as long each time, and is marked failed after 5 tries. A handler therefore has to be safe to repeat.
-- Long work goes a part at a time: a run that saved one part returns `True`, and the job goes back in its place with its tries started over. Transcripts are made this way, 5 minutes of audio at a time, so a restart loses at most one part, and new pages repeat only the end.
+- Long work goes a part at a time: a run that saved one part returns `True`, and the job goes back in its place with its tries started over. Transcripts and speaker labels are made this way, 5 minutes of audio at a time (`recordings/parts.py`), so a restart loses at most one part, and new pages repeat only the end.
 - A worker takes only the kinds it has a handler for. Other kinds stay queued.
 - A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2, recaps 3 and transcripts made again 4.
 - Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again.

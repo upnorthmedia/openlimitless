@@ -185,8 +185,25 @@ def playwright() -> Iterator[Playwright]:
         yield playwright
 
 
+@pytest.fixture(scope="session")
+def still_network(postgres: dict[str, str]) -> None:
+    """Waits until the container of Postgres changes nothing more about this computer's network.
+
+    On Linux it adds an interface, whose own address can be used 1 to 2 seconds later. At that moment
+    Chromium drops the connections it is making, and a page whose script needed one stays blank.
+    """
+    addresses, being_checked = Path("/proc/net/if_inet6"), 0x40
+    # An address of a network that nothing is connected to is never done, and changes nothing either.
+    deadline = time.monotonic() + 3
+    while addresses.exists() and time.monotonic() < deadline:
+        flags = [int(line.split()[4], 16) for line in addresses.read_text().splitlines()]
+        if not any(flag & being_checked for flag in flags):
+            break
+        time.sleep(0.02)
+
+
 @pytest.fixture(scope="session", params=["chromium", "firefox", "webkit"])
-def engine(request: pytest.FixtureRequest, playwright: Playwright) -> Iterator[Browser]:
+def engine(request: pytest.FixtureRequest, playwright: Playwright, still_network: None) -> Iterator[Browser]:
     """WebKit is Safari's engine, and on a Mac it plays audio with the same system code."""
     browser = getattr(playwright, request.param).launch()
     yield browser

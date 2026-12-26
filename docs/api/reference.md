@@ -42,6 +42,7 @@ A token goes in the header `Authorization: Bearer <token>`. The token a device g
 | [`DELETE /v1/people/{id}`](#delete-v1peopleid) | Forget someone's name and voice |
 | [`GET /v1/recordings/{id}/audio`](#get-v1recordingsidaudio) | A recording's audio, as Opus in an Ogg file |
 | [`GET /v1/search`](#get-v1search) | Find recordings by their words and by what they mean |
+| [`POST /v1/ask`](#post-v1ask) | Answer a question from what was said |
 | [`GET /v1/recaps`](#get-v1recaps) | What happened on each day, newest first |
 
 ### GET /healthz
@@ -3178,6 +3179,7 @@ Sent as `application/json`.
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
 | `query` | string | yes |  |
+| `can_ask` | boolean | yes | Whether a language model is set up, so that `/v1/ask` can answer. |
 | `results` | array of [SearchResult](#searchresult) | yes |  |
 
 <details>
@@ -3187,6 +3189,7 @@ Sent as `application/json`.
 {
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "query": "dentist",
+  "can_ask": true,
   "results": [
     {
       "recording": {
@@ -3223,6 +3226,7 @@ Sent as `application/json`.
 {
   "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
   "query": "that talk about the teeth appointment",
+  "can_ask": true,
   "results": [
     {
       "recording": {
@@ -3290,6 +3294,237 @@ Body: [Error](#error).
   "error": {
     "code": "invalid_request",
     "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### POST /v1/ask
+
+Answer a question from what was said.
+
+Needs a device token.
+
+Finds what was said about the question by meaning and by words, and has the language model
+the person chose answer from that alone. Each claim comes with the words it is based on.
+A claim whose words nobody said is left out.
+
+`claims` is empty when nothing that was said answers the question.
+
+The answer comes when the model is done, which can take minutes. The server gives the
+model 4 minutes, so wait for 5. Nothing is kept, and asking again asks the model again.
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `question` | string | yes | At least 1 character, at most 500 characters. |
+
+<details>
+<summary>Example: dentist</summary>
+
+```json
+{
+  "question": "What did I want to do about my teeth?"
+}
+```
+
+</details>
+
+#### Answer 200
+
+The answer, or none.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `question` | string | yes |  |
+| `claims` | array of [Claim](#claim) | yes | The answer, a sentence at a time. Written by a model, so it can be wrong. |
+| `provider` | one of `local`, `hosted` | yes |  |
+| `model` | string | yes |  |
+
+<details>
+<summary>Example: answered</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "question": "What did I want to do about my teeth?",
+  "claims": [
+    {
+      "text": "You wanted to call the dentist.",
+      "citations": [
+        {
+          "recording": {
+            "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+            "pendant_id": "17293822569102707538",
+            "storage_instance": "1733774400123",
+            "first_page": 100,
+            "last_page": 108,
+            "started_at": "2026-12-24T15:04:05Z",
+            "duration_ms": 11740,
+            "has_encrypted_audio": false,
+            "transcript_status": "ready",
+            "title": "Test recording and three reminders"
+          },
+          "match": {
+            "start_ms": 8280,
+            "end_ms": 8980,
+            "text": "when no real device is connected, remember to buy coffee, call the dentist, and send"
+          }
+        }
+      ]
+    }
+  ],
+  "provider": "local",
+  "model": "gemma4"
+}
+```
+
+</details>
+
+<details>
+<summary>Example: nothing found</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "question": "What did I say about scuba diving?",
+  "claims": [],
+  "provider": "local",
+  "model": "gemma4"
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 413
+
+`too_large`. Send fewer pages at a time.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too large</summary>
+
+```json
+{
+  "error": {
+    "code": "too_large",
+    "message": "Send at most 256 pages and 4 MiB at a time."
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 424
+
+The language model gave no answer. The message says why, for people.
+
+- `no_model`: nobody has set one up.
+- `model_away`: it is off or too busy. Asking again later can work.
+- `model_failed`: its settings need a look, or it gave nothing that can be used.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: no model</summary>
+
+```json
+{
+  "error": {
+    "code": "no_model",
+    "message": "The server has no language model to answer with. docs/summaries.md says how to set one up."
+  }
+}
+```
+
+</details>
+
+<details>
+<summary>Example: model away</summary>
+
+```json
+{
+  "error": {
+    "code": "model_away",
+    "message": "The language model is off or too busy. Check that it is running, then ask again."
   }
 }
 ```
@@ -3670,7 +3905,21 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | --- | --- | --- | --- |
 | `recording` | [Recording](#recording) | yes |  |
 | `snippet` | string | yes | Plain text around the first match. |
-| `matches` | array of object | yes | The best place comes first: open the recording there. Then every other word of `q` that was said in it, earliest first. At most 100 in all. A place found by its meaning is a whole segment of the transcript. |
-| `matches[].start_ms` | integer | yes | At least 0. |
-| `matches[].end_ms` | integer | yes | At least 0. |
-| `matches[].text` | string | yes |  |
+| `matches` | array of [Match](#match) | yes | The best place comes first: open the recording there. Then every other word of `q` that was said in it, earliest first. At most 100 in all. A place found by its meaning is a whole segment of the transcript. |
+
+### Match
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `start_ms` | integer | yes | At least 0. |
+| `end_ms` | integer | yes | At least 0. |
+| `text` | string | yes |  |
+
+### Claim
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `text` | string | yes |  |
+| `citations` | array of object | yes | Where it was said. Never empty. |
+| `citations[].recording` | [Recording](#recording) | yes |  |
+| `citations[].match` | [Match](#match) | yes | The time is that of the words the claim is based on. The text is the whole line. |

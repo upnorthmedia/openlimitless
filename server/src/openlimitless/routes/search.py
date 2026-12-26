@@ -2,6 +2,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 
+from openlimitless import llm
 from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
@@ -16,7 +17,7 @@ _MOST_NEAR = 1000
 _SNIPPET_BEFORE, _SNIPPET_AFTER = 80, 120
 
 # Something without letters or digits in it, such as a dash, asks for nothing.
-_ASKED = """
+ASKED = """
     asked AS MATERIALIZED (
         SELECT DISTINCT query FROM unnest(%(words)s::text[]) AS word, plainto_tsquery('simple', word) AS query
         WHERE numnode(query) > 0)
@@ -47,7 +48,7 @@ def search(
     # which is reciprocal rank fusion with its usual constant.
     best = conn.execute(
         f"""
-        WITH {_ASKED}, hit AS (
+        WITH {ASKED}, hit AS (
             SELECT transcript_id, query, sum(ts_rank(tsv, query)) AS rank
             FROM asked JOIN segment ON tsv @@ query AND segment.owner_id = %(owner)s
             GROUP BY transcript_id, query
@@ -83,6 +84,7 @@ def search(
     return {
         "restore_id": restore_id(conn),
         "query": q,
+        "can_ask": llm.is_on(),
         "results": [
             {"recording": recording_of[row["transcript_id"]], **_wire_matches(matches[row["transcript_id"]])}
             for row in best
@@ -94,12 +96,20 @@ def search(
 
 def _near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
     """The segments that mean something like the text, nearest first."""
+    furthest = load_embedder().furthest
+    return [
+        segment for segment in nearest(conn, owner_id, text, _MOST_NEAR) if segment["distance"] <= furthest
+    ]
+
+
+def nearest(conn: Connection, owner_id: str, text: str, most: int) -> list[dict[str, Any]]:
+    """The segments closest in meaning, however far that is."""
     if not any(letter.isalnum() for letter in text):
         return []
     embedder = load_embedder()
     [vector] = embedder.embed([text])
     # Every vector is compared, without an index: nothing is missed, and it is fast enough.
-    nearest = conn.execute(
+    return conn.execute(
         """
         SELECT segment_id::text, embedding <=> %(vector)s::halfvec AS distance FROM segment_embedding
         WHERE owner_id = %(owner)s AND model = %(model)s
@@ -109,10 +119,9 @@ def _near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:
             "vector": str(vector.tolist()),
             "owner": owner_id,
             "model": embedder.name,
-            "most": _MOST_NEAR,
+            "most": most,
         },
     ).fetchall()
-    return [segment for segment in nearest if segment["distance"] <= embedder.furthest]
 
 
 def _matches(
@@ -125,7 +134,7 @@ def _matches(
     """
     rows = conn.execute(
         f"""
-        WITH {_ASKED}
+        WITH {ASKED}
         SELECT result.transcript_id, match.*
         FROM unnest(%(transcripts)s::uuid[], %(has_words)s::boolean[], %(nearest)s::uuid[])
             AS result(transcript_id, has_words, nearest)

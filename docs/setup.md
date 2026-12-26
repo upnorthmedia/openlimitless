@@ -200,7 +200,7 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 
 - **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
 - **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Names go through the server's API for now: the iPhone app does not show them yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
-- **Titles, summaries and a daily recap** need a language model you choose. It is off until then: [summaries.md](summaries.md). Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts.
+- **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). Nothing leaves your server unless you choose a hosted model, which is sent the words of your transcripts. The iPhone app does not offer questions yet, but the API does.
 - **Search** goes by meaning as well as by words. A small model in the server's image does this on the CPU and takes about 0.4 GB of memory in each of the API and the worker once used.
 
 ## Stop or remove it

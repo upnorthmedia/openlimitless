@@ -36,6 +36,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
 | `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
 | `server/src/openlimitless/summaries/` | Titles, summaries, action items and recaps | Summaries and recap |
+| `server/src/openlimitless/asking/` | Finding what a question is about, and answers with links | Ask recordings |
 | `server/src/openlimitless/routes/` | One module per group of routes | The part that adds the module |
 | `server/src/openlimitless/jobs/` | One module per kind of job | The part that adds the module |
 | `server/src/openlimitless/commands/` | One module per `openlimitless` command | The part that adds the module |
@@ -48,7 +49,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `docs/speakers.md`, `server/src/openlimitless/people.py` | Who speaks, and whose voice is whose | Speaker labels |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
-| `docs/summaries.md` | Choosing a model for summaries | Summaries and recap |
+| `docs/summaries.md` | Choosing a model for summaries and answers | Summaries and recap |
 | `docs/setup.md`, `CONTRIBUTING.md`, `docs/api/README.md`, `scripts/api-reference` | Setting up, contributing and the API reference | Docs |
 | `web/` | The web app | Web app |
 

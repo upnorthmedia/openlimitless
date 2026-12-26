@@ -184,3 +184,20 @@ def work(pool: Pool, data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyP
             pass
 
     return run
+
+
+@pytest.fixture(autouse=True)
+def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("PROVIDER", "URL", "MODEL", "KEY", "CONTEXT_TOKENS"):
+        monkeypatch.delenv(f"OPENLIMITLESS_AI_{name}", raising=False)
+
+
+@pytest.fixture
+def choose(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Sets what a person puts in .env."""
+
+    def choose(**settings: str) -> None:
+        for name, value in settings.items():
+            monkeypatch.setenv(f"OPENLIMITLESS_AI_{name.upper()}", value)
+
+    return choose

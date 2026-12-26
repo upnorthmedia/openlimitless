@@ -5,10 +5,19 @@ from typing import Any
 
 
 def find(segments: list[dict[str, Any]], line: int, quote: str) -> tuple[int, int] | None:
-    """The start and end of the quoted words, in milliseconds into the recording.
+    """When the quoted words were said. If nobody said them, it is the whole line, or None without one."""
+    if time := find_quote(segments, line, quote):
+        return time
+    if 1 <= line <= len(segments):
+        return segments[line - 1]["start_ms"], segments[line - 1]["end_ms"]
+    return None
 
-    A model can miscount lines and misquote. So the words are looked for everywhere and the place
-    nearest to the line wins. If nobody said them, it is the whole line, or None without one.
+
+def find_quote(segments: list[dict[str, Any]], line: int, quote: str) -> tuple[int, int] | None:
+    """The start and end of the quoted words, in milliseconds into the recording, or None if nobody said them.
+
+    A model can miscount lines. So the words are looked for everywhere and the place nearest to the
+    line wins.
     """
     said, starts, times = "", [], []
     for number, segment in enumerate(segments, 1):
@@ -28,8 +37,6 @@ def find(segments: list[dict[str, Any]], line: int, quote: str) -> tuple[int, in
     if places:
         _, start_ms, end_ms = min(places)
         return start_ms, end_ms
-    if 1 <= line <= len(segments):
-        return segments[line - 1]["start_ms"], segments[line - 1]["end_ms"]
     return None
 
 

@@ -205,7 +205,38 @@ If you transcribe on a GPU, the image is built on your computer, so upgrade as [
 
 For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay as long as the bundle identifier does.
 
-**If your app is still called Pendant**, set the bundle identifier back to the one it was installed with, `dev.cody.pendant` or your own, before you run it. With another identifier the iPhone adds a second app that starts empty. Deleting the first one deletes its recordings.
+**If your app is still called Pendant**, set the bundle identifier back to the one it was installed with, `dev.cody.pendant` or your own, before you run it. With another identifier the iPhone adds a second app that starts empty, and you can [move your recordings to it](#move-your-recordings-from-pendant-to-wordfob). Deleting the first one deletes its recordings.
+
+### Move your recordings from Pendant to Wordfob
+
+An app with a new bundle identifier starts empty, it cannot copy recordings back from the server, and the pendant no longer has what the old app cleared from it. `scripts/move-recordings` takes the recordings and the sync history from the old app to the new one, through a folder on your Mac. It checks every page against its hash and stops at the first thing that doesn't match. It never changes the old app.
+
+You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and room for a copy of the recordings. Both apps have to be installed from Xcode: iOS keeps the files of an app from TestFlight or the App Store closed.
+
+1. In Pendant, wait until **Settings** says **Backed up**, if you have a server.
+2. Disconnect the pendant from the old app. Two connected apps would each clear recordings that only one of them has. Take the pendant out of the iPhone's range, wait until **Settings** says **Looking for your pendant**, and tap **Stop looking**. Don't open Pendant again after that, because it connects whenever it opens.
+3. Install Wordfob from Xcode, as in [step 1](#1-put-the-app-on-your-iphone), and open it once. Don't connect the pendant yet.
+4. Connect the iPhone to the Mac with a cable and unlock it. In the `openlimitless` folder, copy the recordings to a new folder. Don't put it on the Desktop or in Documents, which iCloud may copy.
+
+   ```sh
+   scripts/move-recordings save ~/pendant-recordings
+   ```
+
+5. Put them into Wordfob. Both commands say how many pages they checked, and the two numbers are the same.
+
+   ```sh
+   scripts/move-recordings load ~/pendant-recordings
+   ```
+
+6. Open Wordfob and look for your recordings. Then run the `load` command again. It finds the pages there, compares them once more and changes nothing.
+7. [Connect Wordfob to your server](#4-connect-the-phone) with a new code. The connection doesn't move, because the iPhone keeps it where only the old app can read it. The server already has the pages, so this is quick.
+8. Tap **Connect pendant** in Wordfob.
+
+If your apps have other bundle identifiers, add `--app` and the identifier to each command. `save` is about the old app and `load` about the new one.
+
+If `load` was cut short, or says that what arrived is damaged or not what was sent, delete Wordfob, install it, open it once and run `load` again. Only do that while Wordfob has nothing but these recordings.
+
+Keep Pendant until Wordfob has synced and says **Backed up**. **Deleting Pendant deletes its recordings, and iOS may then forget the pendant for Wordfob too.** This has not been tried. If it happens, connect the pendant again, and if that fails, see [the pendant didn't pair](#the-pendant-didnt-pair). Once Pendant is gone, delete the folder on your Mac, because anyone who can read it can hear your recordings, and [revoke the old phone](#4-connect-the-phone) on the server.
 
 ## Settings
 

@@ -16,7 +16,7 @@ OpenLimitless is an iPhone app, a Swift package it is built on, a server in Pyth
 | `compose.yaml` | Runs the server from the published image. `compose.build.yaml` builds it from your checkout, and `compose.gpu.yaml` for an NVIDIA GPU |
 | `docs/api` | The API's one description, `openapi.yaml`, its examples and the reference built from it |
 | `contracts` | Cases that both the Swift and the Python tests read |
-| `scripts` | `journey` tests the app and server together, `api-reference` builds the API reference |
+| `scripts` | `journey` tests the app and server together, `api-reference` builds the API reference, `move-recordings` moves an iPhone's recordings from one app to another |
 | `DESIGN.md`, `design` | How the app looks and why, with the design tokens |
 
 Pages are stored exactly as the pendant sent them, in SQLite on the phone and Postgres on the server. Recordings are worked out from the pages each time.

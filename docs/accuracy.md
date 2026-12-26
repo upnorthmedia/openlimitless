@@ -8,7 +8,7 @@ It runs on your own computer and never in GitHub Actions. No recording of yours 
 server/scripts/accuracy
 ```
 
-It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/openlimitless/accuracy` or the folder `OPENLIMITLESS_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, 4 stretches at a time, everything takes about 35 minutes with Whisper `small` and 10 with Parakeet.
+It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/openlimitless/accuracy` or the folder `OPENLIMITLESS_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 50 minutes with Whisper `small`, 4 stretches at a time, and 25 with Parakeet, 3 at a time.
 
 ## What it found
 
@@ -42,12 +42,21 @@ Whisper sometimes takes English for another language. It wrote Welsh for both st
 | `terms` | 46%, 89% | 51%, 58% |
 | `held-terms` | 49%, 85% | 46%, 56% |
 
+**A list also puts names where nobody said them.** These are the names from a list of 40 that were written in an hour of conversation in which none of them came up:
+
+| Wrong names an hour | Whisper `small` | Parakeet |
+| --- | --- | --- |
+| Tuning, 3.1 hours | 8.0 | 7.1 |
+| Held back, 1.7 hours | 4.2 | 57.7 |
+
+The two groups have other names on the list as well as other speech. Nearly all of Parakeet's 96 held-back ones are the same few names, such as Ulrich and Natalia. An engine that cannot read a list gets its names from [a step of its own](transcription.md#after-an-engine-that-cannot-read-a-list), which wrote none.
+
 | | Whisper `small` | Parakeet |
 | --- | --- | --- |
 | Words written in 80 minutes without speech | 0 | 1 |
 | Word starts within 0.2 seconds, in the four sets with times | 78% to 81% | 88% to 92% |
-| Processor time for a minute of speech | 17 s | 3 s, and 8 s with a word list |
-| Most memory for a stretch of up to 5 minutes | 1.8 GB | 2.5 GB, and 3.9 GB with a word list |
+| Processor time for a minute of speech | 17 s | 3 s, and 7 s with a word list |
+| Most memory for a stretch of up to 5 minutes | 1.8 GB | 2.5 GB, and 4.3 GB with a word list |
 
 Speed and memory are from one thread of a Mac Studio.
 
@@ -60,7 +69,7 @@ Speed and memory are from one thread of a Mac Studio.
 | Try a setting while you work on it | `server/scripts/accuracy --only tuning` |
 | See whether a new engine beats the default | `server/scripts/accuracy --against faster-whisper-small` |
 | Read what it heard | `server/scripts/accuracy --heard heard.json`. With a file that is there, it scores that one again and hears nothing |
-| Go faster | `--workers 8`. Each uses one thread, and up to 2 GB of memory with Whisper `small`, or 4 GB with Parakeet |
+| Go faster | `--workers 8`. Each uses one thread, and up to 2 GB of memory with Whisper `small`, or 4.5 GB with Parakeet |
 | Keep a run as the baseline | `server/scripts/accuracy --save-baseline` |
 
 The settings are the server's own, such as `OPENLIMITLESS_TRANSCRIBE_MODEL`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks how accurate the engine in the settings is, on public speech. docs/accuracy.md explains it.
 #
-# It takes 10 to 40 minutes and is run by hand: before a release, and with a change to an engine.
+# It takes 25 to 50 minutes and is run by hand: before a release, and with a change to an engine.
 set -eu
 here="$(pwd)"
 cd "$(dirname "$0")/.."

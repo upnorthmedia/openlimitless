@@ -51,6 +51,7 @@ The same list is at `/v1/vocabulary` in [the API](api/README.md). The iPhone app
 - **Put in what comes out wrong**, spelled as you want to read it. Words that already come out right do not need it.
 - **At most 40 entries**, of up to 50 characters. Whisper reads only about 220 tokens of the list, which is 40 short names. If yours are long, it leaves out the last ones, so put the important ones first.
 - **A name that sounds like an everyday word can take its place.** With Kofi in the list, Whisper wrote "remember to buy Kofi" for coffee. If a name turns up where nobody said it, take it off the list.
+- **A long list also puts names where nobody said them.** With 40 names, Whisper `small` wrote 4 to 8 of them an hour in conversations in which none came up, and Parakeet 7 to 58. [The accuracy page](accuracy.md#what-it-found) has the figures. Leave out names you can do without.
 
 How much it helps, with made-up names said by computer voices:
 

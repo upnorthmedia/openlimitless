@@ -779,6 +779,7 @@ paths:
                 answered: { externalValue: examples/ask.json }
                 nothing_found: { externalValue: examples/ask-nothing-found.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "424":

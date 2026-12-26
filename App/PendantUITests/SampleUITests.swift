@@ -58,6 +58,8 @@ final class SampleUITests: XCTestCase {
         app.goBack()
 
         let question = "When can I pick up the car?"
+        // Coming back from a result, iOS 26 has the field in the menu again, behind Search.
+        if !field.waitForExistence(timeout: 2) { app.show("Search") }
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "dentist".count) + question)
         let ask = app.buttons["Ask “\(question)”"]
@@ -120,6 +122,8 @@ final class SampleUITests: XCTestCase {
 
         // Files made to share samples are among the samples too, and go with them.
         app.buttons["Select recordings"].tap()
+        // The one that was only opened is not picked.
+        XCTAssertTrue(app.staticTexts["Select recordings"].waitForExistence(timeout: 5))
         app.staticTexts["19 sec"].tap()
         app.staticTexts["12 sec"].tap()
         XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
@@ -152,7 +156,7 @@ final class SampleUITests: XCTestCase {
         for _ in 0..<3 where !open.isHittable { app.swipeUp() }
         open.tap()
         XCTAssertTrue(app.buttons["Leave samples"].waitForExistence(timeout: 5))
-        XCUIDevice.shared.system.open(URL(string: "openlimitless://pair?server=https%3A%2F%2Frecorder.example.com&code=Kx7Qw9Tb")!)
+        XCUIDevice.shared.system.open(URL(string: "wordfob://pair?server=https%3A%2F%2Frecorder.example.com&code=Kx7Qw9Tb")!)
         XCTAssertTrue(app.staticTexts["recorder.example.com"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Leave samples"].exists)
         app.buttons["Cancel"].tap()

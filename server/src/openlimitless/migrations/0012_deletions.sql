@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS deletion (
     asked_by uuid,
     -- Until then it can be undone. From then on it cannot, also while the erasing has yet to be done.
     erase_after timestamptz NOT NULL,
+    -- When the list first said that. Nothing else changes the row at that moment, and a phone that asks
+    -- for what is new would not hear of it.
+    erasing_since timestamptz,
     erased_at timestamptz,
     undone_at timestamptz,
     -- Higher than that of every change the owner's list had before, so a phone can ask for what is new.
@@ -36,3 +39,11 @@ CREATE TABLE IF NOT EXISTS removed_person (
     removed_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (owner_id, person_id)
 );
+
+-- The pages a person's voice was learned from, as a list of {pendant_id, storage_instance, first_page,
+-- last_page}. Lines can be given to someone else and transcripts made again, so neither says it later.
+-- Null when nobody knows, as for a voice from before this.
+ALTER TABLE person ADD COLUMN IF NOT EXISTS voice_from jsonb;
+
+-- When the backup service last looked and found no file of this backup in its folder.
+ALTER TABLE backup_run ADD COLUMN IF NOT EXISTS removed_at timestamptz;

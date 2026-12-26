@@ -36,7 +36,11 @@ def run(conn: Connection, job: Job) -> None:
     if unfinished or not told or not model:
         return
     text = recap(model, [_note(row) for row in told])
-    _save(conn, mine, told, status="ready", text=text, provider=model.provider, model=model.name)
+    # Someone can have deleted a recording while the model read about it. Whatever took a summary away
+    # has queued the day again.
+    people.lock(conn, job.owner_id)
+    if {row["id"] for row in told} <= {row["id"] for row in _told(conn, mine)}:
+        _save(conn, mine, told, status="ready", text=text, provider=model.provider, model=model.name)
 
 
 def gave_up(conn: Connection, job: Job, error: str) -> None:
@@ -44,6 +48,9 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
         store.try_recap(conn, job.owner_id, job.payload["day"], store.AWAY)
         return
     mine = {"owner_id": job.owner_id, "day": job.payload["day"], "zone": store.time_zone(conn)}
+    # The error can quote the recordings. Once one of them is deleted this job has no row, and the worker
+    # does not get here. The owner is not locked: this job's row is by now, and a deletion takes the two
+    # the other way around. What is saved beside one is out of date, so it is not shown and goes with it.
     if told := _told(conn, mine):
         _save(conn, mine, told, status="failed", error=error.partition(": ")[2])
 
@@ -60,11 +67,6 @@ def _note(row: dict[str, Any]) -> str:
 
 
 def _save(conn: Connection, mine: dict[str, Any], told: list[dict[str, Any]], **values: str) -> None:
-    # Someone can have deleted a recording while the model read about it. Whatever took a summary away
-    # has queued the day again.
-    people.lock(conn, mine["owner_id"])
-    if not {row["id"] for row in told} <= {row["id"] for row in _told(conn, mine)}:
-        return
     empty = dict.fromkeys(("text", "provider", "model", "error"))
     conn.execute(
         """

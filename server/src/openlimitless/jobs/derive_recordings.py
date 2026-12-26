@@ -63,11 +63,21 @@ def _derive(conn: Connection, source: Source) -> None:
         f"""
         DELETE FROM recording
         WHERE owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s
-            AND storage_instance = %(storage_instance)s AND first_page <> ALL(%(first_pages)s::bigint[])
-            -- A deleted one stays until it is erased, with all that was made from it, in case it is undone.
-            AND NOT EXISTS (SELECT FROM deletion WHERE {DELETED})
+            AND storage_instance = %(storage_instance)s AND (
+                first_page <> ALL(%(first_pages)s::bigint[])
+                -- A deleted one stays until it is erased, with all that was made from it, in case it is undone.
+                AND NOT EXISTS (SELECT FROM deletion WHERE {DELETED})
+                -- One that lost its end makes room for another. Kept, it would have parts of its transcript
+                -- from pages that are no longer in it, and a job at work on those could add more.
+                OR EXISTS (
+                    SELECT FROM unnest(%(first_pages)s::bigint[], %(last_pages)s::bigint[]) AS now (first, last)
+                    WHERE now.first = first_page AND now.last < last_page))
         """,
-        vars(source) | {"first_pages": [recording.first_page for recording, _ in recordings]},
+        vars(source)
+        | {
+            "first_pages": [recording.first_page for recording, _ in recordings],
+            "last_pages": [recording.last_page for recording, _ in recordings],
+        },
     )
     looked_into = set(new)
     for recording, audio_path in recordings:

@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
+from psycopg.types.json import Jsonb
 
 from openlimitless.db import Connection
 from openlimitless.queue import enqueue
@@ -66,6 +67,10 @@ def name_speaker(
     In this recording the name stays on what the speaker says, however it grows.
     """
     lock(conn, owner_id)
+    # Held, so that it is still there to say which pages the voice is from.
+    recording = conn.execute(
+        "SELECT * FROM recording WHERE owner_id = %s AND id = %s FOR KEY SHARE", [owner_id, recording_id]
+    ).fetchone()
     here = {"owner": owner_id, "transcript": transcript_id, "speaker": speaker, "name": name}
     now = conn.execute(
         """
@@ -87,12 +92,12 @@ def name_speaker(
     if now["person_id"] and not now["name"]:
         unnamed = now["person_id"]
         if known:
-            learn(conn, owner_id, known["id"], unnamed)
+            learn(conn, owner_id, known["id"], unnamed, recording)
             _merge(conn, owner_id, [unnamed], known["id"])
         else:
             conn.execute(
-                "UPDATE person SET name = %s, heard_in = NULL WHERE owner_id = %s AND id = %s",
-                [name, owner_id, unnamed],
+                "UPDATE person SET name = %s, heard_in = NULL, voice_from = %s WHERE owner_id = %s AND id = %s",
+                [name, Jsonb([_pages(recording)]), owner_id, unnamed],
             )
         person_id = known["id"] if known else unnamed
         _note(conn, here, recording_id, person_id)
@@ -182,28 +187,47 @@ def remove(conn: Connection, owner_id: str, person_id: UUID) -> bool:
     return True
 
 
-def learn(conn: Connection, owner_id: str, person_id: str, unnamed_id: str) -> None:
-    """Adds an unnamed voice to what a person sounds like."""
+def learn(
+    conn: Connection, owner_id: str, person_id: str, unnamed_id: str, recording: dict[str, Any]
+) -> None:
+    """Adds an unnamed voice from a recording to what a person sounds like."""
     row = conn.execute(
         "SELECT voice::text, voice_model FROM person WHERE owner_id = %s AND id = %s", [owner_id, unnamed_id]
     ).fetchone()
-    add_voice(conn, owner_id, person_id, row["voice"], row["voice_model"])
+    add_voice(conn, owner_id, person_id, row["voice"], row["voice_model"], recording)
 
 
-def add_voice(conn: Connection, owner_id: str, person_id: str, voice: np.ndarray | str, model: str) -> None:
-    """Adds a voice to what a person sounds like. One from another model is replaced."""
+def add_voice(
+    conn: Connection,
+    owner_id: str,
+    person_id: str,
+    voice: np.ndarray | str,
+    model: str,
+    recording: dict[str, Any],
+) -> None:
+    """Adds a voice heard in a recording to what a person sounds like. One from another model is replaced."""
     conn.execute(
         """
         UPDATE person SET voice_model = %(model)s,
             voice = CASE WHEN voice_model = %(model)s THEN voice + %(voice)s::vector
-                ELSE %(voice)s::vector END
+                ELSE %(voice)s::vector END,
+            -- When it is not known where the rest is from, it stays that way.
+            voice_from = CASE WHEN voice_model = %(model)s THEN voice_from || %(pages)s ELSE %(pages)s END
         WHERE owner_id = %(owner)s AND id = %(person)s
         """,
-        {"owner": owner_id, "person": person_id, "model": model, "voice": _sql(voice)},
+        {
+            "owner": owner_id,
+            "person": person_id,
+            "model": model,
+            "voice": _sql(voice),
+            "pages": Jsonb([_pages(recording)]),
+        },
     )
 
 
-def learn_first(conn: Connection, owner_id: str, person_id: str, voice: np.ndarray, model: str) -> None:
+def learn_first(
+    conn: Connection, owner_id: str, person_id: str, voice: np.ndarray, model: str, recording: dict[str, Any]
+) -> None:
     """Learns what a person sounds like if that is not known yet, or only from another model.
 
     The recording can grow before learn_voice has listened, and that job then finds nobody to listen to.
@@ -213,8 +237,18 @@ def learn_first(conn: Connection, owner_id: str, person_id: str, voice: np.ndarr
         [owner_id, person_id, model],
     )
     if unknown.fetchone() is not None:
-        add_voice(conn, owner_id, person_id, voice, model)
+        add_voice(conn, owner_id, person_id, voice, model, recording)
         spread(conn, owner_id, person_id)
+
+
+def _pages(recording: dict[str, Any]) -> dict[str, Any]:
+    """One entry of person.voice_from."""
+    return {
+        "pendant_id": str(recording["pendant_id"]),
+        "storage_instance": str(recording["storage_instance"]),
+        "first_page": recording["first_page"],
+        "last_page": recording["last_page"],
+    }
 
 
 def spread(conn: Connection, owner_id: str, person_id: str) -> None:

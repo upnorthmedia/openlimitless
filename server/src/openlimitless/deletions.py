@@ -19,7 +19,7 @@ from openlimitless.derive_queue import queue_derive
 from openlimitless.queue import enqueue
 from openlimitless.recordings.shown import DELETED
 from openlimitless.recordings.store import Source, source_of
-from openlimitless.summaries.store import queue_recaps, queue_summary, try_summary
+from openlimitless.summaries.store import TOLD, queue_recaps, queue_summary, time_zone, try_summary
 
 TIME_TO_UNDO = timedelta(days=30)
 ERASE = "erase_deleted"
@@ -100,7 +100,7 @@ def ask(
         vars(source) | pages | {"id": id, "device_id": device_id, "time": TIME_TO_UNDO},
     ).fetchone()
     if not row["erased_at"]:
-        leave_out_of_recaps(conn, source.owner_id, hidden_summaries(conn, source.owner_id))
+        leave_out_of_recaps(conn, source.owner_id)
         queue_derive(conn, **vars(source))
         queue_erasing(conn, source.owner_id, row["id"], TIME_TO_UNDO)
     return row
@@ -169,23 +169,25 @@ def queue_erasing(conn: Connection, owner_id: str, id: UUID | str, wait: timedel
     enqueue(conn, owner_id, ERASE, {"deletion_id": str(id)}, dedup_key=str(id), delay=wait)
 
 
-def hidden_summaries(conn: Connection, owner_id: str) -> list[UUID]:
-    """The summaries of everything on the list that has not been erased yet."""
-    rows = conn.execute(
+def leave_out_of_recaps(conn: Connection, owner_id: str) -> None:
+    """Drops the recaps that say something of a deleted recording, and has their days written again.
+
+    A summary that was written again has another id, and nothing says any more whose the old one was. So a
+    recap goes when any summary it was made from is not there to be seen.
+    """
+    conn.execute(
         f"""
-        SELECT DISTINCT summary.id FROM deletion JOIN recording ON {DELETED}
-        JOIN transcript ON transcript.owner_id = recording.owner_id AND recording_id = recording.id
-        JOIN summary ON summary.owner_id = transcript.owner_id AND transcript_id = transcript.id
-        WHERE deletion.owner_id = %s
+        DELETE FROM recap WHERE owner_id = %(owner_id)s
+            AND NOT summary_ids <@ ARRAY(SELECT id FROM ({TOLD}) AS told)
         """,
+        {"owner_id": owner_id, "zone": time_zone(conn)},
+    )
+    # What the model said when it failed can quote a recording, and the job names only a day. One that is
+    # at work now can still fail over what it has read, and without its row it has nowhere to say so.
+    conn.execute(
+        "DELETE FROM job WHERE owner_id = %s AND kind = 'recap' AND status <> 'done'",
         [owner_id],
     )
-    return [row["id"] for row in rows]
-
-
-def leave_out_of_recaps(conn: Connection, owner_id: str, summaries: list[UUID]) -> None:
-    """Drops the recaps that these summaries went into, and has their days written again."""
-    conn.execute("DELETE FROM recap WHERE owner_id = %s AND summary_ids && %s::uuid[]", [owner_id, summaries])
     queue_recaps(conn, owner_id)
 
 

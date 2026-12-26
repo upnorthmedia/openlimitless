@@ -32,7 +32,7 @@ def run(conn: Connection, job: Job) -> None:
     if _lines(conn, asked) != lines:
         # Said to be someone else meanwhile, so this is not that person's voice.
         return
-    people.add_voice(conn, job.owner_id, job.payload["person_id"], voice, listener.voice_model)
+    people.add_voice(conn, job.owner_id, job.payload["person_id"], voice, listener.voice_model, recording)
     people.spread(conn, job.owner_id, job.payload["person_id"])
 
 

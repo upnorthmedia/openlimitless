@@ -11,7 +11,6 @@ it before anyone can connect.
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
-from uuid import UUID
 
 from psycopg import sql
 
@@ -20,7 +19,6 @@ from openlimitless.deletions import (
     NEXT_CHANGE,
     OVERLAPS,
     SAME_SOURCE,
-    hidden_summaries,
     leave_out_of_recaps,
     queue_erasing,
 )
@@ -75,64 +73,54 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     an older version's, without some of the tables.
     """
     pages = vars(source) | {"first_page": first_page, "last_page": last_page}
-    owner_id = source.owner_id
-    recordings = _ids(conn, f"SELECT id FROM recording WHERE {SAME_SOURCE} AND {OVERLAPS}", pages)
-    of = "owner_id = %(owner_id)s AND"
-    made = {"owner_id": owner_id, "recordings": recordings}
-    made["transcripts"] = _ids(
-        conn, f"SELECT id FROM transcript WHERE {of} recording_id = ANY(%(recordings)s)", made
-    )
-    summaries, heard = [], []
-    if _has(conn, "summary"):
-        summaries = _ids(
-            conn, f"SELECT id FROM summary WHERE {of} transcript_id = ANY(%(transcripts)s)", made
-        )
-    if _has(conn, "person", "voice"):
-        heard = _ids(
-            conn,
-            f"""
-            SELECT id FROM person WHERE {of} name IS NOT NULL
-                AND id IN (SELECT person_id FROM segment WHERE {of} transcript_id = ANY(%(transcripts)s))
-            """,
-            made,
-        )
     # Transcripts and what was made from them go with their recording. It comes first, because that is
     # the order in which other jobs take these rows.
-    gone = conn.execute(f"DELETE FROM recording WHERE {of} id = ANY(%(recordings)s)", made).rowcount
+    gone = conn.execute(f"DELETE FROM recording WHERE {SAME_SOURCE} AND {OVERLAPS}", pages).rowcount
     gone += conn.execute(
         f"DELETE FROM page WHERE {SAME_SOURCE} AND page_index BETWEEN %(first_page)s AND %(last_page)s", pages
     ).rowcount
-    # What a job said when it failed can quote what it worked on. A recap's job names only a day, so those
-    # that failed all go, and leave_out_of_recaps queues each that is still to be written.
+    # What a job said when it failed can quote what it worked on. That includes a recording that these pages
+    # were once part of, and that regrouping has replaced since.
     conn.execute(
-        f"""
-        DELETE FROM job WHERE {of} (
-            payload->>'recording_id' = ANY(%(recordings)s::uuid[]::text[])
-            OR payload->>'transcript_id' = ANY(%(transcripts)s::uuid[]::text[])
-            OR kind = 'recap' AND last_error IS NOT NULL AND status <> 'running')
+        """
+        DELETE FROM job WHERE owner_id = %(owner_id)s AND (
+            payload ? 'recording_id' AND NOT EXISTS (
+                SELECT FROM recording
+                WHERE recording.owner_id = job.owner_id AND recording.id::text = payload->>'recording_id')
+            OR payload ? 'transcript_id' AND NOT EXISTS (
+                SELECT FROM transcript
+                WHERE transcript.owner_id = job.owner_id AND transcript.id::text = payload->>'transcript_id'))
         """,
-        made,
+        pages,
     )
     if _has(conn, "recap"):
-        leave_out_of_recaps(conn, owner_id, summaries)
-    if heard:
-        _learn_voices_again(conn, owner_id, heard)
+        leave_out_of_recaps(conn, source.owner_id)
+    if _has(conn, "person", "voice"):
+        _learn_voices_again(conn, pages)
     return gone
 
 
-def _ids(conn: Connection, query: str, values: dict[str, Any]) -> list[UUID]:
-    return [row["id"] for row in conn.execute(query, values)]
-
-
-def _learn_voices_again(conn: Connection, owner_id: str, person_ids: list[UUID]) -> None:
-    """Has what these people sound like made again, from recordings that are left.
+def _learn_voices_again(conn: Connection, pages: dict[str, Any]) -> None:
+    """Has every voice that was learned from these pages, or may have been, made again from others.
 
     It is a sum of what was heard, so what came from one recording cannot be taken out of it.
     """
-    conn.execute(
-        "UPDATE person SET voice = NULL, voice_model = NULL WHERE owner_id = %s AND id = ANY(%s)",
-        [owner_id, person_ids],
-    )
+    owner_id = pages["owner_id"]
+    from_them = """
+        voice_from IS NULL OR EXISTS (
+            SELECT FROM jsonb_to_recordset(voice_from) AS heard (
+                pendant_id text, storage_instance text, first_page bigint, last_page bigint)
+            WHERE heard.pendant_id = %(pendant_id)s AND heard.storage_instance = %(storage_instance)s
+                AND heard.first_page <= %(last_page)s AND heard.last_page >= %(first_page)s)
+    """
+    forgotten = conn.execute(
+        f"""
+        UPDATE person SET voice = NULL, voice_model = NULL, voice_from = NULL
+        WHERE owner_id = %(owner_id)s AND name IS NOT NULL AND voice IS NOT NULL AND ({from_them})
+        RETURNING id
+        """,
+        pages,
+    ).fetchall()
     # Those with the most speech will do. Someone can be in thousands.
     left = conn.execute(
         f"""
@@ -146,7 +134,7 @@ def _learn_voices_again(conn: Connection, owner_id: str, person_ids: list[UUID])
             GROUP BY person_id, recording_id, speaker) AS heard
         WHERE place <= %s
         """,
-        [owner_id, person_ids, _RECORDINGS_TO_LEARN_FROM],
+        [owner_id, [row["id"] for row in forgotten], _RECORDINGS_TO_LEARN_FROM],
     ).fetchall()
     for row in left:
         enqueue(conn, owner_id, "learn_voice", row, dedup_key=f"{row['recording_id']}/{row['speaker']}")
@@ -256,7 +244,7 @@ def carry_over(restored: Connection, live: Connection) -> None:
         erase_rows(restored, source_of(row), row["first_page"], row["last_page"])
     if knows_the_list:
         for owner_id in owners:
-            leave_out_of_recaps(restored, owner_id, hidden_summaries(restored, owner_id))
+            leave_out_of_recaps(restored, owner_id)
 
 
 def _put(conn: Connection, table: str, rows: list[dict[str, Any]]) -> None:

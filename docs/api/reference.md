@@ -8,9 +8,10 @@ The one description of the API between the server and its apps. The server and t
 app both test themselves against `openapi.yaml` and the example files beside it.
 
 - Everything is JSON except the pairing page and a recording's audio.
-- Every signed-in JSON answer carries `restore_id`. It changes when the server's database
-  is restored from a backup. A client that sees a new one checks its pages again before
-  it calls anything backed up.
+- Every signed-in JSON answer carries `restore_id`, except those of `/mcp`, whose form the
+  Model Context Protocol sets. It changes when the server's database is restored from a
+  backup. A client that sees a new one checks its pages again before it calls anything
+  backed up.
 - Ids are strings. Clients compare them and never look inside. Pendant and storage ids
   are 64-bit numbers written in decimal, because JSON numbers lose digits that large.
 - Times are UTC in whole seconds, such as `2026-12-24T15:04:05Z`. Durations and word times
@@ -22,6 +23,9 @@ app both test themselves against `openapi.yaml` and the example files beside it.
 Base address: `http://127.0.0.1:8080`. On the server's own computer. A phone uses the server's private HTTPS address.
 
 A token goes in the header `Authorization: Bearer <token>`. The token a device got when it was paired. It works until the device is revoked.
+
+A token goes in the header `Authorization: Bearer <token>`. The token `openlimitless tokens create` made for a tool. It opens `/mcp` and nothing else, and
+works until it is revoked.
 
 ## Routes
 
@@ -47,6 +51,7 @@ A token goes in the header `Authorization: Bearer <token>`. The token a device g
 | [`GET /v1/search`](#get-v1search) | Find recordings by their words and by what they mean |
 | [`POST /v1/ask`](#post-v1ask) | Answer a question from what was said |
 | [`GET /v1/recaps`](#get-v1recaps) | What happened on each day, newest first |
+| [`POST /mcp`](#post-mcp) | How Claude and other tools search and read recordings |
 
 ### GET /healthz
 
@@ -4366,7 +4371,186 @@ Body: [Error](#error).
 
 </details>
 
+### POST /mcp
+
+How Claude and other tools search and read recordings.
+
+Needs a tool token.
+
+The [Model Context Protocol](https://modelcontextprotocol.io) over its Streamable HTTP
+transport, in its 2026-07-28 version and the older ones that begin with `initialize`.
+Each request is one JSON-RPC message, and nothing is kept between them.
+
+The tools are `search_recordings`, `list_recordings`, `get_transcript` and `get_summary`.
+They describe themselves in the answer to `tools/list`, and `docs/mcp.md` says how to let a
+program use them. None of them changes anything.
+
+#### Request
+
+Sent as `application/json`.
+
+Body: [RpcMessage](#rpcmessage).
+
+<details>
+<summary>Example: search</summary>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "search_recordings",
+    "arguments": {
+      "query": "dentist"
+    }
+  }
+}
+```
+
+</details>
+
+#### Answer 200
+
+The answer. When a tool cannot do what was asked, its `result` has `isError` and a
+text that says why.
+
+Sent as `application/json`.
+
+Body: [RpcAnswer](#rpcanswer).
+
+<details>
+<summary>Example: dentist</summary>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"results\":[{\"recording\":{\"id\":\"019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"title\":\"Test recording and three reminders\",\"started_at\":\"2026-12-24T15:04:05Z\",\"duration_ms\":11740,\"transcript_status\":\"ready\"},\"moments\":[{\"text\":\"Remember to buy coffee, call the dentist, and send the project notes on Friday.\",\"at\":\"0:08\",\"start_ms\":8680,\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4?t=8680\"}],\"more_moments\":false}],\"time_zone\":\"America/Chicago\"}"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "results": [
+        {
+          "recording": {
+            "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+            "link": "https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+            "title": "Test recording and three reminders",
+            "started_at": "2026-12-24T15:04:05Z",
+            "duration_ms": 11740,
+            "transcript_status": "ready"
+          },
+          "moments": [
+            {
+              "text": "Remember to buy coffee, call the dentist, and send the project notes on Friday.",
+              "at": "0:08",
+              "start_ms": 8680,
+              "link": "https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4?t=8680"
+            }
+          ],
+          "more_moments": false
+        }
+      ],
+      "time_zone": "America/Chicago"
+    }
+  }
+}
+```
+
+</details>
+
+#### Answer 202
+
+The message was one that asks for no answer.
+
+#### Answer 400
+
+The body is not a message of the protocol version the request names.
+
+Sent as `application/json`.
+
+Body: [RpcAnswer](#rpcanswer).
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked, or belongs to a device.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This token does not open the server's tools. Make one with: openlimitless tokens create"
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+The request has an `Origin`, so a web page sent it. No page may use the tools.
+
+Sent as `text/plain`.
+
+Body: string.
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
 ## Schemas
+
+### RpcMessage
+
+One message of JSON-RPC 2.0. The protocol's specification says what each holds.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `jsonrpc` | one of `2.0` | yes |  |
+| `id` | string or integer | no | Left out when no answer is wanted. |
+| `method` | string | yes | Such as `tools/list` or `tools/call`. |
+| `params` | object | no |  |
+
+### RpcAnswer
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `jsonrpc` | one of `2.0` | yes |  |
+| `id` | string or integer or null | yes |  |
+| `result` | object | no |  |
+| `error` | object | no |  |
+| `error.code` | integer | yes |  |
+| `error.message` | string | yes |  |
 
 ### Id
 

@@ -741,9 +741,9 @@ components:
     tool:
       type: http
       scheme: bearer
-      description: |
-        A token made with `openlimitless tokens create`. It opens `/mcp` and nothing else, and works
-        until it is revoked.
+      description: |-
+        The token `openlimitless tokens create` made for a tool. It opens `/mcp` and nothing else, and
+        works until it is revoked.
 
   parameters:
     Limit:
@@ -806,7 +806,7 @@ components:
       description: One message of JSON-RPC 2.0. The protocol's specification says what each holds.
       required: [jsonrpc, method]
       properties:
-        jsonrpc: { const: "2.0" }
+        jsonrpc: { type: string, enum: ["2.0"] }
         id: { type: [string, integer], description: Left out when no answer is wanted. }
         method: { type: string, description: "Such as `tools/list` or `tools/call`." }
         params: { type: object }
@@ -814,7 +814,7 @@ components:
       type: object
       required: [jsonrpc, id]
       properties:
-        jsonrpc: { const: "2.0" }
+        jsonrpc: { type: string, enum: ["2.0"] }
         id: { type: [string, integer, "null"] }
         result: { type: object }
         error:

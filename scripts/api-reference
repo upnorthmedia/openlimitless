@@ -144,7 +144,7 @@ class Reference:
         )
         signed_in = operation.get("security", self.spec.get("security"))
         out = [f"### {method.upper()} {path}", "", f"{operation['summary']}.", ""]
-        out += ["Needs a device token." if signed_in else "Needs no token.", ""]
+        out += [f"Needs a {' and '.join(signed_in[0])} token." if signed_in else "Needs no token.", ""]
         if "description" in operation:
             out += [operation["description"].strip(), ""]
 

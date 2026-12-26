@@ -22,7 +22,7 @@ class Words(BaseModel):
     model_config = ConfigDict(strict=True)
 
     words: Annotated[list[Word], AfterValidator(_once), Field(max_length=40)]
-    """Few, because a long list makes engines hear names nobody said: docs/transcription.md."""
+    """About as many as Whisper reads. The rest would be left out without a word: docs/transcription.md."""
 
 
 def read(conn: Connection, owner_id: str) -> list[str]:

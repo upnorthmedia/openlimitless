@@ -212,8 +212,8 @@ public actor PendantSession {
     private var download: Download?
     /// The last download on this connection, for pages that come after it.
     private var endedDownload: Download?
-    /// Where a page came from that came late and could not be saved, until the store knows.
-    private var lostArrivals: Set<PageStore.Source> = []
+    /// Pages that came late and left nothing on the drive that says so, until the store knows.
+    private var lostArrivals: [PageStore.Source: IndexSet] = [:]
     private var freeing: FreeingRound?
     /// The last page the pendant was told to free on this connection. Its storage report
     /// can lag behind, and the same request is never sent twice.
@@ -519,16 +519,23 @@ public actor PendantSession {
     private func saveLatePages() async {
         guard let late = endedDownload, !late.unsaved.isEmpty else { return }
         endedDownload?.unsaved = []
-        var outcome = late.outcome, saved = late.unsaved, heldUp: HeldUpAudio?
-        do {
-            heldUp = try await store.saveLate(
-                late.unsaved, from: late.source, finishedBefore: late.openPage, offered: late.offered, arrived: late.received
-            )
-        } catch {
+        let pages = IndexSet(late.unsaved.map(\.index))
+        var outcome = late.outcome, saved = late.unsaved, heldUp: HeldUpAudio?, isNoted = true
+        // Before they are saved, because pages that can't be have arrived too.
+        do { try await store.noteArrival(of: pages, from: late.source) } catch {
+            Self.syncLog.error("Could not note a page that came late: \(error.localizedDescription, privacy: .public)")
+            isNoted = false
+        }
+        do { try await store.save(late.unsaved, from: late.source, finishedBefore: late.openPage) } catch {
             Self.syncLog.error("Could not save a page that came late: \(error.localizedDescription, privacy: .public)")
-            lostArrivals.insert(late.source)
+            if !isNoted { lostArrivals[late.source, default: []].formUnion(pages) }
             outcome = .failed(error.localizedDescription)
             saved = []
+        }
+        if !saved.isEmpty {
+            do { heldUp = try await store.heldUpAudio(offered: late.offered, arrived: late.received, from: late.source) } catch {
+                Self.syncLog.error("Could not read the missed pages: \(error.localizedDescription, privacy: .public)")
+            }
         }
         if let record = late.record {
             history?.update(record) {
@@ -695,14 +702,14 @@ public actor PendantSession {
         let broken = undecodable + assembler.dropped + assembler.unfinished - current.droppedBefore
         if broken > 0 { Self.syncLog.notice("\(broken) messages of this download were incomplete or could not be decoded") }
         let isFinished = if case .finished = outcome { true } else { false }
-        let hasLostArrival = lostArrivals.contains(current.source)
+        let lost = lostArrivals[current.source] ?? []
         do {
             snapshot.heldUp = try await store.noteMisses(of: DownloadReport(
                 offered: current.offered, arrived: current.received, stoppedAt: current.stoppedAt,
-                isConclusive: isFinished && broken == 0, followsLostArrival: hasLostArrival,
+                isConclusive: isFinished && broken == 0, lostArrivals: lost,
                 connection: connection, endedAt: now()
             ), from: current.source)
-            if hasLostArrival { lostArrivals.remove(current.source) }
+            lostArrivals[current.source]?.subtract(lost)
         } catch {
             Self.syncLog.error("Could not note missed pages: \(error.localizedDescription, privacy: .public)")
             snapshot.heldUp = nil

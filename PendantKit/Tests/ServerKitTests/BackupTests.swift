@@ -568,6 +568,6 @@ struct BackupTests {
             tables.append(String(decoding: $0.blob(0), as: UTF8.self))
             return true
         }
-        #expect(tables == ["missed_page", "page", "page_sound", "unnoted_download"])
+        #expect(tables == ["missed_page", "page", "page_sound", "unnoted_arrival"])
     }
 }

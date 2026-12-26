@@ -132,6 +132,18 @@ extension PageStore {
         #expect(harness.heldUp?.isEverythingElseSaved == false)
     }
 
+    /// Everything else stays saved when the pendant ends its syncs at a page it only passed over before.
+    @Test func aStopAtAPageThatWasPassedOverLeavesTheRestSaved() async throws {
+        let harness = try Harness(twoConversations(), faults: withholding([3]))
+        _ = await harness.outcome { await harness.session.connect() }
+        _ = await harness.reconnect(hoursLater: 1)
+        harness.pendant.setFaults(stopping(at: 3))
+        _ = await harness.reconnect(hoursLater: 24)
+        #expect(harness.heldUp?.shape == .stoppedThere)
+        #expect(harness.heldUp?.isLasting == true)
+        #expect(harness.heldUp?.isEverythingElseSaved == true)
+    }
+
     /// "Stopped there" needs both answers, and nothing says which of them comes first. The second sync
     /// has nothing but the start of the newest page to show that the pendant is still there.
     @Test func aStopCountsWhicheverAnswerComesFirst() async throws {
@@ -557,20 +569,26 @@ extension PageStore {
         #expect(record.heldUp == nil)
     }
 
-    /// The same when such a page can't be saved, also when what was noted about it can't be deleted
-    /// either. After the app is closed only the drive remembers, so that case needs one of the two.
+    /// The same when such a page can't be saved, whatever else about it can't be written, and also when
+    /// the app is closed right after, as long as one write went through. "Each page" is counted for
+    /// itself, so page 3, which never came, keeps its count.
     @Test(arguments: [
-        (["INSERT ON page"], false), (["INSERT ON page"], true),
-        (["INSERT ON page", "DELETE ON missed_page WHEN old.kind <> 0"], false),
+        ([], false), ([], true),
+        (["DELETE ON missed_page WHEN old.page_index = 7 AND old.kind <> 0"], false),
+        (["DELETE ON missed_page WHEN old.page_index = 7 AND old.kind <> 0"], true),
+        (["DELETE ON missed_page WHEN old.page_index = 7 AND old.kind <> 0", "INSERT ON unnoted_arrival WHEN new.page_index = 7"], false),
     ])
-    func aLatePageThatCannotBeSavedResetsTheCount(refused: [String], isClosed: Bool) async throws {
-        var faults = stopping(at: 3)
+    func aLatePageThatCannotBeSavedResetsTheCount(refusedToo: [String], isClosed: Bool) async throws {
+        var faults = stopping(at: 7)
+        faults.withheldPages = [3]
+        let untilNow = faults
         var harness = try Harness(twoConversations(), faults: faults)
         _ = await harness.outcome { await harness.session.connect() }
         _ = await harness.reconnect(hoursLater: 1)
         #expect(harness.heldUp?.syncs == 2)
 
         let database = Database(try #require(harness.database))
+        let refused = ["INSERT ON page WHEN new.page_index = 7"] + refusedToo
         for (number, action) in refused.enumerated() {
             #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
         }
@@ -582,11 +600,35 @@ extension PageStore {
         for number in refused.indices { #expect(database.execute("DROP TRIGGER full_\(number)")) }
 
         if isClosed { harness = try await harness.relaunched() }
-        harness.pendant.setFaults(stopping(at: 3))
+        harness.pendant.setFaults(untilNow)
         for syncs in 1...2 {
             _ = await harness.reconnect(hoursLater: 1)
-            #expect(harness.heldUp?.syncs == syncs)
+            #expect(try harness.notes("page_index = 7 AND kind <> 0") == syncs)
+            #expect(harness.heldUp?.oldestPage == 3)
+            #expect(harness.heldUp?.syncs == 3 + syncs)
         }
+    }
+
+    /// A late page is saved, and the app hears of it, when only the notes about missed pages can't be
+    /// changed, or not even be read.
+    @Test(arguments: [
+        "CREATE TRIGGER full BEFORE DELETE ON missed_page WHEN old.kind <> 0 BEGIN SELECT RAISE(ABORT, 'full'); END",
+        "DROP TABLE missed_page",
+    ])
+    func aLatePageIsSavedWhateverHappensToTheNotes(damage: String) async throws {
+        var faults = stopping(at: 22)
+        let harness = try Harness(twoConversations(), faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(harness.heldUp?.syncs == 1)
+
+        #expect(Database(try #require(harness.database)).execute(damage))
+        faults.sendsStoppedPage = .afterDownload
+        harness.pendant.setFaults(faults)
+        _ = await harness.reconnect(hoursLater: 1)
+        await harness.outcome(.finished(SyncSummary(newPages: 1, missingPages: 0)))
+        #expect(harness.lastSnapshot.pagesSavedLate == 1)
+        #expect(harness.heldUp == nil)
+        #expect(try await harness.store.provenPageIndexes(from: source).contains(22))
     }
 
     /// "No arrival in between" holds when neither the page nor any note about its sync could be written,
@@ -598,7 +640,7 @@ extension PageStore {
         #expect(harness.heldUp?.syncs == 2)
 
         let database = Database(try #require(harness.database))
-        let refused = ["INSERT ON page", "DELETE ON unnoted_download"]
+        let refused = ["INSERT ON page", "DELETE ON unnoted_arrival"]
         for (number, action) in refused.enumerated() {
             #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
         }

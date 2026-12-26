@@ -15,6 +15,9 @@ extension HeldUpAudio {
         guard isLasting else { return "\(amount), \(misses). The app keeps trying. \(everythingElse)" }
         return switch shape {
         case .passedOver: "\(amount), \(misses) since \(firstDay). \(everythingElse) The pendant can't make room past it."
+        // It can have passed over this part before, and sent all that was recorded by then.
+        case .stoppedThere where isEverythingElseSaved:
+            "\(amount), \(misses) since \(firstDay). \(everythingElse) Audio recorded from now on can't be copied."
         case .stoppedThere: "\(amount), \(misses) since \(firstDay). Audio recorded after it can't be copied."
         }
     }

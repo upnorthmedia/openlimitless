@@ -49,6 +49,20 @@ final class HeldUpAudioUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Stops, Sync history")
     }
 
+    /// "That everything else is saved" also holds for a pendant that first passed the part over and sent
+    /// the rest, and a day later stops there. Only what it records next can't be copied.
+    func testSaysWhatIsSavedWhenThePendantStopsAtAPartItPassedOver() {
+        missTwice("audioHeldUp")
+        open("audioStops", and: ["-Now", "2026-03-15T10:00:00Z"])
+        let detail = "About 1 second, missed in 3 syncs since yesterday. Everything else is saved on this iPhone. Audio recorded from now on can't be copied."
+        assertRecordingsSay("The pendant stops sending at one point", detail)
+        app.attachScreenshot(to: self, named: "Stops with the rest saved, Recordings")
+        assertSettingsSay("The pendant stops sending at one point", detail)
+        app.attachScreenshot(to: self, named: "Stops with the rest saved, Settings")
+        assertNewestSyncSays("About 1 second is held up, missed in 3 syncs. Everything else is saved on this iPhone.")
+        app.attachScreenshot(to: self, named: "Stops with the rest saved, Sync history")
+    }
+
     /// "The audio held up", all of it, "in how many syncs". Only the first part's count is known to be
     /// everyone's, because another part can have gone missing later.
     func testSaysWhoseCountItIsWhenMoreThanOnePartIsHeldUp() {

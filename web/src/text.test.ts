@@ -39,12 +39,13 @@ test("days are the reader's own, also when the clocks change", () => {
 
 // The Server page's brief: "storage used by pages, audio and the database".
 test("a size has the largest unit it fills, and never 1,000 of one", () => {
-  // The dot is a comma in some languages.
-  assert.match(size(0), /^0 kB$/);
-  assert.match(size(1), /^1 kB$/);
-  assert.match(size(68_420_000), /^68.4 MB$/);
-  assert.match(size(999_700_000), /^1 GB$/);
-  assert.match(size(5_830_000_000_000), /^5.83 TB$/);
+  // Written as this computer's language does, such as 68,4 Mo.
+  const said = (amount: number, unit: string) => amount.toLocaleString(undefined, { style: "unit", unit });
+  assert.equal(size(0), said(0, "kilobyte"));
+  assert.equal(size(1), said(1, "kilobyte"));
+  assert.equal(size(68_420_000), said(68.4, "megabyte"));
+  assert.equal(size(999_700_000), said(1, "gigabyte"));
+  assert.equal(size(5_830_000_000_000), said(5.83, "terabyte"));
 });
 
 // The web app's brief: a session is "tied to a device row that devices revoke can end", so its name has to be known.

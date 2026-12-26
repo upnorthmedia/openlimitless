@@ -10,19 +10,17 @@ test_admin.py has who may do what, and what the API answers.
 import io
 import math
 import re
-from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
-from threading import Event
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import av
 import pytest
 import zxingcpp
-from pendant import STARTED, audio_pages, speech, store
-from playwright.sync_api import Browser, Locator, Page, Playwright, expect
+from pendant import STARTED, audio_pages, page, speech, store
+from playwright.sync_api import Browser, Locator, Page, Playwright, Route, expect
 from test_admin import add_device, everything, fail
 from test_web_app import (  # noqa: F401
     HOUR,
@@ -33,10 +31,10 @@ from test_web_app import (  # noqa: F401
     browser,
     certificate,
     engine,
-    playwright,
     record,
     refresh,
     server,
+    still_network,
 )
 
 from openlimitless import backup, queue
@@ -143,6 +141,23 @@ def test_a_phone_pairs_with_the_code_that_is_shown_on_request(
     expect(drawn).to_have_count(0)
 
 
+def test_a_code_stays_when_another_device_has_just_paired(
+    app: Page, conn: Connection, owner: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The brief: "It shows a new pairing QR code on request", which is no use once the page has hidden it."""
+    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.ts.net")
+    open_page(app)
+    devices = part(app, "Devices")
+    rows = devices.get_by_role("listitem")
+    expect(rows).to_have_count(1)
+    # The page has not asked for the devices since.
+    add_device(conn, owner, "Kitchen iPad", "a token")
+    devices.get_by_role("button", name="Pair a device").click()
+    expect(rows).to_have_count(2)
+    expect(devices.get_by_role("img", name="QR code")).to_be_visible()
+    expect(devices.get_by_role("status")).to_have_text("")
+
+
 def picture(drawn: Locator, engine: Browser) -> memoryview:
     """The drawing in the size and the colors it has on the screen.
 
@@ -189,7 +204,7 @@ def test_storage_shows_what_each_part_takes(
     for name, value in away.items():
         monkeypatch.setenv(f"OPENLIMITLESS_{name}", value)
     refresh(app)
-    expect(sizes.nth(1)).to_have_text("Your bucket can't be reached")
+    expect(sizes.nth(1)).to_have_text("Can't be read. Your server's log has the details.")
 
 
 def kilobytes(bytes: int) -> str:
@@ -241,58 +256,81 @@ def test_one_failed_job_is_tried_again_and_its_work_gets_done(
     expect(app.get_by_text("the project notes on Friday.")).to_be_visible()
 
 
-@pytest.fixture
-def service(backups: Path) -> Iterator[Path]:
-    """The backup service, beside the server as compose.yaml runs it, with its first backup made."""
-    assert backup.back_up(backups, 7)
-    stop = Event()
-    with ThreadPoolExecutor(1) as beside:
-        running = beside.submit(backup.run_forever, backups, timedelta(days=1), 7, stop)
-        yield backups
-        stop.set()
-        running.result(timeout=30)
-
-
 def test_a_backup_is_made_from_the_page_and_a_failed_one_is_said(
-    app: Page,
-    conn: Connection,
-    service: Path,
+    app: Page, conn: Connection, backups: Path
 ) -> None:
     """ "backups with the last run, the last passed restore check and a Back up now button ... Restore stays
-    a command-line step and is not offered in the browser." """
+    a command-line step and is not offered in the browser."
+
+    The backup service is played by the test, so that it is known when a backup is made. That it takes a
+    request by itself is in test_backup.py.
+    """
+    assert backup.back_up(backups, 7)
+    conn.execute("""
+        UPDATE backup_run SET started_at = '2026-12-01 15:05Z', finished_at = '2026-12-01 15:06Z',
+            restore_checked_at = '2026-12-01 15:07Z'""")
     passed = "SELECT * FROM backup_run WHERE restore_check_status = 'passed' ORDER BY started_at DESC"
     open_page(app)
-    backups = part(app, "Backups")
-    now, said, times = backups.get_by_role("button"), backups.get_by_role("status"), backups.locator("dd")
+    shown = part(app, "Backups")
+    now, said, times = shown.get_by_role("button"), shown.get_by_role("status"), shown.locator("dd")
     [first] = conn.execute(passed).fetchall()
-    expect(times).to_have_text([in_chicago(first[name]) for name in ("started_at", "restore_checked_at")])
+    expect(times).to_have_text(["Dec 1, 2026, 9:05 AM", "Dec 1, 2026, 9:07 AM"])
     expect(now).to_have_text(["Back up now"])
     trouble = app.get_by_role("button", name="The last backup failed")
     expect(trouble).to_have_count(0)
 
     now.click()
-    # It can be through with a backup this small before the page asks again.
     expect(said).to_have_text("The backup begins in a few seconds.")
     expect(now).to_have_count(0)
-    expect(backups.get_by_role("heading", name="Backups")).to_be_focused()
+    expect(shown.get_by_role("heading", name="Backups")).to_be_focused()
+    assert backup.back_up(backups, 7)
     expect(said).to_have_text("The backup is made, and it passed its check.")
     second, *others = conn.execute(passed).fetchall()
     assert others == [first]
     good = [in_chicago(second[name]) for name in ("started_at", "restore_checked_at")]
     expect(times).to_have_text(good)
 
-    service.chmod(0o500)
+    now.click()
+    expect(said).to_have_text("The backup begins in a few seconds.")
+    backups.chmod(0o500)
     try:
-        now.click()
-        expect(backups.get_by_role("alert")).to_contain_text("The last backup failedIt failed ")
+        assert not backup.back_up(backups, 7)
     finally:
-        service.chmod(0o700)
-    backups.get_by_text("What went wrong").click()
-    expect(backups).to_contain_text("Permission denied")
-    expect(backups.locator("dt").first).to_have_text("Last good backup")
+        backups.chmod(0o700)
+    expect(shown.get_by_role("alert")).to_contain_text("The last backup failedIt failed ")
+    expect(said).to_have_text("")
+    shown.get_by_text("What went wrong").click()
+    expect(shown).to_contain_text("Permission denied")
+    expect(shown.locator("dt").first).to_have_text("Last good backup")
     expect(times).to_have_text(good)
     trouble.click()
-    expect(backups.get_by_role("heading", name="Backups")).to_be_focused()
+    expect(shown.get_by_role("heading", name="Backups")).to_be_focused()
+
+
+def test_a_backup_that_is_made_before_the_page_looks_again_is_said_too(
+    app: Page, conn: Connection, backups: Path
+) -> None:
+    """DESIGN.md, Accessibility: "A status change is announced once". A small one takes a second or two."""
+
+    def at_once(route: Route) -> None:
+        if route.request.method != "POST":
+            return route.fallback()
+        # It is the browser that says so, after the test has the request.
+        answer = route.fetch(headers={**route.request.headers, "Sec-Fetch-Site": "same-origin"})
+        assert backup.back_up(backups, 7)
+        route.fulfill(response=answer)
+
+    open_page(app)
+    shown = part(app, "Backups")
+    expect(shown.locator("dd")).to_have_text(["None yet", "Not yet"])
+    app.route("**/v1/backups", at_once)
+    shown.get_by_role("button", name="Back up now").click()
+    expect(shown.get_by_role("status")).to_have_text("The backup is made, and it passed its check.")
+    expect(shown.get_by_role("button", name="Back up now")).to_be_visible()
+    [made] = conn.execute("SELECT * FROM backup_run").fetchall()
+    expect(shown.locator("dd")).to_have_text(
+        [in_chicago(made[name]) for name in ("started_at", "restore_checked_at")]
+    )
 
 
 def in_chicago(time: datetime) -> str:
@@ -317,6 +355,44 @@ def test_a_keyboard_goes_to_the_page_and_back(
     fresh.goto(f"{server.address}/server")
     fresh.get_by_role("button", name="Recordings").click()
     expect(fresh).to_have_url(f"{server.address}/")
+
+
+def test_going_back_returns_to_the_link_that_was_left_by(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Accessibility: "Going back returns it to the row or link you came from." """
+    # One more than the list holds at first, so the oldest is drawn only once the server has answered.
+    for number in range(51):
+        store(conn, owner, {number * 10: page(STARTED - number * HOUR, speech()[:72])})
+    work("derive_recordings")
+    for job in conn.execute("SELECT id::text FROM job WHERE kind = 'transcribe' LIMIT 6").fetchall():
+        fail(conn, job["id"])
+    oldest = conn.execute("SELECT id FROM recording ORDER BY started_at LIMIT 1").fetchone()["id"]
+    app.goto(f"{server.address}/recordings/{oldest}")
+    title = app.get_by_role("main").get_by_role("heading", level=1)
+    expect(title).to_be_visible()
+    # On a wide page the link stands beside a recording too.
+    link = app.get_by_role("link", name="Server")
+    link.press("Enter")
+    expect(app.get_by_role("heading", name="Server", exact=True)).to_be_focused()
+    app.get_by_role("button", name="Recordings").press("Enter")
+    expect(app).to_have_url(f"{server.address}/recordings/{oldest}")
+    expect(title).to_be_visible()
+    expect(link).to_be_focused()
+
+    link.press("Enter")
+    failed = part(app, "Jobs").get_by_role("listitem")
+    expect(failed).to_have_count(3)
+    app.get_by_role("button", name="Show all 6 failed jobs").press("Enter")
+    expect(failed).to_have_count(6)
+    last = failed.last.get_by_role("link")
+    named = last.inner_text()
+    last.press("Enter")
+    expect(title).to_be_focused()
+    expect(failed).to_have_count(0)
+    app.go_back()
+    expect(failed).to_have_count(6)
+    expect(app.get_by_role("link", name=named)).to_be_focused()
 
 
 def test_the_page_stays_when_the_server_goes_away(

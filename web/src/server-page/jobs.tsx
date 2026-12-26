@@ -125,7 +125,7 @@ function Row({ job, settle }: { job: Failed } & Settles) {
         {of && (
           <p class="secondary">
             {recording ? (
-              <Link class="link" to={{ recording: recording.id }}>
+              <Link class="link" id={`from-${id}`} to={{ recording: recording.id }}>
                 {of}
               </Link>
             ) : (

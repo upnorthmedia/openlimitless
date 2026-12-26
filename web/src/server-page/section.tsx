@@ -1,6 +1,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../icon.tsx";
+import { keepOpened, wasOpened } from "../place.ts";
 import { ask, away, NoAnswer, Refused } from "../server.ts";
 import { Store, useStore } from "../store.ts";
 
@@ -98,12 +99,16 @@ const FEW = 3;
 
 /** The first few of a long list, and the button that shows the rest. */
 export function useFew<T>(all: T[], name: string): [shown: T[], more: ComponentChildren] {
-  const [showsAll, setShowsAll] = useState(false);
+  const [showsAll, setShowsAll] = useState(() => wasOpened(name));
   // A button for one more would take the room of that one.
   if (showsAll || all.length <= FEW + 1) return [all, null];
+  const showAll = () => {
+    setShowsAll(true);
+    keepOpened(name);
+  };
   return [
     all.slice(0, FEW),
-    <button type="button" class="button" onClick={() => setShowsAll(true)}>
+    <button type="button" class="button" onClick={showAll}>
       Show all {all.length} {name}
     </button>,
   ];

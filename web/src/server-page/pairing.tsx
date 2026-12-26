@@ -9,8 +9,8 @@ export interface Code {
   expires_in_seconds: number;
   /** When that is, on this device's own clock. */
   ends: number;
-  /** The devices that were paired before it was made. */
-  known: string[];
+  /** Every device there was when it was made. */
+  device_ids: string[];
 }
 
 export function Pairing({ code, renew, hide }: { code: Code; renew: () => void; hide: () => void }) {

@@ -33,7 +33,6 @@ from playwright.sync_api import (
     Playwright,
     Route,
     expect,
-    sync_playwright,
 )
 from stand_in_model import Reply, StandInModel
 from test_asking import AskedModel, says
@@ -279,12 +278,6 @@ def other_site(certificate: Path) -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def playwright() -> Iterator[Playwright]:
-    with sync_playwright() as playwright:
-        yield playwright
-
-
-@pytest.fixture(scope="session")
 def still_network(postgres: dict[str, str]) -> None:
     """Waits until the container of Postgres changes nothing more about this computer's network.
 
@@ -501,7 +494,7 @@ def test_recordings_are_listed_by_day_with_what_is_missing(
     work("derive_recordings")
     refresh(app)
 
-    expect(app.get_by_role("link")).to_have_text(
+    expect(app.get_by_role("navigation").get_by_role("link")).to_have_text(
         [
             "10:04 AMTranscript not ready12 sec",
             "9:04 AMEncrypted",

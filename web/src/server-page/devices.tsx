@@ -25,7 +25,7 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
   const devices = answer.state === "ready" ? answer.value.devices : null;
   useEvery(code ? 3 : 30, askAgain);
 
-  const paired = code && devices?.find(({ id }) => !code.known.includes(id));
+  const paired = code && devices?.find(({ id }) => !code.device_ids.includes(id));
   useEffect(() => {
     if (!paired) return;
     setCode(null);
@@ -34,10 +34,10 @@ export function Devices({ me, changes, onChange }: Part & { me: Me }) {
   }, [paired?.id]);
 
   async function show(): Promise<void> {
-    const outcome = await act<Omit<Code, "known" | "ends">>("POST", "/v1/pairing-codes");
+    const outcome = await act<Omit<Code, "ends">>("POST", "/v1/pairing-codes");
     if (outcome?.state === "done") {
       const ends = Date.now() + outcome.value.expires_in_seconds * 1000;
-      setCode({ ...outcome.value, ends, known: devices?.map(({ id }) => id) ?? [] });
+      setCode({ ...outcome.value, ends });
       setSaid(null);
       onChange();
     } else if (outcome?.state === "refused") {

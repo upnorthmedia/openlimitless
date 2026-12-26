@@ -216,7 +216,7 @@ function Header({ server, hasLink = false }: { server: string; hasLink?: boolean
       <Mark />
       <span class="server">{server}</span>
       {hasLink && (
-        <Link class="link" to={{ isServer: true }}>
+        <Link class="link" id="to-server" to={{ isServer: true }}>
           Server
         </Link>
       )}

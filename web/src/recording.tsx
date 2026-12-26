@@ -76,7 +76,9 @@ function Opened({ recording, matches, here, back, notice }: OpenedProperties) {
     document.title = name;
   }, [name]);
   useLayoutEffect(() => {
-    if (here.recording && here.by !== "address") title.current?.focus({ preventScroll: true });
+    const isBackAtLink = here.link !== null && document.getElementById(here.link) !== null;
+    if (here.recording && here.by !== "address" && !isBackAtLink)
+      title.current?.focus({ preventScroll: true });
   }, [here.visit]);
 
   const heading = (

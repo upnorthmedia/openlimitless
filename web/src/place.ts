@@ -19,6 +19,8 @@ export interface Place extends Address {
   by: "address" | "press" | "history";
   /** How far down the page was when they left it. */
   scrolled: number;
+  /** The id of the link they left it by, once they have gone back to it. */
+  link: string | null;
   /** The recording they came from, and the whole address of that place. */
   from: string | null;
   left: string | null;
@@ -33,10 +35,25 @@ export interface Place extends Address {
   visit: number;
 }
 
+/** What the browser's history keeps with each step. */
+interface Step {
+  /** What `nameOf` calls the step before it. */
+  before?: string;
+  scrolled?: number;
+  link?: string | null;
+  question?: string | null;
+  /** The long lists that somebody has opened there. */
+  opened?: string[];
+}
+
+const step = (): Step => history.state ?? {};
+const keep = (more: Step) => history.replaceState({ ...step(), ...more }, "");
+
 export const place = new Store<Place>({
   ...read(),
   by: "address",
   scrolled: 0,
+  link: null,
   from: null,
   left: null,
   question: null,
@@ -76,10 +93,24 @@ function nameOf(target: Target): string {
   return JSON.stringify([address(target), target.question ?? null]);
 }
 
-export function open(to: Target, plays = false): void {
-  history.replaceState({ ...history.state, scrolled: scrollY }, "");
-  history.pushState({ before: nameOf(place.value), question: to.question ?? null }, "", address(to));
-  move("press", 0, plays);
+/** `link` is the id of what they pressed. */
+export function open(
+  to: Target,
+  { link = null, plays = false }: { link?: string | null; plays?: boolean } = {},
+): void {
+  keep({ scrolled: scrollY, link });
+  const next: Step = { before: nameOf(place.value), question: to.question ?? null };
+  history.pushState(next, "", address(to));
+  move("press", next, plays);
+}
+
+/** Has a long list show all of itself when somebody comes back to it. */
+export function keepOpened(list: string): void {
+  keep({ opened: [...(step().opened ?? []), list] });
+}
+
+export function wasOpened(list: string): boolean {
+  return step().opened?.includes(list) ?? false;
 }
 
 /** Changes the search in the address without a step for the back button at every letter. */
@@ -97,23 +128,22 @@ export function searchFor(query: string): void {
 export function goBack(): void {
   const { recording, query, question } = place.value;
   const to = { query, question: recording ? question : null };
-  if (history.state?.before === nameOf(to)) history.back();
+  if (step().before === nameOf(to)) history.back();
   else open(to);
 }
 
 /** Back to what they were looking at when they opened the server's page, or to the list. */
 export function leaveServer(): void {
-  if (history.state?.before) history.back();
+  if (step().before) history.back();
   else open({});
 }
 
-function move(by: Place["by"], scrolled: number, plays = false): void {
+function move(by: Place["by"], { scrolled = 0, link = null, question = null }: Step, plays = false): void {
   const { recording, visit } = place.value;
-  const question = history.state?.question ?? null;
   const left = address(place.value);
-  place.set({ ...read(), question, by, scrolled, from: recording, left, plays, visit: visit + 1 });
+  place.set({ ...read(), question, by, scrolled, link, from: recording, left, plays, visit: visit + 1 });
 }
 
 // The browser would scroll before the page it scrolls has been drawn.
 history.scrollRestoration = "manual";
-addEventListener("popstate", () => move("history", history.state?.scrolled ?? 0));
+addEventListener("popstate", () => move("history", step()));

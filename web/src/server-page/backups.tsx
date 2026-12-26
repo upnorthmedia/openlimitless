@@ -23,9 +23,13 @@ const GUIDE = "https://github.com/upnorthmedia/openlimitless/blob/main/docs/back
 
 export function Backups({ changes, onChange }: Part) {
   const [answer, askAgain] = useAnswer<Runs>("/v1/backups", changes);
+  const newest = useRef(answer);
+  newest.current = answer;
+  // What the server said when it took a request, which holds until it says more.
+  const [taken, setTaken] = useState<{ runs: Runs; after: typeof answer } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const { act, problem, setProblem, silence } = useAction();
-  const runs = answer.state === "ready" ? answer.value : null;
+  const runs = taken?.after === answer ? taken.runs : answer.state === "ready" ? answer.value : null;
   const isUnderWay = Boolean(runs?.asked_at || runs?.running_since);
   useEvery(isUnderWay ? 2 : 30, askAgain);
   const said = useProgress(runs, isUnderWay);
@@ -34,9 +38,10 @@ export function Backups({ changes, onChange }: Part) {
   if (answer.state === "refused" && answer.error.code === "not_server_owner") return null;
 
   async function backUp(): Promise<void> {
-    const outcome = await act("POST", "/v1/backups");
+    const outcome = await act<Runs>("POST", "/v1/backups");
     if (outcome?.state === "refused") setProblem("Can't ask for a backup.");
     if (outcome?.state !== "done") return;
+    setTaken({ runs: outcome.value, after: newest.current });
     heading.current?.focus();
     onChange();
   }
@@ -113,14 +118,18 @@ function useProgress(runs: Runs | null, isUnderWay: boolean): string | null {
     const timer = setTimeout(() => setSlow(true), TO_BEGIN);
     return () => clearTimeout(timer);
   }, [isAsked]);
+  // One that was cut off leaves the last one as it was.
+  const lastBefore = useRef<string | null | undefined>(undefined);
   const wasUnderWay = useRef(false);
-  wasUnderWay.current ||= isUnderWay;
+  if (isUnderWay && !wasUnderWay.current) lastBefore.current = runs?.last?.started_at ?? null;
+  wasUnderWay.current = isUnderWay;
 
   if (!runs) return null;
   if (runs.running_since) return "Your server is making a backup and checking that it restores.";
   if (isSlow) return "Your server hasn't begun the backup. Check that its backup service is running.";
   if (isAsked) return "The backup begins in a few seconds.";
-  return wasUnderWay.current && runs.last?.restores ? "The backup is made, and it passed its check." : null;
+  const isMade = lastBefore.current !== undefined && runs.last?.started_at !== lastBefore.current;
+  return isMade && runs.last?.restores ? "The backup is made, and it passed its check." : null;
 }
 
 function often(hours: number): string {

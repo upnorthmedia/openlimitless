@@ -117,7 +117,7 @@ Use semantic system colors, plus five named ones from `App/Pendant/Assets.xcasse
 | --- | --- |
 | Words | `.primary` |
 | Details | `.secondary` |
-| Things you can press | the default tint, which is `AccentColor` |
+| Things you can press | the default tint, which `PendantApp` sets to `AccentColor` |
 | Words on a filled button | `Color(.onAccent)`, through `.filledButton()` |
 | A button that is only words, such as "Try again" | the default tint, or the red of a `.destructive` role, semibold |
 | Live connection | `.green`, on the icon |
@@ -126,7 +126,7 @@ Use semantic system colors, plus five named ones from `App/Pendant/Assets.xcasse
 | Search match | `Color(.match)` behind `Color(.onMatch)` text, semibold |
 | Both at once | the search match, plus an underline in `Color(.onMatch)` |
 
-Measured on iOS 26.5. "Contrast on" is the Increase Contrast setting, where iOS makes `AccentColor` stronger by itself. The light background is white, and the dark one is a list cell.
+Measured on iOS 26.5. "Contrast on" is the Increase Contrast setting, for which `AccentColor` holds two stronger shades. The light background is white, and the dark one is a list cell.
 
 | Color | Light | Dark | Light, contrast on | Dark, contrast on |
 | --- | --- | --- | --- | --- |

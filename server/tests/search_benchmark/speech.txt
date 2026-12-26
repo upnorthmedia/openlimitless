@@ -1,0 +1,157 @@
+# Recording, first line, then consecutive lines of speech separated by |.
+# The collections crew, volunteer workshops and the exhibition grounds.
+37 56 How did you keep the ink from running?|We steamed the stencils over a kettle.|Even the thin paper held together this time.
+41 14 Could you rinse those stencils before the ink dries?
+41 149 We steamed all the dumplings for the opening night.
+104 117 Did you get the skiff back in the water?|They caulked the seams just before the tide turned.|I think we can take it out tomorrow.
+108 11 That skiff was painted with the seams showing.
+108 89 Have they caulked the window in the loft yet?
+273 143 What happened to the rusted clasps?|The conservators loosened the rivets with penetrating oil.|We found a date underneath one of them.
+279 57 The rivets on that shield have little flowers on them.
+279 124 We loosened a few screws on the ladder instead.
+369 89 Did the orchard lose any trees in that storm?|We grafted the cuttings onto a crabapple trunk.|You can still see where the branch broke off.
+382 63 When were those pear trees grafted?
+382 108 The cuttings from the hedge are still in water.
+514 175 That clattering was driving the audience mad.|The ushers padded the hinges with felt.|Now you can slip out without anyone noticing.
+520 88 Were the cases padded before you loaded them?
+520 133 The hinges came from a scrapyard on the coast.
+635 134 Is that how you got that glossy surface?|We burnished the clay with smooth river stones.|Then we left the pots in the shade to dry.
+640 31 The clay comes from the old quarry.
+640 202 They burnished the brass until it looked like gold.
+783 58 Could the brass players hear the soloist?|We angled the reflectors toward the balcony.|That made an enormous difference to the sound up there.
+790 111 The platform angled down at one end.
+790 166 Did anyone bring spare reflectors for the bicycles?
+842 79 How are the volunteers telling those birds apart?|They banded the fledglings before they left the nest.|Each little ring has a code and a color.
+851 29 A few of the fledglings fell into the grass.
+851 204 The neighbors banded together to save the theater.
+938 31 The original frames had cracked in the dry air.|We stretched the canvases on cedar battens.|They should stay square even in the heat.
+949 97 Those canvases are worth more than the building.
+949 152 The line for tickets stretched halfway down the street.
+1085 50 Did the river freeze solid that winter?|The ferries crushed the floes against the pier.|People on shore could hear the noise for miles.
+1091 80 The ice floes look blue when the sun comes out.
+1091 123 They crushed a basket of grapes underfoot.
+1178 186 You can see the repairs if you stand back.|They patched the mosaics with fragments of porcelain.|The darker tiles came from a broken serving dish.
+1181 81 We saw beautiful mosaics on the station floor.
+1181 152 I've patched both elbows on the costume twice already.
+1294 46 Why did the bell sound so faint this morning?|We muffled the clappers for the memorial.|It was a tradition long before we moved here.
+1300 38 Do any of the little bells need new clappers?
+1300 137 The whole room went quiet except for muffled laughter.
+1382 204 Were the fragile sheets sent through a scanner?|No, we photographed the manuscripts under amber light.|The archivist wouldn't let us use a flash.
+1384 33 Those unpublished manuscripts filled a dozen trunks.
+1384 147 Someone photographed the lightning over the harbor.
+1490 98 Is that the last of the harvest?|We fermented the radishes in stoneware crocks.|Save me a spoonful when you open one.
+1494 73 There are still radishes at the produce stand.
+1494 208 They said that tea had fermented for a decade.
+1598 95 How did they get that heavy beam up there?|The riggers hoisted the trusses with a block and tackle.|The street had to close for the entire morning.
+1607 101 You can see the old trusses through the skylight.
+1607 210 We hoisted the pennant as soon as the race ended.
+1734 69 Did the tide erase all the tracks?|We molded the footprints with a quick setting plaster.|You can even see the claws in the casts.
+1744 75 Those muddy footprints lead right up to the stage.
+1744 146 A potter molded the handles by hand.
+1892 183 Do you remember the trouble with the well?|The surveyors traced the aquifers using harmless dye.|It took six weeks for the color to reappear.
+1901 41 These maps show several deep aquifers under the plain.
+1901 127 We traced that picture onto a sheet of glass.
+2046 78 How did you manage to keep the rain out?|We waxed the tarpaulins with an old flatiron.|It took the better part of a weekend.
+2054 72 Please fold the spare tarpaulins before you leave.
+2054 184 They waxed the ballroom floor right before rehearsal.
+2198 123 Why are we wearing gloves in the reading room?|We've numbered the negatives with a soft pencil.|If you touch the film it leaves a mark.
+2207 53 Can you get prints from color negatives there?
+2207 215 I numbered the chairs from the aisle outward.
+2347 81 How did the garden finally get rid of the mildew?|We pruned the vines to let more air through.|The berries are ripening earlier this year too.
+2358 16 Wild vines were climbing up the clock tower.
+2358 105 The shrubs need to be pruned in winter.
+2466 146 Does the lighthouse still run on kerosene?|They polished the prisms with a cotton rag.|The beam reaches beyond the outer reef again.
+2472 94 The prisms split a ray of sunlight into colors.
+2472 151 We polished every shoe we could find backstage.
+2640 180 How did they lay that road over the marsh?|They anchored the sleepers in a bed of gravel.|The old rails are still there beneath the asphalt.
+2652 47 Even light sleepers stayed asleep through the rain.
+2652 209 That fishing boat is anchored just outside the inlet.
+2852 137 What kept those big pipes from bursting?|We insulated the conduits with recycled wool.|The heat loss is barely measurable now.
+2860 16 We found copper conduits inside the original walls.
+2860 190 The curtains are insulated against the evening chill.
+3108 53 Did the lamp oil ever run clear?|They filtered the sediment through unbleached linen.|The first few drops came out nearly black.
+3114 118 Can you see that layer of sediment on the bottom?
+3114 180 The sunlight filtered through the leaves above us.
+
+# Sound-alikes in context.
+69 31 Are the shutters open?|A pane of glass fell into the alley.
+316 113 Did the courier arrive?|There's a parcel of yarn on the stair.
+487 83 What are you taking to the quay?|I need a coil of rope for the sail.
+728 62 Who has the spare supplies?|There's flour for the biscuits in the canister.
+1064 198 Are the players all in costume?|The knight left his armor beside the curtain.
+1317 177 Did you have to make two trips?|We hauled the whole load on a wooden cart.
+1553 28 Did the furniture survive?|There's a tear in the velvet seat.
+1854 139 Are you ready to go on?|The cue for the drummer is a flash of red.
+2157 110 Did they feed the whole troop?|They put a pair of pears in each lunch.
+2405 202 How long is the trip?|The ferry charges a flat fare for cyclists.
+2723 161 What else appeared in the survey?|We heard a whale beyond the breakwater.
+3057 44 What happened to the timbers?|A steel brace kept the rafters from falling.
+
+# Fictional ventures, vessels and places. The same name can mean something else.
+206 47 Did you go through with the move?|We signed the lease at Vellquay on Friday.|The keys are already in my pocket.
+199 62 The Vellquay ferry is going into dry dock.
+209 114 We signed a lease for a different space on Tuesday.
+457 102 How was the ceremony?|Our graduation took place at Brindlark last May.|I still have the tassel from my cap.
+455 13 The Brindlark freight service lost a crate of tiles.
+466 107 Our graduation took place in the gym last year.
+711 167 What was that envelope for?|I accepted a promotion at Spindlewick that spring.|I finally have an office with a door.
+704 156 A Spindlewick loom has two extra pedals.
+718 18 They offered a promotion to the conductor last month.
+956 36 When did you leave the railways?|My retirement from Thrymble started on Monday.|I turned in my uniform at the depot.
+951 81 The Thrymble orchard grows three kinds of plums.
+961 42 We threw a retirement party at the bakery.
+1208 103 Did the hearing go well?|The adoption became official at Quilvern in the fall.|We went straight from court to the playground.
+1202 76 The Quilvern gallery opens next weekend.
+1213 195 The shelter lowered the adoption fees for older dogs.
+1450 83 Was that your first shop?|We opened the bakery called Kettlune on Sunday.|There was a line all the way around the block.
+1447 129 The Kettlune violin needs a new bridge.
+1454 62 The bakery down the street opened a second location.
+1719 152 Do we have a date for the party?|We announced our engagement at Froskell in June.|The whole dining room started to applaud.
+1715 37 Our compass was made by Froskell years ago.
+1724 77 The engagement announcement went into a local newspaper.
+1990 90 Did you keep a copy of the deed?|We bought our first house in Draxmere last April.|There's an apple tree just outside the kitchen.
+1988 180 The Draxmere band played a waltz after the interval.
+1994 63 We bought a house for the model railway.
+2214 75 What was in the letter?|My scholarship to Wynbroch came through on Thursday.|The tuition is covered for all four years.
+2208 34 The Wynbroch kiln needs another hour to cool.
+2219 150 The scholarship applications are due before the exhibition.
+2541 119 Did you carry the rings?|Our wedding at Oakenrift was on Saturday.|Even the rain stopped just before the vows.
+2536 51 The Oakenrift express has a quiet carriage.
+2545 182 That wedding cake had seven layers of sponge.
+2900 207 Did you finish the long course?|I ran my first marathon in Praxholt in March.|The last hill before the finish was brutal.
+2897 67 The Praxholt observatory has a new telescope.
+2905 192 We ran a marathon relay for the wildlife fund.
+3205 129 Do you still have that little sailboat?|We sold the Glintwyre last winter.|The new owners took her across the ocean.
+3200 21 The Glintwyre theater puts on two shows a season.
+3211 82 We sold a rowboat at the auction last year.
+
+# Repetition and phrases, including ones that cross line boundaries.
+0 1 Where did you put the case with the papers?
+0 103 We can start the tour at the same entrance.
+0 2326 The amber compass is in the false bottom.|That's the one we promised the expedition.
+900 0 I thought the door was already open.
+900 46 Take the same path as the hikers.
+900 2288 The copper sundial is pointing the wrong way.|You need to turn the base a little.
+2700 1 Leave the folder on the table when you're done.
+2700 71 Can we check the number on the receipt?
+2700 2353 The silver astrolabe belongs in the navigation exhibit.|It's on loan for the entire season.
+402 30 They wanted the tall jar for the collection.
+402 170 We found a jar of|saffron behind the missing panel.
+609 9 We still need a ladder for the roof.
+609 127 You can find the ladder with|ivory rungs in the prop room.
+999 14 Would you hold the gate for me?
+999 197 Did you see the gate with|bronze swallows along the top?
+1351 43 They rang the bell for the morning shift.
+1351 118 They rang the bell for the evening shift.
+1351 221 They rang the bell for the avalanche drill.
+1652 21 Have you written down the figures for the report?
+1652 156 We need the figures for the census before noon.
+1652 207 We need the figures for the census before noon.
+1946 16 Don't use the north door while they paint.
+1946 92 Don't use the north door during the coronation.
+2298 31 There's a way through the hedge by the fountain.
+2298 142 Take the path through the|labyrinth of yew trees at the back.
+2582 14 The instructions for the demonstration are in the basket.
+2582 188 We need the instructions for|assembling the pendulum before the lecture.
+2999 54 Have you found the notes for the concert?
+2999 200 Look at the notes for|restoring the harmonium before you start.

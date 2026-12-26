@@ -1,0 +1,27 @@
+# Topic, recording:seconds (each acceptable 15-second window), then kind and query.
+ink 37:281 | literal steamed stencils | form steaming stencils | extra steamed stencils workshop | missing stencils kettle | typo steamde stencils | paraphrase softening printing patterns with water vapor | multilingual plantillas al vapor
+orchard 369:445 | literal grafted cuttings | form grafting cuttings | extra grafted cuttings nursery | missing cuttings crabapple | typo grated cuttings | paraphrase attaching shoots to a different fruit tree | multilingual greffer les boutures
+acoustics 783:290 | literal angled reflectors | form angling reflectors | extra angled reflectors auditorium | missing reflectors balcony | typo angled refelctors | paraphrase directing sound upstairs to the cheap seats | multilingual Schallreflektoren zum Balkon ausrichten
+ice 1085:251 | literal crushed floes | form crushing floes | extra crushed floes crossing | missing floes pier | typo crushed foes | paraphrase boats breaking up chunks of frozen river | multilingual barcos rompiendo el hielo
+archives 1382:1020 | literal photographed manuscripts | form photographing manuscripts | extra photographed manuscripts library | missing manuscripts amber | typo photographed manuscrpts | paraphrase taking pictures of fragile handwritten books
+tracks 1734:345 | literal molded footprints | form molding footprints | extra molded footprints beach | missing footprints plaster | typo moulded footprints | paraphrase making casts of animal tracks
+film 2198:616 | literal numbered negatives | form numbering negatives | extra numbered negatives darkroom | missing negatives pencil | typo numbere negatives | paraphrase marking each strip of film with digits
+railway 2640:898 | literal anchored sleepers | form anchoring sleepers | extra anchored sleepers ballast | missing sleepers gravel | typo anchored slepers | paraphrase securing the railroad ties on wet ground
+window 69:155 | homophone pain of glass
+baking 728:311 | homophone flower for biscuits
+upholstery 1553:139 | homophone tare in the velvet
+fare 2405:1009 | homophone ferry fair cyclists
+lease 206:235 199:308 | name Velquay
+lease 206:235 | collision Vellquay lease | event signing the rental agreement | explicit lease March 10 2021 | ambiguous lease on Friday
+retirement 956:180 951:402 | name Thrimble
+retirement 956:180 | collision Thrymble retirement | event retiring from the railways | explicit retirement November 15 2021 | ambiguous retirement Monday
+engagement 1719:761 1715:182 | name Froskel
+engagement 1719:761 | collision Froskell engagement | event telling everyone we were getting married | explicit engagement July 28 2022 | ambiguous engagement in June
+wedding 2541:594 2536:253 | name Oakenryft
+wedding 2541:594 | collision Oakenrift wedding | event exchanging vows | explicit wedding April 28 2023 | ambiguous wedding on Saturday
+compass 0:11627 | timed the amber compass
+jar 402:848 | timed jar of saffron
+bell 1351:1102 | timed rang the bell for the avalanche drill
+maze 2298:709 | timed through the labyrinth
+common  | common return | common glass | common door | common room
+absent  | absent badminton | absent embezzlement | absent hydroxide | absent sturgeon | absent sandcastle | absent microsurgery | absent meteorite appraisal | absent pruning shears for bonsai | absent vanilla extract recall | absent retirement pension audit | absent rubber pontoons | absent elephant migration

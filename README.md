@@ -69,7 +69,7 @@ A model you choose can also give each recording a title, a summary and action it
 
 A recording that could not be transcribed after 5 tries says why. `docker compose exec worker openlimitless retry-transcripts` tries those again.
 
-Search goes by meaning as well as by words, so "that talk about the teeth appointment" finds the recording where someone says to call the dentist. Recordings with every word you typed come first. A small model in the server's image does this on the CPU, in the API and in the worker, and takes about 0.4 GB of memory in each once it is used. Recordings from before an update are gone through by themselves after it.
+Search goes by meaning as well as by words, so "that talk about the teeth appointment" finds the recording where someone says to call the dentist. Recordings with every word you typed come first. A small model in the server's image does this on the CPU, in the API and in the worker, and takes about 0.4 GB of memory in each once it is used. After an update, the server goes through older recordings by itself.
 
 ### Connect a phone
 

@@ -7,6 +7,8 @@ reported success. For the same reason the rows are counted after each restore.
 A backup is called unproven until it has passed that check, and only one that has passed can replace
 the live database. Its name says so, and not only backup_run, because a new server has to know it too
 when all that is left of the old one is its backups.
+
+upgrade.py uses the same steps for the backup it makes before it changes the database.
 """
 
 import hashlib
@@ -15,7 +17,7 @@ import os
 import re
 import secrets
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent import futures
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -30,7 +32,7 @@ from psycopg import errors, sql
 
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.derive_queue import queue_derive
-from openlimitless.migrate import migrate, migrations
+from openlimitless.migrate import NewerDatabase, is_ready, migrate, this_image
 from openlimitless.settings import settings
 
 log = logging.getLogger("openlimitless.backup")
@@ -42,10 +44,16 @@ _LOCK = 0x4F4C424B
 _HOUR = timedelta(hours=1)
 _TRY_AGAIN = timedelta(minutes=1)
 _UNPROVEN = ".unproven"
-_NAME = re.compile(rf"openlimitless-\d{{8}}-\d{{6}}-([0-9a-f]{{16}})({re.escape(_UNPROVEN)})?\.dump")
+_NAME = re.compile(rf"openlimitless-\d{{8}}-\d{{6}}-[0-9a-f]{{16}}({re.escape(_UNPROVEN)})?\.dump")
+_NAMED_FINGERPRINT = re.compile(r"openlimitless-\d{8}-\d{6}-([0-9a-f]{16})\.")
 _UNFINISHED = re.compile(
     rf"(openlimitless-\d{{8}}-\d{{6}})(\.partial|-[0-9a-f]{{16}}{re.escape(_UNPROVEN)}\.dump)"
 )
+
+# Left over on the database's disk beside a copy and the log that Postgres writes for it.
+_SPARE = 64 * 2**20
+
+_EVERY = sql.SQL("true")
 
 _IN_USE = (
     "The live database is in use, so nothing was changed. "
@@ -127,17 +135,35 @@ def back_up(folder: Path, keep: int) -> bool:
     with _alone(folder) as conn:
         run = _back_up(conn, folder)
         if run["status"] == "ok":
-            _prune(conn, folder, keep)
+            prune(conn, folder, keep)
     return run["restore_check_status"] == "passed"
 
 
+class Busy(BackupError):
+    """Something else has the database right now, so trying again soon can help."""
+
+
 @contextmanager
-def _alone(folder: Path) -> Iterator[Connection]:
+def only_one() -> Iterator[Connection]:
     """A connection that only one process has at a time, so what an earlier one left can be settled."""
     with connect() as conn:
         conn.autocommit = True
         if not conn.execute("SELECT pg_try_advisory_lock(%s) AS mine", [_LOCK]).fetchone()["mine"]:
-            raise BackupError("Another backup or restore is running. Try again when it is done.")
+            raise Busy("Another backup or restore is running. Try again when it is done.")
+        scratch = conn.execute(
+            "SELECT datname FROM pg_database WHERE starts_with(datname, current_database() || '_scratch_')"
+        )
+        for row in scratch.fetchall():
+            _drop(conn, row["datname"])
+        yield conn
+
+
+@contextmanager
+def _alone(folder: Path) -> Iterator[Connection]:
+    """The one connection for backups, on a database that is this version's, with its history settled."""
+    with only_one() as conn:
+        if not is_ready(conn):
+            raise BackupError("The database is an older version's, and only an upgrade may change it.")
         conn.execute("""
             UPDATE backup_run SET status = 'failed', finished_at = now(),
                 detail = 'It was stopped before the file was written.'
@@ -160,20 +186,17 @@ def _alone(folder: Path) -> Iterator[Connection]:
                 """,
                 [*settled, run["id"]],
             )
-        scratch = conn.execute(
-            "SELECT datname FROM pg_database WHERE starts_with(datname, current_database() || '_scratch_')"
-        )
-        for row in scratch.fetchall():
-            _drop(conn, row["datname"])
         yield conn
 
 
 def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
     """Writes a dump, restores it into a scratch database and records both. Returns the backup_run row."""
-    run = conn.execute("INSERT INTO backup_run DEFAULT VALUES RETURNING id, started_at").fetchone()
+    run = conn.execute(
+        "INSERT INTO backup_run (made_by) VALUES (%s) RETURNING id, started_at", [this_image()]
+    ).fetchone()
     try:
         _clear_unfinished(conn, folder)
-        file, rows = _dump(folder, run["started_at"])
+        file, rows = dump(folder, run["started_at"])
     except (BackupError, OSError, psycopg.Error) as error:
         log.error("the backup failed: %s", error)
         return conn.execute(
@@ -191,10 +214,10 @@ def _back_up(conn: Connection, folder: Path) -> dict[str, Any]:
         [file.name, file.stat().st_size, run["id"]],
     )
     try:
-        with _restored(file, rows):
+        with restored(file, rows):
             pass
         file = _rename(file, file.name.replace(_UNPROVEN, ""))
-        passed, detail = "passed", f"Rows restored: {_summary(rows)}."
+        passed, detail = "passed", restored_rows(rows)
         log.info("%s restores. %s", file.name, detail)
     except (BackupError, OSError, psycopg.Error) as error:
         passed, detail = "failed", str(error)
@@ -216,6 +239,7 @@ def _stem(started_at: datetime) -> str:
 
 def _clear_unfinished(conn: Connection, folder: Path) -> None:
     """Deletes what this server's cut off backups left. The folder can hold files like them of others."""
+    settle_upgrade(conn, folder)
     unfinished = conn.execute("SELECT started_at FROM backup_run WHERE file IS NULL").fetchall()
     ours = {_stem(run["started_at"]) for run in unfinished}
     for file in folder.iterdir():
@@ -224,9 +248,38 @@ def _clear_unfinished(conn: Connection, folder: Path) -> None:
             file.unlink()
 
 
-def _dump(folder: Path, started_at: datetime) -> tuple[Path, dict[str, int]]:
-    """Writes the database to a file and flushes it. Returns the file and the rows each table held."""
-    partial = folder / f"{_stem(started_at)}.partial"
+def upgrade_ending(conn: Connection) -> str:
+    """How the name of a backup ends until the upgrade it was made for is done.
+
+    The database is not touched before that, so nothing in it could say whose file this is. Another
+    server can use the same folder.
+    """
+    server = conn.execute("SELECT server_id::text AS id FROM server_state").fetchone()["id"]
+    return f".{server}.upgrade"
+
+
+def settle_upgrade(conn: Connection, folder: Path) -> None:
+    """Gives the backup of an upgrade its own name, or deletes it when that upgrade never happened.
+
+    The record of the backup and the upgrade commit together, so one tells of the other.
+    """
+    ending = upgrade_ending(conn)
+    for file in folder.glob(f"openlimitless-*{ending}"):
+        name = file.name.replace(ending, ".dump")
+        if conn.execute("SELECT FROM backup_run WHERE file = %s", [name]).fetchall():
+            _rename(file, name)
+        else:
+            file.unlink()
+
+
+def dump(
+    folder: Path, started_at: datetime, partly: str = ".partial", unproven: str = f"{_UNPROVEN}.dump"
+) -> tuple[Path, dict[str, int]]:
+    """Writes the database to a file and flushes it. Returns the file and the rows each table held.
+
+    The two endings are what its name has while it is written, and after that.
+    """
+    partial = folder / f"{_stem(started_at)}{partly}"
     # Made here so that nobody else on the computer can read it, whatever the umask is.
     partial.touch(mode=0o600, exist_ok=False)
     try:
@@ -234,13 +287,13 @@ def _dump(folder: Path, started_at: datetime) -> tuple[Path, dict[str, int]]:
             # The rows are counted in the very snapshot that is dumped.
             conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             snapshot = conn.execute("SELECT pg_export_snapshot() AS id").fetchone()["id"]
-            rows = _count_rows(conn)
+            rows = count_rows(conn)
             _tool(
                 "pg_dump", "--format=custom", "--compress=zstd", f"--snapshot={snapshot}", f"--file={partial}"
             )
         with partial.open("rb") as written:
             os.fsync(written.fileno())
-        file = _rename(partial, f"{partial.stem}-{_fingerprint(partial)}{_UNPROVEN}.dump")
+        file = _rename(partial, f"{_stem(started_at)}-{_fingerprint(partial)}{unproven}")
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
@@ -266,39 +319,92 @@ def _rename(file: Path, name: str) -> Path:
 
 
 @contextmanager
-def _restored(file: Path, rows: dict[str, int] | None = None) -> Iterator[str]:
+def restored(file: Path, rows: dict[str, int] | None = None) -> Iterator[str]:
     """Loads a dump into a new database, checks everything in it and gives the database's name.
 
     The database is dropped afterwards unless it has been given another name.
     """
-    if _fingerprint(file) != _NAME.fullmatch(file.name)[1]:
+    if _fingerprint(file) != _NAMED_FINGERPRINT.match(file.name)[1]:
         raise BackupError(f"The file has changed since it was written. {_damage(file)}")
     with _maintenance() as admin:
+        _check_room(admin)
         database = f"{_live()}_scratch_{secrets.token_hex(4)}"
         admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(database)))
         try:
             _tool("pg_restore", "--exit-on-error", "--no-owner", f"--dbname={database}", str(file))
             with connect(conninfo(dbname=database)) as conn:
-                restored = _count_rows(conn)
-                if rows is not None and restored != rows:
+                found = count_rows(conn)
+                if rows is not None and found != rows:
                     raise BackupError(
                         f"It does not hold the rows that were backed up. "
-                        f"Backed up: {_summary(rows)}. Restored: {_summary(restored)}."
+                        f"Backed up: {_summary(rows)}. Restored: {_summary(found)}."
                     )
-                _check_pages(conn)
+                check_pages(conn)
             yield database
         finally:
             _drop(admin, database)
 
 
-def _check_pages(conn: Connection) -> None:
-    damaged = conn.execute("""
-        SELECT pendant_id::text, storage_instance::text, page_index::text, count(*) OVER () AS found
-        FROM page WHERE sha256(body) <> page.sha256
-        ORDER BY owner_id, pendant_id, storage_instance, page_index LIMIT 3""").fetchall()
-    if damaged:
-        named = [_page(row["page_index"], row["pendant_id"], row["storage_instance"]) for row in damaged]
-        raise BackupError(f"These pages do not match their SHA-256: {_some(named, damaged[0]['found'])}.")
+def _check_room(admin: Connection) -> None:
+    """Refuses to make a second copy of the live database when its disk has no room for one.
+
+    Postgres does not get over a full disk by itself. In a trial it stopped in the middle of a restore
+    and could not start again, although what the live database held was whole.
+    """
+    with admin.transaction():
+        admin.execute("CREATE TEMP TABLE disk (line text) ON COMMIT DROP")
+        try:
+            with admin.transaction():
+                # The server process runs in Postgres's data folder.
+                admin.execute("COPY disk FROM PROGRAM 'df -Pk .'")
+        except (errors.InsufficientPrivilege, errors.ExternalRoutineException) as error:
+            log.warning("cannot tell how much room the database's disk has: %s", str(error).splitlines()[0])
+            return
+        found = admin.execute(
+            """
+            SELECT string_agg(line, '') AS df, pg_database_size(%s) AS size,
+                pg_size_bytes(current_setting('max_wal_size')) AS most_log,
+                (SELECT coalesce(sum(size), 0)::bigint FROM pg_ls_waldir()
+                    WHERE name ~ '^[0-9A-F]{24}$' AND name > pg_walfile_name(pg_current_wal_lsn())
+                ) AS empty_log
+            FROM disk
+            """,
+            [_live()],
+        ).fetchone()
+    # The number before the percentage, in blocks of 1024 bytes.
+    available = re.search(r" (\d+) +\d+% ", found["df"])
+    if not available:
+        log.warning("cannot tell how much room the database's disk has: %s", found["df"])
+        return
+    free = int(available[1]) * 1024
+    # The log grows by about as much as is written, up to that setting. Postgres fills the files it kept
+    # for this first.
+    log_growth = max(min(found["size"], found["most_log"]) - found["empty_log"], 0)
+    needed = found["size"] + log_growth + _SPARE
+    if free < needed:
+        raise BackupError(
+            f"The disk with the database has {free / 1e9:,.1f} GB free, and a second copy of the database "
+            f"beside it needs {needed / 1e9:,.1f} GB."
+        )
+
+
+def check_pages(conn: Connection) -> None:
+    if damaged := damaged_pages(conn):
+        raise BackupError(f"These pages do not match their SHA-256: {damaged}.")
+
+
+def damaged_pages(conn: Connection, which: sql.Composable = _EVERY) -> str | None:
+    """Names the first few pages whose bytes are not what was stored, if there are any."""
+    damaged = conn.execute(
+        sql.SQL("""
+            SELECT pendant_id::text, storage_instance::text, page_index::text, count(*) OVER () AS found
+            FROM page WHERE sha256(body) <> page.sha256 AND {}
+            ORDER BY owner_id, pendant_id, storage_instance, page_index LIMIT 3""").format(which)
+    ).fetchall()
+    if not damaged:
+        return None
+    named = [_page(row["page_index"], row["pendant_id"], row["storage_instance"]) for row in damaged]
+    return _some(named, damaged[0]["found"])
 
 
 def _damage(file: Path) -> str:
@@ -356,8 +462,19 @@ def _some(named: list[str], found: int) -> str:
     return "; ".join(named) + (f"; and {more:,} more" if more else "")
 
 
+def restored_rows(rows: dict[str, int]) -> str:
+    """What backup_run says of a backup that passed its check."""
+    return f"Rows restored: {_summary(rows)}."
+
+
 def _summary(rows: dict[str, int]) -> str:
     return ", ".join(f"{table} {count:,}" for table, count in rows.items() if count)
+
+
+def lock_out_writers(conn: Connection, but: str | None = None) -> None:
+    """Lets nobody write to any table, `but` one, until the transaction of `conn` ends. Reading goes on."""
+    tables = [sql.Identifier("public", table) for table in _tables(conn) if table != but]
+    conn.execute(sql.SQL("LOCK TABLE {} IN SHARE MODE").format(sql.SQL(", ").join(tables)))
 
 
 def _tables(conn: Connection) -> list[str]:
@@ -365,7 +482,7 @@ def _tables(conn: Connection) -> list[str]:
     return [row["tablename"] for row in found]
 
 
-def _count_rows(conn: Connection) -> dict[str, int]:
+def count_rows(conn: Connection) -> dict[str, int]:
     count = sql.SQL("SELECT count(*) AS rows FROM {}")
     return {
         table: conn.execute(count.format(sql.Identifier("public", table))).fetchone()["rows"]
@@ -373,7 +490,7 @@ def _count_rows(conn: Connection) -> dict[str, int]:
     }
 
 
-def _prune(conn: Connection, folder: Path, keep: int) -> None:
+def prune(conn: Connection, folder: Path, keep: int) -> None:
     """Deletes the oldest backups above the number to keep.
 
     One that failed its check never takes the place of one that passed: of those, only the newest
@@ -392,7 +509,22 @@ def _prune(conn: Connection, folder: Path, keep: int) -> None:
 
 
 def restore(folder: Path, name: str) -> None:
-    """Replaces the live database with a backup.
+    """Replaces the live database with a backup, brought up to date for this version."""
+
+    def bring_up_to_date(restored: Connection, live: Connection) -> None:
+        try:
+            migrate(restored)
+        except NewerDatabase as error:
+            raise BackupError(
+                "A newer version of the server made this backup. Update the server first."
+            ) from error
+        carry_over(restored, live)
+
+    replace_live(folder, name, bring_up_to_date)
+
+
+def replace_live(folder: Path, name: str, finish: Callable[[Connection, Connection], None]) -> None:
+    """Replaces the live database with a backup, once `finish` has changed in it what has to be.
 
     The backup is loaded and checked beside the live database, and the two change names in one step
     at the end. Until then nothing about the live database changes, whatever goes wrong.
@@ -400,7 +532,7 @@ def restore(folder: Path, name: str) -> None:
     file = folder / Path(name).name
     if not file.is_file():
         raise BackupError(f"There is no {file.name} in the backups folder.")
-    if not _proven(file):
+    if not is_proven(file):
         raise BackupError(
             f"{file.name} is not proven to restore, so nothing was changed. "
             "Choose one that the list calls restore checked."
@@ -410,8 +542,7 @@ def restore(folder: Path, name: str) -> None:
             raise BackupError(_IN_USE)
         with connect() as still:
             # Nothing can be written after the fresh backup, even if the API is started too early.
-            tables = [sql.Identifier("public", table) for table in _tables(still) if table != "backup_run"]
-            still.execute(sql.SQL("LOCK TABLE {} IN SHARE MODE").format(sql.SQL(", ").join(tables)))
+            lock_out_writers(still, but="backup_run")
             log.info("backing up the live database first")
             fresh = _back_up(conn, folder)
             if fresh["status"] != "ok":
@@ -419,9 +550,9 @@ def restore(folder: Path, name: str) -> None:
                     f"Nothing was changed: the live database could not be backed up first. {fresh['detail']}"
                 )
             log.info("loading %s", file.name)
-            with _restored(file) as database:
-                with connect(conninfo(dbname=database)) as restored:
-                    _make_current(restored, conn)
+            with restored(file) as database:
+                with connect(conninfo(dbname=database)) as loaded:
+                    finish(loaded, conn)
                 replaced = _swap(database, conn, still)
     if fresh["restore_check_status"] == "passed":
         with _maintenance() as admin:
@@ -441,14 +572,14 @@ def listing(folder: Path) -> list[str]:
     sizes = [f"{file.stat().st_size / 1e6:,.2f} MB" for file in files]
     name, size = (max(map(len, column), default=0) for column in ([file.name for file in files], sizes))
     return [
-        f"{file.name:<{name}}  {of:>{size}}  {'restore checked' if _proven(file) else 'cannot be restored'}"
+        f"{file.name:<{name}}  {of:>{size}}  {'restore checked' if is_proven(file) else 'cannot be restored'}"
         for file, of in zip(files, sizes, strict=True)
     ]
 
 
-def _proven(file: Path) -> bool:
+def is_proven(file: Path) -> bool:
     name = _NAME.fullmatch(file.name)
-    return name is not None and not name[2]
+    return name is not None and not name[1]
 
 
 def _nobody_else(*ours: Connection) -> bool:
@@ -463,20 +594,13 @@ def _nobody_else(*ours: Connection) -> bool:
     return others.fetchone()["found"] == 0
 
 
-def _make_current(restored: Connection, live: Connection) -> None:
+def carry_over(restored: Connection, live: Connection) -> None:
     """Changes in a restored database what must not go back in time with it."""
-    done = {row["number"] for row in restored.execute("SELECT number FROM schema_migration")}
-    if done - migrations().keys():
-        raise BackupError("A newer version of the server made this backup. Update the server first.")
-    migrate(restored)
-    # The history describes the files in this server's folder, not the ones the backup knew of.
+    # The history describes the files in this server's folder, not the ones the backup knew of. An
+    # older version's table can lack a column.
+    columns = sql.SQL(", ").join(map(sql.Identifier, shared_columns(restored, live, "backup_run")))
     restored.execute("TRUNCATE backup_run")
-    with (
-        live.cursor().copy("COPY backup_run TO STDOUT") as history,
-        restored.cursor().copy("COPY backup_run FROM STDIN") as kept,
-    ):
-        for part in history:
-            kept.write(part)
+    copy_rows(live, sql.SQL("SELECT {} FROM backup_run").format(columns), restored, "backup_run", columns)
     # A device revoked since the backup must not be let in again, nor a used code work twice.
     revoked = live.execute("SELECT id, revoked_at FROM device WHERE revoked_at IS NOT NULL").fetchall()
     restored.cursor().executemany(
@@ -489,6 +613,31 @@ def _make_current(restored: Connection, live: Connection) -> None:
     ).fetchall():
         queue_derive(restored, **source)
     restored.execute("UPDATE server_state SET restore_id = gen_random_uuid()")
+
+
+def shared_columns(restored: Connection, live: Connection, table: str) -> list[str]:
+    """The columns that a table has in both databases."""
+    query = """
+        SELECT column_name AS name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = %s ORDER BY ordinal_position
+        """
+    here = {row["name"] for row in live.execute(query, [table])}
+    return [row["name"] for row in restored.execute(query, [table]) if row["name"] in here]
+
+
+def copy_rows(
+    source: Connection, rows: sql.Composed, target: Connection, table: str, columns: sql.Composable
+) -> int:
+    """Copies what a query gives into a table of another database. Returns how many rows that were."""
+    into = sql.SQL("COPY {} ({}) FROM STDIN").format(sql.Identifier(table), columns)
+    with (
+        source.cursor().copy(sql.SQL("COPY ({}) TO STDOUT").format(rows)) as reading,
+        target.cursor() as cursor,
+    ):
+        with cursor.copy(into) as writing:
+            for part in reading:
+                writing.write(part)
+        return cursor.rowcount
 
 
 def _swap(database: str, *ours: Connection) -> str:

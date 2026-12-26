@@ -1,6 +1,7 @@
 name: Image
 
-# Publishes the server's image: `latest` from main, and a number from each version tag.
+# Publishes the server's image: from main as `latest` and under its commit, and from a version tag under
+# its number. A commit and a number keep their image, so there is a name to go back to.
 on:
   push:
     branches: [main]
@@ -33,6 +34,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     outputs:
+      name: ${{ steps.build.outputs.name }}
       amd64: ${{ steps.build.outputs.amd64 }}
       arm64: ${{ steps.build.outputs.arm64 }}
     steps:
@@ -44,8 +46,12 @@ jobs:
       - id: build
         name: Build it and push it without a tag
         run: |
+          name=$GITHUB_SHA
+          if [ "$GITHUB_REF_TYPE" = tag ]; then name=${GITHUB_REF_NAME#v}; fi
+          echo "name=$name" | tee -a "$GITHUB_OUTPUT"
           docker buildx create --use
           docker buildx build server --metadata-file built.json \
+            --build-arg "OPENLIMITLESS_THIS_IMAGE=$IMAGE:$name" \
             --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true"
           echo "${{ matrix.architecture }}=$(jq --raw-output '."containerimage.digest"' built.json)" | tee -a "$GITHUB_OUTPUT"
       - name: Start the server from it
@@ -64,12 +70,13 @@ jobs:
         run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
         env:
           TOKEN: ${{ github.token }}
-      - name: Give both one name
+      - name: Give both the same names
         run: |
-          tag=latest
-          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=${GITHUB_REF_NAME#v}; fi
-          docker buildx imagetools create --tag "$IMAGE:$tag" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
-          docker buildx imagetools inspect "$IMAGE:$tag"
+          tags=(--tag "$IMAGE:$NAME")
+          if [ "$GITHUB_REF_TYPE" != tag ]; then tags+=(--tag "$IMAGE:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+          docker buildx imagetools inspect "$IMAGE:$NAME"
         env:
+          NAME: ${{ needs.build.outputs.name }}
           AMD64: ${{ needs.build.outputs.amd64 }}
           ARM64: ${{ needs.build.outputs.arm64 }}

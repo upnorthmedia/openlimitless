@@ -3,6 +3,7 @@ import secrets
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -32,11 +33,20 @@ def postgres_name() -> str:
 
 @pytest.fixture(scope="session")
 def postgres(postgres_name: str) -> Iterator[dict[str, str]]:
-    """An empty Postgres of the version compose.yaml runs, on a port Docker picks."""
-    name = postgres_name
+    with running_postgres(postgres_name) as address:
+        yield address
+
+
+@contextmanager
+def running_postgres(name: str, disk: str = "") -> Iterator[dict[str, str]]:
+    """An empty Postgres of the version compose.yaml runs, on a port Docker picks.
+
+    `disk` can limit how much it can store, as in `:size=256m`.
+    """
     password = secrets.token_hex(16)
-    docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::5432", "--env",
-           f"POSTGRES_PASSWORD={password}", "--tmpfs", "/var/lib/postgresql", POSTGRES_IMAGE)  # fmt: skip
+    docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::5432",
+           "--tmpfs", f"/var/lib/postgresql{disk}", "--env", f"POSTGRES_PASSWORD={password}",
+           POSTGRES_IMAGE)  # fmt: skip
     try:
         port = docker("port", name, "5432/tcp").strip().rpartition(":")[2]
         address = {"PGHOST": "127.0.0.1", "PGPORT": port, "PGUSER": "postgres", "PGPASSWORD": password}

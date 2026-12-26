@@ -10,7 +10,7 @@ from openlimitless.db import Connection, connect
 from openlimitless.migrate import migrate
 
 # These describe the server itself. Any other table holds someone's data and needs an owner.
-NO_OWNER = {"owner", "server_state", "backup_run", "schema_migration"}
+NO_OWNER = {"owner", "server_state", "backup_run", "schema_migration", "server_version"}
 
 
 def test_every_table_of_user_data_requires_an_owner(conn: Connection) -> None:

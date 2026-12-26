@@ -167,16 +167,17 @@ To move the server to another computer, or for the settings behind all this, see
 
 ## Upgrade
 
-The server runs the image built from `main`. Back up first, then get the new files and the new image together, in the `openlimitless` folder:
+The server runs the image built from `main`. To upgrade it, get the new files and the new image together, in the `openlimitless` folder:
 
 ```sh
-docker compose exec backup openlimitless backup --now
 git pull
 docker compose pull
 docker compose up --detach --wait
 ```
 
-The server changes its database to suit the new version by itself when it starts. There is no supported way back to an older version yet, so keep the backup.
+When the new version has to change the database, the server backs it up first and tries the change on a copy. If anything goes wrong, the database stays as it was. [What an update does first](backups.md#what-an-update-does-first) says how to watch that.
+
+To run the version before again, without losing a recording: [Go back to the version before](backups.md#go-back-to-the-version-before).
 
 If you transcribe on a GPU, the image is built on your computer, so upgrade as [gpu.md](gpu.md#start-it) says instead of with the last two commands.
 

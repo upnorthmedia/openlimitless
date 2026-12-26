@@ -56,7 +56,8 @@ Needs no token.
 
 #### Answer 200
 
-The server can reach its database.
+The server works, or it is upgrading its database. An upgrade can take long and is no
+fault, so it is not answered with 503. Until it is done, every other route answers 503.
 
 Sent as `application/json`.
 
@@ -80,9 +81,27 @@ Body: [Health](#health).
 
 </details>
 
+<details>
+<summary>Example: upgrading</summary>
+
+```json
+{
+  "status": "upgrading",
+  "version": "0.1.0",
+  "server_id": null,
+  "restore_id": null,
+  "database": "upgrading",
+  "backups": null,
+  "last_backup_at": null,
+  "last_restore_check_at": null
+}
+```
+
+</details>
+
 #### Answer 503
 
-The server cannot reach its database.
+The server cannot reach its database, or has not upgraded it.
 
 Sent as `application/json`.
 
@@ -98,6 +117,24 @@ Body: [Health](#health).
   "server_id": null,
   "restore_id": null,
   "database": "unreachable",
+  "backups": null,
+  "last_backup_at": null,
+  "last_restore_check_at": null
+}
+```
+
+</details>
+
+<details>
+<summary>Example: not upgraded</summary>
+
+```json
+{
+  "status": "unavailable",
+  "version": "0.1.0",
+  "server_id": null,
+  "restore_id": null,
+  "database": "not_upgraded",
   "backups": null,
   "last_backup_at": null,
   "last_restore_check_at": null
@@ -4361,12 +4398,12 @@ String (date-time), matches `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]
 
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
-| `status` | one of `ok`, `unavailable` | yes |  |
+| `status` | one of `ok`, `upgrading`, `unavailable` | yes | `upgrading` while a new version of the server changes the database for its use. |
 | `version` | string | yes |  |
-| `server_id` | [Id](#id) or null | yes | Null when the database cannot be reached. |
-| `restore_id` | [Id](#id) or null | yes | Null when the database cannot be reached. |
-| `database` | one of `ok`, `unreachable` | yes |  |
-| `backups` | one of `none`, `ok`, `failed`, `late`, `null` | yes | How the server's own backups are doing. Null when the database cannot be reached.<br>- `none`: no backup has finished yet.<br>- `ok`: the newest backup was written and proven to restore.<br>- `failed`: the newest backup could not be written, or failed its restore check.<br>- `late`: the newest backup is good, but the next one is long overdue. |
+| `server_id` | [Id](#id) or null | yes | Null unless `database` is `ok`. |
+| `restore_id` | [Id](#id) or null | yes | Null unless `database` is `ok`. |
+| `database` | one of `ok`, `upgrading`, `not_upgraded`, `unreachable` | yes | - `ok`: it can be used.<br>- `upgrading`: it is being backed up and upgraded for this version of the server.<br>- `not_upgraded`: an older version ran it last, and no upgrade is running. It has not begun yet, or it failed and changed nothing. The backup service's log says why.<br>- `unreachable`: it does not answer. |
+| `backups` | one of `none`, `ok`, `failed`, `late`, `null` | yes | How the server's own backups are doing. Null unless `database` is `ok`.<br>- `none`: no backup has finished yet.<br>- `ok`: the newest backup was written and proven to restore.<br>- `failed`: the newest backup could not be written, or failed its restore check.<br>- `late`: the newest backup is good, but the next one is long overdue. |
 | `last_backup_at` | [Time](#time) or null | yes | When the last good backup finished. Null before the first. |
 | `last_restore_check_at` | [Time](#time) or null | yes | When a backup was last proven to restore. Null before the first. |
 

@@ -1,8 +1,10 @@
 import argparse
 import logging
+import sys
 
 import openlimitless.commands
 from openlimitless.discovery import modules
+from openlimitless.migrate import NewerDatabase
 
 
 def main() -> None:
@@ -15,7 +17,10 @@ def main() -> None:
             arguments(command)
         command.set_defaults(run=module.run)
     args = parser.parse_args()
-    args.run(args)
+    try:
+        args.run(args)
+    except NewerDatabase as error:
+        sys.exit(str(error))
 
 
 if __name__ == "__main__":

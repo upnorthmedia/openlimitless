@@ -1,0 +1,10 @@
+{
+  "status": "upgrading",
+  "version": "0.1.0",
+  "server_id": null,
+  "restore_id": null,
+  "database": "upgrading",
+  "backups": null,
+  "last_backup_at": null,
+  "last_restore_check_at": null
+}

@@ -15,6 +15,11 @@ public final class RecordingPlayer {
 
     public init(contentsOf url: URL) throws {
         self.url = url
+        #if os(iOS)
+        // Plays even with the ring switch on silent. Set before the player is prepared, which activates the
+        // session: set after, the first 40 ms ignore the volume, and are heard in a simulator at 0.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        #endif
         player = try AVAudioPlayer(contentsOf: url)
         player.prepareToPlay()
         duration = player.duration
@@ -25,8 +30,6 @@ public final class RecordingPlayer {
 
     public func play() {
         #if os(iOS)
-        // Plays even with the ring switch on silent.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
         player.play()

@@ -51,6 +51,8 @@ Plain `docker compose up` runs the published image, not your code.
 
 The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once.
 
+The app's tests and the journey set the simulator's volume to 0 while they run, and put it back afterwards, so nobody hears the recordings they play.
+
 To run part of one:
 
 ```sh

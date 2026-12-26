@@ -1,6 +1,6 @@
 """Where the audio made from pages is kept: the data folder, or a bucket in an S3-compatible store.
 
-OPENLIMITLESS_AUDIO_STORAGE picks one, and README.md lists the rest of the settings. A file's name
+OPENLIMITLESS_AUDIO_STORAGE picks one, and docs/scaling.md lists the settings. A file's name
 is the same in both and is what the recording table keeps. Any missing file is made again from the
 pages, so changing from one to the other copies nothing.
 """

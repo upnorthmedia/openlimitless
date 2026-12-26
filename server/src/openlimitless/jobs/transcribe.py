@@ -101,9 +101,11 @@ def _transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> 
             ],
         )  # fmt: skip
     # A job of its own, so the words can be read before anyone knows who said them.
-    recording_id = str(row["id"])
-    enqueue(conn, mine["owner_id"], "label_speakers", {"recording_id": recording_id}, dedup_key=recording_id)
-    queue_summary(conn, mine["owner_id"], str(mine["id"]))
+    transcript_id = str(mine["id"])
+    enqueue(
+        conn, mine["owner_id"], "label_speakers", {"transcript_id": transcript_id}, dedup_key=transcript_id
+    )
+    queue_summary(conn, mine["owner_id"], transcript_id)
     queue_embedding(conn, mine["owner_id"])
 
 

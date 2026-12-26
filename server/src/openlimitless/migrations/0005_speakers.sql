@@ -28,5 +28,5 @@ ALTER TABLE transcript ADD COLUMN speakers text NOT NULL DEFAULT 'none'
 -- Transcripts made before this get their labels too.
 UPDATE transcript SET speakers = 'queued' WHERE status = 'ready';
 INSERT INTO job (owner_id, kind, payload, dedup_key)
-SELECT owner_id, 'label_speakers', jsonb_build_object('recording_id', recording_id), recording_id::text
+SELECT owner_id, 'label_speakers', jsonb_build_object('transcript_id', id), id::text
 FROM transcript WHERE speakers = 'queued';

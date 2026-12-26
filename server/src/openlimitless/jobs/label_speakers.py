@@ -1,6 +1,6 @@
 """Works out who says each line of a transcript, and cuts lines where the speaker changes.
 
-Payload: recording_id.
+Payload: transcript_id. A recording that grows gets another transcript, with a job of its own.
 """
 
 from collections.abc import Iterator
@@ -32,7 +32,7 @@ def run(conn: Connection, job: Job) -> None:
     heard = who_spoke(listener, packets)
 
     people.lock(conn, job.owner_id)
-    # Asked again, because its pages may have changed meanwhile. The new transcript has its own job.
+    # Asked again, because the recording may have grown meanwhile.
     row = _transcript(conn, job, "FOR UPDATE OF transcript")
     if row:
         _label(conn, job.owner_id, row["transcript_id"], heard, listener.voice_model)
@@ -42,9 +42,9 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
     conn.execute(
         """
         UPDATE transcript SET speakers = 'failed'
-        WHERE owner_id = %s AND recording_id = %s AND speakers = 'queued'
+        WHERE owner_id = %s AND id = %s AND speakers = 'queued'
         """,
-        [job.owner_id, job.payload["recording_id"]],
+        [job.owner_id, job.payload["transcript_id"]],
     )
 
 
@@ -55,10 +55,10 @@ def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | 
         FROM recording JOIN transcript ON transcript.owner_id = recording.owner_id
             AND transcript.recording_id = recording.id
             AND transcript.content_sha256 = recording.content_sha256
-        WHERE recording.owner_id = %s AND recording.id = %s
+        WHERE transcript.owner_id = %s AND transcript.id = %s
             AND transcript.status = 'ready' AND transcript.speakers = 'queued' {lock}
         """,
-        [job.owner_id, job.payload["recording_id"]],
+        [job.owner_id, job.payload["transcript_id"]],
     ).fetchone()
 
 

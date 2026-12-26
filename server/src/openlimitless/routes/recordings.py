@@ -9,7 +9,6 @@ from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.errors import ApiError
-from openlimitless.people import speakers_of
 from openlimitless.recordings.store import DamagedCopies, audio_path, ensure_audio, find_recording, source_of
 from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
 from openlimitless.settings import settings
@@ -112,7 +111,18 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
                     'words', words
                 ) ORDER BY idx), '[]')
                 FROM segment
-                WHERE segment.owner_id = transcript.owner_id AND transcript_id = transcript.id) AS segments
+                WHERE segment.owner_id = transcript.owner_id AND transcript_id = transcript.id) AS segments,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('number', speaker, 'person', person)
+                    ORDER BY speaker), '[]')
+                FROM (
+                    -- A voice without a name has a row in person too, which nobody is shown.
+                    SELECT DISTINCT speaker, CASE WHEN person.name IS NOT NULL
+                        THEN jsonb_build_object('id', person.id, 'name', person.name) END AS person
+                    FROM segment LEFT JOIN person ON person.owner_id = segment.owner_id
+                        AND person.id = person_id
+                    WHERE segment.owner_id = transcript.owner_id AND transcript_id = transcript.id
+                        AND speaker IS NOT NULL
+                ) AS heard) AS speakers
         FROM transcript WHERE owner_id = %s AND id = %s
         """,
         [owner_id, recording["transcript_id"]],
@@ -124,7 +134,7 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
     return {
         "restore_id": restore_id(conn),
         "recording": wire_recording(recording),
-        "transcript": transcript | {"speakers": speakers_of(conn, owner_id, recording["transcript_id"])},
+        "transcript": transcript,
         "summary": summary and wire_summary(summary),
     }
 

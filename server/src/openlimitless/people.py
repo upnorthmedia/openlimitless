@@ -4,8 +4,6 @@ Every change locks the owner first. Naming someone looks for their voice in othe
 a worker may be adding a recording with that voice in it, and one of the two has to see the other.
 """
 
-from typing import Any
-
 import numpy as np
 
 from openlimitless.db import Connection
@@ -144,24 +142,6 @@ def _merge(conn: Connection, owner_id: str, unnamed_ids: list[str], person_id: s
         "DELETE FROM person WHERE owner_id = %s AND name IS NULL AND id = ANY(%s::uuid[])",
         [owner_id, unnamed_ids],
     )
-
-
-def speakers_of(conn: Connection, owner_id: str, transcript_id: Any) -> list[dict[str, Any]]:
-    """The speakers of a transcript as the API gives them. A voice without a name has no person."""
-    rows = conn.execute(
-        """
-        SELECT DISTINCT speaker AS number, person.id::text, person.name
-        FROM segment LEFT JOIN person ON person.owner_id = segment.owner_id AND person.id = person_id
-            AND person.name IS NOT NULL
-        WHERE segment.owner_id = %s AND transcript_id = %s AND speaker IS NOT NULL
-        ORDER BY speaker
-        """,
-        [owner_id, transcript_id],
-    )
-    return [
-        {"number": row["number"], "person": {"id": row["id"], "name": row["name"]} if row["id"] else None}
-        for row in rows
-    ]
 
 
 def _sql(voice: np.ndarray | str) -> str:

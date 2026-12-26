@@ -140,8 +140,9 @@ def voice_at(listener: Listener, packets: list[bytes], spans: list[tuple[int, in
     parts: list[np.ndarray] = []
     for start_ms, samples in windows(packets):
         here = [(start - start_ms, end - start_ms) for start, end in spans]
-        parts += _longest(samples, here)
-    parts = _first_seconds(sorted(parts, key=len, reverse=True))
+        # Copied, because a slice would keep its whole window in memory, and a recording can last a day.
+        parts += [part.copy() for part in _longest(samples, here)]
+        parts = _first_seconds(sorted(parts, key=len, reverse=True))
     return listener.voice(parts) if parts else None
 
 

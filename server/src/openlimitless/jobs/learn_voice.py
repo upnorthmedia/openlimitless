@@ -3,6 +3,8 @@
 Payload: recording_id, speaker and person_id.
 """
 
+from typing import Any
+
 from openlimitless import people
 from openlimitless.db import Connection
 from openlimitless.queue import Job
@@ -16,15 +18,7 @@ def run(conn: Connection, job: Job) -> None:
         recording = conn.execute(
             "SELECT * FROM recording WHERE owner_id = %(owner)s AND id = %(recording_id)s", asked
         ).fetchone()
-        lines = conn.execute(
-            """
-            SELECT start_ms, end_ms FROM segment
-                JOIN transcript ON transcript.owner_id = segment.owner_id AND transcript.id = transcript_id
-            WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s
-                AND speaker = %(speaker)s AND person_id = %(person_id)s
-            """,
-            asked,
-        ).fetchall()
+        lines = _lines(conn, asked)
         found = find_recording(conn, recording) if lines else None
         if not found:
             # Renamed, removed or transcribed again since. Nobody waits for this any more.
@@ -35,5 +29,22 @@ def run(conn: Connection, job: Job) -> None:
     if voice is None:
         return
     people.lock(conn, job.owner_id)
+    if _lines(conn, asked) != lines:
+        # Said to be someone else meanwhile, so this is not that person's voice.
+        return
     people.add_voice(conn, job.owner_id, job.payload["person_id"], voice, listener.voice_model)
     people.spread(conn, job.owner_id, job.payload["person_id"])
+
+
+def _lines(conn: Connection, asked: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the speaker says, for as long as they are this person."""
+    return conn.execute(
+        """
+        SELECT segment.id, start_ms, end_ms FROM segment
+            JOIN transcript ON transcript.owner_id = segment.owner_id AND transcript.id = transcript_id
+        WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s
+            AND speaker = %(speaker)s AND person_id = %(person_id)s
+        ORDER BY idx
+        """,
+        asked,
+    ).fetchall()

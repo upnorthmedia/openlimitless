@@ -5,7 +5,8 @@ Their words come from Whisper only where a test is about their times: `script` i
 """
 
 import re
-from collections.abc import Callable
+import weakref
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -17,9 +18,9 @@ from pendant import STARTED, audio_pages, conversation, speech, store
 from openlimitless.auth import token_hash
 from openlimitless.commands import retry_transcripts
 from openlimitless.db import Connection, connect
-from openlimitless.jobs import label_speakers, transcribe
+from openlimitless.jobs import label_speakers, learn_voice, transcribe
 from openlimitless.migrate import migrate, migrations
-from openlimitless.recordings import samples
+from openlimitless.recordings import samples, speakers
 from openlimitless.recordings.engine import Segment, Transcription, Word
 from openlimitless.recordings.speakers import Turn
 
@@ -204,6 +205,35 @@ def test_someone_taken_for_another_is_put_right_in_that_recording_and_learned(
     assert names(transcript_at(api, 200)) == [None, None]
 
 
+def test_nobody_learns_the_voice_of_someone_renamed_meanwhile(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    script: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Found in review: the name can change while the worker listens."""
+
+    class Renamed(StandInListener):
+        def voice(self, parts: list[np.ndarray]) -> np.ndarray:
+            if ask(api, "GET", "people")["people"][-1]["name"] == "Emma":
+                name(api, 100, 1, "Zoe")
+            return super().voice(parts)
+
+    store_kitchen(conn, owner)
+    work()
+    name(api, 100, 1, "Bella")
+    name(api, 100, 1, "Emma")
+    listener = Renamed([])
+    monkeypatch.setattr(learn_voice, "load_listener", lambda: listener)
+    work()
+    learned = conn.execute(
+        "SELECT name, voice_model FROM person WHERE name IN ('Emma', 'Zoe') ORDER BY name"
+    ).fetchall()
+    assert learned == [{"name": "Emma", "voice_model": None}, {"name": "Zoe", "voice_model": "stand-in"}]
+
+
 def test_a_known_name_means_that_person_whatever_its_capitals(
     api: TestClient, conn: Connection, owner: str, work: Work, script: None
 ) -> None:
@@ -229,6 +259,39 @@ def test_a_recording_that_grows_keeps_its_names_and_drops_its_unnamed_voices(
     assert names(transcript_at(api, 100)) == [None, "Adam"]
 
 
+@pytest.mark.parametrize("first_try", ["answers late", "fails for good"])
+def test_labels_are_never_those_of_the_shorter_recording_it_was(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    script: None,
+    monkeypatch: pytest.MonkeyPatch,
+    first_try: str,
+) -> None:
+    """Found in review: another worker can finish the longer recording's words during the labeling."""
+    pages = audio_pages(conversation("kitchen")[0])
+    whole = StandInListener([Turn(0, 12_500, 0), Turn(12_500, 26_500, 1)])
+
+    class Overtaken(StandInListener):
+        def turns(self, samples: np.ndarray) -> list[Turn]:
+            monkeypatch.setattr(label_speakers, "load_listener", lambda: whole)
+            store(conn, owner, pages)
+            work("derive_recordings", "transcribe")
+            if first_try == "fails for good":
+                raise MemoryError
+            return super().turns(samples)
+
+    monkeypatch.setattr(label_speakers, "load_listener", lambda: Overtaken([Turn(0, 26_500, 0)]))
+    store(conn, owner, {index: body for index, body in pages.items() if index < 112})
+    work("derive_recordings", "transcribe")
+    conn.execute("UPDATE job SET max_attempts = 1 WHERE kind = 'label_speakers'")
+    work()
+    transcript = transcript_at(api, 100)
+    assert transcript["speakers_status"] == "ready"
+    assert [segment["speaker"] for segment in transcript["segments"]] == [1, 1, 1, 2, 2, 2]
+
+
 def test_a_voice_keeps_its_number_through_a_long_recording(
     api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -249,6 +312,30 @@ def test_a_voice_keeps_its_number_through_a_long_recording(
         for found in re.findall("coffee now|plumber|garden|write both", segment["text"])
     }
     assert said_by == {"coffee now": 1, "plumber": 2, "garden": 1, "write both": 2}
+
+
+def test_learning_a_voice_from_a_long_recording_holds_one_stretch_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Found in review: a recording can last a day, which does not fit in memory at once."""
+    monkeypatch.setattr(samples, "_LONGEST_WINDOW", 60 * samples.RATE)
+    stretches: list[weakref.ref] = []
+    most_held = 0
+
+    def watched(packets: list[bytes]) -> Iterator[tuple[int, np.ndarray]]:
+        nonlocal most_held
+        for start_ms, stretch in samples.windows(packets):
+            whole = stretch if stretch.base is None else stretch.base
+            stretches.append(weakref.ref(whole))
+            del whole
+            most_held = max(most_held, sum(held() is not None for held in stretches))
+            yield start_ms, stretch
+
+    monkeypatch.setattr(speakers, "windows", watched)
+    packets = conversation("kitchen")[0] * 20
+    assert speakers.voice_at(StandInListener([]), packets, [(0, len(packets) * 20)]) is not None
+    assert len(stretches) >= 8
+    assert most_held <= 2
 
 
 class StandInEngine:
@@ -381,9 +468,9 @@ def test_transcripts_made_before_labels_get_them(
                 RETURNING *)
             INSERT INTO transcript (owner_id, recording_id, content_sha256, status)
             SELECT owner_id, id, content_sha256, CASE first_page WHEN 1 THEN 'ready' ELSE 'queued' END
-            FROM made RETURNING recording_id::text, status""").fetchall()
+            FROM made RETURNING id::text, status""").fetchall()
     with connect() as conn:
         migrate(conn)
         queued = conn.execute("SELECT payload FROM job WHERE kind = 'label_speakers'").fetchall()
-    [ready] = [row["recording_id"] for row in rows if row["status"] == "ready"]
-    assert queued == [{"payload": {"recording_id": ready}}]
+    [ready] = [row["id"] for row in rows if row["status"] == "ready"]
+    assert queued == [{"payload": {"transcript_id": ready}}]

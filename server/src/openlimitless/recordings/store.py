@@ -52,7 +52,8 @@ def read_copies(conn: Connection, source: Source, first: int = 0, last: int = 2*
     """The copies the worker has already looked into."""
     rows = conn.execute(
         f"""
-        SELECT page_index, sha256, started_at_ms, packet_count, encrypted_count {_FROM_SOURCE}
+        SELECT page_index, sha256, started_at_ms, packet_count, encrypted_count, audio_from_ms, audio_to_ms
+            {_FROM_SOURCE}
             AND page_index BETWEEN %(first)s AND %(last)s AND packet_count IS NOT NULL
         """,
         vars(source) | {"first": first, "last": last},
@@ -74,11 +75,19 @@ def look_into_new_copies(conn: Connection, source: Source) -> list[PageCopy]:
 def _summary(index: int, sha256: bytes, body: bytes) -> PageCopy:
     # Without audio to offer, a copy that cannot be used is left out of every recording. It
     # stays stored, so an upload can repair it or a later version can try again.
-    page = FlashPage(0, [], 0)
+    page = FlashPage(0, [], 0, 0, 0)
     if hashlib.sha256(body).digest() == sha256:
         with suppress(DamagedPage):
             page = read_page(body)
-    return PageCopy(index, sha256, page.started_at_ms, len(page.packets), page.encrypted_count)
+    return PageCopy(
+        index,
+        sha256,
+        page.started_at_ms,
+        len(page.packets),
+        page.encrypted_count,
+        page.audio_from_ms,
+        page.audio_to_ms,
+    )
 
 
 def note_contents(conn: Connection, source: Source, copies: Sequence[PageCopy]) -> None:
@@ -86,7 +95,8 @@ def note_contents(conn: Connection, source: Source, copies: Sequence[PageCopy]) 
         cursor.executemany(
             """
             UPDATE page SET started_at_ms = %(started_at_ms)s, packet_count = %(packet_count)s,
-                encrypted_count = %(encrypted_count)s
+                encrypted_count = %(encrypted_count)s, audio_from_ms = %(audio_from_ms)s,
+                audio_to_ms = %(audio_to_ms)s
             WHERE owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s
                 AND storage_instance = %(storage_instance)s
                 AND page_index = %(index)s AND sha256 = %(sha256)s

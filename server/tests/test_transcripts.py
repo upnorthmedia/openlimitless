@@ -27,6 +27,7 @@ from openlimitless.auth import token_hash
 from openlimitless.commands import retry_transcripts
 from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, transcribe
+from openlimitless.migrate import migrate
 from openlimitless.recordings import samples
 from openlimitless.recordings.engine import Segment, Transcription, Word, whole_words
 
@@ -273,6 +274,43 @@ def test_a_stored_recording_from_before_the_pendant_knew_the_time_loses_its_date
     assert (later["first_page"], later["started_at"]) == (100, "2026-12-24T15:04:05Z")
     assert earlier == stored | {"started_at": None}
     assert transcript_of(api, earlier) == transcript
+
+
+def test_recordings_stored_by_page_times_are_made_again_after_an_update(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    """The server used to split off a first sound that came late on a quiet page, and date it by the page."""
+    use_engine(lambda: said("Hello"))
+    quiet = 322_800
+    first_sound = {100: page(STARTED - quiet, speech()[:1], audio_at_ms=[quiet])}
+    pages = first_sound | audio_pages(speech()[1:], first=101, started_at_ms=STARTED + 21)
+    store(conn, owner, pages)
+    work()
+    whole = only_recording(api)
+
+    # As the previous version left them: its columns, and a recording for each side of the split.
+    conn.execute("DELETE FROM recording")
+    conn.execute("DELETE FROM job")
+    conn.execute("ALTER TABLE page DROP COLUMN audio_from_ms, DROP COLUMN audio_to_ms")
+    conn.execute("DELETE FROM schema_migration WHERE number = 4")
+    for first, last, milliseconds in [(100, 100, 20), (101, 109, 11_720)]:
+        conn.execute(
+            """
+            INSERT INTO recording (owner_id, pendant_id, storage_instance, first_page, last_page, started_at,
+                duration_ms, has_encrypted_audio, content_sha256)
+            SELECT %s, %s, %s, %s, %s, to_timestamp(started_at_ms / 1000.0), %s, false, sha256('old')
+            FROM page WHERE page_index = %s
+            """,
+            [owner, PENDANT, STORAGE, first, last, milliseconds, first],
+        )
+
+    assert migrate(conn) == [4]
+    work()
+    made = only_recording(api)
+    assert made | {"id": None} == whole | {"id": None}
+    assert (made["first_page"], made["last_page"], made["duration_ms"]) == (100, 109, 11_740)
+    assert (made["started_at"], made["transcript_status"]) == ("2026-12-24T15:04:05Z", "ready")
+    assert packets_in(api.get(f"/v1/recordings/{made['id']}/audio").content)[0] == speech()
 
 
 def test_a_page_that_arrives_while_its_recordings_are_made_is_not_missed(

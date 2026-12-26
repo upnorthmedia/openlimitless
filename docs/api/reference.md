@@ -3565,7 +3565,7 @@ unfinished copy of a page before the finished one, and the server keeps both.
 | `storage_instance` | [UInt64](#uint64) | yes |  |
 | `first_page` | integer | yes | At least 0. |
 | `last_page` | integer | yes | At least 0. |
-| `started_at` | [Time](#time) or null | yes | Null when the pendant did not know the time. |
+| `started_at` | [Time](#time) or null | yes | When its first sound was recorded. Null when the pendant did not know the time. |
 | `duration_ms` | integer | yes | At least 0. |
 | `has_encrypted_audio` | boolean | yes | Some of it was encrypted for another app and cannot be played or transcribed. |
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |

@@ -12,11 +12,16 @@ private struct PairingLinkHandler: ViewModifier {
         let link: Result<PairingLink, any Error>
     }
 
+    @Environment(SampleMode.self) private var samples
     @State private var opened: Opened?
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { url in opened = Opened(link: Result { try PairingLink(url.absoluteString) }) }
+            .onOpenURL { url in
+                let link = Result { try PairingLink(url.absoluteString) }
+                // A real server has no place among the samples, and they would cover the question.
+                samples.leave { opened = Opened(link: link) }
+            }
             .sheet(item: $opened) { PairingLinkSheet(link: $0.link) }
     }
 }

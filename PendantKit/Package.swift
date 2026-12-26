@@ -8,16 +8,26 @@ let package = Package(
         .library(name: "PendantKit", targets: ["PendantKit"]),
         .library(name: "PendantSimulator", targets: ["PendantSimulator"]),
         .library(name: "ServerKit", targets: ["ServerKit"]),
+        .library(name: "SampleRecordings", targets: ["SampleRecordings"]),
     ],
     targets: [
         .target(name: "PendantKit"),
         .target(name: "PendantSimulator", dependencies: ["PendantKit"], resources: [.copy("Resources/speech.opuspackets")]),
         .target(name: "ServerKit", dependencies: ["PendantKit"]),
+        .target(
+            name: "SampleRecordings",
+            dependencies: ["PendantKit", "PendantSimulator", "ServerKit"],
+            exclude: ["Resources/README.md"],
+            resources: [
+                .copy("Resources/samples.json"), .copy("Resources/kitchen.opuspackets"), .copy("Resources/garage.opuspackets"),
+            ]
+        ),
         .testTarget(
             name: "PendantKitTests",
             dependencies: ["PendantKit", "PendantSimulator"],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(name: "ServerKitTests", dependencies: ["ServerKit", "PendantSimulator"]),
+        .testTarget(name: "SampleRecordingsTests", dependencies: ["SampleRecordings"]),
     ]
 )

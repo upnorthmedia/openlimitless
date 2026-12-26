@@ -36,9 +36,8 @@ DELETED = audio_pages(speech(), MIDDLE[0], STARTED + HOUR)
 """The recording right after it."""
 
 
-def make_server(newest_migration: int = max(REAL)) -> None:
-    """A database with two recordings and a phone, as a version leaves it that knew no newer migration."""
-    known = {number: sql for number, sql in REAL.items() if number <= newest_migration}
+def make_server(known: dict[int, str] = REAL) -> None:
+    """A database with two recordings and a phone, as a version with these migrations leaves it."""
     with pytest.MonkeyPatch.context() as patch, connect() as conn:
         patch.setattr(migrate, "migrations", lambda: known)
         migrate.migrate(conn)
@@ -265,7 +264,7 @@ def test_a_new_server_goes_on_with_the_deletions_in_the_backup(
 def test_a_removed_person_and_their_voice_do_not_come_back(
     backups: Path, monkeypatch: pytest.MonkeyPatch, way: str, named: str
 ) -> None:
-    make_server(BEFORE_THE_LIST if way == "go back to before the list" else max(REAL))
+    make_server(BEFORE_THE_LIST if way == "go back to before the list" else REAL)
     make_transcripts()
     gives_voice(100, "Bella", "[1,0]")
     gives_voice(109, "Adam" if named == "before the backup" else None, "[0,1]")
@@ -417,7 +416,8 @@ def test_going_back_to_a_version_with_the_list_hides_and_erases_as_before(
     assert first_pages() == [200, 100]
 
 
-BEFORE_THE_LIST = min(number for number, sql in REAL.items() if "removed_person" in sql) - 1
+# Numbers are applied in any order, so that version can have had higher ones.
+BEFORE_THE_LIST = {number: sql for number, sql in REAL.items() if "deletion" not in sql}
 
 
 @pytest.mark.parametrize("state", ["waiting", "erased"])
@@ -450,7 +450,7 @@ def test_no_version_without_the_list_gets_a_database_with_something_on_it(
     assert go_back(backups, monkeypatch, "--replace-live-database") is None
     assert stored_pages() == KEPT | DELETED
     with live() as conn:
-        assert BEFORE_THE_LIST + 1 not in migrate.applied(conn)
+        assert migrate.applied(conn) == BEFORE_THE_LIST.keys()
         # How that version saves a recording: there is one for each first page.
         columns = "owner_id, pendant_id, storage_instance, first_page"
         conn.execute(f"""

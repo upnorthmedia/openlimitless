@@ -19,11 +19,13 @@ from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel
 from test_asking import AskedModel
+from test_export import unzipped
 from test_pages import page
 
 from openlimitless import deletions
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection, connect
+from openlimitless.export import find, zipped
 from openlimitless.recordings.store import Source
 
 type Work = Callable[..., None]
@@ -74,6 +76,7 @@ def everything(api: httpx2.Client) -> dict[str, Any]:
         "recordings": recordings,
         "transcripts": [ask(api, "GET", f"recordings/{one['id']}/transcript") for one in recordings],
         "audio": [api.get(f"/v1/recordings/{one['id']}/audio").content for one in recordings],
+        "files": exported(api),
         "recaps": ask(api, "GET", "recaps")["recaps"],
         **{
             mode: ask(api, "GET", f"search?q=dentist&mode={mode}")["results"]
@@ -82,12 +85,25 @@ def everything(api: httpx2.Client) -> dict[str, Any]:
     }
 
 
+def exported(api: httpx2.Client) -> list[dict[str, bytes]]:
+    """The files of each recording in an export of all of them, the newest first."""
+    answer = api.get("/v1/export")
+    if answer.status_code == 404:
+        return []
+    files = unzipped(answer.content)
+    del files["SHA256SUMS"]
+    names = sorted({name.partition(".")[0] for name in files}, reverse=True)
+    return [{file: files[file] for file in files if file.partition(".")[0] == name} for name in names]
+
+
 def without(found: dict[str, Any], id: str) -> dict[str, Any]:
     """What is left of all that when one recording is taken out, apart from the recaps."""
     place = [one["id"] for one in found["recordings"]].index(id)
     return {
         "recordings": [one for one in found["recordings"] if one["id"] != id],
-        **{name: found[name][:place] + found[name][place + 1 :] for name in ("transcripts", "audio")},
+        **{
+            name: found[name][:place] + found[name][place + 1 :] for name in ("transcripts", "audio", "files")
+        },
         **{
             mode: [one for one in found[mode] if one["recording"]["id"] != id]
             for mode in ("words", "meaning", "combined")
@@ -105,6 +121,7 @@ def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
     middle = before["recordings"][1]["id"]
     assert [len(before[mode]) for mode in ("words", "meaning", "combined")] == [3, 3, 3]
     assert "unicorn" in before["recaps"][0]["text"]
+    assert [len(files) for files in before["files"]] == [3, 3, 3]
 
     deletion = delete(api, *MIDDLE)
     assert deletion["status"] == "waiting"
@@ -118,6 +135,7 @@ def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
         ("GET", f"recordings/{middle}"),
         ("GET", f"recordings/{middle}/audio"),
         ("GET", f"recordings/{middle}/audio?format=mp4"),
+        ("GET", f"export?recording={middle}"),
         ("POST", f"recordings/{middle}/transcript"),
         ("PUT", f"recordings/{middle}/speakers/1"),
         ("GET", f"transcript?{pages_of_it}"),
@@ -147,6 +165,26 @@ def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
     work()
     assert everything(api) == before
     assert conn.execute("SELECT * FROM page ORDER BY page_index").fetchall() == pages
+
+
+def test_an_export_leaves_out_a_recording_that_is_deleted_while_it_is_sent(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    for hour, first in enumerate(SAID):
+        store(conn, owner, audio_pages(speech(), first, STARTED + hour * HOUR))
+    work("derive_recordings")
+    sent = b""
+    for part in zipped(connect, owner, "UTC", find(conn, owner, "UTC")):
+        if not sent:
+            delete(api, *MIDDLE)
+        sent += part
+    files = unzipped(sent)
+    assert [name for name in files if name.endswith(".opus")] == [
+        f"2026-12-24/2026-12-24_{hour}-04-05.opus" for hour in (15, 17)
+    ]
+    assert (
+        "2026-12-24_16-04-05: It changed or was removed during the export." in files["MISSING.txt"].decode()
+    )
 
 
 def test_a_recording_deleted_before_it_was_transcribed_goes_on_once_that_is_undone(

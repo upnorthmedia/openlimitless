@@ -1,0 +1,140 @@
+import Foundation
+import Testing
+@testable import ServerKit
+
+// The intent is the plan's "Titles, summaries and action items" and "Daily recap", on the iPhone. The
+// first answers are examples from docs/api.
+
+private let key = RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123, firstPage: 100)
+private let title = "Test recording and three reminders"
+
+@MainActor
+final class RecordingSummariesTests {
+    private let server = StandInServer()
+    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    private func summaries() -> RecordingSummaries {
+        RecordingSummaries(cache: TranscriptCache(folder: folder), pause: .milliseconds(10))
+    }
+
+    @Test func readsTitlesAndRecapsAlsoWhileTheServerIsAway() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/recordings", example: "recordings")
+        try server.answer("GET /v1/recaps", example: "recaps")
+        let summaries = summaries()
+        let following = Task { await summaries.follow(connection) }
+        try await wait { summaries.title(of: key) != nil }
+        // Asking again means the first answers have been saved.
+        try await wait { server.requests.filter { $0.line == "GET /v1/recaps" }.count > 1 }
+        following.cancel()
+        await following.value
+
+        for line in ["GET /v1/recordings", "GET /v1/recaps"] { server.answer(line, .failure(.cannotConnectToHost)) }
+        let later = self.summaries()
+        async let _ = later.follow(connection)
+        try await wait { connection.reach == .failed(.notReachable) }
+        #expect(later.title(of: key) == title)
+        let recap = try #require(later.recaps(for: [key])[key]?.first)
+        #expect(recap.text?.hasPrefix("You made one short test recording") == true)
+        #expect(recap.newestFirst.map(\.item.startMs) == [7320, 8280, 9600])
+        #expect(recap.newestFirst.allSatisfy { $0.recording.key == key })
+    }
+
+    /// Over years there are thousands of recordings, and only the newest are asked for while the app is open.
+    @Test func picksUpWhatIsWrittenLaterAndKeepsWhatIsOlder() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecordings { $0.query == "limit=100" ? ([10: nil, 9: nil], "p2") : $0.query?.contains("before=p2") == true ? ([1: "Oldest"], nil) : nil }
+        try answerRecaps { $0.query == nil ? (["24": [9], "23": [8]], "2026-12-23") : $0.query == "before=2026-12-23" ? (["01": [1]], nil) : nil }
+        let summaries = summaries()
+        async let _ = summaries.follow(connection)
+        try await wait { summaries.title(of: page(1)) == "Oldest" }
+        #expect(summaries.title(of: page(10)) == nil)
+        #expect(summaries.recaps(for: [page(1), page(8)]).count == 2)
+
+        // The 24th is gone: its only recording was removed from the server.
+        try answerRecordings { $0.query == nil ? ([10: "Newest", 9: nil], "p2") : nil }
+        try answerRecaps { $0.query == "limit=7" ? (["25": [10], "23": [8]], "2026-12-23") : nil }
+        try await wait { summaries.title(of: page(10)) == "Newest" }
+        #expect(summaries.title(of: page(1)) == "Oldest")
+        let recaps = summaries.recaps(for: [1, 8, 9, 10].map(page))
+        #expect(recaps.mapValues { $0.map(\.day) } == [page(10): ["2026-12-25"], page(8): ["2026-12-23"], page(1): ["2026-12-01"]])
+    }
+
+    @Test func putsARecapAtItsNewestRecordingOnThisIPhone() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecordings { _ in ([:], nil) }
+        // Yesterday's is in no recording this iPhone has.
+        try answerRecaps { _ in (["24": [3, 5, 7], "23": [2]], nil) }
+        let summaries = summaries()
+        async let _ = summaries.follow(connection)
+        try await wait { !summaries.recaps(for: [page(5)]).isEmpty }
+        let recaps = summaries.recaps(for: [page(3), page(5)])
+        #expect(Set(recaps.keys) == [page(5)])
+        // As the list under it is ordered.
+        #expect(recaps[page(5)]?.first?.newestFirst.map(\.item.text) == ["First of 7", "Then of 7", "First of 5", "Then of 5", "First of 3", "Then of 3"])
+    }
+
+    /// One server's words must not be shown as another's.
+    @Test func forgetsWhatTheServerItLeftHadWritten() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/recordings", example: "recordings")
+        try server.answer("GET /v1/recaps", example: "recaps")
+        let summaries = summaries()
+        let following = Task { await summaries.follow(connection) }
+        try await wait { summaries.title(of: key) == title }
+        following.cancel()
+        await following.value
+
+        try connection.disconnect()
+        await summaries.follow(connection)
+        #expect(summaries.title(of: key) == nil)
+        #expect(summaries.recaps(for: [key]).isEmpty)
+    }
+
+    // MARK: - Answers in the shapes of docs/api, with one page for each recording
+
+    private func page(_ first: Int) -> RecordingKey {
+        RecordingKey(pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: first)
+    }
+
+    nonisolated private static func recording(_ page: Int, title: String?) throws -> [String: Any] {
+        let answer = try JSONSerialization.jsonObject(with: example("recordings")) as! [String: Any]
+        var recording = (answer["recordings"] as! [[String: Any]])[0]
+        recording["id"] = "\(page)"
+        recording["first_page"] = page
+        recording["title"] = title ?? NSNull()
+        return recording
+    }
+
+    /// - Parameter answer: the titles by first page, and where older ones start. Nil closes the connection.
+    private func answerRecordings(_ answer: @escaping @Sendable (StandInServer.Request) -> ([Int: String?], String?)?) throws {
+        server.answer("GET /v1/recordings", .reply { request in
+            guard let (titles, next) = answer(request) else { return .failure(.cannotConnectToHost) }
+            let recordings = titles.sorted { $0.key > $1.key }.map { try! Self.recording($0.key, title: $0.value) }
+            return .json(200, Self.data(["restore_id": "r", "recordings": recordings, "next_before": next ?? NSNull()]))
+        })
+    }
+
+    /// - Parameter answer: the first pages of each day's recordings, by the day in December.
+    private func answerRecaps(_ answer: @escaping @Sendable (StandInServer.Request) -> ([String: [Int]], String?)?) throws {
+        server.answer("GET /v1/recaps", .reply { request in
+            guard let (days, next) = answer(request) else { return .failure(.cannotConnectToHost) }
+            let recaps = days.sorted { $0.key > $1.key }.map { day, pages -> [String: Any] in
+                [
+                    "day": "2026-12-\(day)", "status": "ready", "text": "The \(day)th", "error": NSNull(),
+                    "recordings": pages.map { try! Self.recording($0, title: "A title") },
+                    "action_items": pages.flatMap { page in
+                        [("First", 1000), ("Then", 2000)].map { word, start in
+                            ["recording_id": "\(page)", "text": "\(word) of \(page)", "start_ms": start, "end_ms": start + 500] as [String: Any]
+                        }
+                    },
+                ]
+            }
+            return .json(200, Self.data(["restore_id": "r", "time_zone": "UTC", "recaps": recaps, "next_before": next ?? NSNull()]))
+        })
+    }
+
+    nonisolated private static func data(_ answer: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: answer) }
+}

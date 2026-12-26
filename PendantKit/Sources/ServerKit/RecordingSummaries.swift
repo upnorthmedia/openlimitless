@@ -1,0 +1,98 @@
+import Foundation
+import Observation
+
+/// The titles and recaps the server's model wrote: from the cache at once, then from the server for as
+/// long as someone looks at the app. Empty when nobody has chosen a model.
+@MainActor @Observable
+public final class RecordingSummaries {
+    struct Overview: Codable, Equatable, Sendable {
+        var titles: [RecordingKey: String] = [:]
+        /// Newest first.
+        var recaps: [Recap] = []
+    }
+
+    private var overview = Overview()
+    /// Whose `overview` is.
+    private var serverID: String?
+    private let cache: TranscriptCache
+    private let pause: Duration
+
+    public init(cache: TranscriptCache, pause: Duration = .seconds(30)) {
+        self.cache = cache
+        self.pause = pause
+    }
+
+    public func title(of key: RecordingKey) -> String? { overview.titles[key] }
+
+    /// The recaps, each at the newest of its recordings that is among these. A day of the server can end
+    /// at another hour than a day of this iPhone, and this way a recap is always beside what it is about.
+    public func recaps(for keys: some Sequence<RecordingKey>) -> [RecordingKey: [Recap]] {
+        let keys = Set(keys)
+        return overview.recaps.reduce(into: [:]) { places, recap in
+            if let newest = recap.recordings.last(where: { keys.contains($0.key) }) { places[newest.key, default: []].append(recap) }
+        }
+    }
+
+    /// Cancel it when the app leaves the screen, and start it again when it is back or the server is another.
+    public func follow(_ connection: ServerConnection) async {
+        let serverID = connection.serverID
+        if serverID != self.serverID {
+            overview = Overview()
+            self.serverID = serverID
+            if let serverID, let saved = await cache.overview(from: serverID), self.serverID == serverID { overview = saved }
+        }
+        guard let serverID else { return }
+        var hasAskedForAll = false
+        while !Task.isCancelled {
+            do {
+                // Any recording can have got its title while nobody looked. After that only the newest are likely to.
+                let current = try await hasAskedForAll ? newest(on: connection) : all(on: connection)
+                // While the answers were on their way, the person may have connected to another server.
+                guard connection.serverID == serverID, self.serverID == serverID else { return }
+                hasAskedForAll = true
+                if current != overview {
+                    overview = current
+                    // Without a saved copy they are only missing the next time the server is away.
+                    try? await cache.save(current, from: serverID)
+                }
+            } catch ServerError.deviceRefused, ServerError.notPaired {
+                return
+            } catch {} // What was written before stays on screen, and the server screen says what is wrong.
+            try? await Task.sleep(for: pause)
+        }
+    }
+
+    private func all(on connection: ServerConnection) async throws -> Overview {
+        var all = Overview()
+        for recording in try await connection.allRecordings() { all.titles[recording.key] = recording.title }
+        var before: String?
+        repeat {
+            let day = before
+            let answer = try await connection.perform { try await $0.recaps(before: day) }
+            all.recaps += answer.recaps
+            before = answer.nextBefore
+        } while before != nil
+        return all
+    }
+
+    private func newest(on connection: ServerConnection) async throws -> Overview {
+        var current = overview
+        for recording in try await connection.perform({ try await $0.recordings() }).recordings {
+            current.titles[recording.key] = recording.title
+        }
+        let newest = try await connection.perform { try await $0.recaps(limit: 7) }
+        let older = newest.nextBefore.map { oldest in current.recaps.filter { $0.day < oldest } }
+        current.recaps = newest.recaps + (older ?? [])
+        return current
+    }
+}
+
+extension Recap {
+    /// What is left to do, from the newest recording to the oldest, as recordings are listed. Within one,
+    /// in the order it was said.
+    public var newestFirst: [(recording: ServerRecording, item: ActionItem)] {
+        recordings.reversed().flatMap { recording in
+            actionItems.filter { $0.recordingId == recording.id }.map { (recording, $0) }
+        }
+    }
+}

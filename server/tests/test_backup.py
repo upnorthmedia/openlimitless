@@ -310,6 +310,16 @@ def test_a_request_outlasts_a_restart_and_a_backup_that_fails_ends_it(folder: Pa
     assert ask_for_one()
 
 
+def lose_power() -> None:
+    """Leaves in the database what a computer that lost power during backups leaves there."""
+    with live() as conn:
+        conn.execute("""
+            INSERT INTO backup_run (started_at, finished_at, file, status) VALUES
+                ('2026-12-23T09:00:00Z', '2026-12-23T09:01:00Z', 'unchecked.dump', 'ok'),
+                ('2026-12-24T09:00:00Z', NULL, NULL, 'running')""")
+        conn.execute(f"CREATE DATABASE {os.environ['PGDATABASE']}_scratch_0a1b2c3d")
+
+
 def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
     name = os.environ["PGDATABASE"]
     foreign = {
@@ -319,13 +329,7 @@ def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
     }
     for file in foreign:
         (folder / file).write_text("not from this server")
-    with live() as conn:
-        # What a computer that lost power leaves behind.
-        conn.execute("""
-            INSERT INTO backup_run (started_at, finished_at, file, status) VALUES
-                ('2026-12-23T09:00:00Z', '2026-12-23T09:01:00Z', 'unchecked.dump', 'ok'),
-                ('2026-12-24T09:00:00Z', NULL, NULL, 'running')""")
-        conn.execute(f"CREATE DATABASE {name}_scratch_0a1b2c3d")
+    lose_power()
     (folder / "openlimitless-20261224-090000.partial").write_bytes(b"PGDMP")
     assert backup.back_up(folder, keep=7)
     with live() as conn:

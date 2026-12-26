@@ -15,7 +15,7 @@ from conftest import Ears
 from deleting import ask, delete
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
-from test_backup import databases, live, newest, one, stored_pages
+from test_backup import databases, live, lose_power, newest, one, stored_pages
 from test_deleting_a_part import PACKETS, go_to_the_kitchen, lines, name_both, recordings, said
 from test_deletions import HOUR, MIDDLE
 from test_erasing import erase, status_of, tables_that_say
@@ -401,6 +401,7 @@ def test_going_back_to_a_version_with_the_list_hides_and_erases_as_before(
     worker()
     become(monkeypatch, NEW, NEXT_SQL)
     upgrade.until_ready(backups, 7, OneTry())
+    clock_says_the_list_came("last")
     with live() as conn:
         owner = conn.execute("SELECT id::text FROM owner").fetchone()["id"]
         since = audio_pages(speech(), 200, STARTED + 2 * HOUR)
@@ -423,6 +424,15 @@ def test_going_back_to_a_version_with_the_list_hides_and_erases_as_before(
     assert first_pages() == [200, 100]
 
 
+def clock_says_the_list_came(place: str) -> None:
+    """The time noted for a migration proves nothing: a clock can be wrong, and set right by the next one."""
+    others = {"first": "+", "last": "-"}[place]
+    with live() as conn:
+        conn.execute(
+            f"UPDATE schema_migration SET applied_at = now() {others} interval '1 day' WHERE number <> 12"
+        )
+
+
 # Numbers are applied in any order, so that version can have had higher ones.
 BEFORE_THE_LIST = {number: sql for number, sql in REAL.items() if "deletion" not in sql}
 
@@ -437,10 +447,14 @@ def test_no_version_without_the_list_gets_a_database_with_something_on_it(
     make_server(BEFORE_THE_LIST)
     become(monkeypatch, NEW)
     upgrade.until_ready(backups, 7, OneTry())
+    clock_says_the_list_came("first")
     worker()
     with Phone() as phone:
         id = erase(phone, *MIDDLE) if state == "erased" else delete(phone, *MIDDLE)["id"]
     worker()
+    lose_power()
+    # The same version under another name, which a server notes when it starts.
+    become(monkeypatch, "example.com/server:latest")
     before = all_there_is(backups)
     for option in ([], ["--replace-live-database"]):
         assert go_back(backups, monkeypatch, *option) == "Nothing was changed."
@@ -478,7 +492,9 @@ def test_what_is_deleted_right_before_going_back_is_not_brought_back_either(
     make_server(BEFORE_THE_LIST)
     become(monkeypatch, NEW)
     upgrade.until_ready(backups, 7, OneTry())
+    clock_says_the_list_came("first")
     worker()
+    lose_power()
     goes_back = upgrade.go_back
     before = []
 

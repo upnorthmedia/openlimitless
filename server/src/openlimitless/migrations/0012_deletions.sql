@@ -48,6 +48,10 @@ ALTER TABLE IF EXISTS person ADD COLUMN IF NOT EXISTS voice_from jsonb;
 -- When the backup service first saw that no file of this backup is in its folder any more.
 ALTER TABLE backup_run ADD COLUMN IF NOT EXISTS removed_at timestamptz;
 
+-- The migrations that a database had had when an upgrade backed it up. They say whether the version that
+-- going back leads to knows what was deleted. Null when nobody noted them, and then it does not.
+ALTER TABLE backup_run ADD COLUMN IF NOT EXISTS upgraded_from integer[];
+
 -- An older version gets only what is above. It could not work with what follows.
 
 -- What is left of a recording that lost its end begins at the same page as the one it was part of, and

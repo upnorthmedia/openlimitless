@@ -175,7 +175,7 @@ def _until_due(folder: Path, every: timedelta) -> timedelta:
     """How long until the next backup, counted from the last one so that a restart changes nothing."""
     with connect() as conn:
         # A backup cut off in its check can already be settled as failed, by a restore that was then
-        # refused. _alone records the end of its file as the time of the check, as no real check does.
+        # refused. _settle records the end of its file as the time of the check, as no real check does.
         last = conn.execute("""
             SELECT status, file, now() - started_at AS age,
                 status = 'running' OR status = 'ok' AND (restore_check_status IS NULL
@@ -213,48 +213,61 @@ class Busy(BackupError):
 
 @contextmanager
 def only_one() -> Iterator[Connection]:
-    """A connection that only one process has at a time, so what an earlier one left can be settled."""
+    """A connection that only one process has at a time, so what an earlier one left can be settled.
+
+    Nothing is changed by getting it.
+    """
     with connect() as conn:
         conn.autocommit = True
         if not conn.execute("SELECT pg_try_advisory_lock(%s) AS mine", [_LOCK]).fetchone()["mine"]:
             raise Busy("Another backup or restore is running. Try again when it is done.")
-        scratch = conn.execute(
-            "SELECT datname FROM pg_database WHERE starts_with(datname, current_database() || '_scratch_')"
-        )
-        for row in scratch.fetchall():
-            _drop(conn, row["datname"])
         yield conn
+
+
+def drop_scratch(conn: Connection) -> None:
+    """Drops the copies that an earlier process was still checking or loading when it was stopped."""
+    scratch = conn.execute(
+        "SELECT datname FROM pg_database WHERE starts_with(datname, current_database() || '_scratch_')"
+    )
+    for row in scratch.fetchall():
+        _drop(conn, row["datname"])
 
 
 @contextmanager
 def _alone(folder: Path) -> Iterator[Connection]:
     """The one connection for backups, on a database that is this version's, with its history settled."""
     with only_one() as conn:
-        if not is_ready(conn):
-            raise BackupError("The database is an older version's, and only an upgrade may change it.")
-        conn.execute("""
-            UPDATE backup_run SET status = 'failed', finished_at = now(),
-                detail = 'It was stopped before the file was written.'
-            WHERE status = 'running'""")
-        unchecked = "SELECT id, file FROM backup_run WHERE status = 'ok' AND restore_check_status IS NULL"
-        for run in conn.execute(unchecked).fetchall():
-            # A backup gets its proven name first and is recorded as passed after that. When it was
-            # checked is lost, so the last time that is known stands for it.
-            proven = run["file"].replace(_UNPROVEN, "")
-            settled = (
-                [proven, "passed", "It passed, and was stopped before that was recorded."]
-                if (folder / proven).is_file()
-                else [run["file"], "failed", "It was stopped before the restore was checked."]
-            )
-            conn.execute(
-                """
-                UPDATE backup_run
-                SET file = %s, restore_check_status = %s, detail = %s, restore_checked_at = finished_at
-                WHERE id = %s
-                """,
-                [*settled, run["id"]],
-            )
+        _settle(conn, folder)
         yield conn
+
+
+def _settle(conn: Connection, folder: Path) -> None:
+    """Clears up after a backup or restore that was cut off. Refuses a database that is not this version's."""
+    drop_scratch(conn)
+    if not is_ready(conn):
+        raise BackupError("The database is an older version's, and only an upgrade may change it.")
+    conn.execute("""
+        UPDATE backup_run SET status = 'failed', finished_at = now(),
+            detail = 'It was stopped before the file was written.'
+        WHERE status = 'running'""")
+    unchecked = "SELECT id, file FROM backup_run WHERE status = 'ok' AND restore_check_status IS NULL"
+    for run in conn.execute(unchecked).fetchall():
+        # A backup gets its proven name first and is recorded as passed after that. When it was
+        # checked is lost, so the last time that is known stands for it.
+        proven = run["file"].replace(_UNPROVEN, "")
+        settled = (
+            [proven, "passed", "It passed, and was stopped before that was recorded."]
+            if (folder / proven).is_file()
+            else [run["file"], "failed", "It was stopped before the restore was checked."]
+        )
+        conn.execute(
+            """
+            UPDATE backup_run
+            SET file = %s, restore_check_status = %s, detail = %s, restore_checked_at = finished_at
+            WHERE id = %s
+            """,
+            [*settled, run["id"]],
+        )
 
 
 def _begin(conn: Connection) -> dict[str, Any]:
@@ -675,8 +688,8 @@ def replace_live(
 
     The backup is loaded and checked beside the live database, and the two change names in one step
     at the end. Until then nothing about the live database changes, whatever goes wrong. `may` raises if
-    it should not be replaced. It is asked when nobody can write to it any more, and before anything is
-    backed up.
+    it should not be replaced. It is asked when nobody can write to it any more, and before anything at all
+    is written, dropped or backed up.
     """
     file = folder / Path(name).name
     if not file.is_file():
@@ -687,19 +700,21 @@ def replace_live(
             "Choose one that the list calls restore checked."
         )
     key = _key_to(file) if is_locked(file) else None
-    with _alone(folder) as conn:
-        # Here too, so that a refusal leaves no failed backup in the history.
-        backup_lock.key_for_next_backup(conn, key)
+    with only_one() as conn:
         # The backup service looks for requests every few seconds, and each look is a short connection.
         patience = time.monotonic() + 2
         while not _nobody_else(conn):
             if time.monotonic() > patience:
+                _settle(conn, folder)
                 raise BackupError(_IN_USE)
             time.sleep(0.05)
         with connect() as still:
             # Nothing can be written after the fresh backup, even if the API is started too early.
             lock_out_writers(still, but="backup_run")
             may(conn)
+            _settle(conn, folder)
+            # Here too, so that a refusal leaves no failed backup in the history.
+            backup_lock.key_for_next_backup(conn, key)
             log.info("backing up the live database first")
             fresh = _back_up(conn, folder, _begin(conn), key)
             if fresh["status"] != "ok":

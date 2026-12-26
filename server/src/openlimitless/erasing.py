@@ -8,7 +8,7 @@ A backup still holds what was deleted since it was made. carry_over() applies th
 it before anyone can connect.
 """
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -319,12 +319,14 @@ def _put(conn: Connection, table: str, rows: list[dict[str, Any]]) -> None:
     )
 
 
-def keeps_from_going_back(conn: Connection) -> str | None:
-    """Why no version from before the list can have this database's recordings, or None if one can.
+def keeps_from_going_back(conn: Connection, had: Collection[int]) -> str | None:
+    """Why a database that had had these migrations cannot get this one's recordings, or None if it can.
 
-    It would show what waits to be erased, take what is erased from any phone that still has it, and put
-    both in its backups.
+    A version from before the list would show what waits to be erased, take what is erased from any phone
+    that still has it, and put both in its backups.
     """
+    if _MIGRATION in had:
+        return None
     listed = conn.execute(
         """
         SELECT count(*) FILTER (WHERE erase_after > now()) AS waiting,
@@ -343,18 +345,6 @@ def keeps_from_going_back(conn: Connection) -> str | None:
         "Recordings were deleted since the last upgrade, and the version before it does not know which "
         f"({listed['waiting'] + listed['gone']:,}). It would bring them back. {way_out}"
     )
-
-
-def list_is_new(conn: Connection) -> bool:
-    """Whether the last upgrade brought the list, so that the version before it has none."""
-    # One upgrade applies all it brings in one transaction, so at one time.
-    return conn.execute(
-        """
-        SELECT coalesce((SELECT applied_at FROM schema_migration WHERE number = %s)
-            = (SELECT max(applied_at) FROM schema_migration), false) AS new
-        """,
-        [_MIGRATION],
-    ).fetchone()["new"]
 
 
 def knows_the_list(conn: Connection) -> bool:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from openlimitless import backup, erasing, upgrade
 from openlimitless.db import connect
-from openlimitless.migrate import last_image, start
+from openlimitless.migrate import is_ready, last_image
 
 
 def arguments(parser: argparse.ArgumentParser) -> None:
@@ -22,12 +22,13 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 def run(args: argparse.Namespace) -> None:
     try:
         with connect() as conn:
-            if not start(conn):
+            # start() would write that this version runs the database, also when it is refused below.
+            if not is_ready(conn):
                 before = _how_to_run(last_image(conn))
                 sys.exit(f"The database has not been upgraded, so there is nothing to undo.\n{before}")
             way = upgrade.way_back(conn, args.folder)
             same = upgrade.images_since(conn, way)
-            refusal = erasing.keeps_from_going_back(conn) if way and erasing.list_is_new(conn) else None
+            refusal = erasing.keeps_from_going_back(conn, way.had) if way else None
         if not way or not way.kept or refusal or not args.replace_live_database:
             _explain(way, same, refusal)
             sys.exit("Nothing was changed.")

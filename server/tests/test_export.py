@@ -110,7 +110,7 @@ def test_an_exported_recording_has_the_sound_and_the_words_of_the_recording(
     assert exported == {part: source[part] for part in ("recording", "transcript", "summary")}
     assert len([word for segment in exported["transcript"]["segments"] for word in segment["words"]]) > 25
     text = files[f"{CHRISTMAS_EVE}.txt"].decode()
-    assert text.startswith("2026-12-24 15:04:05, UTC\nLength 0:00:11\n\n[0:00:00] Robin: Hello")
+    assert text.startswith("2026-12-24 15:04:05, UTC\nLength 0:00:12\n\n[0:00:00] Robin: Hello")
     spoken = " ".join(re.sub(r"^\[[\d:]+\] Robin: ", "", line) for line in text.split("\n\n")[1].splitlines())
     assert spoken.split() == source["transcript"]["text"].split()
 

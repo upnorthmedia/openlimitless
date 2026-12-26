@@ -164,7 +164,7 @@ def _files(conn: Connection, owner_id: str, zone: str, listed: Listed, report: R
 def _text(listed: Listed, zone: str, answer: dict[str, Any]) -> str:
     recording, transcript, summary = answer["recording"], answer["transcript"], answer["summary"]
     started = f"{listed.started:%Y-%m-%d %H:%M:%S}, {zone}" if listed.started else "Unknown date"
-    head = [recording["title"], started, f"Length {_clock(recording['duration_ms'])}"]
+    head = [recording["title"], started, f"Length {_clock(recording['duration_ms'] + 500)}"]
     if recording["has_encrypted_audio"]:
         head.append("Part of this recording is encrypted and left out.")
     parts = ["\n".join(line for line in head if line)]

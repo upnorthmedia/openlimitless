@@ -5,10 +5,11 @@ import SwiftUI
 /// Every recording by day, and above them what the pendant needs from you, if anything.
 struct RecordingsView: View {
     @Environment(AppModel.self) private var model
+    @State private var selecting = Selecting()
 
     var body: some View {
         NavigationStack {
-            List {
+            List(selection: $selecting.picked) {
                 if let problem = model.storageProblem {
                     Section { StorageProblemRow(text: problem) }
                 } else if let alert = model.pendant.alert, !isEmpty || model.pendant.link == .connected {
@@ -19,14 +20,16 @@ struct RecordingsView: View {
                     Section {
                         ForEach(day.recordings) { recording in
                             NavigationLink(value: recording) { RecordingRow(recording: recording) }
+                                .selectionDisabled(recording.duration == 0)
                         }
                     } header: {
-                        SectionTitle(day.title)
+                        DayTitle(title: day.title, selecting: day.title == days.first?.title ? selecting : nil)
                     }
                 }
                 if isEmpty { MiddleOfPage { NoRecordings() } }
             }
             .refreshable { await model.syncUntilDone() }
+            .selects(selecting, from: model.recordings)
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
         }

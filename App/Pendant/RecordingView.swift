@@ -11,6 +11,7 @@ struct RecordingView: View {
     @Environment(ServerConnection.self) private var server
     @State private var player: RecordingPlayer?
     @State private var problem: String?
+    @State private var sharing = Sharing()
 
     var body: some View {
         Group {
@@ -40,6 +41,21 @@ struct RecordingView: View {
         .subtitle(recording.startedAt?.formatted(date: .long, time: .omitted) ?? "Date unknown", under: recording.title)
         // The player takes the menu's place.
         .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            // All of a recording that is only encrypted is left out, so it has nothing to share.
+            if recording.duration > 0 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if sharing.isPreparing {
+                        ProgressView().accessibilityLabel("Preparing to share")
+                    } else {
+                        Button("Share", systemImage: "square.and.arrow.up") {
+                            sharing.share([recording], asksFirst: false, model: model, server: server)
+                        }
+                    }
+                }
+            }
+        }
+        .presents(sharing)
         .task { await open() }
         .onDisappear(perform: close)
     }

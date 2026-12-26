@@ -123,10 +123,13 @@ final class AppModel {
         Task { await session?.setInBackground(true) }
     }
 
-    func audioFile(for recording: Recording) async throws -> URL {
+    func opusPackets(in recording: Recording) async throws -> [Data] {
         guard let store else { throw CocoaError(.fileReadUnknown) }
-        let packets = try await store.opusPackets(in: recording)
-        return try await Self.writeAudio(packets)
+        return try await store.opusPackets(in: recording)
+    }
+
+    func audioFile(for recording: Recording) async throws -> URL {
+        try await Self.writeAudio(opusPackets(in: recording))
     }
 
     @concurrent private static func writeAudio(_ packets: [Data]) async throws -> URL {

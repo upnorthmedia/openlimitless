@@ -63,6 +63,12 @@ pictures)
       TEST_RUNNER_WHICH=$w TEST_RUNNER_LARGEST=1 tests $f "$w-$mode-XXXL" || failed=1
     done
   done ;;
+select)
+  find App/PendantUITests -name '*UITests.swift' -delete
+  cp .check/PicturesUITests.swift App/PendantUITests/
+  xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+  build .; tests . select-after || failed=1
+  python3 .check/break.py opened-one-is-picked; build .; tests . select-before || failed=1 ;;
 suite-*)
   # A new iOS 26 simulator stays light until it restarts.
   [ -z "$dark" ] || { xcrun simctl ui "$id" appearance dark; xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; }

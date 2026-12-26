@@ -2,7 +2,7 @@ import PendantKit
 import ServerKit
 import SwiftUI
 
-/// A recording opened from a search, at the first place the words were said.
+/// A recording opened from a search, at the best place the search found in it.
 struct FoundRecording: Hashable {
     let recording: Recording
     let matches: [SearchAnswer.Match]

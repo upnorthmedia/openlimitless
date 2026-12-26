@@ -149,7 +149,8 @@ def _matches(
             -- A segment can match where none of its words does alone. It is then a match as a whole.
             LEFT JOIN LATERAL (
                 SELECT word, place FROM jsonb_array_elements(words) WITH ORDINALITY AS spoken(word, place)
-                WHERE EXISTS (SELECT FROM asked WHERE to_tsvector('simple', word->>'w') @@ query)
+                WHERE to_tsvector('simple', word->>'w')
+                    @@ (SELECT string_agg(query::text, ' | ')::tsquery FROM asked)
             ) AS spoken ON words_said > 0
             WHERE is_best OR words_said > 0
             ORDER BY is_best DESC, idx, place LIMIT {_MOST_MATCHES}

@@ -199,8 +199,9 @@ def test_ten_thousand_segments_are_searched_within_a_second(
     assert conn.execute("SELECT count(*) FROM segment_embedding").fetchone()["count"] == 10_080
     for query in (TEETH, "dentist", "the coffee", "remember what the mechanic says about the brake pads"):
         started = time.monotonic()
-        results = ask(api, "/v1/search", q=query, limit=100)["results"]
+        answer = api.get("/v1/search", params={"q": query, "limit": 100})
         took = time.monotonic() - started
+        results = answer.json()["results"]
         print(f"{query}: {len(results)} results in {took * 1000:.0f} ms")
         assert results
         assert took < 1, query

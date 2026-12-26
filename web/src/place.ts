@@ -1,8 +1,13 @@
-/** Where in the app somebody is, which is what the address says: `/recordings/<id>?q=<search>&t=<milliseconds>`. */
+/**
+ * Where in the app somebody is, which is what the address says: `/recordings/<id>?q=<search>&t=<milliseconds>`,
+ * or `/server`.
+ */
 
 import { Store } from "./store.ts";
 
 interface Address {
+  /** The page about the server itself. It has nothing else in its address. */
+  isServer: boolean;
   recording: string | null;
   query: string;
   /** Where in the recording to be, in milliseconds. */
@@ -43,13 +48,20 @@ function read(): Address {
   const parameters = new URLSearchParams(location.search);
   const at = parameters.get("t");
   return {
+    isServer: location.pathname === "/server",
     recording: location.pathname.match(/^\/recordings\/([^/]+)$/)?.[1] ?? null,
     query: parameters.get("q") ?? "",
     at: at !== null && /^\d{1,12}$/.test(at) ? Number(at) : null,
   };
 }
 
-export function address({ recording = null, query = "", at = null }: Partial<Address>): string {
+export function address({
+  isServer = false,
+  recording = null,
+  query = "",
+  at = null,
+}: Partial<Address>): string {
+  if (isServer) return "/server";
   const parameters = new URLSearchParams();
   if (query) parameters.set("q", query);
   if (at !== null) parameters.set("t", String(at));
@@ -87,6 +99,12 @@ export function goBack(): void {
   const to = { query, question: recording ? question : null };
   if (history.state?.before === nameOf(to)) history.back();
   else open(to);
+}
+
+/** Back to what they were looking at when they opened the server's page, or to the list. */
+export function leaveServer(): void {
+  if (history.state?.before) history.back();
+  else open({});
 }
 
 function move(by: Place["by"], scrolled: number, plays = false): void {

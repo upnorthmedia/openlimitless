@@ -26,6 +26,7 @@ _PAGE_HEADERS = _HEADERS | {
 
 @router.get("/")
 @router.get("/recordings/{id}")
+@router.get("/server")
 def page() -> FileResponse:
     """The same page for every address. It reads the address itself."""
     return _file("index.html", _PAGE_HEADERS)

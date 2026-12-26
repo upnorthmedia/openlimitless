@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { AnswerPage } from "./answer.tsx";
 import { questions } from "./asking.ts";
 import { Icon, Mark } from "./icon.tsx";
+import { Link } from "./link.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import { goBack, type Place, place } from "./place.ts";
 import { type Recaps, useRecaps } from "./recaps.tsx";
@@ -11,6 +12,7 @@ import { Recordings, type Timeline, useTimeline } from "./recordings.tsx";
 import { scrollPage } from "./scroll.ts";
 import { Results, SearchField, useSearch } from "./search.tsx";
 import { away, type Match, type Me, openSession, Refused, session, signOut } from "./server.ts";
+import { ServerPage } from "./server-page/page.tsx";
 import { SignIn } from "./sign-in.tsx";
 import { Store, useStore } from "./store.ts";
 import { Unreachable } from "./unreachable.tsx";
@@ -74,6 +76,14 @@ function Home({ me }: { me: Me }) {
   const known = timeline.recordings?.find(({ id }) => id === shown) ?? result?.recording ?? cited?.recording;
   useArrival(here, shown !== null);
 
+  if (here.isServer)
+    return (
+      <>
+        <Header server={me.server.name} />
+        <ServerPage me={me} here={here} />
+      </>
+    );
+
   const notice = isAway && <Unreachable />;
   const isInList = hasList && (isWide || !(shown || hasAnswer));
   // Beside the page there can also be no list to choose from, once the server has said so.
@@ -92,7 +102,7 @@ function Home({ me }: { me: Me }) {
   );
   return (
     <>
-      {(isWide || !(shown || hasAnswer)) && <Header server={me.server.name} />}
+      {(isWide || !(shown || hasAnswer)) && <Header server={me.server.name} hasLink />}
       <div class={isWide && hasList ? "columns" : undefined}>
         {isWide && hasList && (
           <nav key="list" aria-label="Recordings">
@@ -153,8 +163,8 @@ function useArrival(here: Place, hasRecording: boolean): void {
     const isAtMoment = here.recording && here.at !== null && document.querySelector(".transcript");
     if (!isAtMoment) scrollPage(hasRecording ? 0 : here.scrolled);
     // A new answer starts at its question. The row that asked it stays beside it, with the address they left.
-    if (here.recording || (here.question && !here.from)) return;
-    const links = [...document.querySelectorAll<HTMLElement>(".rows a, .moments a")];
+    if (here.isServer || here.recording || (here.question && !here.from)) return;
+    const links = [...document.querySelectorAll<HTMLElement>("header a, .rows a, .moments a")];
     // An answer can lead to one recording many times.
     const link =
       links.find((link) => link.getAttribute("href") === here.left) ??
@@ -191,7 +201,7 @@ function NoRecordings({ timeline, recaps }: { timeline: Timeline; recaps: Recaps
   );
 }
 
-function Header({ server }: { server: string }) {
+function Header({ server, hasLink = false }: { server: string; hasLink?: boolean }) {
   const [problem, setProblem] = useState(false);
   async function leave(): Promise<void> {
     setProblem(false);
@@ -205,6 +215,11 @@ function Header({ server }: { server: string }) {
     <header>
       <Mark />
       <span class="server">{server}</span>
+      {hasLink && (
+        <Link class="link" to={{ isServer: true }}>
+          Server
+        </Link>
+      )}
       <button type="button" class="button" onClick={leave}>
         Sign out
       </button>

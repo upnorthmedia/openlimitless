@@ -1,0 +1,85 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { timeOfDay } from "../text.ts";
+
+export interface Code {
+  code: string;
+  address: string;
+  /** A row of the QR code in each, with 1 for a dark square. The light edge is part of it. */
+  qr: string[];
+  expires_in_seconds: number;
+  /** When that is, on this device's own clock. */
+  ends: number;
+  /** The devices that were paired before it was made. */
+  known: string[];
+}
+
+export function Pairing({ code, renew, hide }: { code: Code; renew: () => void; hide: () => void }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  const [isOver, setOver] = useState(false);
+  useEffect(() => {
+    setOver(false);
+    title.current?.focus();
+    const timer = setTimeout(() => setOver(true), code.ends - Date.now());
+    return () => clearTimeout(timer);
+  }, [code]);
+
+  return (
+    <div class="pairing">
+      {!isOver && <QrCode rows={code.qr} />}
+      <div>
+        <h3 ref={title} tabIndex={-1}>
+          {isOver ? "This code has ended" : "Pair a device"}
+        </h3>
+        {isOver ? (
+          <p>A code works for 10 minutes.</p>
+        ) : (
+          <>
+            <p>In the iPhone app, open Settings, tap Not connected under Server, then Scan QR code.</p>
+            <p>You can also type these. A browser needs only the code.</p>
+            <dl class="typed">
+              <dt>Address</dt>
+              <dd>
+                <code>{code.address}</code>
+              </dd>
+              <dt>Code</dt>
+              <dd>
+                <code>{code.code}</code>
+              </dd>
+            </dl>
+            <p class="secondary">It works once, until {timeOfDay(new Date(code.ends))}.</p>
+          </>
+        )}
+        <div class="choices">
+          {isOver && (
+            <button type="button" class="button" onClick={renew}>
+              Make a new code
+            </button>
+          )}
+          <button type="button" class="button" onClick={hide}>
+            {isOver ? "Close" : "Hide code"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function QrCode({ rows }: { rows: string[] }) {
+  // One path of flat pieces, because a square for each dot leaves hairlines between them.
+  const path = rows
+    .flatMap((row, y) =>
+      [...row.matchAll(/1+/g)].map(({ 0: { length }, index }) => `M${index} ${y}h${length}v1h-${length}z`),
+    )
+    .join("");
+  return (
+    <svg
+      class="qr"
+      viewBox={`0 0 ${rows.length} ${rows.length}`}
+      role="img"
+      aria-label="QR code"
+      shape-rendering="crispEdges"
+    >
+      <path d={path} />
+    </svg>
+  );
+}

@@ -43,6 +43,32 @@ export function timeOfDay(time: Date): string {
   return time.toLocaleTimeString(undefined, { timeStyle: "short" });
 }
 
+/** When something happened, to end a sentence with: today at 9:05 AM, or Dec 24, 2026, 9:04 AM. */
+export function moment(time: Date, now = new Date()): string {
+  const name = day(time, now);
+  if (name === "Today" || name === "Yesterday") return `${name.toLowerCase()} at ${timeOfDay(time)}`;
+  // Asked for both at once, browsers put different words between them.
+  return `${time.toLocaleDateString(undefined, { dateStyle: "medium" })}, ${timeOfDay(time)}`;
+}
+
+/** How much room something takes, such as 68.4 MB, counted as a computer's own disk settings count it. */
+export function size(bytes: number): string {
+  const units = ["kilobyte", "megabyte", "gigabyte", "terabyte"];
+  let value = Math.ceil(bytes / 1000);
+  let unit = 0;
+  // From 999.5 on, three digits would round up to 1,000.
+  while (value >= 999.5 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return value.toLocaleString(undefined, { style: "unit", unit: units[unit], maximumSignificantDigits: 3 });
+}
+
+/** As the first words of a sentence, or as words that stand alone. */
+export function capital(words: string): string {
+  return words.charAt(0).toLocaleUpperCase() + words.slice(1);
+}
+
 /** What a device list should call this browser, such as Safari on iPhone. */
 export function browserName(agent: string, touchPoints: number): string {
   // The order matters: Edge also says Chrome, and Chrome also says Safari.

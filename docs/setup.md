@@ -132,7 +132,7 @@ From then on the app backs up by itself: after each sync, when the app opens and
 
 Transcripts appear as the server finishes them. The first one also downloads the speech model, about 500 MB, from Hugging Face. The server then works out who said what, on the same computer, with two more models, 33 MB together.
 
-To see the phones that are connected, or to shut one out:
+A signed-in browser shows these codes too, and can shut a phone out: see [Use it in a browser](#use-it-in-a-browser). From the command line:
 
 ```sh
 docker compose exec api openlimitless devices list
@@ -184,6 +184,15 @@ To move the server to another computer, or for the settings behind all this, see
 Open the server's private https address, the same one the phone uses, in Safari, Chrome or Firefox on any computer or phone that can reach it. Recordings are listed by day. Press a word in a transcript to hear it, or search all of them at once.
 
 Sign in with a code from the same command, `docker compose exec api openlimitless pair`. The browser is then a device like a phone: `devices list` shows it, and `devices revoke` signs it out. It is also signed out when nobody has used it for 90 days.
+
+**Server**, beside **Sign out**, opens a page about the server itself. It saves you the command line for:
+
+- **Devices.** See when each phone and browser was last used, and revoke one you no longer have. **Pair a device** shows a new QR code, so the next phone or browser needs no command.
+- **Storage.** How much the pendant's pages, the audio and the whole database take.
+- **Backups.** When the last one was made and last passed its check, and a button to back up now. Putting one back stays [a command](backups.md#put-a-backup-back).
+- **Jobs.** What the server is working on, and what failed after 5 tries. **Try again** gives one job 5 more.
+
+It also lists who changed what there, and when.
 
 ## Upgrade
 
@@ -327,7 +336,7 @@ The phone was revoked, or the server was restored to a backup made before it was
 
 ### No transcript appears
 
-The first one waits for the speech model to download. `docker compose logs worker` shows what the worker is doing. A recording that could not be transcribed after 5 tries says why, and this tries those again, and the speaker labels that failed:
+The first one waits for the speech model to download. `docker compose logs worker` shows what the worker is doing. A recording that could not be transcribed after 5 tries says why on the web app's [Server page](#use-it-in-a-browser), where you can try it again. This tries all of those again, and the speaker labels that failed:
 
 ```sh
 docker compose exec worker openlimitless retry-transcripts

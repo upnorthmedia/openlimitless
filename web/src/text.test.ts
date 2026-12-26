@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browserName, clock, day, length } from "./text.ts";
+import { browserName, clock, day, length, size } from "./text.ts";
 
 const [SECOND, MINUTE, HOUR] = [1000, 60_000, 3_600_000];
 
@@ -35,6 +35,16 @@ test("days are the reader's own, also when the clocks change", () => {
   assert.equal(day(new Date("2027-03-14T00:00:00-06:00"), now), "Yesterday");
   // Written as this computer's language does.
   assert.match(day(new Date("2027-03-13T23:59:00-06:00"), now), /13.*2027|2027.*13/);
+});
+
+// The Server page's brief: "storage used by pages, audio and the database".
+test("a size has the largest unit it fills, and never 1,000 of one", () => {
+  // The dot is a comma in some languages.
+  assert.match(size(0), /^0 kB$/);
+  assert.match(size(1), /^1 kB$/);
+  assert.match(size(68_420_000), /^68.4 MB$/);
+  assert.match(size(999_700_000), /^1 GB$/);
+  assert.match(size(5_830_000_000_000), /^5.83 TB$/);
 });
 
 // The web app's brief: a session is "tied to a device row that devices revoke can end", so its name has to be known.

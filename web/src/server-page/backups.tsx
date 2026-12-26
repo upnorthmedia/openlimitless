@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../icon.tsx";
+import { Waiting } from "../message.tsx";
+import { useAnswer, useEvery } from "../server.ts";
+import { capital, moment } from "../text.ts";
+import { Details, type Part, Problem, Section, useAction } from "./section.tsx";
+
+interface Runs {
+  state: "none" | "ok" | "failed" | "late";
+  /** When somebody asked for the one that hasn't begun. */
+  asked_at: string | null;
+  running_since: string | null;
+  last: { started_at: string; finished_at: string; restores: boolean; error: string | null } | null;
+  last_passed: { started_at: string; checked_at: string } | null;
+  every_hours: number;
+  keep: number;
+}
+
+/** How long the backup service may take to begin. It looks every 5 seconds. */
+const TO_BEGIN = 30_000;
+
+export function Backups({ changes, onChange }: Part) {
+  const [answer, askAgain] = useAnswer<Runs>("/v1/backups", changes);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { act, problem, setProblem } = useAction();
+  const runs = answer.state === "ready" ? answer.value : null;
+  const isUnderWay = Boolean(runs?.asked_at || runs?.running_since);
+  useEvery(isUnderWay ? 2 : 30, askAgain);
+  const said = useProgress(runs, isUnderWay);
+
+  // A backup holds what everyone on the server has, so only its owner is told about them.
+  if (answer.state === "refused" && answer.error.code === "not_server_owner") return null;
+
+  async function backUp(): Promise<void> {
+    const outcome = await act("POST", "/v1/backups");
+    if (outcome?.state === "refused") setProblem("Can't ask for a backup.");
+    if (outcome?.state !== "done") return;
+    heading.current?.focus();
+    onChange();
+  }
+
+  return (
+    <Section title="Backups" said={said} heading={heading}>
+      {answer.state === "asking" && <Waiting>Loading backups</Waiting>}
+      {answer.state === "refused" && <Problem askAgain={askAgain}>Can't show your backups.</Problem>}
+      {runs && (
+        <>
+          <Trouble runs={runs} isUnderWay={isUnderWay} />
+          <dl class="rows facts">
+            <div>
+              <dt>Last backup</dt>
+              <dd>
+                {!runs.last && "None yet"}
+                {runs.last &&
+                  capital(`${runs.last.restores ? "" : "failed "}${moment(new Date(runs.last.finished_at))}`)}
+              </dd>
+            </div>
+            <div>
+              <dt>Restore check passed</dt>
+              <dd>{runs.last_passed ? capital(moment(new Date(runs.last_passed.checked_at))) : "Not yet"}</dd>
+            </div>
+          </dl>
+          {problem && <Problem>{problem}</Problem>}
+          {!isUnderWay && (
+            <button type="button" class="button" onClick={backUp}>
+              Back up now
+            </button>
+          )}
+          <p class="secondary">
+            Your server makes a backup {often(runs.every_hours)} and keeps the last {runs.keep}. You put one
+            back with a command on your server. <code>docs/backups.md</code> has the steps.
+          </p>
+        </>
+      )}
+    </Section>
+  );
+}
+
+function Trouble({ runs, isUnderWay }: { runs: Runs; isUnderWay: boolean }) {
+  if (runs.last && !runs.last.restores)
+    return (
+      <div role="alert">
+        <p class="state">
+          <Icon name="alert" />
+          {runs.last_passed
+            ? "The last backup failed. Your server keeps the one that passed before it, and tries again by itself."
+            : "The last backup failed. Your server tries again by itself."}
+        </p>
+        {runs.last.error && <Details>{runs.last.error}</Details>}
+      </div>
+    );
+  if (runs.state !== "late" || isUnderWay) return null;
+  return (
+    <p role="alert" class="state">
+      <Icon name="alert" />
+      The next backup is late. Check that the backup service is running on your server.
+    </p>
+  );
+}
+
+/** What has become of a backup that this page saw begin, or that somebody asked for. */
+function useProgress(runs: Runs | null, isUnderWay: boolean): string | null {
+  const [isSlow, setSlow] = useState(false);
+  const isAsked = Boolean(runs?.asked_at && !runs.running_since);
+  useEffect(() => {
+    setSlow(false);
+    if (!isAsked) return;
+    const timer = setTimeout(() => setSlow(true), TO_BEGIN);
+    return () => clearTimeout(timer);
+  }, [isAsked]);
+  const wasUnderWay = useRef(false);
+  wasUnderWay.current ||= isUnderWay;
+
+  if (!runs) return null;
+  if (runs.running_since) return "Your server is making a backup and checking that it restores.";
+  if (isSlow) return "Your server hasn't begun the backup. Check that its backup service is running.";
+  if (isAsked) return "Your server begins the backup in a few seconds.";
+  return wasUnderWay.current && runs.last?.restores ? "The backup is made, and it passed its check." : null;
+}
+
+function often(hours: number): string {
+  const [count, unit] = hours % 24 ? [hours, "hour"] : [hours / 24, "day"];
+  return count === 1 ? `every ${unit}` : `every ${count.toLocaleString()} ${unit}s`;
+}

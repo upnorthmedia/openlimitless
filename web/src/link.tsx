@@ -9,6 +9,8 @@ interface Properties {
   plays?: boolean;
   /** Happens before it opens, but not when it opens in a new tab. */
   onOpen?: () => void;
+  /** What to call it where its words need the ones around them. */
+  "aria-label"?: string;
   children: ComponentChildren;
 }
 

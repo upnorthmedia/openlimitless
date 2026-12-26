@@ -94,7 +94,7 @@ In the app, open Settings, tap Not connected under Server, then Scan QR code. Fr
 
 To browse, play and search recordings on a computer, open the same address in Safari, Chrome or Firefox and sign in with a new code from that command. [More on that](docs/setup.md#use-it-in-a-browser).
 
-To see the phones and browsers that are connected, or to shut one out:
+The web app's **Server** page shows the phones and browsers that are connected and can shut one out. It also shows storage, backups and failed work, and makes codes for new devices. From the command line:
 
 ```sh
 docker compose exec api openlimitless devices list

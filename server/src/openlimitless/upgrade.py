@@ -126,7 +126,7 @@ def upgrade(folder: Path, keep: int) -> None:
             raise
         # When this fails, nobody can say whether it happened. The next start looks and settles the file.
         live.commit()
-        log.info("the database is upgraded, to migration %04d", newest)
+        log.info("the database is upgraded, with migration %04d", newest)
         try:
             backup.settle_upgrade(conn, folder)
             backup.prune(conn, folder, keep)
@@ -149,13 +149,14 @@ class WayBack:
 
 def way_back(conn: Connection, folder: Path) -> WayBack | None:
     """The way to the version before the last upgrade, or None when there never was one before this."""
-    # After going back, the history still has the upgrade that was undone.
+    # After going back, the history still has the upgrade that was undone. The database lacks what that
+    # one applied, which can be a lower number than others it has had: numbers can arrive in any order.
     last = conn.execute(
         """
         SELECT file, started_at AS made_at, go_back_to AS image FROM backup_run
-        WHERE upgraded_to <= %s ORDER BY started_at DESC LIMIT 1
+        WHERE upgraded_to = ANY(%s) ORDER BY started_at DESC LIMIT 1
         """,
-        [max(applied(conn))],
+        [list(applied(conn))],
     ).fetchone()
     return WayBack(**last, kept=(folder / last["file"]).is_file()) if last else None
 

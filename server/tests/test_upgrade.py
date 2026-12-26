@@ -71,10 +71,17 @@ def everything() -> dict[str, list[dict]]:
         }
 
 
-def become(patch: pytest.MonkeyPatch, image: str, sql: str | None = None) -> None:
-    """From here on this process is another version, which can have a migration more."""
+def migrations_in(found: dict[str, list[dict]]) -> set[int]:
+    return {row["number"] for row in found["schema_migration"]}
+
+
+def become(
+    patch: pytest.MonkeyPatch, image: str, sql: str | None = None, more: dict[int, str] | None = None
+) -> None:
+    """From here on this process is another version, which can have migrations that this one lacks."""
+    known = dict(sorted((REAL | ({NEXT: sql} if sql else {}) | (more or {})).items()))
     patch.setenv("OPENLIMITLESS_THIS_IMAGE", image)
-    patch.setattr(migrate, "migrations", lambda: REAL | ({NEXT: sql} if sql else {}))
+    patch.setattr(migrate, "migrations", lambda: known)
 
 
 class OneTry(Event):
@@ -104,7 +111,7 @@ def test_an_upgrade_keeps_every_row_and_the_backup_from_before(
     upgrade.until_ready(backups, 7, OneTry())
     after = everything()
 
-    assert [row["number"] for row in after["schema_migration"]] == [*REAL, NEXT]
+    assert migrations_in(after) == {*REAL, NEXT}
     assert {row["seen_by"] for row in after["page"]} == {"the next version"}
     for table, rows in before.items():
         kept = [{column: row[column] for column in rows[0]} for row in after[table]] if rows else []
@@ -122,7 +129,7 @@ def test_an_upgrade_keeps_every_row_and_the_backup_from_before(
 
 def test_a_new_database_is_ready_at_once_without_a_backup(backups: Path) -> None:
     upgrade.until_ready(backups, 7, OneTry())
-    assert [row["number"] for row in everything()["schema_migration"]] == list(REAL)
+    assert migrations_in(everything()) == set(REAL)
     assert list(backups.iterdir()) == []
 
 
@@ -466,6 +473,39 @@ def test_the_older_version_runs_after_going_back_and_can_be_upgraded_again(
     assert stored_pages() == PAGES
 
 
+def test_a_migration_with_a_lower_number_can_arrive_later(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Changes built side by side take their numbers early and merge in any order."""
+    make_older(max(REAL))
+    late = {NEXT + 1: "CREATE TABLE early (owner_id uuid NOT NULL REFERENCES owner)"}
+    become(monkeypatch, OLD)
+    upgrade.until_ready(backups, 7, OneTry())
+    become(monkeypatch, NEW, more=late)
+    upgrade.until_ready(backups, 7, OneTry())
+    first = newest()["file"]
+    before = everything()
+
+    become(monkeypatch, "example.com/server:both", NEXT_SQL, late)
+    upgrade.until_ready(backups, 7, OneTry())
+    assert migrations_in(everything()) == {*REAL, NEXT, NEXT + 1}
+    become(monkeypatch, NEW, more=late)
+    with pytest.raises(migrate.NewerDatabase, match=f"migration {NEXT:04}.*example.com/server:both"):
+        upgrade.until_ready(backups, 7, OneTry())
+    become(monkeypatch, "example.com/server:both", NEXT_SQL, late)
+    assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    assert f"OPENLIMITLESS_IMAGE={NEW}\n" in capsys.readouterr().out
+    assert everything()["schema_migration"] == before["schema_migration"]
+
+    # The upgrade just undone left a lower number behind than the one this database still has had.
+    become(monkeypatch, NEW, more=late)
+    upgrade.until_ready(backups, 7, OneTry())
+    assert go_back(backups, monkeypatch) == "Nothing was changed."
+    said = capsys.readouterr().out
+    assert f"from {OLD}." in said
+    assert first in said
+
+
 def test_the_way_back_lasts_as_long_as_the_backup_is_kept(
     backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -517,5 +557,5 @@ def test_a_restore_brings_the_backup_from_before_an_upgrade_up_to_date(backups: 
     make_older(3)
     upgrade.until_ready(backups, 7, OneTry())
     backup.restore(backups, newest()["file"])
-    assert [row["number"] for row in everything()["schema_migration"]] == list(REAL)
+    assert migrations_in(everything()) == set(REAL)
     assert stored_pages() == PAGES

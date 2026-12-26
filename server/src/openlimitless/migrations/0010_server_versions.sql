@@ -11,7 +11,8 @@ CREATE TABLE server_version (
 ALTER TABLE backup_run
     -- The version that made the backup, as above.
     ADD COLUMN made_by text,
-    -- Set on a backup made just before an upgrade: the newest migration the upgrade applied, and the
-    -- version that ran the database until then, if that one noted its name.
+    -- Set on a backup made just before an upgrade: the highest migration that upgrade applied, so that a
+    -- database without it shows the upgrade was undone, and the version that ran the database until
+    -- then, if that one noted its name.
     ADD COLUMN upgraded_to integer,
     ADD COLUMN go_back_to text;

@@ -44,6 +44,28 @@ def says(text: str, quote: str) -> Callable[[str], dict[str, Any]]:
     return reply
 
 
+NOTHING_NAMED = {
+    "own_words": False,
+    "said_by": [],
+    "time_words": "",
+    "in_english": "",
+    "past": True,
+    "about": "",
+    "first_day": None,
+    "last_day": None,
+}
+
+
+def december(day: int) -> dict[str, str]:
+    """What a model makes of "on December 24, 2026". Without the year, the server works the day out itself."""
+    words = f"December {day}, 2026"
+    return {"time_words": words, "in_english": words} | days(f"2026-12-{day}")
+
+
+def days(first: str | None, last: str | None = None) -> dict[str, str | None]:
+    return {"first_day": first, "last_day": last or first}
+
+
 class AskedModel(StandInModel):
     """Is asked twice: `meant` is who and when it takes the question to be about, and `reply` answers it."""
 
@@ -53,7 +75,7 @@ class AskedModel(StandInModel):
 
     def reply_to(self, body: dict[str, Any]) -> Reply:
         if _reads_the_question(body):
-            return {"own_words": False, "said_by": [], "first_day": None, "last_day": None} | self.meant
+            return NOTHING_NAMED | self.meant
         return super().reply_to(body)
 
     @property
@@ -149,9 +171,24 @@ def test_a_question_with_no_support_gets_no_answer_and_no_links(
     assert answer(api, "How much did the mechanic charge?") == []
 
 
-@pytest.mark.parametrize("day", [None, "2026-12-24"])
+def test_a_sentence_the_model_repeats_is_given_once_with_all_its_links(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel
+) -> None:
+    remember(conn, owner, work, CAR)
+    quotes = [text.rstrip(".") for text in CAR[:2]]
+    model.reply = lambda _: {
+        "claims": [
+            {"text": "The car needs work.", "sources": [{"line": line, "quote": quote}]}
+            for line, quote in enumerate([*quotes, quotes[0]], 1)
+        ]
+    }
+    [claim] = answer(api, "What did the mechanic say about my car?")
+    assert [citation["match"]["text"] for citation in claim["citations"]] == CAR[:2]
+
+
+@pytest.mark.parametrize("day", [None, 24])
 def test_a_question_never_reaches_what_another_owner_said(
-    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, day: str | None
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, day: int | None
 ) -> None:
     other = conn.execute("INSERT INTO owner (name) VALUES ('Someone else') RETURNING id::text").fetchone()[
         "id"
@@ -160,7 +197,7 @@ def test_a_question_never_reaches_what_another_owner_said(
     embed_segments.queue_embedding(conn, other)
     [mine] = remember(conn, owner, work, CAR)
     conn.execute("UPDATE recording SET started_at = '2026-12-24 15:00Z'")
-    model.meant = {"first_day": day, "last_day": day}
+    model.meant = december(day) if day else {}
     # What the other owner's words would be quoted with, if they got here.
     model.reply = lambda _: {
         "claims": [
@@ -171,7 +208,8 @@ def test_a_question_never_reaches_what_another_owner_said(
             },
         ]
     }
-    [claim] = answer(api, "What did the mechanic say about my brake pads?")
+    when = f" on December {day}, 2026" if day else ""
+    [claim] = answer(api, f"What did the mechanic say about my brake pads{when}?")
     assert claim["text"] == "The brake pads are worn."
     assert [citation["recording"]["id"] for citation in claim["citations"]] == [mine]
     assert "900" not in model.texts[0]
@@ -186,7 +224,7 @@ def test_what_someone_said_on_a_day_is_answered_from_their_lines_on_it(
     store(conn, owner, garage)
     work("derive_recordings", "transcribe", "label_speakers", "embed_segments")
     name(api, 100, 2, "Sam")
-    model.meant = {"said_by": ["Sam"], "first_day": "2026-12-25", "last_day": "2026-12-25"}
+    model.meant = {"said_by": ["Sam"]} | december(25)
     said = {turn["voice"]: [] for turn in conversation("garage")[1]}
     for turn in conversation("garage")[1]:
         said[turn["voice"]].append(turn["text"])
@@ -197,7 +235,7 @@ def test_what_someone_said_on_a_day_is_answered_from_their_lines_on_it(
             {"text": "Bella's.", "sources": [{"line": 2, "quote": bellas}]},
         ]
     }
-    [claim] = answer(api, "What did Sam say yesterday?")
+    [claim] = answer(api, "What did Sam say on December 25, 2026?")
     assert claim["text"] == "Sam's."
     assert [citation["recording"]["first_page"] for citation in claim["citations"]] == [200]
     [given] = model.texts
@@ -208,8 +246,8 @@ def test_what_someone_said_on_a_day_is_answered_from_their_lines_on_it(
     assert "plumber" not in given
 
     # Nobody called Sam said anything that Wednesday.
-    model.meant |= {"first_day": "2026-12-23", "last_day": "2026-12-23"}
-    assert answer(api, "What did Sam say on Wednesday?") == []
+    model.meant |= december(23)
+    assert answer(api, "What did Sam say on December 23, 2026?") == []
     assert len(model.texts) == 1
 
 
@@ -259,7 +297,7 @@ def two_days(
     store_kitchen(conn, owner)
     store(conn, owner, audio_pages(conversation("garage")[0], first=200, started_at_ms=STARTED + A_DAY))
     work("derive_recordings", "transcribe", "label_speakers", "embed_segments")
-    model.meant = {"first_day": "2026-12-24", "last_day": "2026-12-24"}
+    model.meant = december(24)
     emma = name(api, 100, 1, "Emma")["speakers"][0]["person"]["id"]
     adam = name(api, 100, 2, "Adam")["speakers"][1]["person"]["id"]
     return emma, adam
@@ -282,6 +320,70 @@ def test_a_listener_is_not_the_speaker_and_today_is_not_a_week(model: AskedModel
     )
 
 
+INVENTED = days("2026-12-13")
+"""What a small model gave to every question, whatever it asked."""
+LAST_WEEK = days("2026-12-14", "2026-12-20")
+
+
+@pytest.mark.parametrize(
+    ("question", "meant"),
+    [
+        ("Who called me?", {}),
+        # Words that are not in the question, or are all of it, name no time.
+        ("Who called me?", {"time_words": "on Sunday", "in_english": "on Sunday"}),
+        ("Who called me?", {"time_words": "Who called me?", "in_english": "Who called me?"}),
+        ("What is the plan for Monday?", {"time_words": "Monday", "in_english": "Monday", "past": False}),
+        (
+            "What did we say about Monday's meeting?",
+            {"time_words": "Monday", "in_english": "Monday", "about": "Monday's meeting"},
+        ),
+        (
+            "What did we say about Monday's meeting?",
+            {"time_words": "Monday's", "in_english": "Monday's", "about": "meeting"},
+        ),
+    ],
+)
+def test_a_question_is_not_kept_to_a_day_it_does_not_ask_for(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel,
+    question: str, meant: dict[str, Any],
+) -> None:  # fmt: skip
+    remember(conn, owner, work, CAR)
+    conn.execute("UPDATE recording SET started_at = '2026-12-24 15:00Z'")
+    model.meant = INVENTED | meant
+    model.reply = says("The brake pads are worn.", "the brake pads are worn")
+    assert len(answer(api, question)) == 1
+
+
+@pytest.mark.parametrize(
+    ("question", "words", "more", "expected"),
+    [
+        # The words settle these days, and the model's own are wrong.
+        ("What did we discuss on Thursday?", "on Thursday", {}, days("2026-12-24")),
+        ("What did the doctor say Thursday morning?", "Thursday morning", {}, days("2026-12-24")),
+        ("What did we discuss two days ago?", "two days ago", {}, days("2026-12-24")),
+        ("Who called last night?", "last night", {}, days("2026-12-25")),
+        ("Who called this morning?", "this morning", {}, days("2026-12-26")),
+        ("What happened since Monday?", "since Monday", {}, {"first_day": "2026-12-21", "last_day": None}),
+        ("What happened before Monday?", "before Monday", {}, {"first_day": None, "last_day": "2026-12-20"}),
+        ("What did we say yesterday about Monday?", "yesterday", {"about": "Monday"}, days("2026-12-25")),
+        ("¿Qué pasó el jueves?", "el jueves", {"in_english": "on Thursday"}, days("2026-12-24")),
+        ("What did we discuss on December 20?", "on December 20", {}, days("2026-12-20")),
+        ("What did we discuss on December 27?", "on December 27", {}, days("2025-12-27")),
+        ("What happened on February 29?", "on February 29", {}, days("2026-12-13")),
+        ("What happened in November?", "in November", {}, days("2026-11-01", "2026-11-30")),
+        # Only the model can work this one out.
+        ("What was said last week?", "last week", LAST_WEEK, LAST_WEEK),
+    ],
+)
+def test_a_day_the_question_asks_for_is_kept(
+    model: AskedModel, question: str, words: str, more: dict[str, Any], expected: dict[str, str | None]
+) -> None:
+    model.meant = INVENTED | {"time_words": words, "in_english": words} | more
+    scope = read_scope(llm.load_model(), question, date(2026, 12, 26), {}, None)
+    found = {"first_day": scope.first_day, "last_day": scope.last_day}
+    assert {name: day and str(day) for name, day in found.items()} == expected
+
+
 def test_what_i_said_is_answered_only_from_my_lines_on_that_day(
     api: TestClient, model: AskedModel, two_days: tuple[str, str]
 ) -> None:
@@ -289,7 +391,7 @@ def test_what_i_said_is_answered_only_from_my_lines_on_that_day(
     mark(api, adam)
     model.reply = says("You had to call the plumber.", "call the plumber")
     model.meant["said_by"] = ["Emma"]
-    result = described(api.post("/v1/ask", json={"question": "What did I tell Emma on December 24?"}))
+    result = described(api.post("/v1/ask", json={"question": "What did I tell Emma on December 24, 2026?"}))
     assert result["notice"] is None
     [claim] = result["claims"]
     [citation] = claim["citations"]
@@ -303,8 +405,8 @@ def test_what_i_said_is_answered_only_from_my_lines_on_that_day(
 
     # Emma was not there in the garage. A silent day is not a reason to look at everyone else.
     mark(api, emma)
-    model.meant |= {"first_day": "2026-12-25", "last_day": "2026-12-25"}
-    result = described(api.post("/v1/ask", json={"question": "What did I say on December 25?"}))
+    model.meant |= december(25)
+    result = described(api.post("/v1/ask", json={"question": "What did I say on December 25, 2026?"}))
     assert result["notice"] is None and result["claims"] == []
     assert len(model.texts) == 1
 
@@ -317,7 +419,7 @@ def test_without_a_mark_the_answer_says_it_searched_everyone_that_day(
     mark(api, None)
     model.reply = says("Someone had to call the plumber.", "call the plumber")
     model.meant["own_words"] = True
-    result = described(api.post("/v1/ask", json={"question": "Repeat my words from December 24."}))
+    result = described(api.post("/v1/ask", json={"question": "Repeat my words from December 24, 2026."}))
     assert "everyone" in result["notice"]
     [claim] = result["claims"]
     assert "call the plumber" in claim["citations"][0]["match"]["text"]
@@ -325,8 +427,8 @@ def test_without_a_mark_the_answer_says_it_searched_everyone_that_day(
     assert all(turn["text"] in given for turn in conversation("kitchen")[1])
     assert "engine light" not in given
 
-    model.meant |= {"first_day": "2026-12-23", "last_day": "2026-12-23"}
-    empty = described(api.post("/v1/ask", json={"question": "What did I say on December 23?"}))
+    model.meant |= december(23)
+    empty = described(api.post("/v1/ask", json={"question": "What did I say on December 23, 2026?"}))
     assert empty["claims"] == [] and empty["notice"] == result["notice"]
 
 
@@ -345,10 +447,9 @@ def test_a_recording_that_goes_past_midnight_belongs_to_both_days(
     store(conn, owner, evening | night)
     work("derive_recordings", "transcribe", "embed_segments")
     assert only_recording(api)["started_at"] == "2026-12-25T05:59:00Z"
-    days = {"2026-12-24": turns[:3], "2026-12-25": turns[3:]}
-    for day, said in days.items():
-        model.meant = {"first_day": day, "last_day": day}
-        answer(api, "What was said that day?")
+    for day, said in {24: turns[:3], 25: turns[3:]}.items():
+        model.meant = december(day)
+        answer(api, f"What was said on December {day}, 2026?")
         assert [turn["text"] for turn in turns if turn["text"] in model.texts[-1]] == [
             turn["text"] for turn in said
         ]
@@ -391,7 +492,7 @@ def test_the_model_can_look_up_which_day_a_question_means(
     today = conn.execute("SELECT (now() AT TIME ZONE 'UTC')::date AS day").fetchone()["day"]
     # What a day still to come is about was said before it.
     tomorrow = str(today + timedelta(days=1))
-    model.meant = {"first_day": tomorrow, "last_day": tomorrow}
+    model.meant = {"time_words": "by tomorrow", "in_english": "by tomorrow"} | days(tomorrow)
     model.reply = says("The brake pads are worn.", "the brake pads are worn")
     assert len(answer(api, "What do I have to fix by tomorrow?")) == 1
     [listed] = model.questions

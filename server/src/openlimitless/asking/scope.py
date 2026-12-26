@@ -1,9 +1,11 @@
 """Reads whose words a question asks for, and of which days."""
 
 import re
+from calendar import monthrange
 from collections.abc import Iterable
+from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from pydantic import Field
 
@@ -23,21 +25,43 @@ empty. It is false for "What did Sam tell me?", "Who called me?" or "What is wro
 Anna about Tom?" asks for Sam's. Leave it empty if the question asks about somebody and not for what
 they said, such as "Where does Sam live?", or if none of the names fits.
 
-"first_day" and "last_day" are the days on which it was said or happened, both included, if the
-question says when that was. Copy them from the list of days, and work out earlier ones yourself. A
-week or a month, as in "What did Sam say in March?", has its first and its last day, and a single day is
-both. "Since Monday" has no last day, and "before Monday" no first. Both are null if the question names
-no day, or only one that was talked about: "What is the plan for Monday?" and "When do I have to pay on
-Friday?" do not say when it was said.
+"time_words" is the words of the question that name a time, copied exactly as they are there and never from
+the list of days: "today" in "What did Sam do today?" and "el jueves" in "¿Quién llamó el jueves?". Most
+questions name none, such as "Who called me?" and "What is wrong with my car?". Then it is empty.
+"in_english" is the same words in English, such as "on Thursday" for "el jueves".
 
-Answer as JSON on one line, like this:
-{"own_words": false, "said_by": ["Sam"], "first_day": "2025-03-02", "last_day": "2025-03-02"}
+"past" is true if the question asks what was said or happened, as "What did Sam say?" and "Who called?"
+do. It is false if it asks what is so now or still to come, as "What is the plan for Monday?" and "When do
+I have to pay on Friday?" do.
+
+"about" is the words of the question that say what the talk was about: "Sunday's game" in "What did Sam
+say about Sunday's game yesterday?". It is empty in "What did Sam say in March?", where "in March" is when
+he said it.
+
+"first_day" and "last_day" are the days that "time_words" mean, both included. Copy them from the list of
+days. A day or a month that is not in the list has a date too: work it out yourself. A week or a month has
+its first and its last day, and a single day is both. "Since Monday" has no last day, and "before Monday"
+no first. Both are null if "time_words" is empty or "past" is false, and only then.
+
+Answer as JSON on one line, like these:
+{"own_words": false, "said_by": [], "time_words": "", "in_english": "", "past": true, "about": "", \
+"first_day": null, "last_day": null}
+{"own_words": false, "said_by": [], "time_words": "on Friday", "in_english": "on Friday", \
+"past": false, "about": "", "first_day": null, "last_day": null}
+{"own_words": false, "said_by": ["Sam"], "time_words": "on March 2", "in_english": "on March 2", \
+"past": true, "about": "", "first_day": "2025-03-02", "last_day": "2025-03-02"}
 """
 
 
 class _Meant(Shape):
     own_words: bool = Field(description="Does the question ask what I myself said?")
     said_by: list[str] = Field(description="Names from the list, or none")
+    # Before the days, and in the question's own words, so that they can be checked. Asked only for the
+    # days, a small model gave every question some.
+    time_words: str = Field(description="Words of the question that name a time, or empty")
+    in_english: str = Field(description="The same words in English")
+    past: bool = Field(description="Does it ask what was said or happened?")
+    about: str = Field(description="Words of the question that say what the talk was about, or empty")
     first_day: date | None
     last_day: date | None
 
@@ -66,19 +90,23 @@ def read_scope(
     # A small model can take the listener for the speaker in "What did I tell Sam?" and turn
     # "today" into a whole week. Only leave it what the wording does not settle.
     me = [self_id] if self_id else None
-    text = " ".join(question.casefold().split()).rstrip("?.!")
+    text = _plain(question)
     rest = _my_words(text, named.values())
     if rest == "":
         return Scope(me, own_words=True)
-    if rest and (day := _single_day(rest, today)):
-        return Scope(me, day, day, own_words=True)
+    if rest and (days := _days(rest, today)):
+        return Scope(me, *days, own_words=True)
     if rest is None and (heard := re.fullmatch(r"what did (.+?) (?:tell|ask|say to) me (.+)", text)):
         speakers = _called(heard[1], named)
-        if speakers and (day := _single_day(heard[2], today)):
-            return Scope(sorted(speakers), day, day)
+        if speakers and (days := _days(heard[2], today)):
+            return Scope(sorted(speakers), *days)
     meant = model.write(_READ, _written(question, today, named.values()), _Meant, _MOST_SECONDS)
     own_words = rest is not None or meant.own_words
     ids = me if own_words else sorted({id for name in meant.said_by for id in _called(name, named)}) or None
+    if not _says_when(meant, text):
+        return Scope(ids, own_words=own_words)
+    if days := _days(_plain(meant.in_english), today):
+        return Scope(ids, *days, own_words)
     # Nothing was said tomorrow, so that day is what the question is about.
     if meant.first_day and meant.first_day > today:
         return Scope(ids, own_words=own_words)
@@ -100,16 +128,60 @@ def _my_words(text: str, names: Iterable[str]) -> str | None:
     return rest
 
 
-def _single_day(text: str, today: date) -> date | None:
-    if text == "today":
-        return today
-    if text == "yesterday":
-        return today - timedelta(days=1)
-    for back in range(7):
+def _says_when(meant: _Meant, text: str) -> bool:
+    """Whether the question itself names a time, and as when it was said, not as what was talked about.
+
+    Days that are left out only widen the search. Days that nobody asked for hide the answer.
+    """
+    when, about = _plain(meant.time_words), _plain(meant.about)
+    if not meant.past or not when or when not in text or when == text:
+        return False
+    # "Monday's" and "meeting" can come apart in "What did Sam say about Monday's meeting?".
+    return not about or (when not in about and f"{when} {about}" not in text)
+
+
+def _days(when: str, today: date) -> tuple[date | None, date | None] | None:
+    """The first and last day that some English words mean, or None for those only a model can read.
+
+    A small model takes the wrong week for a weekday, even with the days listed, or leaves a month out.
+    """
+    how, _, rest = when.partition(" ")
+    day = _day(rest if how in ("since", "before") else when, today)
+    if day and how == "since":
+        return day, None
+    if day and how == "before":
+        return None, day - timedelta(days=1)
+    if not day and (first := _latest(when, "in %B", today)):
+        return first, first.replace(day=monthrange(first.year, first.month)[1])
+    return day and (day, day)
+
+
+def _day(when: str, today: date) -> date | None:
+    when = re.sub(r"^this (morning|afternoon|evening)$", "today", when)
+    when = re.sub(r"^last (night|evening)$", "yesterday", when)
+    when = re.sub(r"^on | (morning|afternoon|evening|night)$", "", when)
+    if when in ("today", "yesterday"):
+        return today - timedelta(days=1) if when == "yesterday" else today
+    for back, count in enumerate(("no", "one", "two", "three", "four", "five", "six")):
         day = today - timedelta(days=back)
-        if text == f"on {day:%A}".casefold():
+        if when in (f"{day:%A}".casefold(), f"{back} days ago", f"{count} days ago"):
             return day
+    return _latest(when, "%B %d", today)
+
+
+def _latest(when: str, form: str, today: date) -> date | None:
+    """The last time a date without a year came around, as strptime reads it."""
+    for year in (today.year, today.year - 1):
+        # There is no February 29 in most years.
+        with suppress(ValueError):
+            day = datetime.strptime(f"{when} {year}", f"{form} %Y").date()
+            if day <= today:
+                return day
     return None
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.casefold().split()).rstrip("?.!")
 
 
 def _written(question: str, today: date, names: Iterable[str]) -> str:

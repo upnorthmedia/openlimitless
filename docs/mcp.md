@@ -71,7 +71,7 @@ The desktop app can start a program on your computer that does reach it. [mcp-re
 }
 ```
 
-Leave out the space after `Authorization:`, as above. Then quit Claude and open it again.
+Leave out the space after `Authorization:`, as above. If your proxy uses `tls internal`, add `"NODE_EXTRA_CA_CERTS": "<path to root.crt>"` to `env`. Then quit Claude and open it again.
 
 ### Another tool
 

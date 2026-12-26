@@ -26,8 +26,8 @@ final class JourneyUITests: XCTestCase {
 
         // The longest one: 15 repeats of the speech.
         app.staticTexts["2 min, 56 sec"].firstMatch.tap()
-        // The worker downloads its model before the first transcript.
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch.waitForExistence(timeout: 300))
+        // The worker downloads its model first. While other worktrees ran servers too, this has taken 6 minutes.
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch.waitForExistence(timeout: 900))
         app.attachScreenshot(to: self, named: "3 Transcript")
         app.goBack()
 

@@ -75,6 +75,8 @@ def main() -> None:
             run(
                 "xcodebuild", "test-without-building", *build(phone),
                 "-only-testing:PendantUITests/JourneyUITests",
+                # Xcode otherwise spends minutes on a report about the whole simulator after a failure.
+                "-collect-test-diagnostics", "never",
                 *(["-resultBundlePath", str(results.resolve())] if results else []),
                 shown=True,
                 # xcodebuild hands these to the test without the prefix.

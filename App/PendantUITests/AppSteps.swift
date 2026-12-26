@@ -65,8 +65,10 @@ extension XCUIApplication {
     func connect(to server: StandInServer) {
         open(pairingLink(to: server))
         acceptPairingLink()
-        // The question stays while the app connects, and takes a tap that comes before it is gone.
-        XCTAssertTrue(navigationBars["Pairing link"].waitForNonExistence(timeout: 15))
+        // The question stays while the app connects, and takes a tap that comes before it is gone. The app
+        // gives a request 15 seconds, and the first one on a new simulator can take most of them.
+        let isConnected = navigationBars["Pairing link"].waitForNonExistence(timeout: 20)
+        XCTAssertTrue(isConnected, "The page still shows \(staticTexts.allElementsBoundByIndex.map(\.label))")
         show("Settings")
         let row = staticTexts.matching(NSPredicate(format: "label CONTAINS 'Home recorder'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))

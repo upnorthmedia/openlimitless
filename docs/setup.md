@@ -187,7 +187,7 @@ Sign in with a code from the same command, `docker compose exec api openlimitles
 
 **Server**, beside **Sign out**, opens a page about the server itself. It saves you the command line for:
 
-- **Devices.** See when each phone and browser was last used, and revoke one you no longer have. **Pair a device** shows a new QR code, so the next phone or browser needs no command.
+- **Devices.** See when each phone and browser was last used, and revoke one you no longer have. **Pair a device** shows a new QR code, so the next phone or browser needs no command. Tools such as Claude aren't devices: [`tokens list`](mcp.md) shows those.
 - **Storage.** How much the pendant's pages, the audio and the whole database take.
 - **Backups.** When the last one was made and last passed its check, and a button to back up now. Putting one back stays [a command](backups.md#put-a-backup-back).
 - **Jobs.** What the server is working on, and what failed after 5 tries. **Try again** gives one job 5 more.

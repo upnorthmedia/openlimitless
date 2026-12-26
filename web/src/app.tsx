@@ -27,7 +27,17 @@ export function App() {
   }, []);
   if (now.state === "out") return <SignIn ended={now.ended} />;
   if (now.state === "in") return <Home me={now.me} />;
-  return <main>{isAway ? <Unreachable /> : <Waiting>Loading recordings</Waiting>}</main>;
+  if (!isAway) return <Waiting>Loading recordings</Waiting>;
+  return (
+    <>
+      <header>
+        <Mark />
+      </header>
+      <main>
+        <Unreachable />
+      </main>
+    </>
+  );
 }
 
 function Home({ me }: { me: Me }) {
@@ -47,9 +57,12 @@ function Home({ me }: { me: Me }) {
   const known = timeline.recordings?.find(({ id }) => id === shown) ?? result?.recording;
   useArrival(here, shown !== null);
 
+  const notice = isAway && <Unreachable />;
+  const isInList = hasList && (isWide || !shown);
   const list = hasList && (
     <>
       <SearchField query={here.query} />
+      {isInList && notice}
       {here.query ? (
         <Results search={search} query={here.query} current={shown} />
       ) : (
@@ -60,7 +73,6 @@ function Home({ me }: { me: Me }) {
   return (
     <>
       {(isWide || !shown) && <Header server={me.server.name} />}
-      {isAway && <Unreachable />}
       <div class={isWide && hasList ? "columns" : undefined}>
         {isWide && hasList && (
           <nav key="list" aria-label="Recordings">
@@ -69,28 +81,38 @@ function Home({ me }: { me: Me }) {
         )}
         <main key="main">
           {shown ? (
-            <>
-              {!isWide && (
-                <button type="button" class="back" onClick={leaveRecording}>
-                  <Icon name="left" />
-                  {here.query ? "Results" : "Recordings"}
-                </button>
-              )}
-              <RecordingPage
-                key={shown}
-                id={shown}
-                known={known}
-                matches={result?.matches ?? NO_MATCHES}
-                here={here}
-                onAnswer={timeline.update}
-              />
-            </>
+            <RecordingPage
+              key={shown}
+              id={shown}
+              known={known}
+              matches={result?.matches ?? NO_MATCHES}
+              here={here}
+              onAnswer={timeline.update}
+              back={!isWide && <Back to={here.query ? "Results" : "Recordings"} />}
+              notice={!isInList && notice}
+            />
           ) : (
-            <Titled>{list || <NoRecordings timeline={timeline} />}</Titled>
+            <Titled>
+              {list || (
+                <>
+                  {notice}
+                  <NoRecordings timeline={timeline} />
+                </>
+              )}
+            </Titled>
           )}
         </main>
       </div>
     </>
+  );
+}
+
+function Back({ to }: { to: string }) {
+  return (
+    <button type="button" class="back" onClick={leaveRecording}>
+      <Icon name="left" />
+      {to}
+    </button>
   );
 }
 
@@ -112,7 +134,7 @@ function Titled({ children }: { children: ComponentChildren }) {
   }, []);
   return (
     <>
-      <h1>Recordings</h1>
+      <h1 class="spoken-only">Recordings</h1>
       {children}
     </>
   );

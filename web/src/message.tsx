@@ -1,5 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { Icon, type IconName } from "./icon.tsx";
+import { away } from "./server.ts";
+import { useStore } from "./store.ts";
 
 /** What happened, then what still works or what to do. */
 export function Message({
@@ -20,8 +22,9 @@ export function Message({
   );
 }
 
-/** Hidden for a moment, so that a quick answer doesn't flash it. */
+/** Hidden for a moment, so that a quick answer doesn't flash it. Nothing is on its way from a server that is away. */
 export function Waiting({ children }: { children: string }) {
+  if (useStore(away)) return null;
   return (
     <p class="waiting secondary" role="status">
       {children}

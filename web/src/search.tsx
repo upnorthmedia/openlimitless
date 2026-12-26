@@ -39,6 +39,13 @@ export function SearchField({ query }: { query: string }) {
     searchFor(typed);
   }
 
+  function clear(): void {
+    if (!field.current) return;
+    field.current.value = "";
+    field.current.focus();
+    apply();
+  }
+
   return (
     <search>
       <form
@@ -48,7 +55,14 @@ export function SearchField({ query }: { query: string }) {
           apply();
         }}
       >
-        <label for="search">Search recordings</label>
+        <div class="label">
+          <label for="search">Search recordings</label>
+          {query && (
+            <button type="button" class="link" onClick={clear}>
+              Clear search
+            </button>
+          )}
+        </div>
         <div class="field">
           <Icon name="search" />
           <input

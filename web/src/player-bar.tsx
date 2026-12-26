@@ -36,6 +36,7 @@ export function PlayerBar({ player, lengthMs }: { player: Player; lengthMs: numb
         </button>
       </div>
       <div class="position">
+        <span class="time">{at}</span>
         <input
           type="range"
           min={0}
@@ -49,7 +50,6 @@ export function PlayerBar({ player, lengthMs }: { player: Player; lengthMs: numb
             setHeld(null);
           }}
         />
-        <span class="time">{at}</span>
         <span class="time">{clock(end * 1000, lengthMs)}</span>
       </div>
     </section>

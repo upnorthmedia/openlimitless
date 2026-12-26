@@ -403,19 +403,20 @@ def test_pressing_a_word_plays_from_it_and_marks_each_word_as_it_is_said(
     said = 25 * SPEECH_MS + 8680
     word(app, "dentist,", said).click()
     seen = app.evaluate(
-        """async () => {
+        """async (until) => {
             const seen = [];
-            const end = performance.now() + 3000;
-            while (performance.now() < end) {
+            const giveUp = performance.now() + 20_000;
+            while (playing.currentTime * 1000 < until && performance.now() < giveUp) {
                 await new Promise(requestAnimationFrame);
                 const marked = [...document.querySelectorAll(".spoken")].map((word) => word.textContent);
                 seen.push([Math.round(playing.currentTime * 1000), marked]);
             }
             return seen;
-        }"""
+        }""",
+        said + 2500,
     )
     assert seen[0] == [pytest.approx(said, abs=500), ["dentist,"]]
-    assert seen[-1][0] > said + 1500
+    assert seen[-1][0] >= said + 2500
     # A frame is drawn a moment after the time was read.
     late = [
         (at, marked) for at, marked in seen
@@ -494,8 +495,10 @@ def test_a_search_without_results_says_what_it_could_not_look_through(
     work()
     field.fill("unicorns")
     expect(app.get_by_role("status")).to_contain_text("Search finds whole words.")
-    field.fill("")
+    app.get_by_role("button", name="Clear search").click()
     expect(app.get_by_role("heading", name="Yesterday")).to_be_visible()
+    expect(field).to_have_value("")
+    expect(app.get_by_role("button", name="Clear search")).to_have_count(0)
 
 
 def test_the_words_appear_when_the_server_finishes_them(
@@ -541,7 +544,7 @@ def test_what_cannot_be_shown_says_why(
     main = app.get_by_role("main")
     expect(main.get_by_role("heading", name="Can't play this recording")).to_be_visible()
     expect(main).to_contain_text("only Limitless had the key")
-    expect(app.get_by_role("group", name="Player")).to_have_count(0)
+    expect(app.get_by_role("region", name="Player")).to_have_count(0)
 
 
 def test_a_server_that_goes_away_is_said_once_and_ends_by_itself(
@@ -583,6 +586,32 @@ def test_on_a_phone_a_keyboard_goes_into_a_recording_and_back_to_its_row(
     app.get_by_role("button", name="Recordings").press("Enter")
     expect(row).to_be_focused()
     expect(row).to_be_in_viewport()
+
+
+def test_on_a_phone_the_name_the_way_back_and_the_player_stay_above_the_words(
+    app: Page, server: Server, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Player: "It stays in view while a long transcript scrolls under it. On the web so do the
+    recording's time and day above it, and on a narrow page the way back beside them." And Status card:
+    "under the player instead, where it stays in view"."""
+    record(conn, owner, times=30)
+    work()
+    app.set_viewport_size({"width": 390, "height": 844})
+    refresh(app)
+    app.get_by_role("link", name="9:04 AM").click()
+    expect(app.get_by_role("button", name="Play from 5:40")).to_be_attached()
+    app.evaluate("scrollTo(0, document.body.scrollHeight)")
+    server.stop()
+    refresh(app)
+    for role, name in {
+        "button": "Recordings",
+        "region": "Player",
+        "heading": "Server not reachable",
+    }.items():
+        expect(app.get_by_role(role, name=name)).to_be_in_viewport(ratio=1)
+    expect(app.get_by_role("heading", level=1)).to_be_in_viewport(ratio=1)
+    expect(app.get_by_role("button", name="Play from 5:40")).to_be_in_viewport(ratio=1)
+    server.start()
 
 
 def test_the_page_follows_the_words_until_somebody_scrolls(
@@ -629,6 +658,10 @@ def test_nothing_scrolls_sideways(
         app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
         expect(app.get_by_text(re.compile(sign)).first).to_be_visible()
         assert app.evaluate("document.documentElement.scrollWidth") == width, path
+        if path == "/":
+            # "No word may break in the middle": it goes to a line of its own first.
+            lines = "(name) => name.offsetHeight / parseFloat(getComputedStyle(name).lineHeight)"
+            assert round(app.locator(".server").evaluate(lines)) == 1
     app.get_by_role("button", name="Recordings").or_(app.get_by_role("button", name="Results")).click()
     app.get_by_role("button", name="Sign out").click()
     expect(app.get_by_label("Code")).to_be_visible()

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./icon.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
@@ -24,9 +25,13 @@ interface Properties {
   matches: Match[];
   here: Place;
   onAnswer: (recording: Recording) => void;
+  /** The way back to the list, where the list is on a page of its own. */
+  back: ComponentChildren;
+  /** What the app has to say, where the list isn't there to say it. */
+  notice: ComponentChildren;
 }
 
-export function RecordingPage({ id, known, matches, here, onAnswer }: Properties) {
+export function RecordingPage({ id, known, matches, here, onAnswer, back, notice }: Properties) {
   const [answer, askAgain] = useAnswer<{ recording: Recording }>(`/v1/recordings/${encodeURIComponent(id)}`);
   const recording = answer.state === "ready" ? answer.value.recording : known;
   const isDone = recording && ["ready", "failed"].includes(recording.transcript_status);
@@ -36,22 +41,32 @@ export function RecordingPage({ id, known, matches, here, onAnswer }: Properties
     if (answer.state === "ready") onAnswer(answer.value.recording);
   }, [answer, onAnswer]);
 
-  if (answer.state === "refused") {
-    if (answer.error.status !== 404)
-      return <ServerProblem title="Can't show this recording" askAgain={askAgain} />;
-    return (
-      <Message icon="alert" title="Recording not found">
-        <p>Your server has no recording at this address.</p>
-      </Message>
-    );
-  }
-  if (!recording) return <Waiting>Loading recording</Waiting>;
-  return <Opened recording={recording} matches={matches} here={here} />;
+  if (recording && answer.state !== "refused")
+    return <Opened recording={recording} matches={matches} here={here} back={back} notice={notice} />;
+  return (
+    <>
+      <div class="top">
+        {back}
+        {notice}
+      </div>
+      {answer.state !== "refused" ? (
+        <Waiting>Loading recording</Waiting>
+      ) : answer.error.status === 404 ? (
+        <Message icon="alert" title="Recording not found">
+          <p>Your server has no recording at this address.</p>
+        </Message>
+      ) : (
+        <ServerProblem title="Can't show this recording" askAgain={askAgain} />
+      )}
+    </>
+  );
 }
 
-function Opened({ recording, matches, here }: { recording: Recording; matches: Match[]; here: Place }) {
+type OpenedProperties = Pick<Properties, "matches" | "here" | "back" | "notice"> & { recording: Recording };
+
+function Opened({ recording, matches, here, back, notice }: OpenedProperties) {
   const title = useRef<HTMLHeadingElement>(null);
-  const { started_at, has_encrypted_audio, duration_ms } = recording;
+  const { started_at, duration_ms } = recording;
   const name = fullNameOf(recording);
   useEffect(() => {
     document.title = name;
@@ -60,33 +75,40 @@ function Opened({ recording, matches, here }: { recording: Recording; matches: M
     if (here.recording && here.by !== "address") title.current?.focus({ preventScroll: true });
   }, [here.visit]);
 
-  return (
-    <>
+  const heading = (
+    <div class="heading">
+      {back}
       <div class="title">
         <h1 ref={title} tabIndex={-1}>
           {nameOf(recording)}
         </h1>
         <p class="secondary">{started_at ? day(new Date(started_at)) : "Date unknown"}</p>
-        {has_encrypted_audio && duration_ms > 0 && (
-          <p class="state">
-            <Icon name="lock" />
-            Part of this recording is encrypted and left out.
-          </p>
-        )}
       </div>
-      {duration_ms > 0 ? (
-        <Playable recording={recording} matches={matches} here={here} />
-      ) : (
-        <Message icon="lock" title="Can't play this recording">
-          <p>It was encrypted for the Limitless app, and only Limitless had the key.</p>
-        </Message>
-      )}
+    </div>
+  );
+  if (duration_ms > 0)
+    return <Playable recording={recording} matches={matches} here={here} heading={heading} notice={notice} />;
+  return (
+    <>
+      <div class="top">
+        {heading}
+        {notice}
+      </div>
+      <Message icon="lock" title="Can't play this recording">
+        <p>It was encrypted for the Limitless app, and only Limitless had the key.</p>
+      </Message>
     </>
   );
 }
 
-function Playable({ recording, matches, here }: { recording: Recording; matches: Match[]; here: Place }) {
-  const { id, duration_ms, last_page, transcript_status } = recording;
+function Playable({
+  recording,
+  matches,
+  here,
+  heading,
+  notice,
+}: Omit<OpenedProperties, "back"> & { heading: ComponentChildren }) {
+  const { id, duration_ms, last_page, has_encrypted_audio, transcript_status } = recording;
   const [player] = useState(() => new Player(id, duration_ms));
   useEffect(() => () => player.close(), [player]);
   useEffect(() => player.grow(duration_ms), [player, duration_ms]);
@@ -108,8 +130,18 @@ function Playable({ recording, matches, here }: { recording: Recording; matches:
 
   return (
     <>
-      <PlayerBar player={player} lengthMs={duration_ms} />
+      <div class="top">
+        {heading}
+        <PlayerBar player={player} lengthMs={duration_ms} />
+        {notice}
+      </div>
       <Broken player={player} />
+      {has_encrypted_audio && (
+        <p class="state">
+          <Icon name="lock" />
+          Part of this recording is encrypted and left out.
+        </p>
+      )}
       {transcript && transcript.segments.length > 0 && (
         <Lines
           transcript={transcript}
@@ -121,9 +153,13 @@ function Playable({ recording, matches, here }: { recording: Recording; matches:
         />
       )}
       <WithoutWords recording={recording} transcript={transcript} />
-      {!transcript && transcript_status === "ready" && answer.state === "refused" && (
-        <ServerProblem title="Can't show the transcript" askAgain={askAgain} />
-      )}
+      {!transcript &&
+        transcript_status === "ready" &&
+        (answer.state === "refused" ? (
+          <ServerProblem title="Can't show the transcript" askAgain={askAgain} />
+        ) : (
+          <Waiting>Loading transcript</Waiting>
+        ))}
     </>
   );
 }
@@ -143,8 +179,8 @@ function WithoutWords({ recording, transcript }: { recording: Recording; transcr
       return (
         <Message icon="alert" title="Could not transcribe">
           <p>
-            Your server couldn't turn {hasSome ? "the rest of this recording" : "this recording"} into text.
-            You can still play it.
+            Your server couldn't make a transcript of{" "}
+            {hasSome ? "the rest of this recording" : "this recording"}. You can still play it.
           </p>
         </Message>
       );

@@ -325,10 +325,14 @@ def browser(engine: Browser, server: Server) -> Iterator[BrowserContext]:
         "console",
         lambda message: "Content Security Policy" in message.text and broken.append(message.text),
     )
-    # The page's audio element is not in the document. This puts it where a test can ask it.
+    # Keep the real playback clock without sending the detached player's audio to the speakers.
     context.add_init_script("""
         const Real = Audio;
-        window.Audio = function () { return window.playing = new Real(); };
+        window.Audio = function () {
+            const audio = new Real();
+            audio.muted = true;
+            return window.playing = audio;
+        };
     """)
     yield context
     context.close()
@@ -535,7 +539,7 @@ def test_older_recordings_come_when_asked_for(app: Page, conn: Connection, owner
 def test_pressing_a_word_plays_from_it_and_marks_each_word_as_it_is_said(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:
-    """ "tap a word to hear it, the spoken word highlighted" """
+    """ "tap a word to hear it, the spoken word highlighted", without audible test playback."""
     record(conn, owner, times=30)
     work()
     app.set_viewport_size({"width": 390, "height": 844})
@@ -546,6 +550,7 @@ def test_pressing_a_word_plays_from_it_and_marks_each_word_as_it_is_said(
     expect(app.get_by_role("slider", name="Position")).to_have_attribute("max", "352")
     until(app, "playing.duration > 0")
     assert app.evaluate("playing.duration") == pytest.approx(30 * SPEECH_MS / 1000, abs=0.05)
+    assert app.evaluate("playing.muted")
 
     said = 25 * SPEECH_MS + 8680
     word(app, "dentist,", said).click()

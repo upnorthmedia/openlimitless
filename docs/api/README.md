@@ -37,6 +37,12 @@ curl -s http://127.0.0.1:8080/v1/recordings/<id>/transcript -H "Authorization: B
 curl -s -o recording.ogg http://127.0.0.1:8080/v1/recordings/<id>/audio -H "Authorization: Bearer $TOKEN"
 ```
 
+Or take recordings out as a zip, as [export.md](../export.md) describes:
+
+```sh
+curl -s -o recordings.zip "http://127.0.0.1:8080/v1/export?from=2026-12-01" -H "Authorization: Bearer $TOKEN"
+```
+
 With a [language model](../summaries.md) set up, ask a question about what was said. The answer names the recording and the millisecond behind each sentence, and can take minutes with a slow model:
 
 ```sh

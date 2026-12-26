@@ -198,7 +198,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 | Search, with the `.search` role | the field and what it found | `magnifyingglass` |
 
 - **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
-- **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable.
+- **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable. Over a transcript, the bar gets iOS 26's hard edge for the same reason.
 - **Pages opened from there** have a small title in the bar, never a large one.
 - **A recording hides the menu.** The player takes its place.
 - Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.

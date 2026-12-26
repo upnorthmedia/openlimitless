@@ -77,7 +77,8 @@ private struct NoRecordings: View {
             } description: {
                 if let detail = link.detail { Text(detail) }
             } actions: {
-                PendantAction()
+                // Here iOS makes buttons smaller than a finger.
+                PendantAction().controlSize(.large)
             }
         } else if case .running(let done, let total) = model.pendant.sync {
             SyncProgress(done: done, total: total).padding(.horizontal, 40)
@@ -105,7 +106,7 @@ private struct RecordingRow: View {
                 if let backup, backup != .backedUp { BackupLabel(state: backup) }
             }
             if !textSize.isAccessibilitySize { Spacer() }
-            HStack {
+            HStack(alignment: .lastTextBaseline) {
                 if recording.duration > 0 {
                     Text(recording.durationText).foregroundStyle(.secondary).monospacedDigit()
                 } else {

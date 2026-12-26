@@ -21,6 +21,7 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
                     .padding()
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { controls.floatingPlayer() }
+            .keepsTitleReadable()
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { isFollowing = false }
             }
@@ -63,6 +64,11 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
 }
 
 private extension View {
+    /// Words scroll up behind the title and the clock, and iOS 26's usual soft edge leaves all of them unreadable.
+    @ViewBuilder func keepsTitleReadable() -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectStyle(.hard, for: .top) } else { self }
+    }
+
     /// Glass over the words on iOS 26, and the material of the system's bars before it.
     @ViewBuilder func floatingPlayer() -> some View {
         if #available(iOS 26, *) {

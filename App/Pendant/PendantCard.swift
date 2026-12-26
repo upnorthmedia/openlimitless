@@ -64,13 +64,15 @@ private struct StorageMeter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(storage.text).font(.footnote).foregroundStyle(.secondary)
+            Text(storage.text)
+                .font(storage.isNearlyFull ? .subheadline : .footnote)
+                .foregroundStyle(storage.isNearlyFull ? .primary : .secondary)
             if storage.isNearlyFull {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.red).accessibilityHidden(true)
                     Text(PendantStatus.Storage.warning)
                 }
-                .font(.footnote)
+                .font(.subheadline)
             }
         }
     }

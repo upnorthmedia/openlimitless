@@ -37,7 +37,7 @@ struct RecordingView: View {
         }
         .navigationTitle(recording.title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationSubtitleIfAvailable(recording.startedAt?.formatted(date: .long, time: .omitted) ?? "Date unknown")
+        .subtitle(recording.startedAt?.formatted(date: .long, time: .omitted) ?? "Date unknown", under: recording.title)
         // The player takes the menu's place.
         .toolbar(.hidden, for: .tabBar)
         .task { await open() }
@@ -119,7 +119,21 @@ private struct PlayerControls: View {
 }
 
 private extension View {
-    @ViewBuilder func navigationSubtitleIfAvailable(_ subtitle: String) -> some View {
-        if #available(iOS 26, *) { navigationSubtitle(subtitle) } else { self }
+    /// iOS 18 has no subtitle, so there one view shows both.
+    @ViewBuilder func subtitle(_ subtitle: String, under title: String) -> some View {
+        if #available(iOS 26, *) {
+            navigationSubtitle(subtitle)
+        } else {
+            toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(title).font(.headline)
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                }
+            }
+        }
     }
 }

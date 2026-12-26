@@ -67,7 +67,7 @@ struct SearchView: View {
             } description: {
                 Text(reason)
             } actions: {
-                Button("Open Settings", action: navigation.openSettings).filledButton()
+                Button("Open Settings", action: navigation.openSettings).filledButton().controlSize(.large)
             }
         }
     }

@@ -5,6 +5,9 @@
 services:
   api: &built
     image: !reset null
-    build: server
+    build:
+      context: server
+      # The web app, which the image includes, and the colors and font it uses.
+      additional_contexts: { web: web, design: design }
   worker: *built
   backup: *built

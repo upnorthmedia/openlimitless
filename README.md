@@ -3,7 +3,7 @@
 Keep using a Limitless Pendant without Limitless.
 
 - An iPhone app moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It works on its own.
-- A server you run yourself backs the recordings up, turns the speech into text and lets you search it from the app. It is optional.
+- A server you run yourself backs the recordings up, turns the speech into text and lets you search it from the app or a browser. It is optional.
 
 Neither needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions, or let a tool such as Claude read them, and their audio only if you choose to keep it in a bucket somewhere else. `ROADMAP.md` says what works and what comes next.
 
@@ -30,7 +30,9 @@ docker compose exec api openlimitless pair
 
 In the app, open Settings, tap Not connected under Server, then Scan QR code. From then on it backs up by itself, and transcripts appear as the server finishes them.
 
-To see the phones that are connected, or to shut one out:
+To browse, play and search recordings on a computer, open the same address in Safari, Chrome or Firefox and sign in with a new code from that command. [More on that](docs/setup.md#use-it-in-a-browser).
+
+To see the phones and browsers that are connected, or to shut one out:
 
 ```sh
 docker compose exec api openlimitless devices list

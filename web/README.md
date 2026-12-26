@@ -1,0 +1,37 @@
+# Web app
+
+Recordings by day, playback with the transcript, and search, in any current browser. The server serves it at its own https address, so `docker compose up` is all it takes. `docs/setup.md` says how to sign in.
+
+## Work on it
+
+It needs Node 24 or newer and [pnpm](https://pnpm.io).
+
+```sh
+pnpm install
+pnpm dev
+```
+
+`pnpm dev` passes what the page asks for on to the server at `127.0.0.1:8080`, or the port in `OPENLIMITLESS_PORT`. Sign in with a code from `docker compose exec api openlimitless pair`. Use Chrome or Firefox: Safari keeps the sign-in only over https.
+
+Before a pull request:
+
+```sh
+web/scripts/test
+```
+
+It checks format, lint, types and the unit tests, builds the app, and then uses it in Chromium, Firefox and WebKit against a real server. It also needs [uv](https://docs.astral.sh/uv/) and Docker, and downloads the three browsers the first time, about 500 MB. Firefox needs a sound output to play, so a Linux server without one needs PulseAudio running. Arguments go to pytest, such as `web/scripts/test -k "search and firefox"`. `pnpm format` fixes the format.
+
+The browser tests are in `server/tests/test_web_app.py`, beside the server's own, because they share its database and its simulated pendant.
+
+## How it's built
+
+- **[Preact](https://preactjs.com), TypeScript and [Vite](https://vite.dev).** The page holds the key to someone's private recordings, so everything that runs in it should be small enough to know. Preact is one package with no others behind it, about 5 KB on the wire, and its components are plain TypeScript that `tsc` checks. The whole app is about 15 KB.
+- **No router and no state library.** There are two pages. `src/place.ts` reads and writes the address, and `src/store.ts` is the only way a component hears about a change.
+- **Static files.** The build puts `index.html` and `assets/` in `dist/`. `server/src/openlimitless/routes/web.py` serves them, with a security policy that lets the page load and send nothing beyond its own server.
+- **Looks** come from `DESIGN.md` and `design/tokens.css`. Colors, sizes and the font are not written a second time here.
+
+## Sound
+
+The server keeps a recording as Ogg Opus. Chrome and Firefox play that as it is. Safari plays it too, but guesses its length: measured on Safari 27 with an hour of speech, pressing a word 20 minutes in played one that was a minute away.
+
+So the page asks for `format=mp4`. The same Opus packets come with an MP4 header in front that says where each one is, which Chrome, Firefox and Safari all follow to within a twentieth of a second. Nothing is encoded again and no second file is kept.

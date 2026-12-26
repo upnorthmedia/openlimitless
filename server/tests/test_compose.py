@@ -124,6 +124,17 @@ def test_speech_recognition_uses_one_thread_unless_told_otherwise(
     assert f"OMP_NUM_THREADS = '{used}'" in printed
 
 
+def test_the_web_app_comes_with_it(compose: Compose) -> None:
+    """The web app's brief: static files the API serves, "so one command still starts everything"."""
+    address = f"http://{compose('port', 'api', '8080').strip()}"
+    with urllib.request.urlopen(address, timeout=30) as answer:
+        files = re.findall(r'(?:src|href)="(/assets/[^"]+)"', answer.read().decode())
+    assert {Path(file).suffix for file in files} == {".js", ".css", ".svg"}
+    for file in files:
+        with urllib.request.urlopen(address + file, timeout=30) as answer:
+            assert answer.read()
+
+
 def test_only_the_api_is_published_and_only_on_this_computer(compose: Compose) -> None:
     published = {
         (service, port, binding["HostIp"])

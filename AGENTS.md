@@ -10,6 +10,7 @@ Run what your change touches before opening a pull request:
 swift test --package-path PendantKit
 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 server/scripts/test
+web/scripts/test
 scripts/journey
 ```
 
@@ -17,7 +18,9 @@ scripts/journey
 
 `server/scripts/test` needs [uv](https://docs.astral.sh/uv/) and Docker. It checks lint and format, then runs the tests; arguments go to pytest, such as `server/scripts/test tests/test_queue.py`. `cd server && uv run ruff format .` fixes the format.
 
-CI runs the server tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server also publishes its image as `latest` and under its commit, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
+`web/scripts/test` also needs Node 24 and [pnpm](https://pnpm.io). It checks and builds the web app, then uses it in Chromium, Firefox and WebKit against a real server. Run it when `web/`, `design/` or an answer the web app reads changes; arguments go to pytest here too, such as `web/scripts/test -k firefox`. `pnpm format` in `web/` fixes the format.
+
+CI runs the server and web app tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server or the web app also publishes the server's image as `latest` and under its commit, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
 
 ## Layout
 
@@ -56,7 +59,8 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
 | `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
-| `web/` | The web app | Web app |
+| `web/`, `server/tests/test_web_app.py` | The web app, and its browser tests | Web app |
+| `server/src/openlimitless/routes/session.py`, `web.py` | A browser's sign-in, and serving the web app | Web app |
 
 A folder in this table may not exist yet.
 
@@ -71,6 +75,7 @@ Several parts are built at once, each in its own worktree.
 - Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
 - `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes, and `scripts/api-reference` rebuilds `docs/api/reference.md` from it. The server's tests refuse a route it does not describe and an example that does not fit it.
 - Python runs with uv. JavaScript uses pnpm.
+- What a browser may do is decided in `auth.py`: a route that takes `SignedIn` also refuses a request that another site made the browser send.
 
 ## Rules nobody may weaken
 

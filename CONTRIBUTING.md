@@ -1,6 +1,6 @@
 # Contributing
 
-OpenLimitless is an iPhone app, a Swift package it is built on, and a server in Python. [ROADMAP.md](ROADMAP.md) says what works and what comes next. [docs/setup.md](docs/setup.md) sets it up to use.
+OpenLimitless is an iPhone app, a Swift package it is built on, a server in Python and a web app in TypeScript. [ROADMAP.md](ROADMAP.md) says what works and what comes next. [docs/setup.md](docs/setup.md) sets it up to use.
 
 ## Layout
 
@@ -12,6 +12,7 @@ OpenLimitless is an iPhone app, a Swift package it is built on, and a server in 
 | `PendantKit/Sources/PendantSimulator` | A simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there |
 | `PendantKit/Sources/ServerKit` | The app's only client for the server, and the backup to it |
 | `server/src/openlimitless` | The server: `routes/` for the API, `jobs/` for the worker, `commands/` for the `openlimitless` command, `migrations/` for the database |
+| `web` | The web app. The server's image includes it, and [web/README.md](web/README.md) says how to work on it |
 | `compose.yaml` | Runs the server from the published image. `compose.build.yaml` builds it from your checkout, and `compose.gpu.yaml` for an NVIDIA GPU |
 | `docs/api` | The API's one description, `openapi.yaml`, its examples and the reference built from it |
 | `contracts` | Cases that both the Swift and the Python tests read |
@@ -26,8 +27,9 @@ Routes, jobs and commands are found by module name, so adding one edits no list.
 
 - For the app and the Swift package: a Mac with Xcode. The tests run on an iPhone 17 Pro simulator, so no iPhone and no pendant are needed.
 - For the server: [uv](https://docs.astral.sh/uv/) and [Docker](https://docs.docker.com/get-started/get-docker/). uv gets Python 3.13 for you.
+- For the web app: what the server needs, Node 24 and [pnpm](https://pnpm.io).
 
-Neither needs any local configuration to run the tests. `Local.xcconfig` (your signing team) and `.env` (your server's settings) are ignored by git. Never commit either one, or a team ID, password, token, private address or a path from your own computer.
+None of them needs any local configuration to run the tests. `Local.xcconfig` (your signing team) and `.env` (your server's settings) are ignored by git. Never commit either one, or a team ID, password, token, private address or a path from your own computer.
 
 ## Run the server from your checkout
 
@@ -44,6 +46,7 @@ Plain `docker compose up` runs the published image, not your code.
 | `swift test --package-path PendantKit` | Protocol, sync, storage, freeing and the server client, against the simulated pendant | Mac |
 | `xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | The app's screens in the simulator | Mac |
 | `server/scripts/test` | Lint, format and the server's tests, against a real Postgres it starts itself | uv, Docker |
+| `web/scripts/test` | The web app in Chromium, Firefox and WebKit, against a real server it starts itself | uv, Docker, Node, pnpm |
 | `scripts/journey` | The app against a server built from your checkout: pair, back up, transcript, search, then every page compared | Mac, uv, Docker |
 
 The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once.
@@ -52,11 +55,12 @@ To run part of one:
 
 ```sh
 server/scripts/test tests/test_queue.py
+web/scripts/test -k firefox
 swift test --package-path PendantKit --filter FreeingTests
 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:PendantUITests/ServerUITests
 ```
 
-`server/scripts/test` passes its arguments to pytest. `cd server && uv run ruff format .` fixes the server's format.
+`server/scripts/test` and `web/scripts/test` pass their arguments to pytest. `cd server && uv run ruff format .` fixes the server's format, and `pnpm format` in `web` the web app's.
 
 Recordings are private. They are never fixtures, examples or attachments. Tests use computer-generated speech, from the simulated pendant and in `server/tests/fixtures`, and the captured pages in `PendantKit/Tests/PendantKitTests/Fixtures`.
 
@@ -105,9 +109,9 @@ Before you open one, run the tests above for what you touched. Run the journey w
 
 On GitHub:
 
-- [Test](.github/workflows/test.yml) runs the server's tests on Linux when the server changes, and the Swift package's tests on macOS when the package changes.
+- [Test](.github/workflows/test.yml) runs the server's and the web app's tests on Linux when either changes, and the Swift package's tests on macOS when the package changes.
 - [Docs](.github/workflows/docs.yml) fails when `docs/api/reference.md` does not match `openapi.yaml`.
-- [Image](.github/workflows/image.yml) runs after a merge that changes the server, and publishes its image once it has started on Intel and ARM.
+- [Image](.github/workflows/image.yml) runs after a merge that changes the server or the web app, and publishes the server's image once it has started on Intel and ARM.
 
 **The simulator tests and the journey do not run there.** Run them yourself and say in the pull request what you ran and what you saw. For a change people can see, add screenshots.
 

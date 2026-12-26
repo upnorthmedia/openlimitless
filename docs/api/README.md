@@ -3,7 +3,7 @@
 - [API reference](reference.md): every route, its parameters, answers and examples.
 - [openapi.yaml](openapi.yaml): the OpenAPI 3.1 description the reference is built from, with [examples](examples).
 
-The iPhone app uses nothing else, so anything it does, a script can do.
+The iPhone app and the web app use nothing else, so anything they do, a script can do.
 
 ## Make a first call
 

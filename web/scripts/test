@@ -1,0 +1,14 @@
+#!/bin/sh
+# The web app's gate. Needs pnpm, uv and Docker, and takes the same arguments as pytest.
+#
+# It builds the app and then uses it in the engines of Chrome, Firefox and Safari, against a server
+# of its own on a port nobody else has, so several checkouts can run this at once.
+set -eu
+cd "$(dirname "$0")/.."
+pnpm install --frozen-lockfile
+pnpm check
+pnpm build
+cd ../server
+uv sync --locked --quiet
+uv run playwright install chromium firefox webkit
+exec uv run pytest tests/test_web_app.py -m browser "$@"

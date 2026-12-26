@@ -10,7 +10,9 @@ on:
     paths:
       - .github/workflows/image.yml
       - compose.yaml
+      - design/**
       - server/**
+      - web/**
 
 permissions:
   contents: read
@@ -50,7 +52,8 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then name=${GITHUB_REF_NAME#v}; fi
           echo "name=$name" | tee -a "$GITHUB_OUTPUT"
           docker buildx create --use
-          docker buildx build server --metadata-file built.json \
+          docker buildx build server --build-context web=web --build-context design=design \
+            --metadata-file built.json \
             --build-arg "OPENLIMITLESS_THIS_IMAGE=$IMAGE:$name" \
             --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true"
           echo "${{ matrix.architecture }}=$(jq --raw-output '."containerimage.digest"' built.json)" | tee -a "$GITHUB_OUTPUT"

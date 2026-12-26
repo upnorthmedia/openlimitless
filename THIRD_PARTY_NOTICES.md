@@ -36,6 +36,14 @@ The server's image holds bekko-embedding-v1-a8m (https://huggingface.co/hotchpot
 
 The two font files in `design/fonts` are cut from Radio Canada 2.104 (https://github.com/cbcrc/radiocanadafonts), Copyright 2019 The Radio-Canada Project Authors, to the characters listed in `design/tokens.css` and to weights 400 to 600. They stay under the SIL Open Font License 1.1, which is in `design/fonts/OFL.txt`.
 
+## Preact
+
+The web app runs on Preact (https://github.com/preactjs/preact), under the MIT License, Copyright (c) 2015-present Jason Miller. The server gives its full text at `/assets/licenses.md`.
+
+## Lucide
+
+The web app's icons are copied from Lucide (https://lucide.dev), under the ISC License, Copyright (c) Lucide Icons and Contributors. Some come from Feather, under the MIT License, Copyright (c) Cole Bemis. Both texts are in `web/src/icon-licenses.txt`, and the server gives them at `/assets/icon-licenses.txt`.
+
 ## Earshot
 
 The files in `PendantKit/Tests/PendantKitTests/Fixtures` come from Earshot (https://github.com/nickpending/earshot). Its field notes also informed the message decoding.

@@ -67,7 +67,7 @@ After End-to-end proof and Background sync, the first version is tried with a re
 
 These start after End-to-end proof, except Stuck page plan, which starts after Background sync.
 
-- [ ] Timeline, playback and search in any browser. *Web app*
+- [x] Timeline, playback and search in any browser. *Web app*
 - [ ] Admin page for devices, storage, jobs and backups. *Admin page*
 - [x] Speaker labels and named people on the server and in its API. *Speaker labels*
 - [ ] Speakers and their names in the iPhone app. *Speaker labels*
@@ -96,7 +96,7 @@ Health checks came forward into Server foundation, and silence skipping into Rec
 ## Not planned
 
 - A hosted version, unless there is demand.
-- A Mac app. The web app is the desktop answer.
+- A Mac app. There is none in this repository: the web app is the desktop answer.
 
 ## Decisions
 

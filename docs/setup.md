@@ -8,7 +8,7 @@ This takes you from nothing to a pendant that copies to your iPhone, and a serve
 4. [Connect the phone](#4-connect-the-phone)
 5. [Look after your backups](#5-look-after-your-backups)
 
-Then: [upgrade](#upgrade), [change settings](#settings), [stop or remove it](#stop-or-remove-it), [troubleshooting](#troubleshooting).
+Then: [use it in a browser](#use-it-in-a-browser), [upgrade](#upgrade), [change settings](#settings), [stop or remove it](#stop-or-remove-it), [troubleshooting](#troubleshooting).
 
 ## What you need
 
@@ -165,6 +165,12 @@ The live database is backed up first, so you can undo a restore by restoring tha
 
 To move the server to another computer, or for the settings behind all this, see [Back up your server, and put a backup back](backups.md). When you move, choose the file you copied: the new computer has already made a backup of its own, which is newer.
 
+## Use it in a browser
+
+Open the server's private https address, the same one the phone uses, in Safari, Chrome or Firefox on any computer or phone that can reach it. Recordings are listed by day. Press a word in a transcript to hear it, or search all of them at once.
+
+Sign in with a code from the same command, `docker compose exec api openlimitless pair`. The browser is then a device like a phone: `devices list` shows it, and `devices revoke` signs it out. It is also signed out when nobody has used it for 90 days.
+
 ## Upgrade
 
 The server runs the image built from `main`. To upgrade it, get the new files and the new image together, in the `openlimitless` folder:
@@ -204,8 +210,8 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 
 - **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
 - **Names and other words it should know** go in a list, and older recordings can be transcribed again: [transcription.md](transcription.md).
-- **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Names go through the server's API for now: the iPhone app does not show them yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
-- **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). A local model keeps the words of your transcripts on your own computers. A hosted model is sent them. The iPhone app does not offer questions yet, but the API does.
+- **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Names go through the server's API for now: the iPhone app and the browser do not show them yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
+- **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). A local model keeps the words of your transcripts on your own computers. A hosted model is sent them. The iPhone app and the browser do not offer questions yet, but the API does.
 - **Claude and other tools** can search your recordings and read them, each with a token you make for it: [mcp.md](mcp.md). They can change nothing. The words a tool reads go to the company that runs its model, unless that runs on your own computer.
 - **More workers, or audio files in an S3-compatible bucket** are optional: [scaling.md](scaling.md). A bucket somewhere else receives your recordings' audio.
 - **Search** goes by meaning as well as by words. A small model in the server's image does this on the CPU and takes about 0.4 GB of memory in each of the API and the worker once used.

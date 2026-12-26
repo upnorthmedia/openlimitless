@@ -57,7 +57,7 @@ Without it, days are in UTC. A recap is written again when another recording of 
 
 ## Questions
 
-`POST /v1/ask` answers a question such as "What did the mechanic say about my car?". `docs/api/openapi.yaml` describes it.
+Type a question such as "What did the mechanic say about my car?" in the iPhone app's Search, then tap Ask above the results. Tapping a moment in the answer plays it. For other programs there is `POST /v1/ask`, which `docs/api/openapi.yaml` describes.
 
 - The model first reads the question alone, to tell whose words it asks for and of which days. It is given today's date, and of the people you named only those whose name is in the question.
 - The server finds the lines that may answer it, the same way search does, by meaning and by words. The model sees those lines, with the day and time of each recording and the names you gave the speakers, and nothing else.

@@ -6,6 +6,8 @@ struct RecordingView: View {
     let recording: Recording
     /// Where a search found its words. The recording opens at the first one.
     var matches: [SearchAnswer.Match] = []
+    /// Whether it also plays from there without being asked.
+    var playsAtOnce = false
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
@@ -60,6 +62,7 @@ struct RecordingView: View {
             }
             if let match = matches.first { opened.seek(to: Double(match.startMs) / 1000) }
             player = opened
+            if playsAtOnce { opened.play() }
         } catch {
             problem = error.localizedDescription
         }

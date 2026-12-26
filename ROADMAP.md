@@ -78,7 +78,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Daily recap. *Summaries and recap*
 - [x] Choice of model: local for privacy, or your own API key. *Summaries and recap*
 - [x] Search by meaning with pgvector, combined with keywords. *Search by meaning*
-- [ ] Ask your recordings, with links to the exact moment. *Ask recordings*
+- [x] Ask your recordings, with links to the exact moment. *Ask recordings*
 - [x] MCP server, so Claude and other tools can search them. *MCP server*
 - [x] More workers, plus optional S3-compatible audio storage. *Workers and S3*
 - [ ] Alerts, widgets, Siri shortcuts and Face ID lock. *iPhone extras*

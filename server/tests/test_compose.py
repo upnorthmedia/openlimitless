@@ -201,6 +201,48 @@ def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
     assert ask("/v1/me", token=paired["token"])[0] == 401
 
 
+def test_three_workers_share_the_queue_and_do_each_job_once(compose: Compose) -> None:
+    """ROADMAP.md, "More workers", with the command README.md gives for it."""
+    scale = ("up", "--detach", "--wait", "--wait-timeout", "120", "--scale")
+    compose(*scale, "worker=3")
+    try:
+        assert len(compose("ps", "--quiet", "--status", "running", "worker").split()) == 3
+        # A job for a pendant with no pages has nothing to do but look for its recordings. A lock
+        # on those holds each worker in its first job, so that all three have one at once.
+        psql = ["docker", "exec", "--interactive", compose("ps", "--quiet", "db").strip(),
+                "psql", "--username", "openlimitless", "--quiet"]  # fmt: skip
+        with subprocess.Popen(psql, stdin=subprocess.PIPE, text=True) as lock:
+            lock.stdin.write("BEGIN; LOCK TABLE recording;\n")
+            lock.stdin.flush()
+            until(compose, "SELECT count(*) FROM pg_locks WHERE relation = 'recording'::regclass "
+                  "AND mode = 'AccessExclusiveLock' AND granted", "1")  # fmt: skip
+            sql(
+                compose,
+                """
+                INSERT INTO job (owner_id, kind, payload, dedup_key)
+                SELECT id, 'derive_recordings', jsonb_build_object('pendant_id', n::text,
+                    'storage_instance', '1'), n::text FROM owner, generate_series(1001, 1030) AS n""",
+            )
+            until(compose, "SELECT count(DISTINCT locked_by) FROM job WHERE status = 'running'", "3")
+            lock.stdin.write("COMMIT;\n")
+        until(compose, "SELECT count(*) FROM job WHERE status IN ('queued', 'running')", "0")
+
+        ours = "FROM job WHERE kind = 'derive_recordings' AND dedup_key::int BETWEEN 1001 AND 1030"
+        assert sql(compose, f"SELECT status, attempts, count(*) {ours} GROUP BY 1, 2") == "done|1|30"
+        logs = compose("logs", "--no-log-prefix", "worker")
+        started = re.findall(r"derive_recordings (\S+): try (\d+)", logs)
+        assert sorted(started) == sorted((id, "1") for id in sql(compose, f"SELECT id {ours}").split())
+    finally:
+        compose(*scale, "worker=1")
+
+
+def until(compose: Compose, query: str, answer: str) -> None:
+    deadline = time.monotonic() + 60
+    while (found := sql(compose, query)) != answer:
+        assert time.monotonic() < deadline, f"{query} still says {found}"
+        time.sleep(0.2)
+
+
 def test_the_server_backs_itself_up_and_a_backup_can_be_put_back(compose: Compose) -> None:
     # Nobody asked for this one: it is made at the first start.
     first = eventually(compose, lambda answer: answer["backups"] != "none")

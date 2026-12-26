@@ -10,10 +10,13 @@ from openlimitless import errors
 from openlimitless.db import connect, open_pool
 from openlimitless.discovery import modules
 from openlimitless.migrate import migrate
+from openlimitless.recordings.audio_storage import audio_storage
 
 
 @asynccontextmanager
 async def _database(app: FastAPI) -> AsyncIterator[None]:
+    # A setting that is wrong stops the start, not the first request for audio.
+    audio_storage()
     with connect() as conn:
         migrate(conn)
     with open_pool() as pool:

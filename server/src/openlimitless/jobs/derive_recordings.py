@@ -10,13 +10,12 @@ from openlimitless.db import Connection
 from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.grouping import PageCopy, Recording, group
 from openlimitless.recordings.store import (
+    AudioFolder,
     DamagedCopies,
     Source,
-    ensure_audio,
     look_into_new_copies,
     note_contents,
     read_copies,
-    remove_old_audio,
 )
 
 log = logging.getLogger("openlimitless.recordings")
@@ -42,8 +41,9 @@ def run(conn: Connection, job: Job) -> None:
                 vars(source),
             )
         }
-    remove_old_audio(source, {row["audio_path"] for row in before.values()})
-    recordings, unusable = _with_audio(conn, source, known + new)
+    audio = AudioFolder(source)
+    audio.remove_old({row["audio_path"] for row in before.values()})
+    recordings, unusable = _with_audio(conn, audio, known + new)
 
     # What is in the pages and the recordings made from them commit together, so nobody sees
     # a recording that does not fit its pages.
@@ -76,7 +76,7 @@ def run(conn: Connection, job: Job) -> None:
 
 
 def _with_audio(
-    conn: Connection, source: Source, copies: list[PageCopy]
+    conn: Connection, audio: AudioFolder, copies: list[PageCopy]
 ) -> tuple[list[tuple[Recording, str | None]], list[PageCopy]]:
     """The recordings with their audio files, and the copies that turned out to be damaged.
 
@@ -85,7 +85,7 @@ def _with_audio(
     unusable: list[PageCopy] = []
     while True:
         try:
-            return [(item, ensure_audio(conn, source, item)) for item in group(copies)], unusable
+            return [(item, audio.ensure(conn, item)) for item in group(copies)], unusable
         except DamagedCopies as error:
             # Left out, so one bad page does not hold up the rest. An upload that repairs it
             # has it looked into again.

@@ -1,20 +1,20 @@
 """Reads one pendant's pages from Postgres and keeps the audio files made from them."""
 
 import hashlib
-import os
-import tempfile
+import logging
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from openlimitless.db import Connection
+from openlimitless.recordings.audio_storage import Unavailable, audio_storage
 from openlimitless.recordings.flash_page import DamagedPage, FlashPage, read_page
 from openlimitless.recordings.grouping import PageCopy, Recording, fullest
 from openlimitless.recordings.ogg import ogg_opus
-from openlimitless.settings import settings
+
+log = logging.getLogger("openlimitless.recordings")
 
 
 class DamagedCopies(Exception):
@@ -37,9 +37,9 @@ class Source:
     storage_instance: str
 
     @property
-    def folder(self) -> Path:
-        """Where its audio is kept, relative to the data folder."""
-        return Path("audio", self.owner_id, f"{int(self.pendant_id)}-{int(self.storage_instance)}")
+    def folder(self) -> str:
+        """Where its audio is kept, in the audio storage."""
+        return f"audio/{self.owner_id}/{int(self.pendant_id)}-{int(self.storage_instance)}"
 
 
 _FROM_SOURCE = """
@@ -134,43 +134,71 @@ def find_recording(conn: Connection, row: dict[str, Any]) -> tuple[Source, Recor
     return (source, recording) if recording.content_sha256 == row["content_sha256"] else None
 
 
-def audio_path(source: Source, first_page: int, content_sha256: bytes) -> Path:
-    """Where a recording's audio is kept, relative to the data folder.
+def audio_path(source: Source, first_page: int, content_sha256: bytes) -> str:
+    """The name of a recording's audio file in the audio storage.
 
     The name changes with the content, and audio is only made from bytes that match their hash.
     So a file under this name is the right one, whatever was restored or repaired since.
     """
-    return source.folder / f"{first_page}-{content_sha256.hex()[:16]}.opus"
+    return f"{source.folder}/{first_page}-{content_sha256.hex()[:16]}.opus"
 
 
-def ensure_audio(conn: Connection, source: Source, recording: Recording) -> str | None:
-    """Writes the recording's audio file if it is missing. Returns its path, or None if it has no audio."""
+def ensure_audio(
+    conn: Connection, source: Source, recording: Recording, stored: Container[str] | None = None
+) -> str | None:
+    """Writes the recording's audio file if it is missing. Returns its name, or None if it has no audio.
+
+    stored is what a listing of the source's folder found, to save asking about each file.
+    """
     if not recording.duration_ms:
         return None
     content = recording.content_sha256
-    path = audio_path(source, recording.first_page, content)
-    target = settings().data_dir / path
-    if target.exists():
-        return str(path)
+    name = audio_path(source, recording.first_page, content)
+    storage = audio_storage()
+    if name in stored if stored is not None else storage.exists(name):
+        return name
     with conn.transaction():
         packets = read_packets(conn, source, recording)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as file:
-        file.write(ogg_opus(packets, serial=int.from_bytes(content[:4])))
-        file.flush()
-        # Without this a power cut can leave an empty file under the final name.
-        os.fsync(file.fileno())
-    os.replace(file.name, target)
-    return str(path)
+    storage.write(name, ogg_opus(packets, serial=int.from_bytes(content[:4])))
+    return name
 
 
-def remove_old_audio(source: Source, keep: set[str]) -> None:
-    """Removes files no recording uses. The last hour's stay: another process may be writing one."""
-    for path in _files(settings().data_dir / source.folder):
-        relative = str(path.relative_to(settings().data_dir))
-        if relative not in keep and path.stat().st_mtime < time.time() - 3600:
-            path.unlink(missing_ok=True)
+class AudioFolder:
+    """One source's audio files, for a job that goes through all of its recordings.
 
+    The folder is listed once, not each file asked about. When the storage cannot be reached the
+    job goes on: recordings and transcripts are made from the pages, and a missing file is made
+    when someone asks for it.
+    """
 
-def _files(folder: Path) -> Iterator[Path]:
-    return folder.iterdir() if folder.exists() else iter(())
+    def __init__(self, source: Source) -> None:
+        self._source = source
+        self._files: dict[str, float] | None = None
+        try:
+            self._files = audio_storage().files(source.folder)
+        except Unavailable as error:
+            log.warning("%s", error)
+
+    def remove_old(self, keep: set[str]) -> None:
+        """Removes files no recording uses. The last hour's stay: another process may be writing one."""
+        for name, written in list((self._files or {}).items()):
+            if name not in keep and written < time.time() - 3600:
+                try:
+                    audio_storage().delete(name)
+                except Unavailable as error:
+                    log.warning("%s", error)
+                    return
+                del self._files[name]
+
+    def ensure(self, conn: Connection, recording: Recording) -> str | None:
+        """As ensure_audio. Without the storage, gives the name the file will have."""
+        if not recording.duration_ms:
+            return None
+        if self._files is not None:
+            try:
+                return ensure_audio(conn, self._source, recording, self._files)
+            except Unavailable as error:
+                log.warning("%s", error)
+                # Each try waits for a timeout, so the rest are left to be made when asked for.
+                self._files = None
+        return audio_path(self._source, recording.first_page, recording.content_sha256)

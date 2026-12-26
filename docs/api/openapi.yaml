@@ -10,7 +10,7 @@ info:
     requests that the server's own pages make: they carry `Sec-Fetch-Site: same-origin`, which
     browsers write themselves. A cookie that another page sends is refused with `other_site`.
 
-    - Everything is JSON except the pages, their files and a recording's audio.
+    - Everything is JSON except the pages, their files, a recording's audio and an export.
     - Every signed-in JSON answer carries `restore_id`, except those of `/mcp`, whose form the
       Model Context Protocol sets. It changes when the server's database is restored from a
       backup. A client that sees a new one checks its pages again before it calls anything
@@ -687,6 +687,43 @@ paths:
           description: The range is outside the file.
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/AudioUnavailable" }
+
+  /v1/export:
+    get:
+      operationId: exportRecordings
+      summary: Recordings in open formats, as a zip
+      description: |
+        One recording, those of some days, or without parameters all of them. The zip has a folder
+        for each day, in the time zone set on the server. For each recording there is the audio as
+        recorded (`.opus`), the transcript as text once there is one (`.txt`), and a `.json` with
+        what [GET /v1/recordings/{id}/transcript](#get-v1recordingsidtranscript) answers, word
+        times included. `SHA256SUMS` lists each file's SHA-256. If something had to be left out,
+        such as audio that is encrypted, `MISSING.txt` says what.
+
+        The zip is made while it is sent, so its size is not known before. If the server has to
+        stop on the way, the connection breaks off and what arrived does not open as a zip.
+      parameters:
+        - name: recording
+          in: query
+          description: Only this one. It cannot be asked for together with days.
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: from
+          in: query
+          description: The first day, such as `2026-12-24`. Recordings without a date are left out.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: The last day. Recordings without a date are left out.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: The zip. `Content-Disposition` has a name to save it under.
+          content:
+            application/zip: {}
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /v1/search:
     get:

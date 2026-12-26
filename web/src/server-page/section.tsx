@@ -89,7 +89,10 @@ export function Problem({ children, askAgain }: { children: string; askAgain?: (
 export function Details({ children }: { children: string }) {
   return (
     <details>
-      <summary>What went wrong</summary>
+      <summary>
+        What went wrong
+        <Icon name="down" />
+      </summary>
       <code>{children}</code>
     </details>
   );

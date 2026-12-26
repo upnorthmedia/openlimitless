@@ -86,16 +86,11 @@
   padding-block: calc((var(--target) - 1lh) / 2);
 }
 
-summary {
-  display: list-item;
-  width: fit-content;
+.server-page summary {
   margin-block: calc((1lh - var(--target)) / 2);
-  padding-block: calc((var(--target) - 1lh) / 2);
   font: var(--type-secondary);
   text-decoration: underline;
   text-underline-offset: 0.2em;
-  color: var(--color-accent);
-  cursor: pointer;
 }
 
 details code {

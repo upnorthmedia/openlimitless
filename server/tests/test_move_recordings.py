@@ -24,10 +24,13 @@ type Rows = list[tuple[int, bytes, int]]
 # free the page. The last two arrived after the app last tidied up its database, so only its journal has them.
 SAVED = {"3935": 2, "3936": 2, "3937": 2, "4891": 2}
 IN_JOURNAL = {"49052": 1, "61432": 0}
-# A list with one sync, as the app writes it.
-HISTORY = """[{"endedAt":820250651.5,"ending":{"finished":{"missingPages":0}},\
-"id":"2B4D1C52-7E3A-4E0B-9C39-6F0F2D1B7A10","inBackground":false,"pagesCopied":6,"pagesFreed":0,\
-"startedAt":820250645.25,"trigger":"connected"}]"""
+# Two syncs as the app writes them. The newest was running when the app was closed, so it has no ending.
+RUNNING = """{"id":"6A0F5D11-0B7C-4C57-8E0D-52C1B7E9A4F3","inBackground":true,"pagesCopied":2,"pagesFreed":0,\
+"startedAt":820251245.75,"trigger":"pendantUpdate"}"""
+FINISHED = """{"endedAt":820250651.5,"ending":{"finished":{"missingPages":0}},\
+"id":"2B4D1C52-7E3A-4E0B-9C39-6F0F2D1B7A10","inBackground":false,"pagesCopied":4,"pagesFreed":0,\
+"startedAt":820250645.25,"trigger":"connected"}"""
+HISTORY = f"[{RUNNING},{FINISHED}]"
 
 
 @pytest.fixture
@@ -131,7 +134,11 @@ def test_every_page_arrives_and_the_old_app_stays_as_it_was(move: Move, phone: P
     assert (new / "sync-history.json").read_text() == HISTORY
     assert not (new / "uploads").exists()
 
-    # The guide says to run it again once the new app was opened, which put the journal's pages away.
+    # The guide says to run it again once the new app was opened. That put the journal's pages away, and
+    # gave the sync that was running its ending.
+    (new / "sync-history.json").write_text(
+        f'[{RUNNING.removesuffix("}")},"ending":{{"interrupted":{{}}}}}},{FINISHED}]'
+    )
     assert move("load").stdout == f"{holds}\n"
     assert files(phone / "dev.cody.pendant") == old
 
@@ -158,27 +165,58 @@ def test_a_page_that_does_not_match_its_hash_stops_the_move(move: Move, phone: P
     assert {each.name for each in tmp_path.iterdir()} == {"bin", "phone"}
 
 
-@pytest.mark.parametrize("fault", ["cuts", "reopens"])
+@pytest.mark.parametrize("fault", ["cuts", "flips", "reopens"])
 def test_a_copy_that_may_lack_pages_is_not_kept(move: Move, tmp_path: Path, fault: str) -> None:
-    """The ask for the move: any mismatch stops it. SQLite reads a journal that was cut short without a
-    word, and an app that is open can save a page after its journal was copied."""
+    """The ask for the move: any mismatch stops it. SQLite reads a journal that was cut short or damaged
+    without a word, and an app that is open can save a page after its journal was copied."""
     done = move("save", fault=fault)
     assert done.returncode == 1
     assert done.stderr.startswith("Stopped: Pendant")
     assert {each.name for each in tmp_path.iterdir()} == {"bin", "phone"}
 
 
-def test_recordings_the_new_app_already_has_are_not_replaced(move: Move, phone: Path) -> None:
-    """The ask for the move: any mismatch stops it. The pendant may have freed what the new app copied."""
-    with closing(sqlite3.connect(support(phone, "dev.cody.pendant") / "pages.sqlite")) as database, database:
-        database.execute("DELETE FROM page WHERE page_index = 3937")
+@pytest.mark.parametrize("lost", ["pages.sqlite-wal", "sync-history.json"])
+def test_a_saved_copy_that_lost_something_is_not_loaded(
+    move: Move, phone: Path, tmp_path: Path, lost: str
+) -> None:
+    """The ask for the move: any mismatch stops it. Without its journal the copy is a valid database that
+    lacks the newest pages."""
+    move("save")
+    new = files(phone / "com.upnorthmedia.wordfob")
+    (tmp_path / "copy" / lost).unlink()
+    done = move("load")
+    assert done.returncode == 1
+    assert done.stderr.startswith(f"Stopped: {lost} in {tmp_path / 'copy'} is missing or was changed.")
+    assert files(phone / "com.upnorthmedia.wordfob") == new
+
+
+@pytest.mark.parametrize(
+    ("fault", "own"), [("", {"3937": 2}), ("cuts", {"3937": 2}), ("flips", {"3937": 2}), ("reopens", {})]
+)
+def test_only_a_new_app_that_is_surely_empty_is_written_to(
+    move: Move, phone: Path, fault: str, own: dict[str, int]
+) -> None:
+    """The ask for the move: any mismatch stops it. The pendant may have freed what the new app copied. Its
+    page is the last thing in the journal, so a journal that lost its end makes the app look empty, and an
+    app that is open could save its first page at any moment."""
     move("save")
     shutil.rmtree(phone / "com.upnorthmedia.wordfob")
-    make_app(phone / "com.upnorthmedia.wordfob", {"3936": 2}, {"3937": 2})
+    make_app(phone / "com.upnorthmedia.wordfob", {}, own)
+    new = files(phone / "com.upnorthmedia.wordfob")
+    done = move("load", fault=fault)
+    assert done.returncode == 1
+    assert done.stderr.startswith("Stopped: Wordfob")
+    assert files(phone / "com.upnorthmedia.wordfob") == new
+
+
+def test_a_load_that_was_cut_short_does_not_pass_for_a_whole_one(move: Move, phone: Path) -> None:
+    """The plan for the new name: the sync history moves too, and any mismatch stops the move."""
+    move("save")
+    assert move("load", fault="unplugs").returncode == 1
     new = files(phone / "com.upnorthmedia.wordfob")
     done = move("load")
     assert done.returncode == 1
-    assert done.stderr.startswith("Stopped: Wordfob already has pages that the saved ones lack (1).")
+    assert "If an earlier load was cut short, delete Wordfob, install it, open it once" in done.stderr
     assert files(phone / "com.upnorthmedia.wordfob") == new
 
 

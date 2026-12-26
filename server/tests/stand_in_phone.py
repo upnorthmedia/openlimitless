@@ -5,7 +5,9 @@ Each app is a folder named after its bundle identifier, laid out like its contai
 
 - `reopens`: iOS starts an app again while its files are copied
 - `cuts`: the end of a journal is lost on its way to the Mac
+- `flips`: a byte near that end changes on its way to the Mac, but only the first time
 - `garbles`: a byte changes in every database on its way to the phone
+- `unplugs`: the phone is gone before the sync history is copied to it
 
 The answers are cut down from what devicectl 651.13.5 said about an iPhone, with other identifiers.
 """
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 PHONE, FAULT = Path(os.environ["PHONE"]), os.environ.get("FAULT")
-RUNNING = PHONE / "running"
+RUNNING, FLIPPED = PHONE / "running", PHONE / "flipped"
 NAMES = {"dev.cody.pendant": "Pendant", "com.upnorthmedia.wordfob": "Wordfob"}
 DEVICES = [
     {
@@ -85,10 +87,17 @@ def answer(command: str, args: argparse.Namespace) -> dict[str, Any]:
             shutil.copy(folder / args.source, args.destination)
             if FAULT == "cuts" and args.source.endswith("-wal"):
                 os.truncate(args.destination, Path(args.destination).stat().st_size - 4096)
+            if FAULT == "flips" and args.source.endswith("-wal") and not FLIPPED.exists():
+                FLIPPED.touch()
+                data = bytearray(Path(args.destination).read_bytes())
+                data[-100] ^= 1
+                Path(args.destination).write_bytes(data)
             if FAULT == "reopens":
                 RUNNING.write_text(args.domain_identifier)
             return {}
         case "device copy to":
+            if FAULT == "unplugs" and args.source.endswith(".json"):
+                raise ConnectionError("The device disconnected.")
             data = bytearray(Path(args.source).read_bytes())
             if FAULT == "garbles" and args.source.endswith(".sqlite"):
                 data[-1] ^= 1
@@ -120,7 +129,7 @@ def main() -> None:
     assert command[0] == "list" or args.device == DEVICES[0]["identifier"]
     try:
         args.json_output.write_text(json.dumps({"result": answer(" ".join(command), args)}))
-    except FileNotFoundError as error:
+    except (FileNotFoundError, ConnectionError) as error:
         sys.exit(f"ERROR: The operation couldn't be completed. {error}")
 
 

@@ -23,13 +23,20 @@ import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 LIBRARY = "Library"
 SUPPORT = "Application Support"
 PAGES, JOURNAL, HISTORY = "pages.sqlite", "pages.sqlite-wal", "sync-history.json"
+# In the saved folder: the files that were saved, each with its hash.
+SAVED = "saved.json"
 
-type Page = tuple[int, int, int, bytes]
+
+class Recordings(NamedTuple):
+    """What an app holds: every page as its row without the audio, and every sync."""
+
+    pages: set[tuple[Any, ...]]
+    syncs: list[dict[str, Any]]
 
 
 class Stop(Exception):
@@ -78,6 +85,25 @@ class App:
         found = self._ask("info", "files", *self._container(), "--subdirectory", folder, "--no-recurse")
         return {each["relativePath"]: each["metadata"] for each in found["files"]}
 
+    def take(self, folder: Path) -> list[str]:
+        """Copies the recordings and the sync history, and stops if the copy may not be whole."""
+        self.close()
+        before = self.files()
+        names = [name for name in (PAGES, JOURNAL, HISTORY) if name in before]
+        self.fetch(names, folder)
+        with tempfile.TemporaryDirectory() as second:
+            self.fetch(names, Path(second))
+            self.check_closed()
+            # SQLite leaves out the pages at a journal's end when it was cut short or damaged, and says
+            # nothing. Only the size and a second copy show that.
+            if self.files() != before or not all(
+                (folder / name).stat().st_size == before[name]["size"]
+                and filecmp.cmp(folder / name, Path(second, name), shallow=False)
+                for name in names
+            ):
+                raise Stop(f"{self.name}'s files changed while they were copied. Run this again.")
+        return names
+
     def fetch(self, names: list[str], folder: Path) -> None:
         for name in names:
             self._ask(
@@ -120,26 +146,35 @@ def connected_iphone() -> str:
     return phones[0]["identifier"]
 
 
-def read_pages(folder: Path, whose: str) -> set[Page]:
-    """Every page in a copy of an app's database, once its bytes match the hash saved with them."""
+def read(folder: Path, whose: str) -> Recordings:
+    """What is in a copy of an app's files, once every page's bytes match the hash saved with them."""
+    pages, damaged, syncs = set(), 0, []
     try:
-        with closing(sqlite3.connect(f"{(folder / PAGES).as_uri()}?mode=ro", uri=True)) as database:
-            if database.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise Stop(f"The recordings {whose} are damaged.")
-            # An app that was opened and closed right away can have a database with nothing in it.
-            if not database.execute("SELECT 1 FROM sqlite_schema WHERE name = 'page'").fetchone():
-                return set()
-            pages, damaged = set(), 0
-            for *place, sha256, body in database.execute(
-                "SELECT device_id, storage_instance, page_index, sha256, body FROM page"
-            ):
-                damaged += hashlib.sha256(body).digest() != sha256
-                pages.add((*place, sha256))
-    except sqlite3.DatabaseError as error:
+        if (folder / PAGES).exists():
+            with closing(sqlite3.connect(f"{(folder / PAGES).as_uri()}?mode=ro", uri=True)) as database:
+                if database.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise Stop(f"The recordings {whose} are damaged.")
+                # An app that was opened and closed right away can have a database with nothing in it.
+                if database.execute("SELECT 1 FROM sqlite_schema WHERE name = 'page'").fetchone():
+                    for body, sha256, *rest in database.execute(
+                        "SELECT body, sha256, device_id, storage_instance, page_index, session, run, "
+                        "started_at_ms, packet_count, encrypted_count, evidence FROM page"
+                    ):
+                        damaged += hashlib.sha256(body).digest() != sha256
+                        pages.add((sha256, *rest))
+        if (folder / HISTORY).exists():
+            syncs = json.loads((folder / HISTORY).read_text())
+    except (sqlite3.DatabaseError, ValueError) as error:
         raise Stop(f"The recordings {whose} can't be read: {error}") from error
     if damaged:
         raise Stop(f"{damaged:,} of the {len(pages):,} pages {whose} don't match their hash.")
-    return pages
+    # A sync that was running when the app closed has no ending, and the next start of an app gives it this.
+    return Recordings(pages, [{"ending": {"interrupted": {}}} | sync for sync in syncs])
+
+
+def digest(file: Path) -> str:
+    with file.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
 
 
 def save(app: App, folder: Path) -> None:
@@ -147,23 +182,14 @@ def save(app: App, folder: Path) -> None:
         raise Stop(f"{folder} exists already. Name a new folder.")
     if any((parent / ".git").exists() for parent in folder.parents):
         raise Stop("That folder is in a Git checkout, where recordings could be committed. Name another one.")
-    app.close()
-    before = app.files()
-    names = [name for name in (PAGES, JOURNAL, HISTORY) if name in before]
-    if PAGES not in names:
-        raise Stop(f"{app.name} has no saved recordings.")
     folder.parent.mkdir(parents=True, exist_ok=True)
     # Nobody else on this Mac may read it, and it gets its name only once everything in it was checked.
     copy = Path(tempfile.mkdtemp(prefix=f".{folder.name}-", dir=folder.parent))
     try:
         print(f"Copying from {app.name}.", flush=True)
-        app.fetch(names, copy)
-        app.check_closed()
-        # SQLite leaves out the end of a journal that was cut short and says nothing.
-        sizes = {name: (copy / name).stat().st_size for name in names}
-        if app.files() != before or sizes != {name: before[name]["size"] for name in names}:
-            raise Stop(f"{app.name}'s files changed while they were copied. Run this again.")
-        pages = read_pages(copy, f"in {app.name}")
+        names = app.take(copy)
+        (copy / SAVED).write_text(json.dumps({name: digest(copy / name) for name in names}))
+        pages = read(copy, f"in {app.name}").pages
         if not pages:
             raise Stop(f"{app.name} has no saved recordings.")
         copy.rename(folder)
@@ -174,43 +200,50 @@ def save(app: App, folder: Path) -> None:
 
 
 def load(app: App, folder: Path) -> None:
-    if not (folder / PAGES).is_file():
+    if not (folder / SAVED).is_file():
         raise Stop(f"{folder} holds no saved recordings.")
-    pages = read_pages(folder, f"in {folder}")
     # On a real iPhone, devicectl makes a folder that is missing as root, and the app can't write to it.
     if SUPPORT not in app.files(LIBRARY):
         raise Stop(f"Open {app.name} once, without connecting the pendant, then run this again.")
-    app.close()
     with tempfile.TemporaryDirectory() as temporary:
-        there, back = Path(temporary, "there"), Path(temporary, "back")
-        there.mkdir()
-        back.mkdir()
-        names = [name for name in (PAGES, JOURNAL) if name in app.files()]
-        app.fetch(names, there)
-        present = read_pages(there, f"in {app.name}") if PAGES in names else set()
-        if pages <= present:
-            print(f"{app.name} holds all {len(pages):,} pages, and each matches its hash.")
-            return
-        if present - pages:
-            raise Stop(
-                f"{app.name} already has pages that the saved ones lack ({len(present - pages):,}). "
-                "Loading would replace them, so nothing was changed."
-            )
-        print(f"Copying to {app.name}.", flush=True)
+        ready, there, back = (Path(temporary, name) for name in ("ready", "there", "back"))
+        for each in (ready, there, back):
+            each.mkdir()
+        for name, expected in json.loads((folder / SAVED).read_text()).items():
+            if (folder / name).is_file():
+                shutil.copy(folder / name, ready)
+            if not (ready / name).is_file() or digest(ready / name) != expected:
+                raise Stop(f"{name} in {folder} is missing or was changed. Save to a new folder.")
         # The app's own database left a journal, which SQLite would put into this one. An empty one replaces
         # it when the old app had none.
-        (folder / JOURNAL).touch()
-        sent = [name for name in (PAGES, JOURNAL, HISTORY) if (folder / name).exists()]
+        (ready / JOURNAL).touch()
+        saved = read(ready, f"in {folder}")
+        if not saved.pages:
+            raise Stop(f"{folder} holds no saved recordings.")
+        app.take(there)
+        present = read(there, f"in {app.name}")
+        holds = f"{app.name} holds all {len(saved.pages):,} pages, and each matches its hash."
+        if present == saved:
+            print(holds)
+            return
+        if present.pages or present.syncs:
+            raise Stop(
+                f"{app.name} already has recordings or syncs, and they are not just the saved ones. Nothing "
+                f"was changed. If an earlier load was cut short, delete {app.name}, install it, open it once "
+                "and run this again."
+            )
+        print(f"Copying to {app.name}.", flush=True)
+        sent = [name for name in (PAGES, JOURNAL, HISTORY) if (ready / name).exists()]
         for name in sent:
-            app.send(folder / name, name)
+            app.send(ready / name, name)
         app.fetch(sent, back)
         app.check_closed()
-        if not all(filecmp.cmp(folder / name, back / name, shallow=False) for name in sent):
+        if not all(filecmp.cmp(ready / name, back / name, shallow=False) for name in sent):
             raise Stop(
                 f"What arrived in {app.name} is not what was sent. {app.name} had no other recordings, "
                 "so delete it, install it, open it once and run this again."
             )
-    print(f"{app.name} holds all {len(pages):,} pages, and each matches its hash. Open it on the iPhone.")
+    print(f"{holds} Open it on the iPhone.")
 
 
 def main() -> None:

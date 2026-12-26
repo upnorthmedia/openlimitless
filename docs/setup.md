@@ -211,11 +211,11 @@ For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings
 
 An app with a new bundle identifier starts empty, it cannot copy recordings back from the server, and the pendant no longer has what the old app cleared from it. `scripts/move-recordings` takes the recordings and the sync history from the old app to the new one, through a folder on your Mac. It checks every page against its hash and stops at the first thing that doesn't match. It never changes the old app.
 
-You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and room for two copies of the recordings while it checks them. Both apps have to be installed from Xcode: iOS keeps the files of an app from TestFlight or the App Store closed.
+You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and free space for about four times what the recordings take, while it compares them. Both apps have to be installed from Xcode: iOS keeps the files of an app from TestFlight or the App Store closed.
 
 1. In Pendant, wait until **Settings** says **Backed up**, if you have a server.
 2. Disconnect the pendant from the old app. Two connected apps would each clear recordings that only one of them has. Take the pendant out of the iPhone's range, wait until **Settings** says **Looking for your pendant**, and tap **Stop looking**. Don't open Pendant again after that, because it connects whenever it opens.
-3. Install Wordfob from Xcode, as in [step 1](#1-put-the-app-on-your-iphone), and open it once. Don't connect the pendant yet.
+3. Install Wordfob from Xcode, as in [step 1](#1-put-the-app-on-your-iphone), and open it once. Don't connect the pendant yet. **Settings** has to say **Not connected** under Server. If it names a server, open it and tap **Disconnect from server**: with a server, Wordfob would send it the recordings as soon as you open it. iPhone keeps that connection even when an app is deleted, so look again whenever you reinstall Wordfob.
 4. Connect the iPhone to the Mac with a cable and unlock it. In the `openlimitless` folder, copy the recordings to a new folder. Don't put it on the Desktop or in Documents, which iCloud may copy.
 
    ```sh
@@ -228,13 +228,13 @@ You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and room for two 
    scripts/move-recordings load ~/pendant-recordings
    ```
 
-6. Open Wordfob and look for your recordings. Then run the `load` command again. It finds the pages there, compares them once more and changes nothing.
-7. [Connect Wordfob to your server](#4-connect-the-phone) with a new code. The connection doesn't move, because the iPhone keeps it where only the old app can read it. The server already has the pages, so this is quick.
+6. Open Wordfob and look for your recordings. Then run the `load` command again. It finds the recordings there, compares them once more and changes nothing.
+7. [Connect Wordfob to your server](#4-connect-the-phone) with a new code. The connection doesn't move, because the iPhone keeps it where only the old app can read it. Wordfob then sends every page again, because it doesn't know what Pendant sent. The server keeps one copy of each.
 8. Tap **Connect pendant** in Wordfob.
 
 If your apps have other bundle identifiers, add `--app` and the identifier to each command. `save` is about the old app and `load` about the new one.
 
-If `load` was cut short, or says that what arrived is damaged or not what was sent, delete Wordfob, install it, open it once and run `load` again. Only do that while Wordfob has nothing but these recordings.
+`load` only writes to a Wordfob that has no recordings and no syncs. If it was cut short, or says that what arrived is damaged or not what was sent, delete Wordfob, repeat step 3 and run `load` again. Only do that while Wordfob has nothing but these recordings.
 
 Keep Pendant until Wordfob has synced and says **Backed up**. **Deleting Pendant deletes its recordings, and iOS may then forget the pendant for Wordfob too.** This has not been tried. If it happens, connect the pendant again, and if that fails, see [the pendant didn't pair](#the-pendant-didnt-pair). Once Pendant is gone, delete the folder on your Mac, because anyone who can read it can hear your recordings, and [revoke the old phone](#4-connect-the-phone) on the server.
 

@@ -26,6 +26,7 @@ CI runs the server tests on Linux and the Swift package tests on macOS, on pull 
 | `App/` | The SwiftUI app | The iPhone parts, one screen or section each |
 | `PendantKit/Sources/PendantKit` | Bluetooth, protocol, sync and storage | Background sync |
 | `PendantKit/Sources/PendantSimulator` | The simulated pendant | Background sync |
+| `PendantKit/Sources/SampleRecordings`, `App/Pendant/Samples`, `docs/app-review.md` | Trying the app without a pendant or a server | Sample recordings |
 | `PendantKit/Sources/ServerKit` | The app's only client for the server | iPhone pairing |
 | `PendantKit/Sources/ServerKit/Backup` | Uploading saved pages, and what the server confirmed | iPhone backup |
 | `compose.yaml` | The API, the worker, the backup and Postgres | Server foundation, then Private access and backups, then End-to-end proof |
@@ -95,6 +96,14 @@ Four more, for the server:
 ## Real recordings
 
 Recordings are private. They are never fixtures, examples or attachments. Tests use the simulated pendant's speech, which is computer-generated, and the captured pages in `PendantKit/Tests/PendantKitTests/Fixtures`.
+
+## Sample recordings
+
+Someone without a pendant or a server, such as Apple's reviewer, sees the app's own screens over made-up recordings.
+
+- A new feature shows there too. If it asks the server for something, `SampleServer` answers it. If it keeps something for the person's recordings, or puts it in the environment, `SampleScreens` hands it one that lives in the samples' folder. Forget that, and samples mix with real recordings.
+- Samples are in a folder of their own, deleted on leaving and at the next start. They are never uploaded and nothing about them reaches the network.
+- `docs/app-review.md` tells Apple how to open them, so it changes with what they show.
 
 ## Jobs
 

@@ -218,6 +218,15 @@ Recordings opens on your recordings, so the pendant's state is one tap away in S
 - A pendant that is being looked for or is connecting shows no row. It's out of range most of the day.
 - With no recordings yet, the same words and button are in the middle of the page instead.
 
+### Sample recordings
+
+Someone without a pendant or a server can open made-up recordings, with a button under "Connect pendant" while there are no recordings yet, and at the end of Settings.
+
+- **They are the app's own screens under one line that always says "Sample recordings"**, with "Leave samples" at its end. Nobody may take a sample for something the pendant heard, so the line stays on every screen, in a recording too.
+- The line is part of the page and not glass, because nothing scrolls under it. Its text stops growing at the second accessibility size, or it would take the room the samples need.
+- Leaving needs no confirmation. Nothing of yours is in there.
+- Settings has no server there, only a sentence on where transcripts come from.
+
 ### Glass
 
 - **Glass is for what floats over content you scroll: the menu and the player.** Nothing else gets it. Glass on a card or a row would make it look like a control.

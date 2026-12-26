@@ -66,6 +66,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 ## Documentation
 
 - [Set up OpenLimitless](docs/setup.md): the app, the server, private access, pairing, backups, upgrading and troubleshooting.
+- [Notes for Apple's app review](docs/app-review.md), who tries the app with its sample recordings.
 - [The server's API](docs/api/README.md), with its [reference](docs/api/reference.md).
 - [Engines and vocabulary](docs/transcription.md): what turns speech into text, and the names it should know.
 - [Speakers](docs/speakers.md): who said what, and the names you give them.

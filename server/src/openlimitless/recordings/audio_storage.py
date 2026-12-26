@@ -11,6 +11,7 @@ import re
 import tempfile
 import time
 from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from functools import cache
 from pathlib import Path
@@ -42,8 +43,7 @@ class AudioStorage(Protocol):
     def size(self, folder: str) -> int:
         """The bytes of every file in a folder and the folders inside it.
 
-        Somebody waits for it, so a bucket has to be done within seconds. Raises Unavailable rather than
-        count only a part.
+        Raises Unavailable rather than count only a part. Call size_in_time when somebody waits for it.
         """
         ...
 
@@ -145,38 +145,47 @@ class LocalStorage:
 _ONE_RANGE = re.compile(r"bytes=(\d+-\d*|-\d+)")
 
 # In seconds. The web app takes a server that has not answered after 15 for one that is away, and adding up
-# a bucket takes a request for every 1,000 files. One more may begin at the end of this.
+# a bucket takes a request for every 1,000 files.
 _TO_ADD_UP = 6
+
+
+def size_in_time(storage: AudioStorage, folder: str) -> int:
+    """size, or Unavailable once _TO_ADD_UP has passed, whatever the storage is doing by then."""
+    # boto3 tries again and limits only the wait for the next piece of an answer. So another thread does the
+    # waiting, and ends by itself once that one answer is in or has failed.
+    aside = ThreadPoolExecutor(1)
+    try:
+        return aside.submit(storage.size, folder).result(_TO_ADD_UP)
+    except TimeoutError:
+        raise Unavailable(f"The audio could not be added up within {_TO_ADD_UP} seconds") from None
+    finally:
+        aside.shutdown(wait=False)
 
 
 @cache
 def _s3_storage(bucket: str, key: str, secret: str, endpoint: str | None, region: str) -> "S3Storage":
-    """Two clients for the process: making one is slow, and it can be shared between threads."""
-
-    def client(connect_timeout: int, read_timeout: int, tries: int) -> Any:
-        return boto3.session.Session().client(
-            "s3",
-            endpoint_url=endpoint,
-            region_name=region,
-            aws_access_key_id=key,
-            aws_secret_access_key=secret,
-            config=Config(
-                connect_timeout=connect_timeout,
-                read_timeout=read_timeout,
-                retries={"total_max_attempts": tries, "mode": "standard"},
-                # boto3 otherwise adds checksums that many S3-compatible stores refuse.
-                request_checksum_calculation="when_required",
-                response_checksum_validation="when_required",
-            ),
-        )
-
-    return S3Storage(client(5, 30, 3), client(2, 4, 1), bucket)
+    """One client for the process: making one is slow, and it can be shared between threads."""
+    client = boto3.session.Session().client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name=region,
+        aws_access_key_id=key,
+        aws_secret_access_key=secret,
+        config=Config(
+            connect_timeout=5,
+            read_timeout=30,
+            retries={"total_max_attempts": 3, "mode": "standard"},
+            # boto3 otherwise adds checksums that many S3-compatible stores refuse.
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
+    )
+    return S3Storage(client, bucket)
 
 
 class S3Storage:
-    def __init__(self, client: Any, impatient: Any, bucket: str) -> None:
+    def __init__(self, client: Any, bucket: str) -> None:
         self._client = client
-        self._impatient = impatient
         self._bucket = bucket
 
     def exists(self, name: str) -> bool:
@@ -184,24 +193,24 @@ class S3Storage:
 
     def files(self, folder: str) -> dict[str, float]:
         return {
-            item["Key"]: item["LastModified"].timestamp()
-            for page in self._pages(self._client, folder)
-            for item in page
+            item["Key"]: item["LastModified"].timestamp() for page in self._pages(folder) for item in page
         }
 
     def size(self, folder: str) -> int:
         found, until = 0, time.monotonic() + _TO_ADD_UP
-        for page in self._pages(self._impatient, folder):
+        for page in self._pages(folder):
             found += sum(item["Size"] for item in page)
+            # Nobody waits for the rest any more.
             if time.monotonic() > until:
                 raise Unavailable(f"The bucket did not list its files within {_TO_ADD_UP} seconds")
         return found
 
-    def _pages(self, client: Any, folder: str) -> Iterator[list[dict[str, Any]]]:
+    def _pages(self, folder: str) -> Iterator[list[dict[str, Any]]]:
         with _reaching():
-            for page in client.get_paginator("list_objects_v2").paginate(
+            pages = self._client.get_paginator("list_objects_v2").paginate(
                 Bucket=self._bucket, Prefix=f"{folder}/"
-            ):
+            )
+            for page in pages:
                 yield page.get("Contents", [])
 
     def write(self, name: str, data: bytes) -> None:

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 
 from openlimitless.auth import SignedIn
 from openlimitless.pairing import server_owner
-from openlimitless.recordings.audio_storage import Unavailable, audio_storage
+from openlimitless.recordings.audio_storage import Unavailable, audio_storage, size_in_time
 from openlimitless.recordings.store import audio_folder
 from openlimitless.recordings.wire import restore_id
 
@@ -29,7 +29,7 @@ def storage(caller: SignedIn, request: Request) -> dict[str, Any]:
         ).fetchone()
         answer = {"restore_id": restore_id(conn), **sizes}
     try:
-        audio = audio_storage().size(audio_folder(caller.owner_id))
+        audio = size_in_time(audio_storage(), audio_folder(caller.owner_id))
     except Unavailable as error:
         log.warning("%s", error)
         audio = None

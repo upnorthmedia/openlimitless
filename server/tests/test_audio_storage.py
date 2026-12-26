@@ -214,7 +214,21 @@ class NeverDone(BaseHTTPRequestHandler):
         pass
 
 
-@pytest.mark.parametrize("fault", ["silent", "never done"])
+class PieceByPiece(NeverDone):
+    """A store that takes 20 seconds for one answer and is never silent for longer than one."""
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "1000")
+        self.end_headers()
+        for _ in range(20):
+            self.wfile.write(b" " * 50)
+            time.sleep(1)
+            if self.server.fileno() < 0:
+                break
+
+
+@pytest.mark.parametrize("fault", ["silent", "never done", "piece by piece"])
 def test_a_slow_bucket_leaves_the_other_sizes_in_time_for_the_web_app(
     api: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -224,9 +238,16 @@ def test_a_slow_bucket_leaves_the_other_sizes_in_time_for_the_web_app(
         slow = socket.create_server(("127.0.0.1", 0))
         address, close = slow.getsockname(), slow.close
     else:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), NeverDone)
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), PieceByPiece if fault == "piece by piece" else NeverDone
+        )
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        address, close = server.server_address, server.shutdown
+
+        def close() -> None:
+            server.shutdown()
+            server.server_close()
+
+        address = server.server_address
     choose(monkeypatch, f"http://127.0.0.1:{address[1]}", "recordings", "key", "secret")
     asked_at = time.monotonic()
     try:

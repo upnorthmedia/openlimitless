@@ -33,7 +33,7 @@ def project(settings: dict[str, str], *files: str) -> Compose:
     chosen = [part for file in files for part in ("--file", file)]
     name = f"openlimitless-test-{secrets.token_hex(6)}"
 
-    def run(*args: str, refused: bool = False, typed: str = "") -> str:
+    def run(*args: str, refused: bool = False, typed: str = "", timeout: float | None = None) -> str:
         """Gives what the command printed, or what it complained of when it should be refused."""
         done = subprocess.run(
             ["docker", "compose", *chosen, "--project-name", name, *args],
@@ -42,6 +42,7 @@ def project(settings: dict[str, str], *files: str) -> Compose:
             capture_output=True,
             text=True,
             input=typed,
+            timeout=timeout,
         )
         assert (done.returncode != 0) == refused, done.stderr
         return done.stderr if refused else done.stdout

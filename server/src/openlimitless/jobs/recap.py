@@ -36,11 +36,10 @@ def run(conn: Connection, job: Job) -> None:
     if unfinished or not told or not model:
         return
     text = recap(model, [_note(row) for row in told])
-    # Someone can have deleted a recording while the model read about it. Whatever took a summary away
-    # has queued the day again.
+    # Someone can have deleted a recording while the model read about it. That took this job's row, so the
+    # worker drops what is saved here. A deletion that comes later waits for the lock, and finds the recap.
     people.lock(conn, job.owner_id)
-    if {row["id"] for row in told} <= {row["id"] for row in _told(conn, mine)}:
-        _save(conn, mine, told, status="ready", text=text, provider=model.provider, model=model.name)
+    _save(conn, mine, told, status="ready", text=text, provider=model.provider, model=model.name)
 
 
 def gave_up(conn: Connection, job: Job, error: str) -> None:

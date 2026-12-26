@@ -41,6 +41,7 @@ from test_speakers import (
     transcript_at,
 )
 
+from openlimitless import queue
 from openlimitless.db import Connection
 from openlimitless.jobs import derive_recordings, label_speakers, transcribe
 from openlimitless.recordings import parts
@@ -77,6 +78,14 @@ def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
     with StandInModel(repeats) as model:
         choose(provider="local", url=model.url, model="stand-in")
         yield model
+
+
+@pytest.fixture
+def two_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The speech is transcribed in two parts and the first, which is kept, ends in page 7 of 9. Without the
+    last 4 pages it is one part, and only a finished part before the last is kept."""
+    monkeypatch.setattr(parts, "_PART", 7 * 72)
+    monkeypatch.setattr(parts, "_SHORTEST_END", 0)
 
 
 def erase(api: TestClient, first_page: int, last_page: int) -> str:
@@ -264,6 +273,30 @@ def test_a_recap_that_fails_over_a_deleted_recording_leaves_no_word_of_it(
     assert tables_that_say(conn, "unicorn") == set()
     [recap] = ask(api, "GET", "recaps")["recaps"]
     assert (recap["status"], len(recap["recordings"])) == ("ready", 2)
+
+
+def test_a_recap_that_is_saved_while_a_recording_is_deleted_goes_too(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The deletion begins between the last write of the recap's job and its commit, when neither can see
+    what the other wrote."""
+    real = queue.finish
+    with ThreadPoolExecutor() as threads:
+        deleting = []
+
+        def then_someone_deletes_it(working: Connection, job: queue.Job) -> bool:
+            finished = real(working, job)
+            if working.execute("SELECT FROM recap WHERE text LIKE '%unicorn%'").rowcount and not deleting:
+                monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+                deleting.append(threads.submit(delete, api, *MIDDLE))
+                until_stopped_or_done(conn, deleting[0])
+            return finished
+
+        monkeypatch.setattr(queue, "finish", then_someone_deletes_it)
+        three_recordings(conn, owner, work, ears)
+        assert deleting[0].result()["status"] == "waiting"
+    assert "recap" not in tables_that_say(conn, "unicorn")
 
 
 @pytest.mark.parametrize("busy", ["transcribe", "label_speakers", "summarize", "recap"])
@@ -524,7 +557,7 @@ def test_a_voice_that_never_came_from_the_erased_recording_stays_as_it_is(
     ids=["its beginning", "its end", "its middle"],
 )
 def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_them(
-    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, data_dir: Path,
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, data_dir: Path, two_parts: None,
     deleted: tuple[int, int], left: list[tuple[int, int]], regrouped: str,
 ) -> None:  # fmt: skip
     """A phone that had not received every page yet deletes a shorter recording than the server's. Whichever
@@ -533,6 +566,7 @@ def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_t
     pages = audio_pages(speech(), 109)
     store(conn, owner, pages)
     work()
+    assert "transcribed_part" in tables_that_say(conn, "unicorn")
     erase(api, *deleted)
     ears.words = SAID[118]
     work("derive_recordings" if regrouped == "before" else "erase_deleted")
@@ -549,9 +583,10 @@ def test_a_recording_that_reaches_past_the_deleted_pages_is_made_again_without_t
 
 
 def test_a_transcript_in_the_making_says_nothing_of_the_end_that_was_deleted(
-    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The beginning is left, on the same first page, while a worker has heard all of it."""
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, two_parts: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The beginning is left, on the same first page, while a worker has heard some of the end."""
     deleted = []
 
     class Interrupted(Ears):

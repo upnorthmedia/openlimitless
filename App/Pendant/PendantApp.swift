@@ -1,3 +1,4 @@
+import SampleRecordings
 import ServerKit
 import SwiftUI
 
@@ -5,6 +6,7 @@ import SwiftUI
 struct PendantApp: App {
     @State private var model: AppModel
     @State private var server: ServerConnection
+    @State private var samples = SampleMode()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -16,6 +18,8 @@ struct PendantApp: App {
         )
         _server = State(initialValue: server)
         _model = State(initialValue: AppModel(server: server))
+        // Those on screen when the app was last ended.
+        SampleRecordings.removeAll()
     }
 
     var body: some Scene {
@@ -23,6 +27,8 @@ struct PendantApp: App {
             MainTabs()
                 .handlesPairingLinks()
                 .forgetsTranscriptsWhenDisconnected()
+                .showsSamples()
+                .environment(samples)
                 .environment(model)
                 .environment(server)
                 // iOS 26.5 forgets the catalog's accent color, and draws its own blue, in an app whose

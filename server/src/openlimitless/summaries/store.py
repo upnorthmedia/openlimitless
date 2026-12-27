@@ -50,18 +50,20 @@ def queue_summary(conn: Connection, owner_id: str, transcript_id: str, keep: boo
     """Drops what was written about a transcript and has it written again, in the caller's transaction.
 
     Whatever changes a transcript's words or times calls this, last in its transaction. With keep, what
-    was written stays until the new summary is there, or for good if there is no model to write one.
+    was written stays until the new summary is there. If no model is on, catch_up has it written once one is.
     """
     if keep:
         # A summary that is being written from the old words finds no row with its id, and is dropped.
         kept = conn.execute(
             """
-            UPDATE summary SET id = uuidv7(), status = 'queued', error = NULL
-            WHERE owner_id = %s AND transcript_id = %s AND %s
+            UPDATE summary SET id = uuidv7(), error = NULL, is_outdated = true,
+                status = CASE WHEN %(is_on)s THEN 'queued' ELSE 'ready' END
+            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
+                AND (%(is_on)s OR summary IS NOT NULL)
             """,
-            [owner_id, transcript_id, llm.is_on()],
+            {"owner_id": owner_id, "transcript_id": transcript_id, "is_on": llm.is_on()},
         ).rowcount
-        if kept:
+        if kept and llm.is_on():
             try_summary(conn, owner_id, transcript_id, CORRECTING)
         if kept or not llm.is_on():
             return
@@ -114,23 +116,27 @@ def queue_recaps(conn: Connection, owner_id: str) -> None:
 
 
 def catch_up(conn: Connection) -> None:
-    """Queues everything that has no summary, chapters or recap, or failed to get one.
+    """Queues everything that has no summary or recap, failed to get one, or was corrected since.
 
     For the start of a worker, which is when a model has just been chosen or its settings mended.
     """
     if not llm.is_on():
         return
     with conn.transaction():
-        waiting = conn.execute(f"""
-            SELECT transcript.owner_id::text, transcript.id::text, summary.status
+        # What was written before stays until the new one is there.
+        conn.execute("""
+            UPDATE summary SET status = 'queued', error = NULL
+            WHERE status = 'failed' OR (status = 'ready' AND is_outdated)""")
+        waiting = conn.execute("""
+            SELECT transcript.owner_id::text, transcript.id::text, summary.id IS NOT NULL AS is_queued
             FROM transcript LEFT JOIN summary ON summary.owner_id = transcript.owner_id
                 AND summary.transcript_id = transcript.id
             JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                 AND recording.id = transcript.recording_id
-            WHERE transcript.status = 'ready' AND coalesce(summary.status, 'failed') IN ('queued', 'failed')
+            WHERE transcript.status = 'ready' AND coalesce(summary.status, 'queued') = 'queued'
             ORDER BY recording.started_at DESC NULLS LAST""").fetchall()
         for row in waiting:
-            if row["status"] == "queued":
+            if row["is_queued"]:
                 try_summary(conn, row["owner_id"], row["id"])
             else:
                 queue_summary(conn, row["owner_id"], row["id"])

@@ -19,7 +19,8 @@ CREATE TABLE correction (
     heard_before text NOT NULL DEFAULT '',
     heard_after text NOT NULL DEFAULT '',
     -- applied: the transcript has the owner's words here because of this row. covered: it has them anyway.
-    -- unplaced: the moment was not found, and the owner is told.
+    -- unplaced: the moment was not found, and the owner is told. A title is covered once the owner took it
+    -- back while there was no summary. corrected is then the model's title, which is kept nowhere else.
     state text NOT NULL DEFAULT 'applied' CHECK (state IN ('applied', 'covered', 'unplaced'))
 );
 CREATE INDEX correction_place ON correction (owner_id, pendant_id, storage_instance, page_index);
@@ -32,3 +33,6 @@ ALTER TABLE segment
     ADD COLUMN heard_text text,
     ADD COLUMN heard_words jsonb,
     ADD CHECK ((heard_text IS NULL) = (heard_words IS NULL));
+
+-- What was corrected while no model was on to write the summary again. The next worker with one does.
+ALTER TABLE summary ADD COLUMN is_outdated boolean NOT NULL DEFAULT false;

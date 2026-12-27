@@ -1,8 +1,7 @@
 """The owner corrects a wrong line or a title, and the correction is kept.
 
-The intent is OPEN-162: "The owner corrects a wrong transcript line or a recording's title [...] and the
-correction is kept." Everything that reads a transcript has the owner's words, one press undoes them, and
-a transcript that is made again gets them back or says which no longer fit.
+Everything that reads a transcript has the owner's words, one press undoes them, and a transcript that is
+made again gets them back or says which no longer fit.
 
 The kitchen conversation is computer-generated speech, and its words stand in fixtures/kitchen.json with
 the times they are said at. A stand-in engine reads them from there and mishears what a test tells it to.
@@ -31,6 +30,7 @@ from openlimitless.db import Connection
 from openlimitless.jobs import embed_segments, label_speakers, learn_voice, transcribe
 from openlimitless.recordings.engine import Segment, Transcription, Word
 from openlimitless.recordings.speakers import Turn
+from openlimitless.summaries.store import catch_up
 from openlimitless.tool_access import make_token
 
 __all__ = ["export", "model", "served"]
@@ -135,6 +135,13 @@ def made_again(api: TestClient, work: Work) -> list[dict[str, Any]]:
     return lines_of(api)
 
 
+def entitle(api: TestClient, title: str | None, expect: int = 200) -> dict[str, Any]:
+    """Gives the recording a title as somebody does who sees the one it has now."""
+    whole = opened(api)
+    was = whole["recording"]["title"] if whole["corrections"]["written_title"] else None
+    return put(api, "title", {"was": was, "title": title}, expect)
+
+
 def unplaced(api: TestClient) -> list[dict[str, Any]]:
     return opened(api)["corrections"]["unplaced"]
 
@@ -146,6 +153,7 @@ def titled(title: str) -> dict[str, Any]:
 def test_a_corrected_line_keeps_what_was_heard_and_every_words_time(api: TestClient, heard: None) -> None:
     before = line_with(api, "making coughing now")
     assert before["heard"] is None
+    others = [line for line in lines_of(api) if line != before]
 
     after = correct(api, "making coughing now", "making coffee now")["transcript"]
     [line] = [line for line in after["segments"] if line["start_ms"] == before["start_ms"]]
@@ -156,9 +164,8 @@ def test_a_corrected_line_keeps_what_was_heard_and_every_words_time(api: TestCli
         (word["s"], word["e"]) for word in before["words"]
     ]
     assert [word["w"] for word in line["words"]] == MAKING.split()
-    assert [other for other in after["segments"] if other != line] == [
-        other for other in lines_of(api) if other["start_ms"] != before["start_ms"]
-    ]
+    assert after["segments"] == lines_of(api)
+    assert [other for other in after["segments"] if other != line] == others
 
 
 def test_everything_that_reads_a_transcript_has_the_owners_words(
@@ -230,6 +237,14 @@ def test_the_same_wrong_word_is_offered_everywhere_and_undone_exactly(
     assert unplaced(api) == []
 
 
+def test_the_offer_is_for_the_wrong_word_and_not_for_the_right_one(api: TestClient, heard: None) -> None:
+    """The right words can have the wrong one in them."""
+    first = correct(api, "making coughing now", "making coughing-coffee now")["same_words"]
+    assert [line["text"].split()[:2] for line in first["lines"]] == [["Coughing-coffee", "sounds"]]
+    assert put(api, "lines", {"lines": first["lines"]})["same_words"]["lines"] == []
+    assert correct(api, "I am making", "I'm making")["same_words"]["lines"] == []
+
+
 def test_a_line_that_changed_meanwhile_is_not_corrected_and_no_other_is(
     api: TestClient, conn: Connection, heard: None
 ) -> None:
@@ -243,6 +258,72 @@ def test_a_line_that_changed_meanwhile_is_not_corrected_and_no_other_is(
     ]
     assert put(api, "lines", {"lines": asked}, expect=409)["error"]["code"] == "transcript_changed"
     assert lines_of(api) == now
+
+
+class Said:
+    """An engine that hears these lines, each from its own millisecond on and a word every 400."""
+
+    name, model = "said", "none"
+
+    def __init__(self, *lines: tuple[int, str]) -> None:
+        self.lines = lines
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        lines = []
+        for start, line in self.lines:
+            times = range(start, len(samples), 400)
+            words = [Word(word, at, at + 400, 0.9) for word, at in zip(line.split(), times, strict=False)]
+            lines.append(Segment(f" {line}", start, words[-1].end_ms, words))
+        return Transcription("en", lines)
+
+
+@pytest.fixture
+def said(conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    def said(*lines: tuple[int, str]) -> None:
+        monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*lines))
+        store(conn, owner, kitchen())
+        work("derive_recordings", "transcribe")
+
+    return said
+
+
+def test_nothing_is_corrected_when_nobody_can_tell_which_line_is_meant(
+    api: TestClient, said: Callable[..., None]
+) -> None:
+    said((1000, "Onna"), (1000, "Onna"), (2000, "Tom knows."))
+    before = lines_of(api)
+    onna = {"start_ms": 1000, "was": "Onna", "text": "Anna"}
+    tom = {"start_ms": 2000, "was": "Tom knows.", "text": "Tim knows."}
+    refused = put(api, "lines", {"lines": [tom, onna]}, expect=409)
+    assert refused["error"]["code"] == "transcript_changed"
+    # Two wishes for one line, of which only one could come true.
+    put(api, "lines", {"lines": [tom, tom | {"text": "Tam knows."}]}, expect=422)
+    assert lines_of(api) == before
+
+
+@pytest.mark.parametrize(
+    ("lines", "corrected"),
+    [
+        pytest.param(
+            [(1000, "Onna"), (1000, "Onna knows the lees")], ["Anna", "Onna knows the lease"],
+            id="begins with it",
+        ),
+        pytest.param(
+            [(1000, "Ask Onna"), (1800, "Onna knows the lees")], ["Ask Anna", "Anna knows the lease"],
+            id="begins as it ends",
+        ),
+    ],
+)  # fmt: skip
+def test_correcting_a_line_leaves_the_corrections_of_the_one_before(
+    api: TestClient, work: Work, said: Callable[..., None], lines: list[tuple[int, str]], corrected: list[str]
+) -> None:
+    said(*lines)
+    for (start, was), text in zip(lines, corrected, strict=True):
+        put(api, "lines", {"lines": [{"start_ms": start, "was": was, "text": text}]})
+    correct(api, "knows", "has")
+    corrected[1] = corrected[1].replace("knows", "has")
+    assert [line["text"] for line in lines_of(api)] == corrected
+    assert [line["text"] for line in made_again(api, work)] == corrected
 
 
 @pytest.mark.parametrize(
@@ -267,6 +348,36 @@ def test_a_correction_is_back_after_the_transcript_is_made_again(
         assert heard_now in line["heard"]
     else:
         assert (line["text"], line["heard"]) == (MAKING, None)
+
+
+@pytest.mark.parametrize(
+    ("wrong", "right", "instead"),
+    [
+        # The same letters are not the same words.
+        pytest.param("coughing now,", "15 now,", {"coffee": "1.5"}, id="another number"),
+        pytest.param("coughing now,", "coffee now", {}, id="a sign that was taken away"),
+        pytest.param("coughing now,", "Coffee now,", {}, id="a capital"),
+    ],
+)
+def test_a_correction_comes_back_as_the_owner_wrote_it(
+    api: TestClient, work: Work, ears: Ears, heard: None, wrong: str, right: str, instead: dict[str, str]
+) -> None:
+    corrected = correct(api, wrong, right)["transcript"]["text"]
+    assert right in corrected
+    ears.instead = {"Coffee": "Coughing"} | instead
+    made_again(api, work)
+    assert opened(api)["transcript"]["text"] == corrected
+    assert unplaced(api) == []
+
+
+def test_what_is_heard_beside_the_moment_by_now_stays(
+    api: TestClient, work: Work, ears: Ears, heard: None
+) -> None:
+    correct(api, "making coughing now", "making coffee now")
+    ears.instead = {"coffee now": "coffee later now"}
+    [line] = [line for line in made_again(api, work) if "bread" in line["text"]]
+    assert "making coffee later now, and" in line["text"]
+    assert unplaced(api) == []
 
 
 def test_a_correction_that_no_longer_fits_is_listed_until_it_does_or_is_removed(
@@ -318,8 +429,21 @@ def test_what_the_owner_writes_there_themselves_takes_it_off_the_list(
     correct(api, "may king of he know", "am making coffee now")
     assert unplaced(api) == []
 
-    # Taking that back leaves the first correction without a place again.
+    # Taking that back leaves the first correction without a place again, whatever else is corrected there.
+    correct(api, "good to hear", "great to hear")
     correct(api, "am making coffee now", "may king of he know")
+    assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]
+
+
+def test_the_same_words_elsewhere_in_the_line_leave_it_on_the_list(
+    api: TestClient, work: Work, ears: Ears, heard: None
+) -> None:
+    correct(api, "making coughing now", "making coffee now")
+    ears.instead = {"am making coffee now": "may king of he know"}
+    made_again(api, work)
+    correct(api, "on the table", "with the coffee")
+    assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]
+    correct(api, "with the coffee", "on the counter")
     assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]
 
 
@@ -375,11 +499,33 @@ def test_a_line_cut_between_speakers_stays_corrected_and_can_go_back(
     ]
 
 
+def test_words_in_the_place_of_one_stay_together_when_the_speaker_changes_between_them(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each part of a line that is cut has something that was heard, so that it can go back to it."""
+    heard = "You have to call Onnalind about the lease."
+    # Its fifth word is said from 4 to 4.5 seconds, and the second voice begins between the two words for it.
+    turns = [Turn(0, 4220, 0), Turn(4280, 7700, 1)]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: StandInEngine(heard))
+    monkeypatch.setattr(label_speakers, "load_listener", lambda: StandInListener(turns))
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings", "transcribe")
+    correct(api, "Onnalind", "Anna Lind")
+    work("label_speakers")
+    cut = lines_of(api)
+    assert [line["speaker"] for line in cut] == [1, 2]
+    assert " ".join(line["text"] for line in cut) == heard.replace("Onnalind", "Anna Lind")
+    [line] = [line for line in cut if line["heard"]]
+    correct(api, line["text"], line["heard"])
+    assert [line["heard"] for line in lines_of(api)] == [None, None]
+    assert " ".join(line["text"] for line in made_again(api, work)) == heard
+
+
 def test_a_voice_is_learned_although_a_word_is_corrected_meanwhile(
     api: TestClient, conn: Connection, work: Work, heard: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ "Speakers stay with OPEN-74", so correcting takes nothing from them. A name is also for the voice in
-    other recordings, and the worker listens for a while before it knows that voice."""
+    """A name is also for the voice in other recordings, and the worker listens for a while before it knows
+    that voice."""
 
     class Listening(StandInListener):
         def voice(self, parts: list[np.ndarray]) -> np.ndarray:
@@ -439,18 +585,58 @@ def test_a_summary_of_words_corrected_while_it_was_written_is_dropped(
     assert opened(api)["summary"]["title"] == "Coffee"
 
 
-def test_without_a_model_the_summary_there_is_stays(
+@pytest.mark.parametrize("turned_off", ["before", "after"])
+def test_without_a_model_the_summary_there_is_stays_and_is_written_again_once_there_is_one(
     api: TestClient, conn: Connection, work: Work, model: AskedModel, heard: None,
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, turned_off: str,
 ) -> None:  # fmt: skip
+    model.reply = lambda text: titled("Breakfast" if "making coughing" in text else "Coffee")
+    made_again(api, work)
+    work("summarize")
+    asked = len(model.texts)
+    if turned_off == "before":
+        monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    correct(api, "making coughing now", "making coffee now")
+    if turned_off == "after":
+        monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    later(conn, work)
+    summary = opened(api)["summary"]
+    assert (summary["status"], summary["title"]) == ("ready", "Breakfast")
+    # A worker that starts without one changes nothing about it.
+    catch_up(conn)
+    later(conn, work)
+    assert (opened(api)["summary"], len(model.texts)) == (summary, asked)
+
+    monkeypatch.setenv("OPENLIMITLESS_AI_PROVIDER", "local")
+    catch_up(conn)
+    waiting = opened(api)["summary"]
+    assert (waiting["status"], waiting["title"]) == ("queued", "Breakfast")
+    later(conn, work, "summarize")
+    assert opened(api)["summary"]["title"] == "Coffee"
+    # It is up to date now, so the next start leaves it alone.
+    catch_up(conn)
+    assert opened(api)["summary"]["status"] == "ready"
+
+
+def test_what_was_written_stays_when_writing_it_again_fails_and_the_worker_restarts(
+    api: TestClient, conn: Connection, work: Work, model: AskedModel, heard: None
+) -> None:
     model.reply = lambda _: titled("Breakfast")
     made_again(api, work)
     work("summarize")
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
-    summary = correct(api, "making coughing now", "making coffee now")["summary"]
-    assert (summary["status"], summary["title"]) == ("ready", "Breakfast")
-    later(conn, work)
-    assert opened(api)["summary"] == summary
+    correct(api, "making coughing now", "making coffee now")
+    model.reply = lambda _: {"nothing": "of use"}
+    for _ in range(5):
+        later(conn, work, "summarize")
+    assert opened(api)["summary"]["status"] == "failed"
+    catch_up(conn)
+    waiting = opened(api)["summary"]
+    assert (waiting["status"], waiting["title"], waiting["summary"]) == (
+        "queued", "Breakfast", "They have breakfast.",
+    )  # fmt: skip
+    model.reply = lambda _: titled("Coffee")
+    later(conn, work, "summarize")
+    assert opened(api)["summary"]["title"] == "Coffee"
 
 
 def test_what_search_knows_of_a_line_is_never_made_from_words_it_no_longer_has(
@@ -520,7 +706,7 @@ def test_the_model_never_writes_over_the_owners_title(
     api: TestClient, conn: Connection, work: Work, written: StandInModel
 ) -> None:
     assert titles_in(api) == {"Breakfast 1"}
-    put(api, "title", {"title": "Monday  morning "})
+    entitle(api, "Monday  morning ")
     later(conn, work)
     assert titles_in(api) == {"Monday morning"}
     assert opened(api)["corrections"]["written_title"] == "Breakfast 1"
@@ -532,13 +718,54 @@ def test_the_model_never_writes_over_the_owners_title(
     assert titles_in(api) == {"Monday morning"}
     assert opened(api)["corrections"]["written_title"] == "Breakfast 3"
 
-    assert put(api, "title", {"title": None})["corrections"]["written_title"] is None
+    assert entitle(api, None)["corrections"]["written_title"] is None
     later(conn, work)
     assert titles_in(api) == {"Breakfast 3"}
 
 
+def test_a_title_from_another_device_is_not_overwritten_or_taken_back_unseen(
+    api: TestClient, conn: Connection, work: Work, written: StandInModel
+) -> None:
+    put(api, "title", {"was": None, "title": "Monday morning"})
+    # The other device still shows the model's title, or the owner's one before this one.
+    for was, title in [(None, "Breakfast with Emma"), (None, None), ("Sunday", None), ("Sunday", "Tuesday")]:
+        refused = put(api, "title", {"was": was, "title": title}, expect=409)
+        assert refused["error"]["code"] == "title_changed"
+        assert only_recording(api)["title"] == "Monday morning"
+    assert put(api, "title", {"was": "Monday morning", "title": "Tuesday"})["recording"]["title"] == "Tuesday"
+    # The model's titles come and go, and hold nobody up who gives the recording one.
+    put(api, "title", {"was": "Tuesday", "title": None})
+    correct(api, "making coughing now", "making coffee now")
+    later(conn, work)
+    assert only_recording(api)["title"] == "Breakfast 2"
+    assert put(api, "title", {"was": None, "title": "Tuesday"})["recording"]["title"] == "Tuesday"
+
+
+def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
+    api: TestClient, conn: Connection, work: Work, written: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entitle(api, "Monday morning")
+    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    made_again(api, work)
+    assert (opened(api)["summary"], opened(api)["corrections"]["written_title"]) == (None, "Breakfast 1")
+
+    back = entitle(api, None)
+    assert (back["recording"]["title"], back["corrections"]["written_title"]) == ("Breakfast 1", None)
+    # It is still one that can be corrected and taken back.
+    assert entitle(api, "Tuesday")["corrections"]["written_title"] == "Breakfast 1"
+    entitle(api, None)
+    made_again(api, work)
+    assert only_recording(api)["title"] == "Breakfast 1"
+
+    # Only until the model writes another.
+    monkeypatch.setenv("OPENLIMITLESS_AI_PROVIDER", "local")
+    catch_up(conn)
+    later(conn, work)
+    assert titles_in(api) == {"Breakfast 2"}
+
+
 def test_a_recording_without_a_title_has_none_to_correct(api: TestClient, heard: None) -> None:
-    refused = put(api, "title", {"title": "Monday morning"}, expect=409)
+    refused = entitle(api, "Monday morning", expect=409)
     assert refused["error"]["code"] == "no_title"
     assert only_recording(api)["title"] is None
 
@@ -559,7 +786,8 @@ def test_when_two_recordings_become_one_the_first_title_stays_and_the_other_is_l
     assert {recording["first_page"] for recording in recordings} == names.keys()
     for recording in recordings:
         path = f"/v1/recordings/{recording['id']}/title"
-        assert api.put(path, json={"title": names[recording["first_page"]]}).status_code == 200
+        title = {"was": None, "title": names[recording["first_page"]]}
+        assert api.put(path, json=title).status_code == 200
 
     store(conn, owner, late)
     work("derive_recordings", "transcribe", "summarize")
@@ -569,7 +797,7 @@ def test_when_two_recordings_become_one_the_first_title_stays_and_the_other_is_l
     # Six pages of 72 packets, 20 ms each, come before it.
     assert listed["start_ms"] == 8640
 
-    assert put(api, "title", {"title": names[106]})["recording"]["title"] == names[106]
+    assert entitle(api, names[106])["recording"]["title"] == names[106]
     assert unplaced(api) == []
 
 
@@ -597,7 +825,7 @@ def test_nobody_corrects_or_gets_another_owners_words(
     path = f"/v1/recordings/{mine['id']}"
     for refused in (
         api.put(f"{path}/lines", json={"lines": lines}),
-        api.put(f"{path}/title", json={"title": "Something else"}),
+        api.put(f"{path}/title", json={"was": None, "title": "Something else"}),
         api.delete(f"{path}/corrections/{listed['id']}"),
     ):
         assert (refused.status_code, described(refused)["error"]["code"]) == (404, "not_found")

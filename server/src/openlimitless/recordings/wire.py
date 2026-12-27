@@ -8,15 +8,18 @@ from openlimitless.recordings.grouping import times_of
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.wire import wire_time
 
-TITLE = """
-    coalesce((
-        SELECT corrected FROM correction WHERE correction.owner_id = recording.owner_id
-            AND correction.pendant_id = recording.pendant_id
-            AND correction.storage_instance = recording.storage_instance
-            AND page_index BETWEEN first_page AND last_page AND kind = 'title' AND state = 'applied'
-        ORDER BY page_index LIMIT 1), summary.title)
+_KEPT_TITLE = """
+    SELECT corrected FROM correction WHERE correction.owner_id = recording.owner_id
+        AND correction.pendant_id = recording.pendant_id
+        AND correction.storage_instance = recording.storage_instance
+        AND page_index BETWEEN first_page AND last_page AND kind = 'title'
 """
-"""The owner's title for a recording if they gave it one, or else the model's."""
+TITLE = f"""
+    coalesce(({_KEPT_TITLE} AND state = 'applied' ORDER BY page_index LIMIT 1), summary.title,
+        ({_KEPT_TITLE} AND state = 'covered' ORDER BY page_index LIMIT 1))
+"""
+"""The owner's title for a recording if they gave it one, or else the model's: its newest, or the one that
+was there when the owner took theirs back."""
 
 RECORDING = f"""
     SELECT recording.id::text, recording.pendant_id::text, recording.storage_instance::text,

@@ -22,7 +22,7 @@ _TOKEN = re.compile(rf"[{_UNSPACED}]|[^\s{_UNSPACED}]+")
 _OFF_BY_MS = 200
 """How far two engines can put the same word apart."""
 _ROOM_MS = 500
-"""How much longer than the corrected words others may be that are now heard between the same two words."""
+"""How much sooner or later than the corrected words others can be said between the same two words."""
 
 
 @dataclass(frozen=True)
@@ -149,29 +149,52 @@ def timed(text: str, heard: Words) -> list[dict[str, Any]]:
 
 
 def without_same_ends(heard: str, corrected: str) -> tuple[str, str]:
-    """Both without the punctuation that they begin and end with alike."""
-    while len(heard) > 1 and len(corrected) > 1 and heard[0] == corrected[0] and not heard[0].isalnum():
-        heard, corrected = heard[1:], corrected[1:]
-    while len(heard) > 1 and len(corrected) > 1 and heard[-1] == corrected[-1] and not heard[-1].isalnum():
-        heard, corrected = heard[:-1], corrected[:-1]
+    """Both without the signs that they begin or end with alike. Signs the owner changed stay."""
+    (heard_first, heard_last), (first, last) = _signs(heard), _signs(corrected)
+    if first and first == heard_first and first not in (heard, corrected):
+        heard, corrected = heard.removeprefix(first), corrected.removeprefix(first)
+    if last and last == heard_last:
+        heard, corrected = heard.removesuffix(last), corrected.removesuffix(last)
     return heard, corrected
 
 
-def with_ends_of(heard: str, corrected: str) -> str:
-    """The corrected words with the punctuation around what is heard, where they have none of their own."""
-    before = re.match(r"[\W_]*", heard)[0]
-    after = re.search(r"[\W_]*$", heard[len(before) :])[0]
-    if not corrected[0].isalnum():
-        before = ""
-    if not corrected[-1].isalnum():
-        after = ""
-    return f"{before}{corrected}{after}"
+def with_ends_of(now: str, heard: str, corrected: str) -> str:
+    """The corrected words with the signs around what is heard now, on each end where the owner changed none.
+
+    `heard` is what they corrected, both without_same_ends.
+    """
+    before, after = _signs(now)
+    changed_before, changed_after = map(any, zip(_signs(heard), _signs(corrected), strict=True))
+    return f"{'' if changed_before else before}{corrected}{'' if changed_after else after}"
 
 
-def says(text: str, part: str) -> bool:
-    """Whether the text has these words, whatever its capitals and signs."""
-    said = stream([[{"w": token, "s": 0, "e": 0} for token in _TOKEN.findall(text)]])
-    return any(_run(said, first, letters(part)) for first in range(len(said)))
+def is_written(now: str, heard: str, corrected: str) -> bool:
+    """Whether what is heard now is what the owner wrote. A sentence can begin there now, with a capital."""
+    wanted = with_ends_of(now, heard, corrected)
+    if now[:1].isupper() and heard[:1].islower():
+        wanted = wanted[:1].upper() + wanted[1:]
+    return now == wanted
+
+
+def has_words(text: str, words: Words, start_ms: int, end_ms: int, heard: str, corrected: str) -> bool:
+    """Whether the owner's words stand in the text at that time, as they wrote them."""
+    longest = len(letters(corrected))
+    for first, word in enumerate(words):
+        if word["e"] < start_ms - _OFF_BY_MS or word["s"] > end_ms + _OFF_BY_MS:
+            continue
+        for last in range(first, len(words)):
+            now = heard_as(text, words, first, last + 1)
+            if is_written(now, heard, corrected):
+                return True
+            if len(letters(now)) > longest:
+                break
+    return False
+
+
+def _signs(text: str) -> tuple[str, str]:
+    """The punctuation that the text begins and ends with. Text that is nothing else only begins with it."""
+    before = re.match(r"[\W_]*", text)[0]
+    return before, re.search(r"[\W_]*$", text[len(before) :])[0]
 
 
 def letters(text: str) -> str:
@@ -179,19 +202,32 @@ def letters(text: str) -> str:
     return "".join(character for character in text.casefold() if character.isalnum())
 
 
-def replace_word(text: str, heard: str, corrected: str) -> str:
-    """The text with the corrected words wherever it has the heard ones, as whole words."""
-    begins = r"(?<!\w)" if _is_spaced(heard[0]) else ""
-    ends = r"(?!\w)" if _is_spaced(heard[-1]) else ""
-    wrong = r"\s+".join(map(re.escape, heard.split()))
+def replace_words(text: str, wrong: Sequence[tuple[str, str]]) -> str:
+    """The text with the corrected words wherever it has the heard ones of a pair, as whole words."""
+    # The first pair wins where two are for the same word.
+    pairs = {_plain(heard): (heard, corrected) for heard, corrected in reversed(wrong)}
+    # Corrected words can contain the wrong ones, so they are looked for too, and stay. The longest comes
+    # first, or its beginning would be found alone.
+    looked_for = sorted(pairs.keys() | {_plain(corrected) for _, corrected in wrong}, key=len, reverse=True)
 
     def instead(found: re.Match[str]) -> str:
+        heard, corrected = pairs.get(_plain(found[0]), (found[0], found[0]))
         # The word can begin a sentence elsewhere.
         if found[0][0].isupper() and heard[0].islower():
             return corrected[0].upper() + corrected[1:]
         return corrected
 
-    return re.sub(f"{begins}{wrong}{ends}", instead, text, flags=re.IGNORECASE)
+    return re.sub("|".join(map(_whole, looked_for)), instead, text, flags=re.IGNORECASE)
+
+
+def _plain(words: str) -> str:
+    return " ".join(words.casefold().split())
+
+
+def _whole(words: str) -> str:
+    begins = r"(?<!\w)" if _is_spaced(words[0]) else ""
+    ends = r"(?!\w)" if _is_spaced(words[-1]) else ""
+    return f"{begins}{r'\s+'.join(map(re.escape, words.split()))}{ends}"
 
 
 def _is_spaced(character: str) -> bool:
@@ -225,14 +261,14 @@ def find_moment(
 ) -> Sequence[Heard] | None:
     """The words that are heard now where the owner corrected some, or None if that moment is not there.
 
-    What is now between the same two words is it, whatever it says. Where one of the two is heard
-    differently too, it has to say what was heard or corrected then.
+    That is what says what was heard or corrected then. If other words are between the same two now, they
+    are it when they take the same time. Otherwise some of them were not part of it.
     """
     # From the word that is being said when it begins.
     first = max(bisect_left(said, start_ms - _ROOM_MS, key=_start) - 1, 0)
     near = range(first, bisect_right(said, end_ms + _ROOM_MS, key=_start))
     between = [
-        said[first : last + 1]
+        range(first, last + 1)
         for first in near
         if (said[first - 1].letters if first else "") == letters(before)
         for last in range(first, near.stop)
@@ -240,28 +276,39 @@ def find_moment(
         and said[first].start_ms >= start_ms - _ROOM_MS
         and said[last].end_ms <= end_ms + _ROOM_MS
     ]
-    # The longer text first: when a word was added or taken out, one text is part of the other.
-    texts = sorted({letters(heard), letters(corrected)} - {""}, key=len, reverse=True)
-    for runs in (between, *([run for at in near if (run := _run(said, at, text))] for text in texts)):
+
+    def off_by(run: range) -> tuple[int, int]:
+        return abs(said[run[0]].start_ms - start_ms), abs(said[run[-1]].end_ms - end_ms)
+
+    def nearest(runs: Iterable[range]) -> range | None:
         now = [
             run
             for run in runs
-            if run[-1].end_ms > start_ms - _OFF_BY_MS and run[0].start_ms < end_ms + _OFF_BY_MS
+            if said[run[-1]].end_ms > start_ms - _OFF_BY_MS and said[run[0]].start_ms < end_ms + _OFF_BY_MS
         ]
-        if now:
-            return min(now, key=lambda run: abs(run[0].start_ms - start_ms) + abs(run[-1].end_ms - end_ms))
+        return min(now, key=lambda run: sum(off_by(run)), default=None)
+
+    around, same = nearest(between), None
+    # The longer text first: when a word was added or taken out, one text is part of the other.
+    for text in sorted({letters(heard), letters(corrected)} - {""}, key=len, reverse=True):
+        same = same or nearest(run for at in near if (run := _run(said, at, text)))
+    # The same word beside the two, and further off, is another one.
+    if same and (not around or same[0] in around or sum(off_by(same)) <= sum(off_by(around))):
+        return said[same.start : same.stop]
+    if around and max(off_by(around)) <= _OFF_BY_MS:
+        return said[around.start : around.stop]
     return None
 
 
-def _run(said: Sequence[Heard], first: int, text: str) -> Sequence[Heard]:
+def _run(said: Sequence[Heard], first: int, text: str) -> range:
     """The words from the first that say the text together, however many it was heard as. Empty if none do."""
     for last in range(first, len(said)):
         if not text.startswith(said[last].letters):
             break
         text = text.removeprefix(said[last].letters)
         if not text:
-            return said[first : last + 1]
-    return []
+            return range(first, last + 1)
+    return range(0)
 
 
 def _start(word: Heard) -> int:

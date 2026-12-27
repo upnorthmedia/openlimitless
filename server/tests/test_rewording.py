@@ -1,8 +1,6 @@
 """The owner's words take the place of what was heard, and every word keeps a time to play from.
 
-The owner's ask: correct a wrong transcript line, where "Playback from a word still works on a corrected
-line", fix "every line with the same wrong word", and after a transcript is made again "put a correction
-back where the same moment is found".
+A transcript that is made again gets them only where the same moment is found, and as the owner wrote them.
 """
 
 import pytest
@@ -12,9 +10,8 @@ from openlimitless.recordings.rewording import (
     compare,
     find_moment,
     heard_as,
-    replace_word,
+    replace_words,
     reword,
-    says,
     stream,
     with_ends_of,
     without_same_ends,
@@ -107,7 +104,23 @@ def test_words_without_spaces_between_them_keep_their_times() -> None:
     ],
 )
 def test_the_same_wrong_word_is_found_in_other_lines(heard: str, right: str, line: str, becomes: str) -> None:
-    assert replace_word(line, heard, right) == becomes
+    assert replace_words(line, [(heard, right)]) == becomes
+
+
+@pytest.mark.parametrize(
+    ("wrong", "line", "becomes"),
+    [
+        # The right words contain the wrong one, and are right already.
+        ([("Ann", "Ann-Marie")], "Ann-Marie saw Ann.", "Ann-Marie saw Ann-Marie."),
+        ([("Marie", "Ann Marie")], "Ann Marie saw Marie.", "Ann Marie saw Ann Marie."),
+        # What the one puts there is not what was heard, so the other leaves it.
+        ([("Ann", "Bob"), ("Bob", "Cat")], "Ann saw Bob.", "Bob saw Cat."),
+    ],
+)
+def test_words_that_are_right_already_are_not_replaced(
+    wrong: list[tuple[str, str]], line: str, becomes: str
+) -> None:
+    assert replace_words(line, wrong) == becomes
 
 
 def test_only_words_that_were_heard_wrong_are_looked_for_elsewhere() -> None:
@@ -133,11 +146,26 @@ def test_words_that_only_together_are_the_wrong_ones_are_looked_for_together(
     assert [heard_as(heard, said, change.first, change.last) for change in changes] == wrong
 
 
-def test_punctuation_stays_as_it_is_heard() -> None:
-    assert without_same_ends("lease.", "leash.") == ("lease", "leash")
-    assert with_ends_of("Donna,", "Anna") == "Anna,"
-    # The owner's own sign wins.
-    assert with_ends_of("lease.", "lease?") == "lease?"
+@pytest.mark.parametrize(
+    ("was", "became", "now", "becomes"),
+    [
+        # The owner left the sign alone, so it is as it is heard now.
+        ("Onna.", "Anna.", "Donna,", "Anna,"),
+        # A sign that the owner wrote, changed or took away.
+        ("lease", "lease?", "lease.", "lease?"),
+        ("lease.", "lease?", "leash.", "lease?"),
+        ("now?", "now", "now?", "now"),
+        ("now...", "now.", "now...", "now."),
+        # Other signs inside of it make it another word.
+        ("50", "15", "1.5", "15"),
+        ("Coughing,", "Coffee,", "coffee,", "Coffee,"),
+    ],
+)
+def test_the_owners_words_come_back_as_they_were_written(
+    was: str, became: str, now: str, becomes: str
+) -> None:
+    heard, corrected = without_same_ends(was, became)
+    assert with_ends_of(now, heard, corrected) == becomes
 
 
 NOW_DONNA = words(("Call", 1100, 1350), ("Donna", 1350, 1800), ("about", 1800, 2050), ("the", 2050, 2200))
@@ -156,6 +184,25 @@ NOW_DONNA = words(("Call", 1100, 1350), ("Donna", 1350, 1800), ("about", 1800, 2
         (words(("Tell", 1000, 1300), ("Anna", 1300, 1700), ("a", 1700, 1800), ("lot", 1800, 2000)), "Anna"),
         # Neither the word nor both neighbors.
         (words(("Colonna", 1000, 1700), ("about", 1700, 2000), ("the", 2000, 2100)), None),
+        # More is heard in that time now, and that stays.
+        (
+            words(("Call", 1000, 1300), ("Anna", 1300, 1600), ("later", 1600, 1900), ("about", 1900, 2200)),
+            "Anna",
+        ),
+        (
+            words(("Call", 1000, 1300), ("Onna", 1300, 1600), ("later", 1600, 1900), ("about", 1900, 2200)),
+            "Onna",
+        ),
+        # The same two words around another one, right after it.
+        (
+            words(("Onna", 1300, 1700), ("call", 1700, 1800), ("you", 1800, 2000), ("about", 2000, 2200)),
+            "Onna",
+        ),
+        # Which of the two was heard as "Onna" then, nobody can tell.
+        (
+            words(("Call", 1000, 1300), ("Donna", 1300, 1700), ("later", 1700, 2100), ("about", 2100, 2400)),
+            None,
+        ),
         # The same words, at another time.
         (words(("Call", 21_000, 21_300), ("Onna", 21_300, 21_700), ("about", 21_700, 22_000)), None),
         # So much is heard between the two words now that it cannot all be one name.
@@ -179,6 +226,7 @@ def test_an_added_word_is_not_added_twice() -> None:
     assert [word.text for word in moment] == ["the", "new"]
 
 
-def test_words_are_not_found_inside_other_words() -> None:
-    assert says("It's a network of two.", "Two")
-    assert not says("It's a network.", "two")
+def test_a_short_wrong_word_is_not_taken_for_the_same_word_beside_it() -> None:
+    now = words(("Call", 1000, 1300), ("Una", 1300, 1500), ("about", 1500, 1600), ("a", 1600, 1700))
+    moment = find_moment(stream([now]), 1300, 1500, "a", "Anna", "Call", "about")
+    assert [word.text for word in moment] == ["Una"]

@@ -2,7 +2,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from openlimitless.auth import SignedIn
 from openlimitless.body import json_body
@@ -38,10 +38,18 @@ class LinesAsked(BaseModel):
 
     lines: Annotated[list[LineAsked], Field(min_length=1, max_length=10_000)]
 
+    @field_validator("lines")
+    @classmethod
+    def each_once(cls, lines: list[LineAsked]) -> list[LineAsked]:
+        if len({(line.start_ms, line.was) for line in lines}) < len(lines):
+            raise ValueError("a line is there twice")
+        return lines
+
 
 class TitleAsked(BaseModel):
     model_config = ConfigDict(strict=True)
 
+    was: Annotated[str, StringConstraints(max_length=200)] | None
     title: Annotated[str, _Words, StringConstraints(max_length=200)] | None
 
 
@@ -84,8 +92,11 @@ def put_title(
 ) -> dict[str, Any]:
     recording = current_transcript(conn, caller.owner_id, id)
     title = asked.title and " ".join(asked.title.split())
+    transcript_id = str(recording["transcript_id"])
     try:
-        correct_title(conn, caller.owner_id, recording["id"], str(recording["transcript_id"]), title)
+        correct_title(conn, caller.owner_id, recording["id"], transcript_id, asked.was, title)
+    except Changed:
+        raise ApiError(409, "title_changed", "The title has changed since. Read it again first.") from None
     except NoTitle:
         raise ApiError(409, "no_title", "The recording has no title to correct.") from None
     return transcript_answer(conn, caller.owner_id, current_transcript(conn, caller.owner_id, id))

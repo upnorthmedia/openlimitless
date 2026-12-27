@@ -3892,7 +3892,7 @@ Sent as `application/json`.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `lines` | array of [CorrectedLine](#correctedline) | yes | 1 to 10000 segments of the transcript. At most 10000 items. |
+| `lines` | array of [CorrectedLine](#correctedline) | yes | 1 to 10000 segments of the transcript, each of them once. At most 10000 items. |
 
 <details>
 <summary>Example: pendant</summary>
@@ -4346,8 +4346,8 @@ Body: [Error](#error).
 
 #### Answer 409
 
-`transcript_changed`. No segment begins at that time and says `was`. Nothing was
-corrected. Read the transcript again first.
+`transcript_changed`. No segment begins at that time and says `was`, or more than one
+does. Nothing was corrected. Read the transcript again first.
 
 Sent as `application/json`.
 
@@ -4440,7 +4440,9 @@ Correct a recording's title.
 Needs a device token or a browser's session.
 
 The model never writes over the owner's title, also when the recording gets longer or its
-summary is written again. `corrections.written_title` is what the model would call it.
+summary is written again. `corrections.written_title` is what the model calls it. If the
+summary is gone and no model is on, that is the last title the model wrote, and the recording
+gets it back when the owner takes theirs back.
 
 #### Parameters
 
@@ -4454,6 +4456,7 @@ Sent as `application/json`.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
+| `was` | string or null | yes | The owner's title until now, or null while the recording has the model's, which is when `corrections.written_title` is null. If it has changed since, for example on another device, nothing is corrected. At most 200 characters. |
 | `title` | string or null | yes | Null gives the recording the model's title again. At least 1 character, at most 200 characters. |
 
 <details>
@@ -4461,6 +4464,7 @@ Sent as `application/json`.
 
 ```json
 {
+  "was": null,
   "title": "Test recording and three reminders"
 }
 ```
@@ -4550,11 +4554,26 @@ Body: [Error](#error).
 
 #### Answer 409
 
-`no_title`. No model has written a title for it, so there is none to correct.
+- `title_changed`: the owner's title is not `was`. Read the recording again first.
+- `no_title`: no model has written a title for it, so there is none to correct.
 
 Sent as `application/json`.
 
 Body: [Error](#error).
+
+<details>
+<summary>Example: changed</summary>
+
+```json
+{
+  "error": {
+    "code": "title_changed",
+    "message": "The title has changed since. Read it again first."
+  }
+}
+```
+
+</details>
 
 #### Answer 413
 
@@ -9293,7 +9312,7 @@ What was deleted, by its pages. It holds no title and no words. New kinds may be
 | `duration_ms` | integer | yes | At least 0. |
 | `has_encrypted_audio` | boolean | yes | Some of it was encrypted for another app and cannot be played or transcribed. |
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
-| `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its summary is ready. |
+| `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its first summary is ready. |
 
 ### SaidAt
 
@@ -9335,7 +9354,7 @@ Written by the model the server's owner chose. It can be wrong.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `status` | one of `queued`, `running`, `ready`, `failed` | yes |  |
-| `title` | string or null | yes | As in the recording. Null until ready, and when nothing was said. After the owner corrected the transcript, the title and summary from before stay until the new ones are ready. |
+| `title` | string or null | yes | As in the recording. Null until ready, and when nothing was said. After the owner corrected the transcript, the title and summary from before stay until the new ones are ready. Without a model `status` stays `ready`, and they are written again once one is on. |
 | `summary` | string or null | yes |  |
 | `action_items` | array of [ActionItem](#actionitem) | yes | In the order they were said. |
 | `chapters` | array of [Chapter](#chapter) | yes | Where the talk turns to something else, in order and 12 at most. Empty for a recording under about 15 minutes, for one that stays with one thing, and until a long recording summarized by an older version of the server has got its chapters. |
@@ -9440,7 +9459,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
-| `written_title` | string or null | yes | The title the model wrote, if the owner corrected it. |
+| `written_title` | string or null | yes | The title the model wrote, if the owner corrected it. Null while it has the model's. |
 | `unplaced` | array of [UnplacedCorrection](#unplacedcorrection) | yes | What the owner corrected in an earlier transcript and no longer fits this one, earliest first. Each stays until the moment is found again, the owner writes those words there themselves, or it is removed. |
 
 ### UnplacedCorrection

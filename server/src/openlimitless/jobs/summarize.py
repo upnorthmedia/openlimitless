@@ -109,8 +109,11 @@ def _is_there(conn: Connection, mine: dict) -> bool:
 def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
     model = llm.load_model()
     if not model:
-        # Turned off since this was queued. The next worker that has a model finds the transcript.
-        conn.execute("DELETE FROM summary WHERE owner_id = %(owner_id)s AND id = %(id)s", mine)
+        # Turned off since this was queued. The next worker that has a model finds the transcript. What was
+        # written before the owner corrected something stays until then.
+        here = "WHERE owner_id = %(owner_id)s AND id = %(id)s"
+        conn.execute(f"DELETE FROM summary {here} AND summary IS NULL", mine)
+        conn.execute(f"UPDATE summary SET status = 'ready' {here}", mine)
         return
     written = None
     if any(segment["text"].strip() for segment in segments):
@@ -119,8 +122,8 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
     conn.execute(
         """
         UPDATE summary SET status = 'ready', title = %(title)s, summary = %(summary)s,
-            action_items = %(action_items)s, chapters = %(chapters)s,
-            provider = %(provider)s, model = %(model)s
+            action_items = %(action_items)s, provider = %(provider)s, model = %(model)s,
+            is_outdated = false
         WHERE owner_id = %(owner_id)s AND id = %(id)s
         """,
         mine

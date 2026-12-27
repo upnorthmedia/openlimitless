@@ -5,9 +5,8 @@ Each run listens to one part of a few minutes and keeps what it heard, and the l
 the voices of all parts. The finished parts still hold when the recording grows or a worker stops.
 """
 
-from bisect import bisect_left
 from collections.abc import Iterator
-from itertools import groupby
+from itertools import groupby, pairwise
 from typing import Any
 
 import numpy as np
@@ -19,7 +18,7 @@ from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job
 from openlimitless.recordings.grouping import PACKET_MS, Recording
 from openlimitless.recordings.parts import done_until, fingerprint, read_part
-from openlimitless.recordings.rewording import places
+from openlimitless.recordings.rewording import compare, places
 from openlimitless.recordings.speakers import (
     Heard,
     HeardPart,
@@ -228,31 +227,43 @@ _ADD = """
 
 def _parts(line: dict[str, Any], heard: Speakers) -> Iterator[dict[str, Any]]:
     """The line, cut between words where the voice changes. `cut` is its id if it was."""
-    words = line["words"]
+    words, heard_words = line["words"], line["heard_words"] or []
     if not words:
         [voice] = voices_of([(line["start_ms"], line["end_ms"])], heard.turns)
         yield line | {"voice": voice, "cut": None}
         return
-    voices = voices_of([(word["s"], word["e"]) for word in words], heard.turns)
-    runs = [list(run) for _, run in groupby(range(len(words)), key=voices.__getitem__)]
+    # The owner's words stay in one line with what was heard in their place. Cut apart, neither half could
+    # go back to what it was.
+    changes = compare(line["heard_text"], heard_words, line["text"]) if heard_words else []
+    within = {number for change in changes for number in range(change.first + 1, change.last)}
+    heard_at = {
+        word["s"]: number for number, word in reversed(list(enumerate(heard_words))) if number not in within
+    }
+    begins = [0] + [
+        number
+        for number, (last, word) in enumerate(pairwise(words), 1)
+        if not heard_words or (word["s"] in heard_at and word["s"] > last["s"])
+    ]
+    pieces = list(pairwise([*begins, len(words)]))
+    voices = voices_of([(words[first]["s"], words[stop - 1]["e"]) for first, stop in pieces], heard.turns)
+    runs = [list(run) for _, run in groupby(range(len(pieces)), key=voices.__getitem__)]
     if len(runs) == 1:
         yield line | {"voice": voices[0], "cut": None}
         return
-    texts = _cut(line["text"], words, [run[0] for run in runs[1:]])
-    heard_text, heard = line["heard_text"], line["heard_words"] or []
-    begins = [words[run[0]]["s"] for run in runs[1:]]
-    heard_from = [bisect_left(heard, begin, key=lambda word: word["s"]) for begin in begins]
-    heard_texts = _cut(heard_text, heard, heard_from) if heard else [None] * len(runs)
+    starts = [begins[run[0]] for run in runs[1:]]
+    texts = _cut(line["text"], words, starts)
+    heard_from = [heard_at[words[start]["s"]] for start in starts] if heard_words else [0] * len(starts)
+    heard_texts = _cut(line["heard_text"], heard_words, heard_from) if heard_words else [None] * len(runs)
     for run, text, was, start, stop in zip(
-        runs, texts, heard_texts, [0, *heard_from], [*heard_from, len(heard)], strict=True
+        runs, texts, heard_texts, [0, *heard_from], [*heard_from, len(heard_words)], strict=True
     ):
-        said = words[run[0] : run[-1] + 1]
+        said = words[pieces[run[0]][0] : pieces[run[-1]][1]]
         is_corrected = was is not None and was != text
         yield {
             "cut": line["id"], "voice": voices[run[0]], "text": text, "words": said,
             "start_ms": said[0]["s"], "end_ms": said[-1]["e"],
             "heard_text": was if is_corrected else None,
-            "heard_words": heard[start:stop] if is_corrected else None,
+            "heard_words": heard_words[start:stop] if is_corrected else None,
         }  # fmt: skip
 
 

@@ -705,7 +705,7 @@ paths:
               properties:
                 lines:
                   type: array
-                  description: 1 to 10000 segments of the transcript.
+                  description: 1 to 10000 segments of the transcript, each of them once.
                   maxItems: 10000
                   items: { $ref: "#/components/schemas/CorrectedLine" }
             examples:
@@ -749,8 +749,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            `transcript_changed`. No segment begins at that time and says `was`. Nothing was
-            corrected. Read the transcript again first.
+            `transcript_changed`. No segment begins at that time and says `was`, or more than one
+            does. Nothing was corrected. Read the transcript again first.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -768,15 +768,24 @@ paths:
       summary: Correct a recording's title
       description: |
         The model never writes over the owner's title, also when the recording gets longer or its
-        summary is written again. `corrections.written_title` is what the model would call it.
+        summary is written again. `corrections.written_title` is what the model calls it. If the
+        summary is gone and no model is on, that is the last title the model wrote, and the recording
+        gets it back when the owner takes theirs back.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [title]
+              required: [was, title]
               properties:
+                was:
+                  type: [string, "null"]
+                  maxLength: 200
+                  description: |
+                    The owner's title until now, or null while the recording has the model's, which is
+                    when `corrections.written_title` is null. If it has changed since, for example on
+                    another device, nothing is corrected.
                 title:
                   type: [string, "null"]
                   minLength: 1
@@ -794,10 +803,14 @@ paths:
         "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: "`no_title`. No model has written a title for it, so there is none to correct."
+          description: |
+            - `title_changed`: the owner's title is not `was`. Read the recording again first.
+            - `no_title`: no model has written a title for it, so there is none to correct.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                changed: { externalValue: examples/error-title-changed.json }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -1987,7 +2000,7 @@ components:
           type: [string, "null"]
           description: |
             What it is about, in a few words: the owner's title, or else the model's. Null until its
-            summary is ready.
+            first summary is ready.
 
     SaidAt:
       description: |
@@ -2030,7 +2043,7 @@ components:
           description: |
             As in the recording. Null until ready, and when nothing was said. After the owner
             corrected the transcript, the title and summary from before stay until the new ones are
-            ready.
+            ready. Without a model `status` stays `ready`, and they are written again once one is on.
         summary: { type: [string, "null"] }
         action_items:
           type: array
@@ -2205,7 +2218,7 @@ components:
       properties:
         written_title:
           type: [string, "null"]
-          description: The title the model wrote, if the owner corrected it.
+          description: The title the model wrote, if the owner corrected it. Null while it has the model's.
         unplaced:
           type: array
           description: |

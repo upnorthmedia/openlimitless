@@ -749,8 +749,9 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            `transcript_changed`. The transcript has no such segment, or it doesn't say `was` by now.
-            Nothing was corrected. Read the transcript again first.
+            `transcript_changed`. The transcript has no such segment, it doesn't say `was` by now, or
+            more or fewer than `count` begin then. Nothing was corrected. Read the transcript again
+            first.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2204,7 +2205,7 @@ components:
 
     CorrectedLine:
       type: object
-      required: [start_ms, number, was, text]
+      required: [start_ms, number, count, was, text]
       properties:
         start_ms: { type: integer, minimum: 0, description: The segment's `start_ms`. }
         number:
@@ -2213,6 +2214,12 @@ components:
           description: |
             Which it is of the segments that begin then, from 1. When two people talk at once, two
             segments can begin together and say the same.
+        count:
+          type: integer
+          minimum: 1
+          description: |
+            How many segments begin then. If there are more or fewer since, nothing is corrected:
+            `number` can be another segment by now.
         was:
           type: string
           description: The segment's `text` until now. If it has changed since, nothing is corrected.

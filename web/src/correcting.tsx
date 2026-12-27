@@ -438,7 +438,7 @@ function Editable({
 /** One line of the transcript while its words can be corrected. `words` are its words as they are drawn. */
 export function CorrectableLine({ place, words }: { place: Place; words: ComponentChildren }) {
   const { correct, next } = useCorrectingContext();
-  const { key, number, segment } = place;
+  const { key, number, count, segment } = place;
   const { start_ms, text, heard } = segment;
   return (
     <Editable
@@ -450,7 +450,8 @@ export function CorrectableLine({ place, words }: { place: Place; words: Compone
       verb="Save words"
       maxLength={10_000}
       onSave={async (typed) => {
-        const same = await correct([{ start_ms, number, was: text, text: typed ?? heard ?? text }]);
+        const line = { start_ms, number, count, was: text, text: typed ?? heard ?? text };
+        const same = await correct([line]);
         next.set(typed !== null && same.lines.length > 0 ? { place: key, same, isDone: false } : null);
       }}
       before={heard !== null && `Your server heard "${misheard(heard, text)}"`}

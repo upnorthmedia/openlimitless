@@ -24,6 +24,8 @@ public struct CorrectedLine: Codable, Hashable, Sendable {
     public let startMs: Int
     /// Which it is of the lines that start then, from 1.
     public let number: Int
+    /// How many lines start then. The server changes nothing once there are more or fewer.
+    public let count: Int
     /// The line as it was read. The server changes nothing when it has other words by now.
     public let was: String
     public let text: String

@@ -525,6 +525,35 @@ def test_of_two_lines_that_say_the_same_at_once_the_right_one_goes_back(
     expect(both).to_contain_text(["Anna?", "Onna?"])
 
 
+def test_nothing_is_saved_over_a_line_that_says_the_same_there_by_now(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the next transcript somebody else can say it before them, from the same moment on."""
+    said = [(1000, "Onna?"), (3000, "Tom knows Onna")]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*said))
+    store(conn, owner, kitchen())
+    work("derive_recordings", "transcribe")
+    refresh(app)
+    start(app)
+    press(app, "Tom knows Onna", "Onna")
+    app.keyboard.type("Anna")
+    app.keyboard.press("Enter")
+    offer = app.get_by_role("button", name="Correct 1 line")
+    expect(offer).to_be_visible()
+    field = press(app, "Onna?", "Onna")
+    app.keyboard.type("Anna")
+    said.insert(0, (1000, "Onna?"))
+    hear_again(conn, owner, work)
+
+    field.press("Enter")
+    expect(app.get_by_role("alert").filter(has_text="Your server can't find this any more")).to_be_visible()
+    expect(field).to_have_value("Anna?")
+    offer.click()
+    expect(app.get_by_role("alert").filter(has_text="Nothing was saved")).to_be_visible()
+    app.get_by_role("button", name="Cancel").click()
+    expect(line(app, "?")).to_contain_text(["Onna?", "Onna?"])
+
+
 def test_no_other_line_opens_while_done_saves(heard: Page) -> None:
     """It would close with the first one, and what was typed in it would be lost."""
     start(heard)

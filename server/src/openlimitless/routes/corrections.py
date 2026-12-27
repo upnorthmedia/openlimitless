@@ -30,6 +30,7 @@ class LineAsked(BaseModel):
 
     start_ms: Annotated[int, Field(ge=0, lt=2**63)]
     number: Annotated[int, Field(ge=1)]
+    count: Annotated[int, Field(ge=1)]
     was: Annotated[str, StringConstraints(max_length=100_000)]
     text: Annotated[str, _Words, StringConstraints(max_length=10_000)]
 
@@ -65,7 +66,7 @@ def put_lines(
 ) -> dict[str, Any]:
     recording = current_transcript(conn, caller.owner_id, id)
     transcript_id = str(recording["transcript_id"])
-    lines = [Reworded(line.start_ms, line.number, line.was, line.text) for line in asked.lines]
+    lines = [Reworded(line.start_ms, line.number, line.count, line.was, line.text) for line in asked.lines]
     try:
         wrong, corrected = correct_lines(conn, caller.owner_id, recording["id"], transcript_id, lines)
     except Changed:

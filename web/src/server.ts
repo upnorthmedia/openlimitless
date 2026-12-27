@@ -130,6 +130,8 @@ export interface CorrectedLine {
   start_ms: number;
   /** Which it is of the lines that begin then, from 1. */
   number: number;
+  /** How many lines begin then. The server corrects nothing once there are more or fewer. */
+  count: number;
   was: string;
   text: string;
 }

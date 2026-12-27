@@ -48,7 +48,9 @@ final class StandInCorrections: Sendable {
     private func correct(_ lines: [[String: Any]]) -> StandInServer.Answer {
         let before = texts
         // No two lines of the recording start together.
-        guard lines.allSatisfy({ $0["number"] as? Int == 1 && before[$0["start_ms"] as! Int] == $0["was"] as? String }) else {
+        guard lines.allSatisfy({
+            $0["number"] as? Int == 1 && $0["count"] as? Int == 1 && before[$0["start_ms"] as! Int] == $0["was"] as? String
+        }) else {
             return .json("409 Conflict", Examples.data("error-transcript-changed"))
         }
         let changed = Dictionary(uniqueKeysWithValues: lines.map { ($0["start_ms"] as! Int, $0["text"] as! String) })
@@ -57,7 +59,9 @@ final class StandInCorrections: Sendable {
         let others = texts.filter { isCorrected && $1.contains(Self.heard) }.sorted { $0.key < $1.key }
         return answer(sameWords: [
             "words": others.isEmpty ? [] : [["heard": Self.heard, "corrected": Self.said]],
-            "lines": others.map { ["start_ms": $0, "number": 1, "was": $1, "text": $1.replacing(Self.heard, with: Self.said)] },
+            "lines": others.map {
+                ["start_ms": $0, "number": 1, "count": 1, "was": $1, "text": $1.replacing(Self.heard, with: Self.said)]
+            },
         ])
     }
 

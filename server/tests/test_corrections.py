@@ -114,16 +114,19 @@ def put(api: TestClient, path: str, body: dict[str, Any], expect: int = 200) -> 
     return described(answered)
 
 
-def reworded(line: dict[str, Any], text: str, number: int = 1) -> dict[str, Any]:
-    """Other words for a line, which is the only one or the first that begins then."""
-    return {"start_ms": line["start_ms"], "number": number, "was": line["text"], "text": text}
+def reworded(line: dict[str, Any], text: str, number: int = 1, count: int = 1) -> dict[str, Any]:
+    """Other words for a line, which is the only one that begins then unless a test says otherwise."""
+    return {
+        "start_ms": line["start_ms"], "number": number, "count": count, "was": line["text"], "text": text,
+    }  # fmt: skip
 
 
 def rewrite(api: TestClient, at: int, text: str) -> dict[str, Any]:
     """Gives the line at this place in the transcript other words."""
     lines = lines_of(api)
-    starts = [line["start_ms"] for line in lines[: at + 1]]
-    return put(api, "lines", {"lines": [reworded(lines[at], text, starts.count(starts[at]))]})
+    starts = [line["start_ms"] for line in lines]
+    number, count = starts[: at + 1].count(starts[at]), starts.count(starts[at])
+    return put(api, "lines", {"lines": [reworded(lines[at], text, number, count)]})
 
 
 def correct(api: TestClient, wrong: str, right: str) -> dict[str, Any]:
@@ -159,6 +162,11 @@ def entitle(api: TestClient, title: str | None, expect: int = 200) -> dict[str, 
 
 def unplaced(api: TestClient) -> list[dict[str, Any]]:
     return opened(api)["corrections"]["unplaced"]
+
+
+def listed(api: TestClient) -> list[tuple[str, str]]:
+    """What was heard and what it was corrected to, where that no longer fits."""
+    return [(one["heard"], one["corrected"]) for one in unplaced(api)]
 
 
 def titled(title: str) -> dict[str, Any]:
@@ -316,9 +324,9 @@ def test_of_lines_that_begin_together_the_one_that_is_meant_is_corrected_and_und
     first = rewrite(api, 0, "Anna")
     assert texts(first) == ["Anna", "Anna", "Onna", "Tom knows Onna"]
     offered = first["same_words"]["lines"]
-    assert [(line["start_ms"], line["number"], line["text"]) for line in offered] == [
-        (1000, 3, "Anna"),
-        (3000, 1, "Tom knows Anna"),
+    assert [(line["start_ms"], line["number"], line["count"], line["text"]) for line in offered] == [
+        (1000, 3, 3, "Anna"),
+        (3000, 1, 1, "Tom knows Anna"),
     ]
     now = put(api, "lines", {"lines": offered})["transcript"]["segments"]
     assert [line["text"] for line in now] == ["Anna", "Anna", "Anna", "Tom knows Anna"]
@@ -340,13 +348,123 @@ def test_nothing_is_corrected_when_one_of_the_lines_is_not_as_it_was_read(
     before = lines_of(api)
     onna, _, tom = before
     for number in (2, 3):
-        asked = [reworded(tom, "Tim knows."), reworded(onna, "Anna", number)]
+        asked = [reworded(tom, "Tim knows."), reworded(onna, "Anna", number, 2)]
         refused = put(api, "lines", {"lines": asked}, expect=409)
         assert refused["error"]["code"] == "transcript_changed"
     # Two wishes for one line, of which only one could come true.
     twice = [reworded(tom, "Tim knows."), reworded(tom, "Tam knows.")]
     put(api, "lines", {"lines": twice}, expect=422)
     assert lines_of(api) == before
+
+
+# DESIGN.md, Corrections: "A correction that no longer fits is never dropped unsaid." Two people who say the
+# same at once leave two corrections that nothing tells apart, and each of them is for one line.
+AT_ONCE = [(600, "Onna"), (1000, "Onna"), (1000, "Onna"), (1400, "Onna")]
+
+
+@pytest.mark.parametrize("second", ["Anna", "Anna Lind"])
+@pytest.mark.parametrize("undone", [1, 2])
+def test_undoing_one_of_two_lines_that_were_said_at_once_keeps_the_correction_of_the_other(
+    api: TestClient, work: Work, said: Callable[..., None], undone: int, second: str
+) -> None:
+    said(*AT_ONCE)
+    corrected = ["Onna", "Anna", second, "Onna"]
+    for at in (1, 2):
+        rewrite(api, at, corrected[at])
+    rewrite(api, undone, "Onna")
+    kept = corrected[3 - undone]
+    corrected[undone] = "Onna"
+    assert [line["text"] for line in lines_of(api)] == corrected
+    # The next transcript doesn't say which of the two lines it was for.
+    assert [line["text"] for line in made_again(api, work)] == ["Onna"] * 4
+    assert listed(api) == [("Onna", kept)]
+
+
+def test_writing_over_what_was_heard_right_keeps_the_correction_of_the_line_said_with_it(
+    api: TestClient, work: Work, said: Callable[..., None]
+) -> None:
+    said((600, "Onna"), (1000, "Onna"), (1000, "Anna"), (1400, "Anna"))
+    rewrite(api, 1, "Anna")
+    rewrite(api, 2, "Hanna")
+    assert [line["text"] for line in made_again(api, work)] == ["Onna", "Onna", "Hanna", "Anna"]
+    # Both lines say what was heard or corrected there, so the owner is told.
+    assert listed(api) == [("Onna", "Anna")]
+
+
+@pytest.mark.parametrize("second", ["Anna", "Anna Lind"])
+def test_a_line_that_is_corrected_by_hand_takes_one_of_two_alike_off_the_list(
+    api: TestClient, work: Work, said: Callable[..., None], second: str
+) -> None:
+    def rewrite_both(*texts: str) -> None:
+        lines = lines_of(api)[1:3]
+        asked = [
+            reworded(line, text, at, 2) for at, (line, text) in enumerate(zip(lines, texts, strict=True), 1)
+        ]
+        put(api, "lines", {"lines": asked})
+
+    said(*AT_ONCE)
+    rewrite_both("Anna", second)
+    made_again(api, work)
+    assert listed(api) == [("Onna", "Anna"), ("Onna", second)]
+    rewrite(api, 2, second)
+    assert listed(api) == [("Onna", "Anna")]
+    rewrite(api, 1, "Anna")
+    assert listed(api) == []
+    rewrite(api, 2, "Onna")
+    assert listed(api) == [("Onna", second)]
+    rewrite_both("Onna", "Onna")
+    assert listed(api) == [("Onna", "Anna"), ("Onna", second)]
+    rewrite_both("Anna", second)
+    assert listed(api) == []
+
+
+@pytest.mark.parametrize("now", ["Onna", "Anna"])
+def test_words_said_once_answer_for_one_correction_only(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch, now: str
+) -> None:
+    """The other person is still misheard, in a line that nobody can tell is theirs."""
+    said(*AT_ONCE)
+    for at in (1, 2):
+        rewrite(api, at, "Anna")
+    lines = [(600, "Onna"), (1000, now), (1000, "Onna yes"), (1400, "Onna")]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*lines))
+    for _ in range(2):
+        assert [line["text"] for line in made_again(api, work)] == ["Onna", "Anna", "Onna yes", "Onna"]
+        assert listed(api) == [("Onna", "Anna")]
+
+
+ALONE = [(1000, "Onna"), (3000, "Tom knows Onna")]
+TOGETHER = [(1000, "Onna"), *ALONE]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param(ALONE, TOGETHER, id="another begins with it"),
+        pytest.param(TOGETHER, ALONE, id="the one before it is gone"),
+    ],
+)
+def test_a_line_is_not_taken_for_another_that_says_the_same_there_by_now(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch,
+    before: list[tuple[int, str]], after: list[tuple[int, str]],
+) -> None:  # fmt: skip
+    said(*before)
+    offered = rewrite(api, len(before) - 1, "Tom knows Anna")["same_words"]["lines"][:1]
+    back = [line | {"was": line["text"], "text": line["was"]} for line in offered]
+
+    def is_refused(asked: list[dict[str, Any]]) -> None:
+        now = lines_of(api)
+        tom = reworded(now[-1], "Tim knows Anna")
+        refused = put(api, "lines", {"lines": [tom, *asked]}, expect=409)
+        assert refused["error"]["code"] == "transcript_changed"
+        assert lines_of(api) == now
+
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*after))
+    made_again(api, work)
+    is_refused(offered)
+    # Also when it has the words by now that somebody takes back.
+    rewrite(api, 0, "Anna")
+    is_refused(back)
 
 
 @pytest.mark.parametrize(

@@ -30,6 +30,8 @@ export interface Place {
   key: string;
   /** Which it is of the lines that begin then, from 1. */
   number: number;
+  /** How many lines begin then. */
+  count: number;
   segment: Segment;
 }
 
@@ -40,8 +42,9 @@ export function placesOf(segments: Segment[]): Place[] {
   return segments.map((segment) => {
     const { start_ms } = segment;
     const number = (passed.get(start_ms) ?? 0) + 1;
+    const count = all.get(start_ms) ?? 1;
     passed.set(start_ms, number);
-    return { key: `${start_ms} ${number}/${all.get(start_ms)}`, number, segment };
+    return { key: `${start_ms} ${number}/${count}`, number, count, segment };
   });
 }
 
@@ -51,9 +54,9 @@ export function placesOf(segments: Segment[]): Place[] {
  */
 export function withLines(older: Transcript, newer: Transcript, lines: Place[]): Transcript {
   const now = new Map(placesOf(newer.segments).map(({ key, segment }) => [key, segment]));
-  const find = ({ key, segment }: Place) => {
+  const find = ({ key, count, segment }: Place) => {
     const same = now.get(key);
-    return same && (key.endsWith(" 1/1") || same.text === segment.text) ? same : null;
+    return same && (count === 1 || same.text === segment.text) ? same : null;
   };
   if (lines.every(find)) return newer;
   const segments = placesOf(older.segments).map((place) => {

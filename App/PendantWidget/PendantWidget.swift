@@ -130,7 +130,8 @@ private struct PendantFace: View {
         if let backup = pendant.backup {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: backup.symbolName).foregroundStyle(.secondary).accessibilityHidden(true)
-                Text(backup.text)
+                // The small widget has no room for the longest of these in one line.
+                Text(backup.text).lineLimit(2)
             }
             .font(.subheadline)
         }

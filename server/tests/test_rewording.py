@@ -316,7 +316,7 @@ AL = ("Al", 1300, 1700)
          [("talk", 1000, 1300), ("about", 1300, 1700), ("the", 1700, 1800), ("the", 1800, 1900)], "about"),
         # It is, and so is the other.
         ("about the", "about", ("talk", "the"),
-         [("talk", 1000, 1300), ("about", 1300, 1600), ("the", 1600, 1700), ("the", 1700, 1800)],
+         [("talk", 1000, 1300), ("about", 1300, 1600), ("the", 1600, 1690), ("the", 1690, 1800)],
          "about the"),
         # The right word that follows was there before the owner wrote it once more.
         ("Ann", "Ann Marie", ("Call", "Marie"), [CALL, ("Ann", 1300, 1700), ("Marie", 1700, 2000)], "Ann"),

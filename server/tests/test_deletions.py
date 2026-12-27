@@ -536,7 +536,9 @@ def test_a_deletion_ends_with_others_that_have_all_its_pages_together(
         assert delete(api, 100, 117, id=both)["status"] == "erasing"
     news = ask(api, "GET", f"deletions?after={listed['next_after']}")["deletions"]
     assert {one["id"]: one["status"] for one in news} == {second: "erasing", both: "erasing"}
-    assert delete(api, 100, 117, id=both) in news
+    # Until the pages are gone, a new backup can still get them, so this date is counted from each answer.
+    moves = {"in_backups_until": None}
+    assert delete(api, 100, 117, id=both) | moves in [one | moves for one in news]
     assert ask(api, "POST", f"deletions/{both}/undo", 409)["error"]["code"] == "too_late"
     assert further in ask(api, "GET", "deletions")["deletions"]
 

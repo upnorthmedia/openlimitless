@@ -912,10 +912,14 @@ def test_what_the_owner_writes_there_themselves_takes_it_off_the_list(
     correct(api, "making coughing now", "making coffee now")
     ears.instead = {"am making coffee now": "may king of he know"}
     made_again(api, work)
+    [seen] = unplaced(api)
     correct(api, "may king of he know", "am making coffee now")
     assert unplaced(api) == []
     assert "am making coffee now" in " ".join(line["text"] for line in made_again(api, work))
     assert unplaced(api) == []
+    # Another device can still show it, and offer to remove it.
+    removed = api.delete(f"/v1/recordings/{only_recording(api)['id']}/corrections/{seen['id']}")
+    assert removed.status_code == 404, removed.text
 
     # Taking that back leaves the first correction without a place again, whatever else is corrected there.
     correct(api, "good to hear", "great to hear")

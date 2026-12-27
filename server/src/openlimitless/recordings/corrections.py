@@ -672,7 +672,10 @@ def remove_unplaced(conn: Connection, owner_id: str, recording: dict[str, Any], 
     """Forgets a correction that no longer fits. False if the recording has no such one."""
     return bool(
         conn.execute(
-            f"DELETE FROM correction WHERE {_HERE} AND id = %(correction_id)s AND state = 'unplaced'",
+            f"""
+            DELETE FROM correction
+            WHERE {_HERE} AND id = %(correction_id)s AND state = 'unplaced' AND held_by IS NULL
+            """,
             recording | {"owner_id": owner_id, "correction_id": id},
         ).rowcount
     )

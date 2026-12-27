@@ -545,6 +545,6 @@ def test_nothing_on_the_page_scrolls_sideways(
     expect(app.get_by_role("button", name="Hide code")).to_be_visible()
     app.get_by_text("What went wrong").click()
     expect(app.get_by_text("ModelError: http://model")).to_be_visible()
-    for shown in ("Keep device", "Try again", "Back up now"):
+    for shown in ("Keep device", "Hide code", "Try again", "Back up now"):
         expect(app.get_by_role("button", name=shown)).to_be_visible()
     assert app.evaluate("document.documentElement.scrollWidth") == width

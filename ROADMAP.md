@@ -1,4 +1,4 @@
-# Roadmap
+# Wordfob's roadmap
 
 Pendant → iPhone (saves and syncs) → your server (stores, transcribes, searches) → iPhone and web app
 
@@ -88,12 +88,23 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Delete and retention rules across phone and server. *Data rules plan*
 - [x] Encrypted storage. *Data rules plan*
 - [x] Safe upgrades. *Data rules plan*
-- [x] Original name for the iPhone app before an App Store launch: Wordfob. *Launch plan*
-- [ ] The same name for the server and the project. *Launch plan*
-- [ ] Privacy policy and recording-consent guidance. *Launch plan*
-- [ ] Apple Developer account, then TestFlight and the App Store. *Launch plan*
+- [ ] A third local engine, to become the default if it makes fewer mistakes. *Better transcripts*
+- [ ] Say when the pendant never delivers a page, and let you skip it. *Stuck page plan*
 
-Three more parts come from `todo.md`: *Force-quit relaunch* keeps syncing after the app is swiped away, *Short recording fix* removes the wrongly dated recording under a second long, and *Stuck page plan* decides what to do when the pendant never delivers a page.
+### To the App Store
+
+Nobody outside the project can install the app yet, except from Xcode. Its TestFlight is not public.
+
+- [x] Original name for the iPhone app: Wordfob. *Launch plan*
+- [x] Apple Developer account. *Launch plan*
+- [x] Moving an iPhone's recordings from the app's old name, Pendant, to Wordfob. *Phone move*
+- [ ] Sample recordings, to try the app without a pendant or a server. *Launch plan*
+- [ ] Say in the app what is recorded and where the words go, and ask before the first question goes to a hosted model. *Launch plan*
+- [ ] The name Wordfob for the server, its commands and the project, without a running server losing anything. *Launch plan*
+- [ ] Privacy policy and recording-consent guidance. *Launch plan*
+- [ ] TestFlight for people outside the project, then the App Store. *Launch plan*
+
+Two more parts came from `todo.md` and are done: *Force-quit relaunch* keeps syncing after the app is swiped away, and *Short recording fix* removed the wrongly dated recording under a second long.
 
 Health checks came forward into Server foundation, and silence skipping into Recordings, transcripts and search.
 

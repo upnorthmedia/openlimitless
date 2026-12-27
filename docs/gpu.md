@@ -20,7 +20,9 @@ If the worker finds no GPU, transcripts fail and say `Vulkan finds no graphics c
 
 Whisper still listens for the [names on your word list](transcription.md#how-cohere-transcribe-gets-your-names), and it does so on the CPU.
 
-**Nobody has tried this way in Docker with an NVIDIA GPU yet.** What we have seen is the engine alone, outside Docker, using an NVIDIA GeForce GTX 1080 from 2016 through Vulkan. This is how fast it was there on a public meeting, and on the same Linux PC's AMD Ryzen 9 7900X:
+In Docker, Nano transcribed 235 seconds of the simulated pendant's speech in 4.5 seconds, from the upload to the finished transcript, and wrote the same words as on the CPU. That was on an NVIDIA GeForce GTX 1080 from 2016, with driver 580.105. The large model has not been tried in Docker with a GPU.
+
+The table is from the engine alone, outside Docker, on a public meeting. It compares the same GPU with the same Linux PC's AMD Ryzen 9 7900X:
 
 | | On the GPU | On one CPU thread | On four |
 | --- | --- | --- | --- |

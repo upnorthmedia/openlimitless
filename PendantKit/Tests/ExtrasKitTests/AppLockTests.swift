@@ -87,6 +87,19 @@ import Testing
         #expect(lock.isLocked)
     }
 
+    /// It would be on and open, for whoever picks the iPhone up.
+    @Test func aLateYesDoesNotTurnItOnEither() async throws {
+        let lock = AppLock(setting: LockSetting(folder: folder), check: person)
+        lock.cameToTheFront()
+        async let turned: Void = lock.turn(on: true)
+        while person.questions.isEmpty { await Task.yield() }
+        lock.wentToTheBackground()
+        await person.answers(.isOwner)
+        await turned
+        #expect(!lock.isOn)
+        #expect(!lock.isAsking)
+    }
+
     @Test func onlyTheOwnerTurnsItOnOrOff() async throws {
         let lock = AppLock(setting: LockSetting(folder: folder), check: person)
         lock.cameToTheFront()

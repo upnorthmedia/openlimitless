@@ -122,7 +122,7 @@ private struct BackupAnnouncer: ViewModifier {
     func body(content: Content) -> some View {
         content.onChange(of: model.backup?.status(of: model.recordings)?.label) { old, label in
             // Among the samples it would sound as if they were backed up.
-            if old != nil, let label, samples.shown == nil, !extras.lock.isCovering { AccessibilityNotification.Announcement(label.text).post() }
+            if old != nil, let label, samples.shown == nil { extras.lock.announce(label.text) }
         }
     }
 }

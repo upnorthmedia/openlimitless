@@ -24,6 +24,7 @@ struct AskRow: View {
 struct AnswerView: View {
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
+    @Environment(Extras.self) private var extras
     @Environment(\.scenePhase) private var scenePhase
     @State private var question: RecordingQuestion
     @State private var attempts = 1
@@ -63,9 +64,9 @@ struct AnswerView: View {
         }
         .onChange(of: question.state) { _, new in
             switch new {
-            case .answered: AccessibilityNotification.Announcement("Answer ready").post()
-            case .nothing: AccessibilityNotification.Announcement("No answer found").post()
-            case .needsPermission(let host): AccessibilityNotification.Announcement("Send your questions to \(host)?").post()
+            case .answered: extras.lock.announce("Answer ready")
+            case .nothing: extras.lock.announce("No answer found")
+            case .needsPermission(let host): extras.lock.announce("Send your questions to \(host)?")
             case .asking, .failed: break
             }
         }

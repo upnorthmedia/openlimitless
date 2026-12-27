@@ -66,10 +66,11 @@ public final class AppLock {
 
     public func wentToTheBackground() {
         isInFront = false
-        guard isOn else { return }
-        isLocked = true
-        problem = nil
-        hasAskedByItself = false
+        if isOn {
+            isLocked = true
+            problem = nil
+            hasAskedByItself = false
+        }
         guard question != nil else { return }
         question = nil
         isAsking = false

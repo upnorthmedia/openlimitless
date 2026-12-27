@@ -72,6 +72,13 @@ import UIKit
     }
 }
 
+extension AppLock {
+    /// VoiceOver says an announcement whatever is on the screen, so there is none while the cover is up.
+    func announce(_ words: String) {
+        if !isCovering { AccessibilityNotification.Announcement(words).post() }
+    }
+}
+
 /// All there is to see of a locked app.
 private struct LockedScreen: View {
     let lock: AppLock

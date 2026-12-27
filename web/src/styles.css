@@ -912,6 +912,8 @@ summary .icon,
 
 .correction {
   gap: var(--space-3);
+  /* The page scrolls until its buttons are in view, and this keeps them off the edge of the screen. */
+  scroll-margin-bottom: var(--space-3);
   margin-bottom: var(--space-3);
   font: var(--type-body);
 }

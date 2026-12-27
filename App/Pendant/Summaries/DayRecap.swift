@@ -2,12 +2,6 @@ import PendantKit
 import ServerKit
 import SwiftUI
 
-/// A recording that opens and plays from the second something was said.
-struct RecordingMoment: Hashable {
-    let recording: Recording
-    let milliseconds: Int
-}
-
 /// What happened on a day, as rows above its recordings. What's left to do is folded, because a full
 /// day can have dozens and the recordings come after it.
 struct DayRecap: View {
@@ -35,7 +29,12 @@ struct DayRecap: View {
                 ForEach(items.indices, id: \.self) { index in
                     let row = ActionItemRow(text: items[index].item.text, time: times[index], widestTime: widest)
                     if let recording = onThisIPhone[items[index].recording.key] {
-                        NavigationLink(value: RecordingMoment(recording: recording, milliseconds: items[index].item.startMs)) { row }
+                        // With a value instead, iOS 18 and 26 open the page twice from these rows, and Back seems to do nothing.
+                        NavigationLink {
+                            RecordingView(recording: recording, start: items[index].item.startMs, playsAtOnce: true)
+                        } label: {
+                            row
+                        }
                     } else {
                         row
                     }

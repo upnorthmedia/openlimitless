@@ -27,11 +27,17 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | When each sync ran and what it copied | The same |
 | Which parts of the audio did not arrive, when and over which connection to the pendant, and which of them may have come late | The same |
 | To read without the server: transcripts you opened, with their summaries, chapters and action items, what was heard before you corrected it and corrections that no longer fit. The title of every recording and the recap of every day. | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
+| Whether the lock is on, which alerts, shortcuts and widget you turned on or off, and when each alert is due | In the app's own storage, and in the iPhone's backups |
+| The pendant's battery, the time of the last sync and whether everything is backed up, for the widget | In a file that only the app and its widget can read, and in the iPhone's backups. It holds nothing else, and none of this while the lock is on or the widget is off. |
 | The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
 
 If you [move your recordings to another app](setup.md#move-your-recordings-from-pendant-to-wordfob), the folder on your Mac holds a copy that isn't encrypted, until you delete it.
 
 Sample recordings are made up and come with the app. They stay on the iPhone, apart from yours, and are deleted when you leave them. They are sent to nobody.
+
+With the lock on, in the app's Settings, the app shows nothing until you unlock it with Face ID, Touch ID or your passcode. Alerts and the widget then say only that it is locked, and Siri doesn't say how a sync went. iOS checks your face, and the app learns only yes or no. The lock hides what the app shows. It doesn't encrypt the recordings, which are as private as the iPhone's own passcode makes them. A recording that plays goes on when you leave the app.
+
+Alerts are made on the iPhone and go through no server. They never say what was recorded. What you ask Siri goes to Apple by [Apple's own rules](https://www.apple.com/legal/privacy/data/en/ask-siri-dictation/).
 
 The app sends recordings to nothing but a server you connect it to. Connecting tells that server the iPhone's name, that it is an iPhone and the app's version.
 

@@ -91,6 +91,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/export.md`, `server/src/openlimitless/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |
 | `App/Pendant/Summaries/AddToReminders.swift`, `PendantKit/Sources/ServerKit/Sharing/MomentLink.swift` | Action items in Reminders, and the link back | Reminders |
+| `App/Pendant/Extras/`, `App/PendantWidget/`, `PendantKit/Sources/ExtrasKit`, `PendantKit/Sources/WidgetSupport` | The lock, alerts, shortcuts and the widget | iPhone extras |
 | `web/`, `server/tests/test_web_app.py` | The web app, and its browser tests | Web app |
 | `web/src/server-page/`, `server/src/openlimitless/changes.py`, `server/tests/test_admin*.py` | The page about the server itself, and who changed what | Admin page |
 | `server/src/openlimitless/routes/session.py`, `web.py` | A browser's sign-in, and serving the web app | Web app |
@@ -133,6 +134,8 @@ Four more, for the server:
 - Nothing is published on any address but `127.0.0.1`, and Postgres is not published at all.
 - Every table that holds someone's data has `owner_id NOT NULL`, and every query filters by it. A reference to another record carries the owner, as in migration `0001`, so Postgres refuses a mix-up.
 
+One more, for the app: whatever shows or says something outside its own screens asks `extras.lock.isOn` first, and then says nothing about the pendant, the server or a recording. That goes for a notification, the widget, a shortcut's answer and anything iOS shows for the app, such as a title on the Lock Screen.
+
 ## Real recordings
 
 Recordings are private. They are never fixtures, examples or attachments. Tests use the simulated pendant's speech, which is computer-generated, and the captured pages in `PendantKit/Tests/PendantKitTests/Fixtures`. The accuracy check downloads public speech instead, and none of it goes into git.
@@ -161,7 +164,7 @@ Someone without a pendant or a server, such as Apple's reviewer, sees the app's 
 
 - The iPhone app is **Wordfob**. The server and the project are still OpenLimitless. The Xcode project, its targets and the package keep Pendant and PendantKit, "pendant" is the device, and Limitless is its maker.
 - The bundle identifier is `com.upnorthmedia.wordfob`, and `.uitests` after it for the UI tests. It never changes: iOS takes another one for another app, with none of the recordings.
-- The app group is `group.com.upnorthmedia.wordfob`. Nothing uses it yet. The first part that shares data with an extension, such as a widget, adds it.
+- The app group is `group.com.upnorthmedia.wordfob`. It holds one file, `widget.json`, which the app writes and the widget reads. The widget's identifier is the app's with `.widget` after it. `Signing.xcconfig` has the app's identifier, from which the other two are made.
 - The pairing link starts with `wordfob://`, in the app, the server and the API description together.
 - `wordfob://recording/...` opens a moment (`MomentLink.swift`). People keep these in their reminders, so its form never changes.
 - The build number rises with every upload. `scripts/release build` takes it, and Apple refuses one that was used before. Raise `MARKETING_VERSION` for each release.

@@ -27,7 +27,7 @@ cd openlimitless
 ```
 
 1. In Xcode > Settings > Accounts, add your Apple Account.
-2. Create `Local.xcconfig` next to `Pendant.xcodeproj` with the line `DEVELOPMENT_TEAM = <your team ID>`. Git ignores this file. Open `Pendant.xcodeproj`. You can instead choose your team under Signing & Capabilities. Change the bundle identifier `com.upnorthmedia.wordfob` to one of your own, because Apple gives each identifier to one team.
+2. Create `Local.xcconfig` next to `Pendant.xcodeproj` with the line `DEVELOPMENT_TEAM = <your team ID>`. Git ignores this file. Open `Pendant.xcodeproj`. You can instead choose your team under Signing & Capabilities. Apple gives each bundle identifier to one team, so add a second line with one of your own: `APP_ID = <your identifier>`. The widget and the group it shares with the app get theirs from it.
 3. Connect the iPhone and turn on Settings > Privacy & Security > Developer Mode.
 4. Choose the iPhone as the destination and run.
 
@@ -225,7 +225,9 @@ If you transcribe on a GPU, start the server with the same files as before: [gpu
 
 For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay as long as the bundle identifier does.
 
-**If your app is still called Pendant**, set the bundle identifier back to the one it was installed with, `dev.cody.pendant` or your own, before you run it. With another identifier the iPhone adds a second app that starts empty, and you can [move your recordings to it](#move-your-recordings-from-pendant-to-wordfob). Deleting the first one deletes its recordings.
+**If you once changed the bundle identifier in Xcode**, write it into `Local.xcconfig` as `APP_ID = <your identifier>` and undo the change in `Pendant.xcodeproj` before you pull.
+
+**If your app is still called Pendant**, set `APP_ID` in `Local.xcconfig` to the bundle identifier it was installed with, `dev.cody.pendant` or your own, before you run it. With another identifier the iPhone adds a second app that starts empty, and you can [move your recordings to it](#move-your-recordings-from-pendant-to-wordfob). Deleting the first one deletes its recordings.
 
 ### Move your recordings from Pendant to Wordfob
 

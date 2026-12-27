@@ -25,6 +25,8 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 - Recordings come over from the pendant by themselves, also while the app is in the background.
 - Once a recording is [proven to be saved](#safety) on the phone, the app frees its space on the pendant.
 - You can play recordings and share them as files.
+- If you turn them on, alerts tell you when the pendant is nearly full or nothing was synced or backed up for a day, and a lock hides the app until you unlock it with Face ID.
+- Siri can sync, search and play the latest recording, and a widget shows the battery, the last sync and the backup.
 
 **With your own server**
 
@@ -60,7 +62,6 @@ Next is a version of Wordfob that anyone can install:
 These are planned too:
 
 - Deleting a recording everywhere, and keeping audio only as long as you choose.
-- Alerts, widgets, Siri shortcuts and a Face ID lock.
 
 The [roadmap](ROADMAP.md) has the whole list.
 

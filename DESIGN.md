@@ -257,7 +257,7 @@ Settings turns it on, under This iPhone, and asks for Face ID, Touch ID or the p
 - **Whatever isn't a clear yes keeps it locked.** A wrong face, a closed question, an iPhone without a passcode and a setting that can't be read all count as no.
 - **The cover is a window over everything the app shows**, sheets and dialogs included. It's up before iOS takes the picture for the app switcher, and again before the first screen is drawn. It says "Wordfob is locked" and nothing about what's under it, not even that there are recordings.
 - The question comes by itself, once each time the app comes to the front. After a no, "Unlock Wordfob" asks again.
-- A link, a tapped alert or a shortcut waits behind the cover, and goes on after the unlock.
+- A link, a tapped alert, a shortcut, a recording that is about to play and iOS's own page for setting up the pendant wait behind the cover, and go on after the unlock.
 - **The lock covers what the app says elsewhere too.** An alert says only "Something needs you. Unlock Wordfob to see it in Settings.", the widget says "Wordfob is locked", and Siri doesn't say how a sync went. VoiceOver says no announcement either (`AppLock.announce`).
 - A recording that plays goes on when somebody leaves the app, as it does without the lock.
 

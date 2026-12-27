@@ -511,17 +511,18 @@ def test_of_two_lines_that_say_the_same_at_once_the_right_one_goes_back(
     press(app, "Onna is here", "Onna")
     app.keyboard.type("Anna")
     app.keyboard.press("Enter")
+    both = line(app, "?")
     app.get_by_role("button", name="Correct 1 line").click()
-    expect(line(app, "Anna?")).to_have_count(2)
+    expect(both).to_contain_text(["Anna?", "Anna?"])
     app.get_by_role("button", name="Undo in 1 more line").click()
-    expect(line(app, "Onna?")).to_have_count(1)
+    expect(both).to_contain_text(["Anna?", "Onna?"])
 
     press(app, "Onna?", "Onna")
     app.keyboard.type("Anna")
     app.keyboard.press("Enter")
-    expect(line(app, "Anna?")).to_have_count(2)
+    expect(both).to_contain_text(["Anna?", "Anna?"])
     app.get_by_role("button", name='Undo "Anna?"').click()
-    expect(line(app, "Onna?")).to_have_count(1)
+    expect(both).to_contain_text(["Anna?", "Onna?"])
 
 
 def test_no_other_line_opens_while_done_saves(heard: Page) -> None:

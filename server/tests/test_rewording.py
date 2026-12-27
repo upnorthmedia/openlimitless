@@ -307,6 +307,9 @@ AL = ("Al", 1300, 1700)
          "about the"),
         # The right word that follows was there before the owner wrote it once more.
         ("Ann", "Ann Marie", ("Call", "Marie"), [CALL, ("Ann", 1300, 1700), ("Marie", 1700, 2000)], "Ann"),
+        # One other word instead, which takes much longer to say.
+        ("Onna", "Anna", ("Call", "about"),
+         [CALL, ("Unfortunately", 1300, 2100), ("about", 2100, 2400)], None),
     ],
 )  # fmt: skip
 def test_only_what_was_said_at_the_moment_is_taken_for_it(

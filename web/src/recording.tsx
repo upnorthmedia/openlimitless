@@ -225,7 +225,8 @@ function Playable({
       if (about) showAbout(about);
     });
   }, [showTranscript, showAbout]);
-  useEffect(() => {
+  // At once. After the next frame it could take a correction off the page that was answered in between.
+  useLayoutEffect(() => {
     if (answer.state === "ready") show(answer.value);
   }, [answer, show]);
 

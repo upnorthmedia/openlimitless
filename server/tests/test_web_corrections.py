@@ -89,11 +89,14 @@ def hold(tab: Page, path: str) -> Callable[[], None]:
     held: list[tuple[Route, APIResponse]] = []
 
     def ask(route: Route) -> None:
+        if held:
+            return route.fallback()
         # Chromium writes this header after a test could read it, and the server refuses a change without it.
         headers = {**route.request.headers, "sec-fetch-site": "same-origin"}
         held.append((route, route.fetch(headers=headers)))
 
-    tab.route(path, ask, times=1)
+    # Not with `times`: once no route is left, the browser lets go of whatever another one still holds.
+    tab.route(path, ask)
 
     def let_go() -> None:
         while not held:
@@ -541,6 +544,22 @@ def test_a_correction_stays_when_an_answer_from_before_it_comes_late(heard: Page
     expect(line(heard, MAKING)).to_be_visible()
     let_go()
     expect(line(heard, MAKING)).to_be_visible()
+    expect(line(heard, MISHEARD)).to_have_count(0)
+
+
+def test_a_correction_stays_when_an_answer_from_before_it_comes_with_its_own(heard: Page) -> None:
+    start(heard)
+    field = press(heard, MISHEARD, "coughing")
+    field.fill(MAKING)
+    before, own = hold(heard, TRANSCRIPT), hold(heard, "**/lines")
+    with heard.expect_request(TRANSCRIPT):
+        refresh(heard)
+    with heard.expect_request("**/lines"):
+        field.press("Enter")
+    before()
+    own()
+    # The line gets the focus once everything that came is drawn.
+    expect(heard.get_by_role("button", name=f"Correct {MAKING}")).to_be_focused()
     expect(line(heard, MISHEARD)).to_have_count(0)
 
 

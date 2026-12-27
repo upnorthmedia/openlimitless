@@ -29,7 +29,9 @@ struct DayRecap: View {
         .listRowSeparator(items.isEmpty ? .automatic : .hidden, edges: .bottom)
         if !items.isEmpty {
             let onThisIPhone = Dictionary(recordings.map { ($0.key, $0) }) { first, _ in first }
-            let times = items.map { recording, item in recording.time(at: item.startMs, in: onThisIPhone[recording.key]) }
+            let times = items.map { recording, item in
+                recording.time(at: item.startMs, saidAt: item.saidAt, in: onThisIPhone[recording.key])
+            }
             let widest = times.max { $0.count < $1.count } ?? ""
             DisclosureGroup(isExpanded: $isOpen) {
                 ForEach(items.indices, id: \.self) { index in

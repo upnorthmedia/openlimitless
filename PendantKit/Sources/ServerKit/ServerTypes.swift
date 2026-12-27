@@ -191,6 +191,14 @@ public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+extension ServerRecording {
+    /// When something in a recording that isn't on this iPhone was said. Without the time the server gives,
+    /// nothing says how long the pauses were that the pendant skipped, so it is too early by those before it.
+    public func date(at milliseconds: Int, saidAt: Date?) -> Date? {
+        saidAt ?? startedAt?.addingTimeInterval(Double(milliseconds) / 1000)
+    }
+}
+
 public struct RecordingsAnswer: Decodable, Sendable {
     public let recordings: [ServerRecording]
     /// Pass this as `before` for the next page. Nil on the last one.
@@ -262,6 +270,8 @@ public struct Recap: Codable, Hashable, Sendable {
         public let text: String
         public let startMs: Int
         public let endMs: Int
+        /// When it was said. Nil from a server older than that, and when the recording's date is unknown.
+        public let saidAt: Date?
     }
 
     /// Such as "2026-12-24", so days sort as their names do.
@@ -292,6 +302,8 @@ public struct SearchAnswer: Decodable, Sendable {
     public struct Match: Decodable, Hashable, Sendable {
         public let startMs: Int
         public let endMs: Int
+        /// As in a recap's action item.
+        public let saidAt: Date?
         public let text: String
     }
 

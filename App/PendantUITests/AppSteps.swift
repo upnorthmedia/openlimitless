@@ -124,12 +124,17 @@ extension XCUIApplication {
     /// The name of the page, which for a recording is the time it started.
     var pageTitle: String { navigationBars.firstMatch.identifier }
 
-    /// What a clock can show some seconds after a recording's title, which doesn't say its own seconds.
+    /// What a clock can show some seconds after a recording's title, which doesn't say its own seconds. Read
+    /// and written as the app does, so it holds in every region.
     func clock(_ seconds: Double, after title: String) throws -> [String] {
-        let format = DateFormatter()
-        (format.dateStyle, format.timeStyle) = (.none, .short)
-        let start = try XCTUnwrap(format.date(from: title), title)
-        return [0, 60].map { format.string(from: start + seconds + $0) }
+        let format = Date.FormatStyle(date: .omitted, time: .shortened)
+        let start = try Date(title, strategy: format.parseStrategy)
+        return [0, 60].map { (start + seconds + $0).formatted(format) }
+    }
+
+    /// A recording's length as the app writes it: "35 sec" in the United States, "35 secs" in the United Kingdom.
+    func length(seconds: Int) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 
     /// "2:41" as seconds.

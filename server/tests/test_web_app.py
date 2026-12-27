@@ -729,6 +729,25 @@ def test_a_partial_match_says_which_word_was_not_found(
     expect(result).to_contain_text('"Kaitlyn" wasn\'t found here.')
     result.click()
     expect(app.get_by_role("main").locator("mark")).to_have_text("real")
+    expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+
+
+def test_an_open_page_can_search_a_server_that_went_back(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A page stays open while its server goes back to a version that sends no partial results."""
+    record(conn, owner)
+    work()
+    refresh(app)
+
+    def older(route: Route) -> None:
+        answer = route.fetch().json()
+        del answer["partial_results"]
+        route.fulfill(json=answer)
+
+    app.route("**/v1/search?*", older)
+    app.get_by_role("searchbox", name="Search recordings").fill("unicorn")
+    expect(app.get_by_role("heading", name='No results for "unicorn"')).to_be_visible()
 
 
 def test_a_search_without_results_says_what_it_could_not_look_through(

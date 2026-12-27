@@ -59,8 +59,9 @@ def find_passages(
     """The best places for the question that fit in so many bytes, in the order they were said.
 
     It ranks single segments by meaning and by words, and joins the two as the search does. The
-    search itself wants every word in a recording, and a question has words that nobody said. So here
-    the words count for as much of the question as they make up.
+    search itself wants every word in a recording, or all but one for a partial result, and a
+    question has more words that nobody said. So here the words count for as much of the question
+    as they make up.
 
     If the question says who or when, it looks at nothing else. "What did Sam say yesterday?" has no
     words to look for, so then the lines that rank nowhere follow, as many as fit.

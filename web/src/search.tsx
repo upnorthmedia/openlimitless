@@ -17,8 +17,8 @@ interface Found {
   can_ask: boolean;
   untranscribed: number;
   results: Result[];
-  /** Recordings that lack one of the words, when there are no results. */
-  partial_results: PartialResult[];
+  /** Recordings that lack one of the words, when there are no results. Not from a server older than that. */
+  partial_results?: PartialResult[];
 }
 
 interface PartialResult extends Result {
@@ -27,7 +27,7 @@ interface PartialResult extends Result {
 
 /** What there is to list: either all of it fits, or all of it lacks one word. */
 export function listed(found: Found): (Result & Partial<PartialResult>)[] {
-  return found.results.length ? found.results : found.partial_results;
+  return found.results.length ? found.results : (found.partial_results ?? []);
 }
 
 export function useSearch(query: string) {

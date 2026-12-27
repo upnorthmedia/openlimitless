@@ -5046,7 +5046,7 @@ Find recordings by their words and by what they mean.
 
 Needs a device token or a browser's session.
 
-Recordings that contain every word of `q` come first, in any order and anywhere in them.
+In `results`, recordings that contain every word of `q` come first, in any order and anywhere in them.
 Capitals and punctuation make no difference. Only whole words match. Then come
 recordings where something was said that means about the same as `q`.
 
@@ -5061,7 +5061,7 @@ meaning shortly after.
 | Name | In | Type | Required | Meaning |
 | --- | --- | --- | --- | --- |
 | `q` | query | string | yes | At least 1 character, at most 500 characters. |
-| `mode` | query | one of `combined`, `words`, `meaning` | no | `words` finds only recordings that contain every word. `meaning` goes by meaning alone. `combined` does both and gives one list. `combined` unless given. |
+| `mode` | query | one of `combined`, `words`, `meaning` | no | `words` finds only recordings that contain every word. `meaning` goes by meaning alone. `combined` puts what both find in one list, `results`. Only when that is empty can it give `partial_results`, which each lack one word. `combined` unless given. |
 | `limit` | query | integer | no | At least 1, at most 100, `50` unless given. |
 
 #### Answer 200

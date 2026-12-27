@@ -1,3 +1,4 @@
+import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
@@ -15,7 +16,8 @@ _MOST_MATCHES = 100
 _MOST_NEAR = 1000
 """How many segments a search by meaning considers. One long recording can hold many of them."""
 _SNIPPET_BEFORE, _SNIPPET_AFTER = 80, 120
-_AROUND_A_WORD = ".,;:!?()\"'\u201c\u201d\u2018\u2019"
+# Postgres ends a word at most of these too, but also inside "3,000" and "7:30", which count as one here.
+_BETWEEN_WORDS = re.compile(r"[,:/](?!\d)|(?<!\d)[,:/]|[\s;&+|_!?()\[\]\"\u201c\u201d\u2026\u2013\u2014]")
 
 # Something without letters or digits in it, such as a dash, asks for nothing.
 ASKED = """
@@ -52,7 +54,7 @@ def search(
         "untranscribed": untranscribed,
         "results": [{"recording": recording, **_wire_matches(matches)} for recording, matches, _ in results],
         "partial_results": [
-            {"recording": recording, **_wire_matches(matches), "missing_word": word.strip(_AROUND_A_WORD)}
+            {"recording": recording, **_wire_matches(matches), "missing_word": word}
             for recording, matches, word in partial
         ],
     }
@@ -70,16 +72,16 @@ def find(
     near = _near(conn, owner_id, text) if mode != "words" else []
     asked = {
         "owner": owner_id,
-        "words": text.split() if mode != "meaning" else [],
+        "words": [] if mode == "meaning" else _words(text) if missing else text.split(),
         "near": [segment["segment_id"] for segment in near],
         "distances": [segment["distance"] for segment in near],
         "limit": limit,
         "missing": missing,
     }
-    # Every word asked for has to be somewhere in a recording, not all in one sentence, and such
-    # recordings come before those that only mean something alike. Each way of searching ranks its
-    # own, and as their scores cannot be compared, what counts is 1 / (60 + place in the ranking),
-    # which is reciprocal rank fusion with its usual constant.
+    # Every word asked for, or all but the missing one, has to be somewhere in a recording, not all in
+    # one sentence, and such recordings come before those that only mean something alike. Each way of
+    # searching ranks its own, and as their scores cannot be compared, what counts is
+    # 1 / (60 + place in the ranking), which is reciprocal rank fusion with its usual constant.
     best = conn.execute(
         f"""
         WITH {ASKED}, hit AS (
@@ -127,6 +129,11 @@ def find(
         # A transcript can be replaced between these queries, when its recording grows.
         if (recording := recording_of.get(row["transcript_id"])) and matches[row["transcript_id"]]
     ]
+
+
+def _words(text: str) -> list[str]:
+    """Each word by itself, so that the two names in "Kaitlyn,Brandon" are never one missing word."""
+    return [word.strip(".'\u2018\u2019") for word in _BETWEEN_WORDS.split(text)]
 
 
 def _near(conn: Connection, owner_id: str, text: str) -> list[dict[str, Any]]:

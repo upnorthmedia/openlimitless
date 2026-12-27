@@ -135,6 +135,11 @@ def test_one_word_that_was_not_found_does_not_hide_the_others(
     # Each word can have been said, but in different recordings.
     assert set(lacking("something way")) == {(garden, "way", 2200), (car, "something", 2900)}
     assert lacking("Kaitlyn Brandon something") == []
+    # Punctuation makes no difference to how many words there are, except inside a number.
+    for between in ",;:/&(":
+        assert lacking(f"Kaitlyn{between}Brandon something") == []
+        assert lacking(f"something{between}Kaitlyn") == [(garden, "Kaitlyn", 2200)]
+    assert lacking("something 3,000") == [(garden, "3,000", 2200)]
     assert lacking("Kaitlyn") == []
     assert lacking("Kaitlyn something", "words") == []
     assert found(api, "the lettuce") == [garden]

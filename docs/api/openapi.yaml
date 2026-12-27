@@ -790,7 +790,7 @@ paths:
       operationId: search
       summary: Find recordings by their words and by what they mean
       description: |
-        Recordings that contain every word of `q` come first, in any order and anywhere in them.
+        In `results`, recordings that contain every word of `q` come first, in any order and anywhere in them.
         Capitals and punctuation make no difference. Only whole words match. Then come
         recordings where something was said that means about the same as `q`.
 
@@ -805,7 +805,8 @@ paths:
           in: query
           description: |
             `words` finds only recordings that contain every word. `meaning` goes by meaning
-            alone. `combined` does both and gives one list.
+            alone. `combined` puts what both find in one list, `results`. Only when that is empty
+            can it give `partial_results`, which each lack one word.
           schema: { type: string, enum: [combined, words, meaning], default: combined }
         - $ref: "#/components/parameters/Limit"
       responses:

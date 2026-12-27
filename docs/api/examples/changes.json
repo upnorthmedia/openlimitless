@@ -10,6 +10,14 @@
       "subject": null
     },
     {
+      "id": "019b5b29-4b17-7e62-8f0a-5e6f708192a3",
+      "changed_at": "2026-12-26T14:05:11Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "tool_revoked",
+      "subject": "Claude on my old laptop"
+    },
+    {
       "id": "019b5b28-7d90-7a45-9c3e-2b3c4d5e6f70",
       "changed_at": "2026-12-26T14:04:19Z",
       "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",

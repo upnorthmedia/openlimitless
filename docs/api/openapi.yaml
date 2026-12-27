@@ -1052,6 +1052,49 @@ paths:
         "422": { $ref: "#/components/responses/InvalidRequest" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /v1/tool-tokens:
+    get:
+      operationId: listToolTokens
+      summary: The tools that are let in, the one used last first
+      description: |
+        Tools such as Claude that have a token for `/mcp`, by the name each token was made with. One
+        that was revoked is left out. The tokens themselves are never given out.
+      responses:
+        "200":
+          description: The tools' tokens.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restore_id, tool_tokens]
+                properties:
+                  restore_id: { $ref: "#/components/schemas/Id" }
+                  tool_tokens:
+                    type: array
+                    items: { $ref: "#/components/schemas/ToolToken" }
+              examples:
+                tool_tokens: { externalValue: examples/tool-tokens.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/tool-tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ListedId"
+    delete:
+      operationId: revokeToolToken
+      summary: Refuse a tool from its next request on
+      description: |
+        What it has already read stays in its conversations. Noted in `/v1/changes`.
+      responses:
+        "204":
+          description: The tool is refused from now on.
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
   /v1/pairing-codes:
     post:
       operationId: makePairingCode
@@ -1213,8 +1256,8 @@ paths:
       operationId: listChanges
       summary: What was changed about the server, from which device and when
       description: |
-        The newest 50 changes made through the API: a pairing code made, a device revoked, a job
-        retried or a backup asked for. What was refused is not in it.
+        The newest 50 changes made through the API: a pairing code made, a device or a tool
+        revoked, a job retried or a backup asked for. What was refused is not in it.
       responses:
         "200":
           description: The changes, newest first.
@@ -1781,6 +1824,17 @@ components:
           oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
           description: Right to the minute. Null if it was never seen after it was paired.
 
+    ToolToken:
+      type: object
+      required: [id, name, made_at, last_used_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string, description: Which tool it was made for. }
+        made_at: { $ref: "#/components/schemas/Time" }
+        last_used_at:
+          oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
+          description: Right to the minute. Null if no tool has used it.
+
     PairingCode:
       type: object
       required: [restore_id, id, code, address, link, qr, expires_in_seconds]
@@ -1932,7 +1986,7 @@ components:
         changed_at: { $ref: "#/components/schemas/Time" }
         device_id: { $ref: "#/components/schemas/Id", description: The device it was asked from. }
         device_name: { type: string, description: The name it had then. }
-        action: { enum: [code_made, device_revoked, job_retried, backup_asked] }
+        action: { enum: [code_made, device_revoked, tool_revoked, job_retried, backup_asked] }
         subject:
           type: [string, "null"]
-          description: The name of the device that was revoked, or the kind of the job. Null for the others.
+          description: The name of the device or the tool that was revoked, or the kind of the job. Null for the others.

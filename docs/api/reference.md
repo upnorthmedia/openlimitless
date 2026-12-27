@@ -69,6 +69,8 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`POST /mcp`](#post-mcp) | How Claude and other tools search and read recordings |
 | [`GET /v1/devices`](#get-v1devices) | The devices that are let in, the one used last first |
 | [`DELETE /v1/devices/{id}`](#delete-v1devicesid) | Refuse a device from its next request on |
+| [`GET /v1/tool-tokens`](#get-v1tool-tokens) | The tools that are let in, the one used last first |
+| [`DELETE /v1/tool-tokens/{id}`](#delete-v1tool-tokensid) | Refuse a tool from its next request on |
 | [`POST /v1/pairing-codes`](#post-v1pairing-codes) | Make a code that pairs one more device |
 | [`GET /v1/pairing-codes/{id}`](#get-v1pairing-codesid) | Which device has used a code |
 | [`GET /v1/storage`](#get-v1storage) | How much room the recordings take on the server |
@@ -6145,6 +6147,247 @@ Body: [Error](#error).
 
 </details>
 
+### GET /v1/tool-tokens
+
+The tools that are let in, the one used last first.
+
+Needs a device token or a browser's session.
+
+Tools such as Claude that have a token for `/mcp`, by the name each token was made with. One
+that was revoked is left out. The tokens themselves are never given out.
+
+#### Answer 200
+
+The tools' tokens.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `tool_tokens` | array of [ToolToken](#tooltoken) | yes |  |
+
+<details>
+<summary>Example: tool tokens</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "tool_tokens": [
+    {
+      "id": "019b5a31-6c08-7b94-a1d2-7a8b9c0d1e2f",
+      "name": "Claude on my laptop",
+      "made_at": "2026-12-25T14:33:10Z",
+      "last_used_at": "2026-12-26T13:47:22Z"
+    },
+    {
+      "id": "019b5a35-01fe-7d27-b6c3-8b9c0d1e2f30",
+      "name": "Notes script",
+      "made_at": "2026-12-25T14:37:11Z",
+      "last_used_at": null
+    }
+  ]
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### DELETE /v1/tool-tokens/{id}
+
+Refuse a tool from its next request on.
+
+Needs a device token or a browser's session.
+
+What it has already read stays in its conversations. Noted in `/v1/changes`.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes | An `id` from the list. Anything that no list could hold is refused with 422. |
+
+#### Answer 204
+
+The tool is refused from now on.
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such thing, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
 ### POST /v1/pairing-codes
 
 Make a code that pairs one more device.
@@ -7062,8 +7305,8 @@ What was changed about the server, from which device and when.
 
 Needs a device token or a browser's session.
 
-The newest 50 changes made through the API: a pairing code made, a device revoked, a job
-retried or a backup asked for. What was refused is not in it.
+The newest 50 changes made through the API: a pairing code made, a device or a tool
+revoked, a job retried or a backup asked for. What was refused is not in it.
 
 #### Answer 200
 
@@ -7090,6 +7333,14 @@ Sent as `application/json`.
       "device_name": "Safari on Mac",
       "action": "backup_asked",
       "subject": null
+    },
+    {
+      "id": "019b5b29-4b17-7e62-8f0a-5e6f708192a3",
+      "changed_at": "2026-12-26T14:05:11Z",
+      "device_id": "019b5af0-52b7-7c61-8d0e-6f1a2b3c4d5e",
+      "device_name": "Safari on Mac",
+      "action": "tool_revoked",
+      "subject": "Claude on my old laptop"
     },
     {
       "id": "019b5b28-7d90-7a45-9c3e-2b3c4d5e6f70",
@@ -7511,6 +7762,15 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `paired_at` | [Time](#time) | yes |  |
 | `last_seen_at` | [Time](#time) or null | yes | Right to the minute. Null if it was never seen after it was paired. |
 
+### ToolToken
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `id` | [Id](#id) | yes |  |
+| `name` | string | yes | Which tool it was made for. |
+| `made_at` | [Time](#time) | yes |  |
+| `last_used_at` | [Time](#time) or null | yes | Right to the minute. Null if no tool has used it. |
+
 ### PairingCode
 
 | Field | Type | Always there | Meaning |
@@ -7591,5 +7851,5 @@ String.
 | `changed_at` | [Time](#time) | yes |  |
 | `device_id` | [Id](#id) | yes | The device it was asked from. |
 | `device_name` | string | yes | The name it had then. |
-| `action` | one of `code_made`, `device_revoked`, `job_retried`, `backup_asked` | yes |  |
-| `subject` | string or null | yes | The name of the device that was revoked, or the kind of the job. Null for the others. |
+| `action` | one of `code_made`, `device_revoked`, `tool_revoked`, `job_retried`, `backup_asked` | yes |  |
+| `subject` | string or null | yes | The name of the device or the tool that was revoked, or the kind of the job. Null for the others. |

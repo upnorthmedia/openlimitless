@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Icon } from "../icon.tsx";
 import { Waiting } from "../message.tsx";
 import { type Me, useAnswer, useEvery } from "../server.ts";
 import { moment } from "../text.ts";
 import { type Code, Pairing } from "./pairing.tsx";
+import { Revocable } from "./revocable.tsx";
 import { type Part, Problem, Section, useAction } from "./section.tsx";
 
 interface Device {
@@ -111,87 +112,28 @@ interface RowProperties {
   isThis: boolean;
   isAsked: boolean;
   ask: (isAsked: boolean) => void;
-  /** Called when it has no access any more. */
   settle: () => void;
 }
 
-function Row({ device, isThis, isAsked, ask, settle }: RowProperties) {
+function Row({ device, isThis, ...row }: RowProperties) {
   const { id, name, platform, paired_at, last_seen_at } = device;
-  const { act, problem, setProblem, silence } = useAction();
-  const button = useRef<HTMLButtonElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
-  const isKept = useRef(false);
-  useEffect(() => {
-    if (isAsked) keep.current?.focus();
-    // Not after it was revoked, when this button is about to go too.
-    else if (isKept.current) button.current?.focus();
-    isKept.current = false;
-  }, [isAsked]);
-  const leave = () => {
-    isKept.current = true;
-    ask(false);
-  };
-  async function revoke(): Promise<void> {
-    const means = `${name} may still have access.`;
-    const outcome = await act("DELETE", `/v1/devices/${encodeURIComponent(id)}`, means);
-    if (!outcome) return;
-    // Not found is what it says of a device that somebody else has revoked.
-    if (outcome.state === "done" || outcome.code === "not_found") settle();
-    else setProblem(`${name} still has access.`);
-  }
-
   const paired = `Paired ${moment(new Date(paired_at))}`;
   const seen = last_seen_at && `Last seen ${moment(new Date(last_seen_at))}`;
-
-  if (isAsked)
-    return (
-      // biome-ignore lint/a11y/useSemanticElements: a fieldset is for the fields of a form.
-      <div
-        class="item confirm"
-        role="group"
-        aria-labelledby={`revoke-${id}`}
-        aria-describedby={`means-${id}`}
-        onKeyDown={(event) => event.key === "Escape" && leave()}
-      >
-        <h3 id={`revoke-${id}`}>Revoke {name}?</h3>
-        <p id={`means-${id}`}>
-          {platform === "web"
-            ? "It's signed out at once. Signing in again takes a new code."
-            : "It can't back up to your server until you pair it again. What it has backed up stays on your server. The rest is only on the device."}
-        </p>
-        <div class="secondary">
-          {seen && <p>{seen}</p>}
-          <p>{paired}</p>
-        </div>
-        <div class="choices">
-          <button type="button" class="button primary" onClick={revoke}>
-            Revoke device
-          </button>
-          <button type="button" class="button" ref={keep} onClick={leave}>
-            Keep device
-          </button>
-        </div>
-        {silence}
-        {problem && <Problem>{problem}</Problem>}
-      </div>
-    );
   return (
-    <div class="item">
-      <div>
-        <h3>{name}</h3>
-        <p class="secondary">{isThis ? "This browser" : (seen ?? paired)}</p>
-      </div>
-      {!isThis && (
-        <button
-          type="button"
-          class="button"
-          ref={button}
-          aria-label={`Revoke ${name}`}
-          onClick={() => ask(true)}
-        >
-          Revoke
-        </button>
-      )}
-    </div>
+    <Revocable
+      id={id}
+      name={name}
+      list="/v1/devices"
+      kind="device"
+      about={isThis ? "This browser" : (seen ?? paired)}
+      facts={seen ? [seen, paired] : [paired]}
+      means={
+        platform === "web"
+          ? "It's signed out at once. Signing in again takes a new code."
+          : "It can't back up to your server until you pair it again. What it has backed up stays on your server. The rest is only on the device."
+      }
+      canRevoke={!isThis}
+      {...row}
+    />
   );
 }

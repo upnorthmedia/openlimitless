@@ -1,0 +1,17 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "tool_tokens": [
+    {
+      "id": "019b5a31-6c08-7b94-a1d2-7a8b9c0d1e2f",
+      "name": "Claude on my laptop",
+      "made_at": "2026-12-25T14:33:10Z",
+      "last_used_at": "2026-12-26T13:47:22Z"
+    },
+    {
+      "id": "019b5a35-01fe-7d27-b6c3-8b9c0d1e2f30",
+      "name": "Notes script",
+      "made_at": "2026-12-25T14:37:11Z",
+      "last_used_at": null
+    }
+  ]
+}

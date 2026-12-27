@@ -408,12 +408,13 @@ A first row above the search results, "Ask", then what was typed in quotation ma
 
 ### Server page
 
-Only on the web. It has a part each for devices, storage, backups and jobs, then who changed what. Each says how things are first. Its button comes after that. When jobs or the last backup failed, or the next backup is late, a line under the page's title says so and leads there, because that part can be far down on a phone.
+Only on the web. It has a part each for devices, tools, storage, backups and jobs, then who changed what. Each says how things are first. Its button comes after that. When jobs or the last backup failed, or the next backup is late, a line under the page's title says so and leads there, because that part can be far down on a phone.
 
 - A row here isn't pressed itself, so it has no chevron and doesn't change under the pointer. Its button sits at its end, and goes under the words when there's no room.
 - A name and its value stand on one line, the name at the left and the value at the right in the headline type. A line with nothing but a value and no name doesn't exist.
 - **Revoking asks first, in the row itself.** The question takes the row's place, says what the device can't do afterwards and what stays, and has "Revoke device", which is filled, and "Keep device". The focus goes to "Keep device", and the button that revokes isn't where the first one was, so pressing twice changes nothing. Nothing floats over the page.
 - The browser somebody is using is marked "This browser" and has no "Revoke". "Sign out" does that.
+- Tools such as Claude have a part of their own under the devices, because revoking a laptop doesn't stop a tool on it. They are revoked like a device, with "Revoke tool" and "Keep tool". With no tool let in, the part says so. Letting one in is a command, and one line leads to the guide.
 - **The QR code appears when somebody asks for it**, dark on light in dark mode too, or many cameras can't read it. The address and the code stand beside it as text, or under it on a phone. Once the code pairs nothing any more, for whatever reason, the drawing goes and the part says that it has ended.
 - A failed job says what couldn't be made, for which recording and when, with "Try again". The server's own error is behind "What went wrong".
 - What a button did is said under the part's heading, and the focus goes to that heading when the button is gone. When the server doesn't answer, the part says so where the button is, and what that means: "Your server didn't answer. Kitchen iPad may still have access."

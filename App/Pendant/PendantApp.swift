@@ -50,6 +50,7 @@ struct PendantApp: App {
                 // iOS 26.5 forgets the catalog's accent color, and draws its own blue, in an app whose
                 // scene has a `backgroundTask`.
                 .tint(Color(.accent))
+                .toggleStyle(SwitchInGreen())
         }
         .onChange(of: scenePhase) {
             // Coming to the front starts a backup, which also asks whether the server still accepts this iPhone.

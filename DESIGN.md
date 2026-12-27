@@ -125,6 +125,7 @@ Use semantic system colors, plus five named ones from `App/Pendant/Assets.xcasse
 | Things you can press | the default tint, which `PendantApp` sets to `AccentColor` |
 | Words on a filled button | `Color(.onAccent)`, through `.filledButton()` |
 | A button that is only words, such as "Try again" | the default tint, or the red of a `.destructive` role, semibold |
+| A switch that is on | `.green`, which `PendantApp` sets |
 | Live connection | `.green`, on the icon |
 | Act now | `.red`, on the icon |
 | Word being spoken | `Color(.spoken)` behind `.primary` text, with a `.primary` underline |
@@ -148,6 +149,7 @@ Apple's colors miss 4.5:1 in several places. What we do about it:
 
 - **Red and green go on the icon, and the words beside them stay `.primary`.** Small red text on white is 3.57:1, on the one message you must not miss.
 - **The green icon is 2.22:1 on white, so it never stands alone.** The word "Connected" beside it carries the meaning.
+- **A switch that is on is green, as in iOS's own Settings, not the accent.** iOS draws its knob in white, which is 1.15:1 on the dark mode accent.
 - **`.secondary` never holds the only copy of something you need to act on.** It's fine for details, and Increase Contrast lifts it to 5.97:1.
 - **Every filled button uses `.filledButton()`**, never `.borderedProminent` by itself. It's Apple's filled style with the label in `OnAccent`, or in `.secondary` while the button is disabled and its fill is gray. On its own iOS writes the label in white, which is 1.15:1 on the dark mode accent. Keep the system's button styles and don't draw your own. At accessibility sizes its corners are tighter, because a label on two lines runs into the round ends.
 

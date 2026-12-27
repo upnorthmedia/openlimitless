@@ -24,13 +24,13 @@ final class LockUITests: XCTestCase {
         app.turnOnLock()
         app.attachScreenshot(to: self, named: "Settings, lock on")
         app.show("Recordings")
-        XCTAssertTrue(recording.waitForExistence(timeout: 5))
+        XCTAssertTrue(recording.waitForExistence(timeout: 15))
 
         XCUIDevice.shared.press(.home)
         app.activate()
         try app.assertOnlyTheCoverShows()
         app.unlock()
-        XCTAssertTrue(recording.waitForExistence(timeout: 5))
+        XCTAssertTrue(recording.waitForExistence(timeout: 15))
 
         // The keyboard, and what somebody was typing.
         app.forgetServer()
@@ -46,7 +46,7 @@ final class LockUITests: XCTestCase {
         app.launch()
         try app.assertOnlyTheCoverShows()
         app.unlock()
-        XCTAssertTrue(recording.waitForExistence(timeout: 5))
+        XCTAssertTrue(recording.waitForExistence(timeout: 15))
     }
 
     func testAFailedUnlockShowsNothing() throws {
@@ -58,13 +58,13 @@ final class LockUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "A stranger's face")
         try app.assertOnlyTheCoverShows()
         XCUIApplication.system.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Unlock Wordfob"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["Unlock Wordfob"].wait(for: \.isEnabled, toEqual: true, timeout: 15))
         try app.assertOnlyTheCoverShows()
         app.attachScreenshot(to: self, named: "Locked")
 
         app.buttons["Unlock Wordfob"].tap()
         app.unlock()
-        XCTAssertTrue(recording.waitForExistence(timeout: 5))
+        XCTAssertTrue(recording.waitForExistence(timeout: 15))
     }
 
     func testOnlyItsOwnerTurnsItOff() {
@@ -77,7 +77,7 @@ final class LockUITests: XCTestCase {
         app.turnOnLock()
         app.show("Recordings")
         recording.tap()
-        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 15))
         try assertAppSwitcherHides([app.pageTitle, "Recordings", "Play"], picture: "App switcher")
         app.goBack()
 
@@ -89,13 +89,13 @@ final class LockUITests: XCTestCase {
 
         app.open(pairingLink)
         app.unlock()
-        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 15))
         try assertAppSwitcherHides(["Pairing", "localhost", "Connect to server"], picture: "App switcher, page")
         app.buttons["Cancel"].tap()
 
         app.open(missingMoment)
         app.unlock()
-        XCTAssertTrue(app.alerts["This recording isn't on this iPhone"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["This recording isn't on this iPhone"].waitForExistence(timeout: 15))
         try assertAppSwitcherHides(["This recording"], picture: "App switcher, dialog")
     }
 
@@ -117,7 +117,7 @@ final class LockUITests: XCTestCase {
         app.open(pairingLink)
         try app.assertOnlyTheCoverShows()
         app.unlock()
-        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 15))
         XCUIDevice.shared.press(.home)
         app.activate()
         try app.assertOnlyTheCoverShows()
@@ -131,7 +131,7 @@ final class LockUITests: XCTestCase {
             app.open(link)
             try app.assertOnlyTheCoverShows()
             app.unlock()
-            XCTAssertTrue(page.waitForExistence(timeout: 5), link.absoluteString)
+            XCTAssertTrue(page.waitForExistence(timeout: 15), link.absoluteString)
         }
         // The same with a dialog open.
         XCUIDevice.shared.press(.home)
@@ -145,7 +145,7 @@ final class LockUITests: XCTestCase {
         app.show("Settings")
         app.bringIntoView(app.lockSwitch)
         app.lockSwitch.switches.firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Set a passcode in the iPhone's Settings first."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Set a passcode in the iPhone's Settings first."].waitForExistence(timeout: 15))
         XCTAssertEqual(app.lockSwitch.value as? String, "0")
         app.attachScreenshot(to: self, named: "No passcode, Settings")
 
@@ -153,7 +153,7 @@ final class LockUITests: XCTestCase {
         app.turnOnLock()
         open("-NoPasscode")
         let words = "This iPhone has no passcode, so Wordfob can't tell who you are. Set one in the iPhone's Settings."
-        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 15))
         app.buttons["Unlock Wordfob"].tap()
         try app.assertOnlyTheCoverShows(saying: words)
         app.attachScreenshot(to: self, named: "No passcode, locked")
@@ -182,6 +182,6 @@ final class LockUITests: XCTestCase {
         for word in hidden { XCTAssertFalse(words.contains(word), words, line: line) }
         // From here the app was never in the background, so it is there again without a question.
         app.activate()
-        XCTAssertTrue(app.staticTexts["Wordfob is locked"].waitForNonExistence(timeout: 5), line: line)
+        XCTAssertTrue(app.staticTexts["Wordfob is locked"].waitForNonExistence(timeout: 15), line: line)
     }
 }

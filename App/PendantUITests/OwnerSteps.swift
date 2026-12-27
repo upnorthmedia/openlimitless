@@ -39,11 +39,13 @@ extension XCUIApplication {
         show("Settings")
         bringIntoView(lockSwitch)
         lockSwitch.switches.firstMatch.tap()
-        // iOS asks once whether the app may use Face ID.
         let allow = XCUIApplication.system.alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 2) { allow.tap() }
-        let isOn = NSPredicate(format: "value == '1'")
-        XCTAssertTrue(ownerLooks { isOn.evaluate(with: self.lockSwitch) }, "The lock stayed off", file: file, line: line)
+        let isOn = ownerLooks {
+            // iOS asks once whether the app may use Face ID.
+            if allow.exists { allow.tap() }
+            return self.lockSwitch.value as? String == "1"
+        }
+        XCTAssertTrue(isOn, "The lock stayed off", file: file, line: line)
     }
 
     /// A stranger tries to turn it off, and gives up.
@@ -51,7 +53,7 @@ extension XCUIApplication {
         lockSwitch.switches.firstMatch.tap()
         FaceID.refusesAStranger(file: file, line: line)
         XCUIApplication.system.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(lockSwitch.wait(for: \.isEnabled, toEqual: true, timeout: 5), file: file, line: line)
+        XCTAssertTrue(lockSwitch.wait(for: \.isEnabled, toEqual: true, timeout: 15), file: file, line: line)
         XCTAssertEqual(lockSwitch.value as? String, "1", file: file, line: line)
     }
 

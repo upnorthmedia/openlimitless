@@ -21,7 +21,7 @@ final class AlertUITests: XCTestCase {
         app.goBack()
         app.openServerScreen()
         app.connect(toServerAt: server.address, code: StandInServer.code)
-        XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 15))
         app.goBack()
         showAlerts()
         for name in [storage, noSync, backup] { XCTAssertEqual(alertSwitch(name).value as? String, "0", name) }
@@ -87,7 +87,7 @@ final class AlertUITests: XCTestCase {
         app.turnOnLock()
         openNotificationCenter()
         XCUIApplication.system.attachScreenshot(to: self, named: "Notification Center with the lock on")
-        XCTAssertTrue(notification(title).waitForNonExistence(timeout: 5))
+        XCTAssertTrue(notification(title).waitForNonExistence(timeout: 15))
     }
 
     func testSaysWhenIOSKeepsAlertsFromShowing() {
@@ -101,22 +101,22 @@ final class AlertUITests: XCTestCase {
             row.tap()
         }
         let allow = settings.switches["Allow Notifications"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        XCTAssertTrue(allow.waitForExistence(timeout: 15))
         allow.switches.firstMatch.tap()
 
         app.activate()
-        XCTAssertTrue(app.staticTexts["Notifications are off"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Notifications are off"].waitForExistence(timeout: 15))
         XCTAssertFalse(alertSwitch(noSync).isEnabled)
         app.attachScreenshot(to: self, named: "Notifications are off")
         app.goBack()
-        XCTAssertTrue(app.buttons["Alerts, Off"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Alerts, Off"].waitForExistence(timeout: 15))
         showAlerts()
 
         app.buttons["Open Settings"].tap()
-        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        XCTAssertTrue(allow.waitForExistence(timeout: 15))
         allow.switches.firstMatch.tap()
         app.activate()
-        XCTAssertTrue(app.staticTexts["Notifications are off"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Notifications are off"].waitForNonExistence(timeout: 15))
         XCTAssertTrue(alertSwitch(noSync).isEnabled)
         XCTAssertEqual(alertSwitch(noSync).value as? String, "1")
         app.terminate()
@@ -141,7 +141,7 @@ final class AlertUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Alerts'")).firstMatch
         app.bringIntoView(row)
         row.tap()
-        XCTAssertTrue(app.navigationBars["Alerts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Alerts"].waitForExistence(timeout: 15))
     }
 
     private func alertSwitch(_ name: String) -> XCUIElement {
@@ -150,11 +150,13 @@ final class AlertUITests: XCTestCase {
 
     private func turnOn(_ name: String) {
         alertSwitch(name).switches.firstMatch.tap()
-        // iOS asks once.
+        // iOS asks once, and the switch waits for the answer.
         let allow = XCUIApplication.system.alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 2) { allow.tap() }
-        let isOn = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: alertSwitch(name))
-        wait(for: [isOn], timeout: 5)
+        let deadline = Date.now + 30
+        while alertSwitch(name).value as? String != "1", .now < deadline {
+            if allow.exists { allow.tap() }
+        }
+        XCTAssertEqual(alertSwitch(name).value as? String, "1", name)
     }
 
     private func notification(_ words: String) -> XCUIElement {

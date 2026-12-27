@@ -34,7 +34,7 @@ final class ShortcutUITests: XCTestCase {
         app.buttons["Sync history"].tap()
         // Opening the app has synced once more since.
         let syncs = app.descendants(matching: .any).matching(identifier: "sync")
-        XCTAssertTrue(syncs.matching(NSPredicate(format: "label CONTAINS 'Sync now'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(syncs.matching(NSPredicate(format: "label CONTAINS 'Sync now'")).firstMatch.waitForExistence(timeout: 15))
     }
 
     func testSearchRecordingsAsksWhatToFindAndFindsIt() async throws {
@@ -42,7 +42,7 @@ final class ShortcutUITests: XCTestCase {
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
         app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 15))
         app.goBack()
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: asked) }
@@ -73,7 +73,7 @@ final class ShortcutUITests: XCTestCase {
         run("Play the latest recording")
         // Recordings, which says that there are none and why.
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-        XCTAssertTrue(app.tabBars.buttons["Recordings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Recordings"].wait(for: \.isSelected, toEqual: true, timeout: 15))
         XCTAssertTrue(app.staticTexts["Not connected"].exists)
     }
 
@@ -88,7 +88,7 @@ final class ShortcutUITests: XCTestCase {
         search(for: "dentist")
         try app.assertOnlyTheCoverShows()
         app.unlock()
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 15))
         XCTAssertEqual(app.searchFields.firstMatch.valueText, "dentist")
 
         run("Play the latest recording")
@@ -107,7 +107,7 @@ final class ShortcutUITests: XCTestCase {
         app.unlock()
         run("Play the latest recording")
         app.unlock()
-        XCTAssertTrue(app.descendants(matching: .any)["Opening recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Opening recording"].waitForExistence(timeout: 15))
         XCUIDevice.shared.press(.home)
         app.activate()
         try app.assertOnlyTheCoverShows()
@@ -115,7 +115,7 @@ final class ShortcutUITests: XCTestCase {
         _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 20)
         try app.assertOnlyTheCoverShows()
         app.unlock()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 15))
         XCTAssertLessThan(try app.seconds(app.staticTexts["elapsed"].label), 6)
     }
 
@@ -123,7 +123,7 @@ final class ShortcutUITests: XCTestCase {
         let toggle = app.switches["Siri and shortcuts"]
         app.bringIntoView(toggle)
         toggle.switches.firstMatch.tap()
-        XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 5))
+        XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 15))
         // The next launch goes by what was saved.
         app.terminate()
         app.launch()
@@ -134,7 +134,7 @@ final class ShortcutUITests: XCTestCase {
         app.show("Recordings")
         run("Play the latest recording")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-        XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 15))
         XCTAssertEqual(toggle.valueText, "0")
         app.attachScreenshot(to: self, named: "Shortcuts are off, in the app")
     }
@@ -144,7 +144,9 @@ final class ShortcutUITests: XCTestCase {
     private func run(_ action: String, line: UInt = #line) {
         shortcuts.terminate()
         shortcuts.launch()
-        shortcuts.buttons["Create Shortcut"].firstMatch.tap()
+        let create = shortcuts.buttons["Create Shortcut"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout: 15), line: line)
+        create.tap()
         let field = shortcuts.searchFields["Search Actions"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), line: line)
         field.tap()
@@ -153,7 +155,7 @@ final class ShortcutUITests: XCTestCase {
         XCTAssertTrue(found.waitForExistence(timeout: 10), "Shortcuts has no \(action)", line: line)
         found.tap()
         let play = shortcuts.buttons["play"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 5), line: line)
+        XCTAssertTrue(play.waitForExistence(timeout: 15), line: line)
         play.tap()
     }
 

@@ -78,9 +78,15 @@ class _Written:
             # Whisper heard that word too, and not as part of the entry. It would be lost.
             return False
         # Where a word beside the moment is of the entry too, it would stay, and be there twice.
+        ahead, after = (word.text if word else "" for word in (moment.before, moment.behind))
+        parts = [_bare(part) for part in self.entry.split()]
+        if len(parts) > 1 and (
+            _bare(ahead.split("-")[-1]) == parts[0] or _bare(after.split("-")[0]) == parts[-1]
+        ):
+            return False
         entry, letters = _letters(self.entry), _letters(moment.text)
-        before, behind = (_letters(word.text) if word else "" for word in (moment.before, moment.behind))
-        if max(_close(before + letters, entry), _close(letters + behind, entry)) > _close(letters, entry):
+        longer = (_letters(ahead + moment.text), _letters(moment.text + after))
+        if max(_close(text, entry) for text in longer) > _close(letters, entry):
             return False
         return len(letters) >= len(entry) or not any(
             self.start_ms + _APART_MS < _middle(word) < self.end_ms - _APART_MS

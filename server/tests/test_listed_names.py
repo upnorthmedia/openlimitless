@@ -108,13 +108,13 @@ def test_an_entry_of_two_words_heard_as_one_shares_its_time(no_list: NoList) -> 
 
 
 @pytest.mark.usefixtures("chosen")
-def test_an_entry_does_not_take_the_place_of_only_some_of_its_words(no_list: NoList) -> None:
+@pytest.mark.parametrize("entry", ["is a made up recording used to test the app", "up recording used to"])
+def test_an_entry_does_not_take_the_place_of_only_some_of_its_words(no_list: NoList, entry: str) -> None:
     """Found on public speech: "The FTC C consumer alert system" got a second F T C beside its first."""
     samples = stretch(speech(), 0)
     plain = written(no_list.transcribe(samples))
     assert "This is a made-up recording, used to test the app when" in plain
-    heard = written(load_engine().transcribe(samples, ["is a made up recording used to test the app"]))
-    assert heard == plain
+    assert written(load_engine().transcribe(samples, [entry])) == plain
 
 
 @pytest.mark.usefixtures("chosen")

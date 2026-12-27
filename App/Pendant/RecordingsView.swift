@@ -51,9 +51,6 @@ struct RecordingsView: View {
             .selects(selecting, from: model.recordings)
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
-            .navigationDestination(for: RecordingMoment.self) {
-                RecordingView(recording: $0.recording, start: $0.milliseconds, playsAtOnce: true)
-            }
             .navigationDestination(for: LinkedMoment.self) {
                 RecordingView(recording: $0.moment.recording, start: $0.moment.milliseconds).id($0.id)
             }

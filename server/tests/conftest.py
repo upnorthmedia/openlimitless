@@ -64,9 +64,11 @@ def running_postgres(name: str, disk: str = "") -> Iterator[dict[str, str]]:
     `disk` can limit how much it can store, as in `:size=256m`.
     """
     password = secrets.token_hex(16)
+    # A killed run skips the cleanup below, so the container also stops, and is removed, after 2 hours.
     docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::5432",
            "--tmpfs", f"/var/lib/postgresql{disk}", "--env", f"POSTGRES_PASSWORD={password}",
-           POSTGRES_IMAGE)  # fmt: skip
+           "--entrypoint", "timeout", POSTGRES_IMAGE,
+           "--signal=INT", "7200", "docker-entrypoint.sh", "postgres")  # fmt: skip
     try:
         port = docker("port", name, "5432/tcp").strip().rpartition(":")[2]
         address = {"PGHOST": "127.0.0.1", "PGPORT": port, "PGUSER": "postgres", "PGPASSWORD": password}

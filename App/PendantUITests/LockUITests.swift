@@ -113,8 +113,7 @@ final class LockUITests: XCTestCase {
 
     func testAPageOverTheAppAndALinkWaitBehindTheCover() throws {
         app.turnOnLock()
-        // iOS takes the app out of the front to open it.
-        app.open(pairingLink)
+        openFromOutside(pairingLink)
         try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 15))
@@ -161,8 +160,7 @@ final class LockUITests: XCTestCase {
         app.unlock()
         XCTAssertTrue(leave.exists)
 
-        // As a tap on the widget opens the app.
-        app.open(URL(string: "wordfob://settings")!)
+        openFromOutside(URL(string: "wordfob://settings")!)
         try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(leave.waitForNonExistence(timeout: 15))
@@ -171,7 +169,7 @@ final class LockUITests: XCTestCase {
         app.bringIntoView(open)
         open.tap()
         XCTAssertTrue(leave.waitForExistence(timeout: 15))
-        app.open(pairingLink)
+        openFromOutside(pairingLink)
         try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 15))
@@ -204,6 +202,12 @@ final class LockUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-SavedIn", folder] + arguments
         app.launch()
+    }
+
+    /// As a tap on the widget does. The app's own `open` starts it afresh, without what was on its screen.
+    private func openFromOutside(_ link: URL) {
+        XCUIDevice.shared.press(.home)
+        XCUIDevice.shared.system.open(link)
     }
 
     /// Ends in the unlocked app, as it was left.

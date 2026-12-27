@@ -12,7 +12,10 @@ private struct PairingLinkHandler: ViewModifier {
         let link: Result<PairingLink, any Error>
     }
 
+    @Environment(Extras.self) private var extras
     @Environment(SampleMode.self) private var samples
+    /// Somebody who can't unlock the app can still open links, so nothing in it changes until then.
+    @State private var waiting: Opened?
     @State private var opened: Opened?
 
     func body(content: Content) -> some View {
@@ -20,11 +23,18 @@ private struct PairingLinkHandler: ViewModifier {
             .onOpenURL { url in
                 // `PendantApp` takes those.
                 guard Extras.Wanted(url) == nil else { return }
-                let link = Result { try PairingLink(url.absoluteString) }
-                // A real server has no place among the samples, and they would cover the question.
-                samples.leave { opened = Opened(link: link) }
+                waiting = Opened(link: Result { try PairingLink(url.absoluteString) })
+                openOnceUnlocked()
             }
+            .onChange(of: extras.lock.isLocked, openOnceUnlocked)
             .sheet(item: $opened) { PairingLinkSheet(link: $0.link) }
+    }
+
+    private func openOnceUnlocked() {
+        guard let link = waiting, !extras.lock.isLocked else { return }
+        waiting = nil
+        // A real server has no place among the samples, and they would cover the question.
+        samples.leave { opened = link }
     }
 }
 

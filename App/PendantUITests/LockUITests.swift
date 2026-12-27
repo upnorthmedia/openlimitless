@@ -169,11 +169,28 @@ final class LockUITests: XCTestCase {
         app.bringIntoView(open)
         open.tap()
         XCTAssertTrue(leave.waitForExistence(timeout: 15))
+        let samples = try samplePages()
+        XCTAssertFalse(samples.isEmpty)
         openFromOutside(pairingLink)
+        // Anyone can open a link. What it changes behind the cover shows only in the app's files.
+        FaceID.refusesAStranger()
+        XCUIApplication.system.buttons["Cancel"].firstMatch.tap()
+        let unlock = app.buttons["Unlock Wordfob"]
+        XCTAssertTrue(unlock.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         try app.assertOnlyTheCoverShows()
+        XCTAssertEqual(try samplePages(), samples)
+        unlock.tap()
         app.unlock()
-        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 15))
+        let question = app.navigationBars["Pairing link"]
+        XCTAssertTrue(question.waitForExistence(timeout: 15))
         XCTAssertFalse(leave.exists)
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 15))
+        // It asks once, and not again with the next unlock.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        app.unlock()
+        XCTAssertFalse(question.waitForExistence(timeout: 3))
     }
 
     /// iOS can't tell anyone apart without a passcode, so neither can the app.
@@ -202,6 +219,11 @@ final class LockUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-SavedIn", folder] + arguments
         app.launch()
+    }
+
+    /// Each time the samples open, they are in a new folder, and it goes when they close.
+    private func samplePages() throws -> [URL] {
+        try app.files(in: "tmp/Samples").filter { $0.lastPathComponent == "pages.sqlite" }
     }
 
     /// As a tap on the widget does. The app's own `open` starts it afresh, without what was on its screen.

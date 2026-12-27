@@ -15,7 +15,7 @@ import pytest
 from description import described
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, conversation, speech, store
-from stand_in_model import Reply, StandInModel
+from stand_in_model import Reply, StandInModel, blank_tail
 from test_search_by_meaning import CAR, GARDEN, add
 from test_speakers import name, script, store_kitchen
 from test_transcripts import ask as get
@@ -152,6 +152,27 @@ def test_an_answer_links_to_the_second_it_was_said(
     assert "call the dentist" in citation["match"]["text"]
     # It can tell which day "yesterday" is.
     assert "A recording from Thursday, December 24, 2026, 3:04 PM:" in model.texts[0]
+
+
+def test_a_local_answer_is_asked_again_when_its_reply_keeps_writing_blanks(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    [recording] = remember(conn, owner, work, CAR)
+    normal_reply = model.reply_to
+    model.reply = says("The brake pads are worn.", "the brake pads are worn")
+
+    def reply(body: dict[str, Any]) -> Reply:
+        if not _reads_the_question(body) and not body.get("frequency_penalty"):
+            return blank_tail(body, {"claims": []})
+        return normal_reply(body)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    [claim] = answer(api, "What did the mechanic say about my brake pads?")
+    assert claim["text"] == "The brake pads are worn."
+    assert [citation["recording"]["id"] for citation in claim["citations"]] == [recording]
+    [first, retry] = model.texts
+    assert first == retry
 
 
 def test_a_question_with_no_support_gets_no_answer_and_no_links(

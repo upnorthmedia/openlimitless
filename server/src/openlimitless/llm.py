@@ -17,14 +17,16 @@ import ipaddress
 import json
 import os
 import socket
+import time
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 _CONNECT_SECONDS = 10
-# A small computer can need many minutes for one answer, and sends nothing until it is whole.
 _ANSWER_SECONDS = 15 * 60
+_LOCAL_SECONDS = 120
+_LOCAL_TOKENS = 600
 _LONGEST_ANSWER = 4 * 1024 * 1024
 
 # What only this computer, its own network or its VPN can reach. 100.64.0.0/10 is Tailscale's.
@@ -112,32 +114,40 @@ class _ChatModel:
                 "json_schema": {"name": "answer", "strict": True, "schema": answer.model_json_schema()},
             },
         }
-        status, reply = self._post(json.dumps(body | self._more()).encode(), within)
-        if status != 200:
-            raise self._refusal(status, reply)
-        try:
-            choice = json.loads(reply)["choices"][0]
-            content = choice["message"]["content"] or ""
-        except (ValueError, LookupError, TypeError):
-            raise ModelError(f"{self._host} did not answer like a language model.") from None
+        choice = self._choice(body, within)
         if choice.get("finish_reason") == "length":
             raise ModelError(
                 f"{self.name} ran out of room before it finished. Give it a longer context, and put its"
                 " length in OPENLIMITLESS_AI_CONTEXT_TOKENS."
             )
         try:
+            content = choice["message"]["content"] or ""
+            if not isinstance(content, str):
+                raise TypeError
+        except (LookupError, TypeError):
+            raise ModelError(f"{self._host} did not answer like a language model.") from None
+        try:
             # Some servers ignore the schema and put the JSON in a code block.
             return answer.model_validate_json(content[content.find("{") : content.rfind("}") + 1])
         except ValidationError:
             raise ModelError(f"{self.name} did not answer in the form it was asked for.") from None
 
+    def _choice(self, body: dict[str, Any], within: float) -> dict[str, Any]:
+        status, reply = self._post(json.dumps(body).encode(), within)
+        if status != 200:
+            raise self._refusal(status, reply)
+        try:
+            choice = json.loads(reply)["choices"][0]
+            if isinstance(choice, dict):
+                return choice
+        except (ValueError, LookupError, TypeError):
+            pass
+        raise ModelError(f"{self._host} did not answer like a language model.")
+
     def _connection(self) -> http.client.HTTPConnection:
         raise NotImplementedError
 
     def _headers(self) -> dict[str, str]:
-        return {}
-
-    def _more(self) -> dict[str, Any]:
         return {}
 
     def _post(self, body: bytes, within: float) -> tuple[int, bytes]:
@@ -196,9 +206,29 @@ class LocalModel(_ChatModel):
         kind = _PrivateTlsConnection if self._url.scheme == "https" else _PrivateConnection
         return kind(self._host, self._url.port, timeout=_CONNECT_SECONDS)
 
-    def _more(self) -> dict[str, Any]:
+    def _choice(self, body: dict[str, Any], within: float) -> dict[str, Any]:
+        within = min(within, _LOCAL_SECONDS)
+        if within <= 0:
+            raise ModelError(f"{self.name} did not answer in time.")
+        deadline = time.monotonic() + within
+        # The cap still works when a model has finished its JSON but keeps generating blank lines.
         # A model that thinks first can take ten times as long, and its thoughts use up the context.
-        return {"reasoning_effort": "none"}
+        body = body | {"max_tokens": _LOCAL_TOKENS, "reasoning_effort": "none"}
+        choice = super()._choice(body, within)
+        if choice.get("finish_reason") != "length":
+            return choice
+
+        if (left := deadline - time.monotonic()) > 0:
+            system, user = body["messages"]
+            brief = "\nKeep the answer brief. Write the JSON on one line and stop immediately after it."
+            retry = body | {
+                "messages": [system | {"content": system["content"] + brief}, user],
+                "frequency_penalty": 0.5,
+            }
+            choice = super()._choice(retry, left)
+            if choice.get("finish_reason") != "length":
+                return choice
+        raise ModelError(f"{self.name} hit the {_LOCAL_TOKENS}-token local reply limit before it finished.")
 
 
 class HostedModel(_ChatModel):

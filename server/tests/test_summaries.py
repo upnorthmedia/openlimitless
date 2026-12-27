@@ -17,7 +17,7 @@ from conftest import docker
 from description import API
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
-from stand_in_model import Reply, StandInModel, said
+from stand_in_model import Reply, StandInModel, blank_tail, said
 from test_transcripts import StandIn, ask, only_recording
 
 from openlimitless import llm
@@ -224,6 +224,17 @@ def test_a_local_model_never_leads_to_an_address_outside_the_private_network(
     assert connected == []
 
 
+def test_a_silent_local_endpoint_uses_the_shorter_local_wait(
+    choose: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(llm, "_LOCAL_SECONDS", 0.25)
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        port = silent.getsockname()[1]
+        choose(provider="local", url=f"http://127.0.0.1:{port}/v1", model="stand-in")
+        with pytest.raises(llm.ModelError, match=r"did not answer within 0\.0042 minutes"):
+            llm.load_model().write("Write.", "What was said", llm.Shape)
+
+
 def test_a_local_model_that_would_pass_the_words_on_is_not_used(
     choose: Callable, model: StandInModel
 ) -> None:
@@ -271,6 +282,13 @@ def test_a_hosted_model_gets_the_key_and_nobody_else_sees_it(
         assert {request["path"] for request in hosted.requests} == {"/v1/chat/completions"}
         assert {request["key"] for request in hosted.requests} == {"Bearer sk-abcdefwxyz"}
 
+        hosted.reply = lambda _: (200, said('{"title": "Remind', "length"))
+        sent = len(hosted.requests)
+        with pytest.raises(llm.ModelError, match="OPENLIMITLESS_AI_CONTEXT_TOKENS"):
+            llm.load_model().write("Write.", "What was said", llm.Shape)
+        [cut_short] = hosted.requests[sent:]
+        assert cut_short["body"].keys() == {"model", "messages", "response_format"}
+
         sent = len(hosted.requests)
         choose(url=hosted.url.replace("https", "http"))
         with pytest.raises(llm.ModelError, match="https"):
@@ -300,17 +318,17 @@ def test_nothing_is_written_until_a_model_is_chosen_and_then_older_recordings_ge
 
 
 @pytest.mark.parametrize(
-    ("reply", "why"),
+    ("reply", "why", "requests"),
     [
-        (said("I'd be happy to help."), "did not answer in the form"),
-        (said('{"title": "Remind', "length"), "OPENLIMITLESS_AI_CONTEXT_TOKENS"),
-        (said(DENTIST | {"title": " "}), "left out part of its answer"),
-        ({"choices": []}, "did not answer like a language model"),
+        (said("I'd be happy to help."), "did not answer in the form", 5),
+        (said('{"title": "Remind', "length"), "local reply limit", 10),
+        (said(DENTIST | {"title": " "}), "left out part of its answer", 5),
+        ({"choices": []}, "did not answer like a language model", 5),
     ],
 )
 def test_an_answer_that_cannot_be_used_is_not_shown_and_says_why(
     api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
-    reply: dict[str, Any], why: str,
+    reply: dict[str, Any], why: str, requests: int,
 ) -> None:  # fmt: skip
     model.reply = lambda _: (200, dict(reply))
     hears("call the dentist")
@@ -319,12 +337,69 @@ def test_an_answer_that_cannot_be_used_is_not_shown_and_says_why(
     summary = opened(api)["summary"]
     assert (summary["status"], summary["title"], summary["summary"]) == ("failed", None, None)
     assert why in summary["error"]
-    assert len(model.requests) == 5
+    assert len(model.requests) == requests
 
     model.reply = reminders
     catch_up(conn)
     work()
     assert only_recording(api)["title"] == "Reminders"
+
+
+def test_a_summary_that_never_stops_writing_blanks_lets_the_next_recording_through(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    def reply(body: dict[str, Any]) -> Reply:
+        text = body["messages"][-1]["content"]
+        if "buy coffee" in text:
+            return blank_tail(body, DENTIST | {"title": "Do not save this"})
+        return reminders(text)
+
+    normal_reply = model.reply_to
+    monkeypatch.setattr(model, "reply_to", reply)
+    hears("buy coffee")
+    store(conn, owner, audio_pages(speech(), 100, STARTED))
+    work("derive_recordings", "transcribe")
+    hears("call the dentist")
+    store(conn, owner, audio_pages(speech(), 300, STARTED + HOUR))
+    work("derive_recordings", "transcribe", "summarize")
+
+    by_page = {item["first_page"]: item for item in ask(api, "/v1/recordings")["recordings"]}
+    assert by_page[300]["title"] == "Reminders"
+    pending = ask(api, f"/v1/recordings/{by_page[100]['id']}/transcript")["summary"]
+    assert (pending["status"], pending["title"]) == ("queued", None)
+    assert "600-token local reply limit" in pending["error"]
+    first, retry, next_recording = [request["body"] for request in model.requests]
+    assert [body["max_tokens"] for body in (first, retry, next_recording)] == [600, 600, 600]
+    assert retry["frequency_penalty"] > first.get("frequency_penalty", 0)
+    assert first["messages"][1] == retry["messages"][1]
+    assert first["response_format"] == retry["response_format"]
+
+    monkeypatch.setattr(model, "reply_to", normal_reply)
+    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'summarize' AND status = 'queued'")
+    work("summarize")
+    recovered = ask(api, f"/v1/recordings/{by_page[100]['id']}/transcript")["summary"]
+    assert (recovered["status"], recovered["title"], recovered["error"]) == ("ready", "Reminders", None)
+
+
+def test_a_recap_is_asked_again_when_its_reply_keeps_writing_blanks(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    def reply(body: dict[str, Any]) -> Reply:
+        text = body["messages"][-1]["content"]
+        if "[1] " not in text and not body.get("frequency_penalty"):
+            return blank_tail(body, {"text": "Do not save this"})
+        return reminders(text)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    hears("call the dentist")
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings", "transcribe", "summarize", "recap")
+    [recap] = ask(api, "/v1/recaps")["recaps"]
+    assert (recap["status"], recap["text"]) == ("ready", "A day with 1 recordings.")
+    [_, first, retry] = model.texts
+    assert first == retry
 
 
 def test_a_long_recording_is_read_in_parts_that_fit_and_keeps_its_times(

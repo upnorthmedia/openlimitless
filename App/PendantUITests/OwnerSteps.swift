@@ -1,3 +1,4 @@
+import LocalAuthentication
 import notify
 import XCTest
 
@@ -13,9 +14,14 @@ import XCTest
         return token
     }()
 
-    static func enroll() {
+    /// Ends once iOS knows the face. For a moment it still answers that none is enrolled, and asks for the passcode.
+    static func enroll(file: StaticString = #filePath, line: UInt = #line) {
         notify_set_state(enrollment, 1)
         notify_post(enrollmentChanged)
+        let isKnown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [isKnown], timeout: 30), .completed, "iOS doesn't know the face", file: file, line: line)
     }
 
     static func sees(owner: Bool) {

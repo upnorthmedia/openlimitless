@@ -60,9 +60,12 @@ final class RemindersUITests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(words.value as? String).hasPrefix("Call the dentist"))
         // Reminders puts the cursor right behind the link, where what is typed may not break it. The words
         // are some that no earlier run has left in this simulator.
-        let own = "Ask \(Int.random(in: 1000...9999))"
         words.tap()
-        app.typeText(own)
+        app.typeText("Ask \(Int.random(in: 1000...9999))")
+        // On a busy Mac its cursor jumps while it makes the words part of the link, and "Ask 6989" becomes
+        // "As6k 989". So what to look for later is what its form holds now.
+        let own = try XCTUnwrap((words.value as? String)?.components(separatedBy: "/").last)
+        XCTAssertFalse(own.isEmpty)
         app.attachScreenshot(to: self, named: "Words changed in Reminders")
         form.buttons["Done"].tap()
         XCTAssertTrue(form.waitForNonExistence(timeout: 10))
@@ -70,11 +73,11 @@ final class RemindersUITests: XCTestCase {
         reminders.activate()
         // Asks for iCloud, now that there is something to sync.
         if reminders.alerts.buttons["Not Now"].waitForExistence(timeout: 10) { reminders.alerts.buttons["Not Now"].tap() }
-        let made = reminders.cells.matching(NSPredicate(format: "label CONTAINS %@", own)).firstMatch
+        let made = reminders.cells.matching(NSPredicate(format: "label CONTAINS %@", "/\(own), ")).firstMatch
         XCTAssertTrue(made.waitForExistence(timeout: 10))
         XCTAssertTrue(made.label.contains("Call the dentist"), made.label)
         // Closing the form added nothing: what it held began the same and had no words of its own.
-        let others = reminders.cells.matching(NSPredicate(format: "label BEGINSWITH 'Call the dentist' AND NOT label CONTAINS 'Ask '"))
+        let others = reminders.cells.matching(NSPredicate(format: "label BEGINSWITH 'Call the dentist' AND label CONTAINS '/, '"))
         XCTAssertFalse(others.firstMatch.exists)
         let picture = XCTAttachment(screenshot: reminders.screenshot())
         (picture.name, picture.lifetime) = ("The reminder", .keepAlways)

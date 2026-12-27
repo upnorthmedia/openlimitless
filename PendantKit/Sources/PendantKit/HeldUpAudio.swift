@@ -28,7 +28,8 @@ public struct HeldUpAudio: Codable, Equatable, Sendable {
     public var duration: Duration { .milliseconds(1440) * pages }
 
     /// Missed often enough, over more than one connection and for long enough that another
-    /// sync is unlikely to bring it.
+    /// sync is unlikely to bring it. For a skip that holds only of `PageStore.heldUpAudioForSkip`: the
+    /// notice also counts misses from before a page that nothing on the drive tells of.
     public var isLasting: Bool {
         syncs >= 3 && connections >= 2 && lastMissedAt.timeIntervalSince(firstMissedAt) >= 24 * 60 * 60
     }

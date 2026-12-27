@@ -473,7 +473,9 @@ public actor PendantSession {
 
     private func receive(_ page: StoredPage) async {
         // A page is proof for one pendant only, and only until that pendant is erased.
-        guard let source = (download ?? endedDownload)?.source, isConnected(to: source) else { return }
+        guard let source = (download ?? endedDownload)?.source, isConnected(to: source) else {
+            return await store.noteTurnedAway(page.index)
+        }
         guard var current = download, !current.isCopied else { return await receiveLate(page) }
         restartWatchdog()
         current.hasStarted = true
@@ -520,20 +522,15 @@ public actor PendantSession {
         guard let late = endedDownload, !late.unsaved.isEmpty else { return }
         endedDownload?.unsaved = []
         let pages = IndexSet(late.unsaved.map(\.index))
-        var outcome = late.outcome, saved = late.unsaved, heldUp: HeldUpAudio?
-        lostArrivals[late.source, default: []].formUnion(pages)
+        var outcome = late.outcome, saved = late.unsaved, heldUp: HeldUpAudio?, isNoted = true
         // Before they are saved, because pages that can't be have arrived too.
-        do {
-            try await store.noteArrival(of: pages, from: late.source)
-            lostArrivals[late.source]?.subtract(pages)
-        } catch {
+        do { try await store.noteArrival(of: pages, from: late.source) } catch {
             Self.syncLog.error("Could not note a page that came late: \(error.localizedDescription, privacy: .public)")
+            isNoted = false
         }
-        do {
-            try await store.save(late.unsaved, from: late.source, finishedBefore: late.openPage)
-            lostArrivals[late.source]?.subtract(pages)
-        } catch {
+        do { try await store.save(late.unsaved, from: late.source, finishedBefore: late.openPage) } catch {
             Self.syncLog.error("Could not save a page that came late: \(error.localizedDescription, privacy: .public)")
+            if !isNoted { lostArrivals[late.source, default: []].formUnion(pages) }
             outcome = .failed(error.localizedDescription)
             saved = []
         }
@@ -754,11 +751,6 @@ public actor PendantSession {
         hasLink = hasLink && isStillUp
         snapshot.link = .searching
         await endDownload(wasSyncing ? .failed("The pendant disconnected. Everything received so far is saved.") : snapshot.sync)
-        // One that is still up can bring a page that nobody notes.
-        guard !isStillUp, let source = endedDownload?.source, lostArrivals[source, default: []].isEmpty else { return }
-        do { try await store.linkEnded(to: source) } catch {
-            Self.syncLog.error("Could not note that the link ended: \(error.localizedDescription, privacy: .public)")
-        }
     }
 
     private func restartWatchdog() {

@@ -180,7 +180,7 @@ final class Harness {
         return await outcome {}
     }
 
-    /// Loses the link and waits until the session has begun to deal with that. `relaunched` lets it finish.
+    /// Loses the link and waits until the session has begun to deal with that.
     func loseLink(isolation: isolated (any Actor)? = #isolation) async {
         pendant.dropLink()
         while let snapshot = await snapshots.next(isolation: isolation), snapshot.link != .searching {}

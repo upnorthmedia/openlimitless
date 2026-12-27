@@ -423,9 +423,10 @@ A name above the first line of each turn, in the headline style, over the words 
 - Pressing a word opens its line with that word selected, so typing replaces it. On the web the field takes the line's place. On iPhone it's a sheet, because the keyboard would cover most lines. Return saves, and so does "Save words" or "Save title".
 - **What was heard stays readable.** Under a corrected line stands "Your server heard “stimulated”" with only the words that were wrong, and "Undo". Under a title it's "Your server wrote". Without "Correct words" the page shows only the right words, because that's what somebody reads.
 - After a line is saved, a second note under it offers the other lines of this recording with the same wrong word: "“stimulated” is in 14 more lines", "Correct 14 lines". Then it says what was done, with an "Undo" for all of them. It's offered once and never asked in a dialog.
-- "Done" on the web saves an open field first. The sheet on iPhone can't be swiped away over words that aren't saved.
+- "Done" on the web saves an open field first, and no other opens meanwhile. The sheet on iPhone can't be swiped away over words that aren't saved.
 - When a correction can't be saved, the reason is where it was typed, and what was typed is still there. While it's being saved, nothing more can be typed.
 - **What another device saved meanwhile is shown before it's replaced.** The open field says "It now says “…”", and only "Save words" pressed after that puts the new words in its place. "Cancel" keeps the other's, and "Done" on the web isn't a yes.
+- **A new transcript never closes an open field.** When its line or title isn't there any more, the field stays with what was typed and says that nothing was saved. The page shows the new words once it closes.
 - **A correction that no longer fits is never dropped unsaid.** After a new transcript, "1 correction no longer fits" stands above the words and unfolds to what was heard, what it was corrected to and when, which plays, with "Remove".
 - With no words, or a server that can't keep corrections, there's no "Correct words".
 

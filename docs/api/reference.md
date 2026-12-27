@@ -3924,7 +3924,7 @@ Sent as `application/json`.
 | `transcript` | [Transcript](#transcript) | yes |  |
 | `summary` | [Summary](#summary) or null | yes |  |
 | `corrections` | [Corrections](#corrections) | yes |  |
-| `same_words` | object | yes | Where else in this transcript the same words are wrong, after a request with one line. Send `lines` as they are to correct those too. |
+| `same_words` | object | yes | In which other lines of this transcript the same words are wrong, after a request with one line. Send `lines` as they are to correct those too. |
 | `same_words.words` | array of object | yes | What was wrong in the line. Empty if a word was only missing or too many, because that says nothing about other lines. |
 | `same_words.words[].heard` | string | yes |  |
 | `same_words.words[].corrected` | string | yes |  |
@@ -4443,6 +4443,9 @@ The model never writes over the owner's title, also when the recording gets long
 summary is written again. `corrections.written_title` is what the model calls it. If the
 summary is gone and no model is on, that is the last title the model wrote, and the recording
 gets it back when the owner takes theirs back.
+
+A title that says the same as the model's is the owner's too, so it also stays when the model
+writes another.
 
 #### Parameters
 

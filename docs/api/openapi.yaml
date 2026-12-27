@@ -724,8 +724,8 @@ paths:
                       same_words:
                         type: object
                         description: |
-                          Where else in this transcript the same words are wrong, after a request with
-                          one line. Send `lines` as they are to correct those too.
+                          In which other lines of this transcript the same words are wrong, after a
+                          request with one line. Send `lines` as they are to correct those too.
                         required: [words, lines]
                         properties:
                           words:
@@ -771,6 +771,9 @@ paths:
         summary is written again. `corrections.written_title` is what the model calls it. If the
         summary is gone and no model is on, that is the last title the model wrote, and the recording
         gets it back when the owner takes theirs back.
+
+        A title that says the same as the model's is the owner's too, so it also stays when the model
+        writes another.
       requestBody:
         required: true
         content:

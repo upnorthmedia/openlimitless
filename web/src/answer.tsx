@@ -1,11 +1,12 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { type Asked, askModel } from "./asking.ts";
 import { Icon } from "./icon.tsx";
 import { Link } from "./link.tsx";
 import { Message } from "./message.tsx";
-import type { Place } from "./place.ts";
-import { type AskAnswer, away, type Claim } from "./server.ts";
+import { allow, allowed, companyOf, takeBack } from "./permission.ts";
+import { goBack, type Place } from "./place.ts";
+import { type AskAnswer, away, type Claim, session } from "./server.ts";
 import { useStore } from "./store.ts";
 import { fullNameOf, momentOf } from "./text.ts";
 
@@ -21,8 +22,11 @@ export function AskRow({
   isOpen: boolean;
 }) {
   const isSame = query === question;
+  const row = useRef<HTMLDivElement>(null);
+  const company = useStore(session, (now) => now.state === "in" && companyOf(now.me));
+  const isAllowed = useStore(allowed) === company;
   return (
-    <div class="rows">
+    <div class="rows" ref={row}>
       <Link
         class="row"
         to={{ query, question: query }}
@@ -36,7 +40,41 @@ export function AskRow({
         </span>
         <Icon name="right" />
       </Link>
+      {company && isAllowed && (
+        <p class="company secondary">
+          <span>
+            Your questions go to <HostName>{company}</HostName>
+          </span>
+          <button
+            type="button"
+            class="link"
+            onClick={() => {
+              takeBack();
+              // This button goes, and the focus would go with it.
+              row.current?.querySelector("a")?.focus();
+            }}
+          >
+            Stop sending
+          </button>
+        </p>
+      )}
     </div>
+  );
+}
+
+/** Stays on one line when it fits there, and otherwise goes on before a dot, so nobody reads another name. */
+function HostName({ children, end = "" }: { children: string; end?: string }) {
+  const [first, ...rest] = children.split(".");
+  return (
+    <span class="host">
+      {first}
+      {rest.map((part, index) => (
+        <Fragment key={index}>
+          <wbr />.{part}
+        </Fragment>
+      ))}
+      {end}
+    </span>
   );
 }
 
@@ -73,6 +111,7 @@ export function AnswerPage({
         <Outcome question={question} asked={asked} query={here.query} />
         <p class="spoken-only" role="status">
           {asked.state === "answered" && (asked.answer.claims.length ? "Answer ready" : "No answer found")}
+          {asked.state === "needs-permission" && "Your question has not been sent yet"}
         </p>
       </section>
     </>
@@ -84,11 +123,13 @@ function Outcome({ question, asked, query }: { question: string; asked: Asked; q
   switch (asked.state) {
     case "asking":
       return (
-        <div>
+        <div class="waiting">
           <p>Looking through your transcripts</p>
           <p class="secondary">This can take a few minutes.</p>
         </div>
       );
+    case "needs-permission":
+      return <Permission host={asked.host} question={question} />;
     case "answered":
       return <Answered answer={asked.answer} question={question} query={query} />;
     case "refused":
@@ -109,6 +150,47 @@ function Outcome({ question, asked, query }: { question: string; asked: Asked; q
         </NotAnswered>
       );
   }
+}
+
+/** Asks, before the first question to a company, whether it may have it. */
+function Permission({ host, question }: { host: string; question: string }) {
+  return (
+    <div class="permission">
+      <Message
+        icon="ask"
+        title={
+          <>
+            Send your questions to <HostName end="?">{host}</HostName>
+          </>
+        }
+      >
+        <p>
+          The company behind this address would get this question, the lines that may answer it and the names
+          you gave their speakers. Audio is never sent.
+        </p>
+        <p>It already gets the words of every transcript, because your server's own settings send them.</p>
+        <p>
+          Your yes covers later questions in this browser too, until you sign out or press Stop sending above
+          the search results.
+        </p>
+        <div class="choices">
+          <button
+            type="button"
+            class="button primary"
+            onClick={() => {
+              allow(host);
+              askModel(question);
+            }}
+          >
+            Send question
+          </button>
+          <button type="button" class="button" onClick={goBack}>
+            Don't send
+          </button>
+        </div>
+      </Message>
+    </div>
+  );
 }
 
 function NotAnswered({ question, children }: { question: string; children: ComponentChildren }) {

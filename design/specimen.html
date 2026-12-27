@@ -182,6 +182,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .message h4 { font: var(--type-section); }
   .message p { color: var(--color-text-secondary); }
   .message .button { margin-top: var(--space-2); }
+  .permission p { color: var(--color-text); }
+  .company { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-inline: var(--space-2); }
+  .host { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 
   /* The Server page. A row here isn't pressed itself: its button is at the end, or under the words when there's no room. */
   .item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-2); }
@@ -484,6 +487,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
       <p class="note">The offer stands above the results of a search. The answer is in the body style, and the moments it is based on are smaller. Pressing one plays it.</p>
       <div class="rows">
         <a class="row" href="#asking"><svg class="icon muted" aria-hidden="true"><use href="#ask"/></svg><span class="body"><span class="about">Ask "When is the dentist?"</span></span><svg class="icon muted" aria-hidden="true"><use href="#chevron"/></svg></a>
+        <p class="company secondary"><span>Your questions go to <span class="host">api.openai.com</span></span><button class="link" type="button">Stop sending</button></p>
       </div>
       <div class="answer">
         <h3>When is the dentist?</h3>
@@ -495,6 +499,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
           </ul>
         </div>
         <p class="note">A language model wrote this, and it can be wrong. Press a moment to hear what was said.</p>
+      </div>
+      <p class="note">Before the first question goes to a company, the page where the answer will be asks this instead. After a yes, the offer says where questions go.</p>
+      <div class="permission">
+        <div class="message"><svg class="icon" aria-hidden="true"><use href="#ask"/></svg><h4>Send your questions to <span class="host">api.openai.com?</span></h4><p>The company behind this address would get this question, the lines that may answer it and the names you gave their speakers. Audio is never sent.</p><p>It already gets the words of every transcript, because your server's own settings send them.</p><p>Your yes covers later questions in this browser too, until you sign out or press Stop sending above the search results.</p><div class="choices"><button class="button primary" type="button">Send question</button><button class="button" type="button">Don't send</button></div></div>
       </div>
     </section>
 

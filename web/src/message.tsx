@@ -10,7 +10,7 @@ export function Message({
   children,
 }: {
   icon: IconName;
-  title: string;
+  title: ComponentChildren;
   children?: ComponentChildren;
 }) {
   return (

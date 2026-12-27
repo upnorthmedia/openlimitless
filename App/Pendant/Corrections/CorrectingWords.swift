@@ -51,6 +51,8 @@ private struct WordCorrector: ViewModifier {
 private struct FieldOpener: ViewModifier {
     let open: (() -> Void)?
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     func body(content: Content) -> some View {
         if let open {
             content
@@ -58,7 +60,9 @@ private struct FieldOpener: ViewModifier {
                 .background {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(Color(.systemGray))
-                        .padding(-6)
+                        .padding(.horizontal, -6)
+                        // In the largest text a line's time stands right above the words, not beside them.
+                        .padding(.vertical, textSize.isAccessibilitySize ? -1 : -6)
                 }
                 .contentShape(Rectangle().inset(by: -8))
                 .onTapGesture(perform: open)

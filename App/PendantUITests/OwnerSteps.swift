@@ -3,13 +3,19 @@ import XCTest
 
 /// The simulator's Face ID. It is told who looks at it with the messages its Features menu sends.
 @MainActor enum FaceID {
-    static func enroll() {
-        let name = "com.apple.BiometricKit.enrollmentChanged"
+    private static let enrollmentChanged = "com.apple.BiometricKit.enrollmentChanged"
+
+    /// Held until the tests end. iOS drops the state of a message that no program is registered for, and on a slow Mac
+    /// the program that asks for the face may not have started yet.
+    private static let enrollment: Int32 = {
         var token: Int32 = 0
-        notify_register_check(name, &token)
-        notify_set_state(token, 1)
-        notify_post(name)
-        notify_cancel(token)
+        notify_register_check(enrollmentChanged, &token)
+        return token
+    }()
+
+    static func enroll() {
+        notify_set_state(enrollment, 1)
+        notify_post(enrollmentChanged)
     }
 
     static func sees(owner: Bool) {

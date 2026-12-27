@@ -17,9 +17,17 @@ from pendant import audio_pages, conversation, invoice, moving, speech, store
 
 from openlimitless.db import Connection
 from openlimitless.recordings import engine as engines
-from openlimitless.recordings.engine import EngineUnavailable, FasterWhisper, Transcription, load_engine
+from openlimitless.recordings.engine import (
+    EngineUnavailable,
+    FasterWhisper,
+    Segment,
+    Transcription,
+    Word,
+    load_engine,
+)
+from openlimitless.recordings.listed_names import ListedNames
 from openlimitless.recordings.parakeet import Parakeet
-from openlimitless.recordings.samples import stretch
+from openlimitless.recordings.samples import RATE, stretch
 
 
 class NoList:
@@ -33,6 +41,29 @@ class NoList:
     def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
         assert not vocabulary
         return self._parakeet.transcribe(samples)
+
+
+class Recorded:
+    """An engine's answer from an earlier run."""
+
+    name = model = "recorded"
+    reads_vocabulary = False
+
+    def __init__(self, heard: Transcription) -> None:
+        self._heard = heard
+
+    def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
+        return self._heard
+
+
+def heard_as(words: str, end_ms: int) -> Transcription:
+    """Words, each before the millisecond it starts at. It lasts until the next one."""
+    texts, starts = words.split()[::2], [int(start) for start in words.split()[1::2]]
+    timed = [
+        Word(text, start, end, 1.0)
+        for text, start, end in zip(texts, starts, [*starts[1:], end_ms], strict=True)
+    ]
+    return Transcription("en", [Segment(" ".join(texts), starts[0], end_ms, timed)])
 
 
 @pytest.fixture(scope="module")
@@ -115,6 +146,20 @@ def test_an_entry_does_not_take_the_place_of_only_some_of_its_words(no_list: NoL
     plain = written(no_list.transcribe(samples))
     assert "This is a made-up recording, used to test the app when" in plain
     assert written(load_engine().transcribe(samples, [entry])) == plain
+
+
+def test_a_number_the_engine_wrote_in_digits_does_not_get_its_word_beside_it() -> None:
+    """What Cohere Transcribe 2 Nano and Whisper small wrote for one sentence of public speech."""
+    nano = heard_as(
+        "tried 20 redeeming 400 that 940 10 1190 times 1560 rewards 2300 promotion 3100 with 3870 my 4070",
+        4280,
+    )
+    small = heard_as(
+        "tried 0 redeeming 280 that 900 ten 1080 times 1400 rewards 2020 promotion 2660 with 3480 my 4020",
+        4240,
+    )
+    step = ListedNames(Recorded(nano), lambda: Recorded(small))
+    assert step.transcribe(np.zeros(5 * RATE, np.float32), ["ten times rewards promotion"]) == nano
 
 
 @pytest.mark.usefixtures("chosen")

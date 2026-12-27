@@ -72,11 +72,11 @@ final class AlertUITests: XCTestCase {
         open("-PendantTrouble", "storageFull", "-ADayLasts", "40")
         showAlerts()
         turnOn(storage)
+        app.goBack()
         XCUIDevice.shared.press(.home)
         let title = "Pendant storage is nearly full"
         waitForNotification(title)
         app.activate()
-        app.goBack()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
         openNotificationCenter()
         waitForNotification(title)

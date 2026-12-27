@@ -48,6 +48,12 @@ def postgres_name() -> str:
 @pytest.fixture(scope="session")
 def postgres(postgres_name: str) -> Iterator[dict[str, str]]:
     with running_postgres(postgres_name) as address:
+        # Postgres can copy a closed database. Run the real migrations once, then give
+        # each test its own copy, never a connection or rows left by another test.
+        with psycopg.connect(_info(address, "postgres"), autocommit=True) as admin:
+            admin.execute("CREATE DATABASE migrated")
+        with connect(_info(address, "migrated")) as template:
+            migrate(template)
         yield address
 
 
@@ -79,11 +85,14 @@ def running_postgres(name: str, disk: str = "") -> Iterator[dict[str, str]]:
 
 
 @pytest.fixture
-def empty_database(postgres: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """A new database that the server's own settings point at. Returns its name."""
+def empty_database(
+    postgres: dict[str, str], monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[str]:
+    """Only conn wants the current schema. Migration and restore tests start from scratch."""
+    template = "migrated" if "conn" in request.fixturenames else "template1"
     name = f"test_{secrets.token_hex(6)}"
     with psycopg.connect(_info(postgres, "postgres"), autocommit=True) as admin:
-        admin.execute(f"CREATE DATABASE {name}")
+        admin.execute(f"CREATE DATABASE {name} TEMPLATE {template}")
         for variable, value in {**postgres, "PGDATABASE": name}.items():
             monkeypatch.setenv(variable, value)
         yield name
@@ -94,8 +103,6 @@ def empty_database(postgres: dict[str, str], monkeypatch: pytest.MonkeyPatch) ->
 def conn(empty_database: str) -> Iterator[Connection]:
     """A connection to a database with every table. Each statement commits by itself."""
     with connect() as conn:
-        migrate(conn)
-        conn.commit()
         conn.autocommit = True
         yield conn
 

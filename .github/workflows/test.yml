@@ -67,7 +67,7 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: &models whisper-tiny-parakeet-v3-bekko-a8m-voices
-      - run: server/scripts/test
+      - run: server/scripts/test --parallel
 
   web:
     name: Web app

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import SQLite3
+import Synchronization
 
 public struct StorageError: Error, LocalizedError {
     let message: String
@@ -72,6 +73,19 @@ public actor PageStore {
     private nonisolated(unsafe) let database: OpaquePointer
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     private let url: URL?
+    /// What this run of the app noted of each pendant, oldest first: the row of `missed_page` before each
+    /// sync's own, and how many arrivals the app knew of then. A skip counts nothing else. Never written
+    /// down: a page can come when the drive takes no write, and once the app is closed nothing tells that
+    /// from an ordinary close.
+    private var noted: [Source: [(after: Int64, arrivals: Int)]] = [:]
+    private nonisolated let arrivals = Mutex(Arrivals())
+
+    /// Pages that came outside a download, numbered in the order they came.
+    private struct Arrivals {
+        var count = 0
+        /// The number of each page's last arrival. Nil stands for a pendant that nothing names.
+        var last: [Source?: [Int: Int]] = [:]
+    }
 
     /// Pass nil for a temporary in-memory store. It can never vouch for a page.
     public init(url: URL?) throws {
@@ -291,6 +305,21 @@ public actor PageStore {
         }
     }
 
+    /// A page came that no `DownloadReport` says arrived, so a skip counts none of its misses noted before.
+    /// Has to be said before anything is awaited: this store takes its calls in any order, and a skip can
+    /// already wait for its turn.
+    ///
+    /// - Parameter source: Nil when nothing says which pendant sent it. Then it can be any one's.
+    nonisolated func pageCame(_ page: Int, from source: Source?) {
+        arrivals.withLock {
+            $0.count += 1
+            $0.last[source, default: [:]][page] = $0.count
+        }
+    }
+
+    /// See `DownloadReport.arrivals`.
+    nonisolated var arrivalCount: Int { arrivals.withLock { $0.count } }
+
     private func leaveMark(for page: Int, from source: Source) throws {
         let statement = try prepare("""
             INSERT INTO unnoted_arrival VALUES (?, ?, ?, 1)
@@ -310,6 +339,7 @@ public actor PageStore {
         guard download.offered.count <= Self.mostPagesNoted else { return nil }
         let missed = IndexSet(integersIn: download.offered).subtracting(try provenPageIndexes(from: source, in: download.offered))
         let endedAt = Int64(download.endedAt.timeIntervalSince1970 * 1000)
+        let notes: [(after: Int64, arrivals: Int)]
         try execute("BEGIN IMMEDIATE")
         do {
             let connection = try download.connection.map(Int64.init) ?? lastConnection(to: source) ?? endedAt
@@ -329,6 +359,9 @@ public actor PageStore {
             bind(source, to: over)
             _ = try step(over)
             for page in download.lostArrivals { try forgetMisses(of: page, from: source) }
+            // SQLite gives the numbers of deleted rows at the end out again.
+            let last = try lastMiss()
+            notes = (noted[source] ?? []).filter { $0.after < last } + [(last, download.arrivals)]
 
             let miss = try prepare("INSERT INTO missed_page VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, \(Self.copies(of: "?3")))")
             defer { sqlite3_finalize(miss) }
@@ -357,6 +390,7 @@ public actor PageStore {
             sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
             throw error
         }
+        noted[source] = notes
         return try heldUpAudio(in: missed.subtracting(download.arrived), of: source)
     }
 
@@ -364,6 +398,33 @@ public actor PageStore {
     func heldUpAudio(offered: Range<Int>, arrived: IndexSet, from source: Source) throws -> HeldUpAudio? {
         let missed = IndexSet(integersIn: offered).subtracting(try provenPageIndexes(from: source, in: offered))
         return try heldUpAudio(in: missed.subtracting(arrived), of: source)
+    }
+
+    /// What a skip may go by: `heldUpAudio`, with only the misses that no page can have ended unnoticed.
+    /// They start over whenever the app does, so they can be fewer than the notice says. None count while
+    /// a download runs.
+    func heldUpAudioForSkip(offered: Range<Int>, from source: Source) throws -> HeldUpAudio? {
+        guard let notes = noted[source], let first = notes.first else { return nil }
+        let missed = IndexSet(integersIn: offered).subtracting(try provenPageIndexes(from: source, in: offered))
+        let came = arrivals.withLock { arrivals in
+            (arrivals.last[source] ?? [:]).merging(arrivals.last[nil as Source?] ?? [:], uniquingKeysWith: max)
+        }
+        // A page that came counts from the first notes made after that.
+        let late = came.filter { missed.contains($0.key) }.map { page, arrival in
+            " WHEN \(page) THEN \(notes.first { $0.arrivals >= arrival }?.after ?? .max)"
+        }
+        let after = late.isEmpty ? "\(first.after)" : "CASE page_index\(late.joined()) ELSE \(first.after) END"
+        return try heldUpAudio(in: missed, of: source, where: """
+            id > \(after) AND NOT EXISTS (
+                SELECT 1 FROM unnoted_arrival WHERE device_id = ?1 AND storage_instance = ?2 AND page_index = \(Self.anyPage)
+            )
+            """)
+    }
+
+    private func lastMiss() throws -> Int64 {
+        let statement = try prepare("SELECT coalesce(max(id), 0) FROM missed_page")
+        defer { sqlite3_finalize(statement) }
+        return try step(statement) ? sqlite3_column_int64(statement, 0) : 0
     }
 
     private func forgetMisses(of page: Int, from source: Source) throws {
@@ -380,12 +441,13 @@ public actor PageStore {
         "(SELECT coalesce(sum(evidence + 1), 0) FROM page WHERE device_id = ?1 AND storage_instance = ?2 AND page_index = \(page))"
     }
 
-    private func heldUpAudio(in missed: IndexSet, of source: Source) throws -> HeldUpAudio? {
+    private func heldUpAudio(in missed: IndexSet, of source: Source, where counts: String = "TRUE") throws -> HeldUpAudio? {
         let statement = try prepare("""
             SELECT page, syncs, connections, first.missed_at_ms, latest.missed_at_ms, latest.kind FROM (
                 SELECT page_index AS page, count(*) AS syncs, count(DISTINCT connection) AS connections,
                     min(id) AS first_id, max(id) AS latest_id
-                FROM missed_page WHERE device_id = ? AND storage_instance = ? AND kind <> \(Miss.unclear) GROUP BY page_index
+                FROM missed_page WHERE device_id = ?1 AND storage_instance = ?2 AND kind <> \(Miss.unclear) AND \(counts)
+                GROUP BY page_index
             ) JOIN missed_page AS first ON first.id = first_id JOIN missed_page AS latest ON latest.id = latest_id
             ORDER BY page
             """)

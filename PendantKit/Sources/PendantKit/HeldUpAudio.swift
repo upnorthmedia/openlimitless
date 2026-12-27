@@ -28,7 +28,8 @@ public struct HeldUpAudio: Codable, Equatable, Sendable {
     public var duration: Duration { .milliseconds(1440) * pages }
 
     /// Missed often enough, over more than one connection and for long enough that another
-    /// sync is unlikely to bring it.
+    /// sync is unlikely to bring it. For a skip that holds only of `PageStore.heldUpAudioForSkip`: the
+    /// notice also counts misses from before a page that nothing on the drive tells of.
     public var isLasting: Bool {
         syncs >= 3 && connections >= 2 && lastMissedAt.timeIntervalSince(firstMissedAt) >= 24 * 60 * 60
     }
@@ -47,6 +48,8 @@ struct DownloadReport: Sendable {
     let isConclusive: Bool
     /// Pages that came since the last report without anything about them being written.
     let lostArrivals: IndexSet
+    /// How many pages `PageStore.pageCame` had been told of.
+    let arrivals: Int
     /// Numbers the link. Nil for one iOS handed back, which can be the one before.
     let connection: Int?
     let endedAt: Date

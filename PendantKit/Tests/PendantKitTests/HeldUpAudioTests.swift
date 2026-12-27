@@ -40,11 +40,42 @@ extension Harness {
     fileprivate func notes(_ condition: String = "1") throws -> Int {
         Database(try #require(database)).count("SELECT count(*) FROM missed_page WHERE \(condition)")
     }
+
+    /// What a skip could go by now, for one page or for every page the pendant has finished, as in a sync.
+    fileprivate func forSkip(_ page: Int? = nil) async throws -> HeldUpAudio? {
+        let held = pendant.storedPages.map(\.index)
+        return try await store.heldUpAudioForSkip(
+            offered: page.map { $0..<$0 + 1 } ?? held[0]..<held[held.count - 1], from: source
+        )
+    }
+
+    /// How often the app asked the pendant who it is.
+    fileprivate var questions: Int {
+        pendant.receivedCommands.count { (try? ProtobufMessage($0).bytes(14)) ?? nil != nil }
+    }
+
+    /// The pendant sends the page it stops at after all, and the drive takes no write from before the
+    /// page comes until the app has given up on it.
+    fileprivate func losesALatePage(isolation: isolated (any Actor)? = #isolation) async throws {
+        let database = Database(try #require(database))
+        #expect(database.execute("BEGIN IMMEDIATE"))
+        pendant.sendStoppedPage()
+        await outcome(.failed("Could not save recordings: database is locked"))
+        #expect(database.execute("ROLLBACK"))
+    }
 }
 
 extension PageStore {
     /// Everyone else has to wait for the store, as they do for a slow drive.
     fileprivate func keepBusy(until isFree: DispatchSemaphore) { isFree.wait() }
+}
+
+extension PendantSession {
+    /// The person disconnects before the app has read what just came.
+    fileprivate func disconnect(rightAfter arrival: @Sendable () -> Void) async {
+        arrival()
+        await disconnect()
+    }
 }
 
 /// The source of these tests is the approved plan for a page the pendant never delivers: count
@@ -654,6 +685,257 @@ extension PageStore {
         harness.pendant.setFaults(withholding([3]))
         _ = await harness.reconnect(hoursLater: 1)
         #expect(harness.heldUp?.syncs == 1)
+    }
+
+    // MARK: What a skip may count
+
+    /// "Skip never relies on a count that an arrival may have ended: if a page comes after its sync,
+    /// nothing about it can be written, and the app closes before the next sync, the misses before it
+    /// don't count toward Skip after the restart, while the notice keeps its count when iOS closes the
+    /// app in the ordinary way." Both leave the same on the drive. Page 3 comes in neither.
+    @Test(arguments: [true, false]) func aSkipStartsOverWhenTheAppDoes(isPageLost: Bool) async throws {
+        var faults = stopping(at: 7)
+        faults.withheldPages = [3]
+        var harness = try Harness(twoConversations(), faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        _ = await harness.reconnect(hoursLater: 25)
+        #expect(try await harness.forSkip(3)?.syncs == 2)
+        #expect(try await harness.forSkip(7)?.syncs == 2)
+        if isPageLost {
+            try await harness.losesALatePage()
+            #expect(try await harness.forSkip(3)?.syncs == 2)
+            #expect(try await harness.forSkip(7) == nil)
+        }
+
+        harness = try await harness.relaunched()
+        #expect(try await harness.forSkip() == nil)
+        harness.pendant.setFaults(faults)
+        _ = await harness.reconnect(hoursLater: 1)
+        let again = start.addingTimeInterval(26 * 3600)
+        #expect(try await harness.forSkip() == HeldUpAudio(
+            oldestPage: 3, pages: 2, shape: .passedOver, syncs: 1, connections: 1,
+            firstMissedAt: again, lastMissedAt: again, isEverythingElseSaved: false
+        ))
+        // Page 7 is the one that was lost.
+        #expect(try await harness.forSkip(7) == HeldUpAudio(
+            oldestPage: 7, pages: 1, shape: .stoppedThere, syncs: 1, connections: 1,
+            firstMissedAt: again, lastMissedAt: again, isEverythingElseSaved: true
+        ))
+        if !isPageLost {
+            #expect(harness.heldUp?.syncs == 3)
+            #expect(harness.heldUp?.firstMissedAt == start)
+            #expect(harness.heldUp?.isLasting == true)
+        }
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try await harness.forSkip()?.syncs == 2)
+    }
+
+    /// "Clean misses in at least 3 syncs on at least 2 connections, 24 hours or more from first to last, no
+    /// arrival between": while the app keeps running a skip counts what the notice counts, until a page
+    /// comes that leaves nothing on the drive.
+    @Test func aSkipCountsWhatTheNoticeCountsUntilAPageIsLost() async throws {
+        let harness = try Harness(twoConversations(), faults: stopping(at: 3))
+        _ = await harness.outcome { await harness.session.connect() }
+        for _ in 0..<2 { _ = await harness.reconnect(hoursLater: 12) }
+        #expect(harness.heldUp?.isLasting == true)
+        #expect(try await harness.forSkip() == harness.heldUp)
+
+        try await harness.losesALatePage()
+        #expect(try await harness.forSkip() == nil)
+        for syncs in 1...2 {
+            _ = await harness.reconnect(hoursLater: 12)
+            #expect(try await harness.forSkip()?.syncs == syncs)
+        }
+    }
+
+    /// "No arrival between" is each page's own: when only a mark says that one came late, it counts for
+    /// nothing from then on, and page 3 keeps its count.
+    @Test func aSkipCountsNothingOfAPageThatIsOnlyMarked() async throws {
+        var faults = stopping(at: 7)
+        faults.withheldPages = [3]
+        let harness = try Harness(twoConversations(), faults: faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(try await harness.forSkip()?.pages == 2)
+
+        let database = Database(try #require(harness.database))
+        for (number, action) in ["INSERT ON page", "DELETE ON missed_page"].enumerated() {
+            #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
+        }
+        harness.pendant.sendStoppedPage()
+        await harness.outcome(.failed("Could not save recordings: full"))
+        #expect(try await harness.forSkip()?.pages == 1)
+        #expect(try await harness.forSkip()?.oldestPage == 3)
+    }
+
+    /// The same for a page that comes while the store is still at work on what the sync missed, and whose
+    /// audio is refused just as the link ends.
+    @Test func aSkipStartsOverWhenAPageIsLostWhileItsSyncIsNoted() async throws {
+        var faults = stopping(at: 3)
+        let harness = try Harness(twoConversations(), faults: faults), store = harness.store
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(try await harness.forSkip()?.syncs == 1)
+
+        let asked = harness.downloads
+        await harness.session.disconnect()
+        await harness.session.connect()
+        try await harness.downloadBegins(after: asked)
+        faults.unansweredRequests = [.info, .status]
+        harness.pendant.setFaults(faults)
+        let database = Database(try #require(harness.database))
+        let refused = [
+            "INSERT ON page WHEN new.page_index = 3", "DELETE ON missed_page WHEN old.kind <> 0",
+            "INSERT ON unnoted_arrival WHEN new.page_index = 3",
+        ]
+        for (number, action) in refused.enumerated() {
+            #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
+        }
+        let isFree = DispatchSemaphore(value: 0)
+        Task { await store.keepBusy(until: isFree) }
+        // As in `aPageThatComesWhileItsSyncIsNotedResetsTheCount`: by then the sync needs the store.
+        try? await Task.sleep(for: .seconds(1.5))
+        harness.pendant.sendStoppedPage()
+        await harness.loseLink()
+        isFree.signal()
+        for _ in 0..<200 where try await harness.forSkip() != nil { try await Task.sleep(for: .milliseconds(5)) }
+
+        for number in refused.indices { #expect(database.execute("DROP TRIGGER full_\(number)")) }
+        harness.pendant.setFaults(stopping(at: 3))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try await harness.forSkip()?.syncs == 1)
+        #expect(harness.heldUp?.syncs == 1)
+    }
+
+    /// The same when a skip asks while the store is busy, and the page comes before it gets an answer:
+    /// after its sync, or while the store has yet to note what the sync missed.
+    @Test(arguments: [true, false]) func aSkipThatWaitsForTheStoreKnowsOfAPageThatCameMeanwhile(isSyncOver: Bool) async throws {
+        var faults = withholding([3, 7])
+        let harness = try Harness(twoConversations(), faults: faults), store = harness.store
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(try await harness.forSkip()?.pages == 2)
+
+        if !isSyncOver {
+            let asked = harness.downloads
+            await harness.session.disconnect()
+            await harness.session.connect()
+            try await harness.downloadBegins(after: asked)
+            faults.unansweredRequests = [.info, .status]
+            harness.pendant.setFaults(faults)
+            // Once everything else is saved the app asks what it can clear. It waits 0.3 seconds for an
+            // answer, and then needs the store for what was missed.
+            let questions = harness.questions
+            while harness.questions == questions { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let isFree = DispatchSemaphore(value: 0)
+        Task { await store.keepBusy(until: isFree) }
+        try? await Task.sleep(for: .seconds(1))
+        let answer = Task { try await store.heldUpAudioForSkip(offered: 3..<4, from: source) }
+        try? await Task.sleep(for: .milliseconds(100))
+        harness.pendant.setFaults(stopping(at: 3))
+        harness.pendant.sendStoppedPage()
+        try? await Task.sleep(for: .milliseconds(100))
+        isFree.signal()
+        #expect(try await answer.value == nil)
+        let syncs = isSyncOver ? 1 : 2
+        for _ in 0..<200 where try await harness.forSkip(7)?.syncs != syncs { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try await harness.forSkip()?.oldestPage == 7)
+        #expect(try await harness.forSkip()?.syncs == syncs)
+    }
+
+    /// The same for a page that was in the app but not read yet when the person disconnected.
+    @Test func aSkipStartsOverWhenThePageIsReadAfterAStop() async throws {
+        var faults = stopping(at: 7)
+        faults.withheldPages = [3]
+        let harness = try Harness(twoConversations(), faults: faults), pendant = harness.pendant
+        _ = await harness.outcome { await harness.session.connect() }
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try await harness.forSkip(7)?.syncs == 2)
+
+        await harness.session.disconnect { pendant.sendStoppedPage() }
+        for _ in 0..<200 where try await harness.forSkip(7) != nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try await harness.forSkip(7) == nil)
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try await harness.forSkip(7)?.syncs == 1)
+        #expect(try await harness.forSkip(3)?.syncs == 3)
+        #expect(harness.heldUp?.syncs == 3)
+    }
+
+    /// The same for a page that the app turns away, because it comes over a link on which the pendant
+    /// hasn't said yet which one it is. Any other page ends no count.
+    @Test(arguments: [7, 5]) func aSkipStartsOverWhenThePageIsTurnedAway(page: Int) async throws {
+        let harness = try Harness(twoConversations(), faults: withholding([3, 7]))
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(try await harness.forSkip()?.pages == 2)
+
+        // The link is set up again, and the pendant answers nothing but sends the page.
+        var faults = stopping(at: page)
+        faults.unansweredRequests = [.info, .status]
+        harness.pendant.setFaults(faults)
+        _ = await harness.syncWhenReady {
+            harness.pendant.startOver()
+            harness.pendant.sendStoppedPage()
+        }
+        #expect(try await harness.forSkip(3)?.syncs == 1)
+        #expect(try await harness.forSkip(7)?.syncs == (page == 7 ? nil : 1))
+
+        harness.pendant.setFaults(withholding([3, 7]))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try await harness.forSkip(3)?.syncs == 2)
+        #expect(try await harness.forSkip(7)?.syncs == (page == 7 ? 1 : 2))
+        #expect(harness.heldUp?.syncs == 2)
+    }
+
+    /// A page is one pendant's own: the same number from another ends its count only when nothing says
+    /// which of them sent it.
+    @Test func aSkipKeepsItsCountWhenAnotherPendantSendsAPage() async throws {
+        let store = try PageStore(url: nil)
+        let sources = [source, PageStore.Source(deviceID: source.deviceID + 1, storageInstance: source.storageInstance)]
+        for source in sources {
+            _ = try await store.noteMisses(of: DownloadReport(
+                offered: 3..<5, arrived: [4], stoppedAt: nil, isConclusive: true, lostArrivals: [],
+                arrivals: store.arrivalCount, connection: 1, endedAt: start
+            ), from: source)
+        }
+        store.pageCame(3, from: sources[0])
+        #expect(try await store.heldUpAudioForSkip(offered: 3..<4, from: sources[0]) == nil)
+        #expect(try await store.heldUpAudioForSkip(offered: 3..<4, from: sources[1])?.syncs == 1)
+        store.pageCame(3, from: nil)
+        #expect(try await store.heldUpAudioForSkip(offered: 3..<4, from: sources[1]) == nil)
+    }
+
+    /// While a download runs a page can have arrived that is nowhere but in memory.
+    @Test func aSkipCountsNothingWhileADownloadRuns() async throws {
+        var faults = withholding([3])
+        let harness = try Harness(twoConversations(), faults: faults, timeout: .seconds(1))
+        _ = await harness.outcome { await harness.session.connect() }
+        #expect(try await harness.forSkip()?.syncs == 1)
+
+        faults.stallBeforePage = 12
+        harness.pendant.setFaults(faults)
+        let asked = harness.downloads
+        await harness.session.disconnect()
+        await harness.session.connect()
+        try await harness.downloadBegins(after: asked)
+        #expect(try await harness.forSkip() == nil)
+    }
+
+    /// Each page has a count of its own, also one that is held up only after the others have come and the
+    /// notes about them, some from before the app was closed, are gone.
+    @Test func aSkipCountsAPageThatIsHeldUpAfterTheOthersCame() async throws {
+        var harness = try Harness(twoConversations(), faults: withholding([3, 7]))
+        _ = await harness.outcome { await harness.session.connect() }
+        harness = try await harness.relaunched()
+        harness.pendant.setFaults(withholding([3, 7]))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try await harness.forSkip()?.syncs == 1)
+        harness.pendant.setFaults(.init())
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try harness.notes() == 0)
+
+        harness.pendant.append(idlePages(24..<34))
+        harness.pendant.setFaults(withholding([24]))
+        _ = await harness.reconnect(hoursLater: 1)
+        #expect(try await harness.forSkip()?.oldestPage == 24)
+        #expect(try await harness.forSkip()?.syncs == 1)
     }
 
     /// When nothing can be written before the pendant is asked for pages, it isn't asked. No page came,

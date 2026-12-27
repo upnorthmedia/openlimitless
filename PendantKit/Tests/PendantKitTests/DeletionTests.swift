@@ -127,6 +127,22 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         #expect(try await store.recordings().map(\.pages) == [secondConversation, firstConversation])
     }
 
+    /// They were asked for at one moment, so nothing else about them says which comes first.
+    @Test func whatIsDeletedTogetherIsListedLatestFirst() async throws {
+        let ids = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"].compactMap(UUID.init)
+        for ids in [ids, ids.reversed()] {
+            let now = Date.now
+            let deletions = zip(ids, [firstConversation, secondConversation]).map {
+                Deletion(id: $0, source: source, pages: $1, askedAt: now, serverStatus: .waiting)
+            }
+            let store = try PageStore(url: nil)
+            try await store.save(twoConversations().map(stored), from: source)
+            try await store.agree(with: "server")
+            try await store.follow(deletions, from: "server")
+            #expect(try await store.recentlyDeleted().map(\.deletions.first?.pages) == [secondConversation, firstConversation])
+        }
+    }
+
     @Test func aDeletionCannotBePutBackOnceItsTimeIsOver() async throws {
         let store = try PageStore(url: nil)
         try await store.save(twoConversations().map(stored), from: source)

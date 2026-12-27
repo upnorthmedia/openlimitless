@@ -38,7 +38,7 @@ final class DeletingUITests: XCTestCase {
 
         openRecentlyDeleted()
         XCTAssertTrue(row(of: long).waitForExistence(timeout: 5))
-        XCTAssertTrue(row(of: long).label.hasSuffix("30 days left"), row(of: long).label)
+        XCTAssertTrue(row(of: long).label.hasSuffix("Erased in 30 days"), row(of: long).label)
         app.attachScreenshot(to: self, named: "Recently deleted")
         button("Put back").tap()
         XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 5))
@@ -67,9 +67,11 @@ final class DeletingUITests: XCTestCase {
 
         openRecentlyDeleted()
         for length in [short, oldest] { XCTAssertTrue(row(of: length).waitForExistence(timeout: 5), length) }
+        // As if the pendant was last heard before it cleared its copy.
+        try change("UPDATE pendant_storage SET oldest_page = 0")
         // Both were deleted at once, so the later recording is first.
         button("Delete now").tap()
-        XCTAssertTrue(app.staticTexts["Nobody can put it back after this."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Delete this recording now?"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Asking about now")
         confirm("Delete now")
         XCTAssertTrue(row(of: short).waitForNonExistence(timeout: 5))
@@ -78,7 +80,7 @@ final class DeletingUITests: XCTestCase {
         XCTAssertEqual(try savedPages(), before)
         app.attachScreenshot(to: self, named: "Waiting for the pendant")
 
-        // The first sync cleared the pendant, and the next one hears that.
+        // The next sync hears that the copy is gone.
         app.goBack()
         app.buttons["Sync now"].tap()
         let deadline = Date.now + 20
@@ -159,8 +161,8 @@ final class DeletingUITests: XCTestCase {
         for name in ["Put back", "Delete now"] {
             app.bringIntoView(button(name))
             XCTAssertTrue(button(name).isHittable, name)
-            // One line of this size is about 65 points, so neither may need more than two.
-            XCTAssertLessThan(button(name).frame.height, 150, name)
+            // One line of this size is about 65 points, so neither may need two.
+            XCTAssertLessThan(button(name).frame.height, 100, name)
         }
         app.attachScreenshot(to: self, named: "Largest text")
         XCTAssertFalse(button("Put back").frame.intersects(button("Delete now").frame))

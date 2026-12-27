@@ -43,7 +43,7 @@ private struct WaitingCopies: View {
                     if deletions.serverIsTooOld {
                         line("Your server can't delete yet", "It keeps what you delete here until you upgrade it.", "exclamationmark.triangle")
                     } else {
-                        line("Waiting for your server", "It hears of your last changes here as soon as it answers.", "clock")
+                        line("Waiting for your server", "What you deleted or put back here changes there as soon as it answers.", "clock")
                     }
                 }
                 if deletions.waitingForPendant > 0 {
@@ -51,8 +51,8 @@ private struct WaitingCopies: View {
                     line(
                         "Waiting for your pendant",
                         recordings == 1
-                            ? "1 recording is erased from this iPhone after your pendant has cleared its copy."
-                            : "\(recordings) recordings are erased from this iPhone after your pendant has cleared its copies.",
+                            ? "1 recording is still on this iPhone. It's erased once your pendant has synced and cleared its copy."
+                            : "\(recordings) recordings are still on this iPhone. They're erased once your pendant has synced and cleared its copies.",
                         "clock"
                     )
                 }
@@ -89,7 +89,7 @@ private struct DeletedRow: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
+                Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
                 beside {
                     if recording.duration > 0 {
                         Text(Recording.text(for: recording.duration)).monospacedDigit()
@@ -97,14 +97,18 @@ private struct DeletedRow: View {
                         Label("Encrypted", systemImage: "lock")
                     }
                     if !textSize.isAccessibilitySize { Spacer() }
-                    // Turns over while the app stays open.
-                    TimelineView(.everyMinute) { Text(timeLeft(at: $0.date)) }
+                    // Turns over while the app stays open. Its own date is the minute's start, before
+                    // what was deleted just now.
+                    TimelineView(.everyMinute) { _ in Text(timeLeft(at: .now)) }
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
-            HStack(spacing: 24) {
+            let buttons = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 24))
+            buttons {
                 Button("Put back") { change { try await deletions.putBack(recording) } }
                     .accessibilityLabel("Put back \(title)")
                     .accessibilityInputLabels(["Put back"])
@@ -114,7 +118,8 @@ private struct DeletedRow: View {
                     .confirmationDialog("Delete this recording now?", isPresented: $isConfirming, titleVisibility: .visible) {
                         Button("Delete now", role: .destructive) { change { try await deletions.deleteNow(recording) } }
                     } message: {
-                        Text("Nobody can put it back after this.")
+                        // iOS 18 asks at the bottom of the screen, away from the row.
+                        Text("\(title)\nNobody can put it back after this.")
                     }
             }
             .fontWeight(.semibold)
@@ -137,7 +142,7 @@ private struct DeletedRow: View {
 
     private func timeLeft(at now: Date) -> String {
         let days = Int((recording.eraseAfter.timeIntervalSince(now) / (24 * 60 * 60)).rounded(.up))
-        return days <= 1 ? "Less than a day left" : "\(days) days left"
+        return days <= 1 ? "Erased within a day" : "Erased in \(days) days"
     }
 
     private func change(_ change: @escaping () async throws -> Void) {

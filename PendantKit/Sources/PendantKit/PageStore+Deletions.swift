@@ -49,7 +49,8 @@ extension PageStore {
         try deletions(where: "true")
     }
 
-    /// What can still be put back and has pages on this phone, last deleted first.
+    /// What can still be put back and has pages on this phone, last deleted first. What was deleted together
+    /// is in the order of the recordings list.
     public func recentlyDeleted(at now: Date = .now) throws -> [DeletedRecording] {
         var left = try deletions(where: "undone_at_ms IS NULL AND erase_after_ms > ?", [.date(now)])
         var found: [DeletedRecording] = []
@@ -67,7 +68,10 @@ extension PageStore {
                 hasEncryptedAudio: recordings.contains(where: \.hasEncryptedAudio)
             ))
         }
-        return found
+        func order(_ recording: DeletedRecording) -> (Date, Date) {
+            (recording.deletions.last?.askedAt ?? .distantPast, recording.startedAt ?? .distantPast)
+        }
+        return found.sorted { order($0) > order($1) }
     }
 
     private func recordings(in deletions: [Deletion]) throws -> [Recording] {

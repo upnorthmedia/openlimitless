@@ -80,20 +80,23 @@ private struct SelectingBar: ViewModifier {
                             selecting.stop()
                         }
                     }
-                    ToolbarItem(placement: .status) {
+                    if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .bottomBar) }
+                    ToolbarItem(placement: statusPlacement) {
                         Text(status).font(.subheadline).monospacedDigit().fixedSize()
                             // iOS 26 draws glass around it, close to the words.
                             .padding(.horizontal, 12)
                     }
-                    ToolbarItem(placement: .bottomBar) {
-                        DeleteButton(recordings: picked) { selecting.stop() }
-                            .disabled(picked.isEmpty || sharing.isPreparing)
+                    if #available(iOS 26, *) { ToolbarSpacer(.flexible, placement: .bottomBar) }
+                    // The progress is longer than the count and needs the room.
+                    if !sharing.isPreparing {
+                        ToolbarItem(placement: .bottomBar) {
+                            DeleteButton(recordings: picked) { selecting.stop() }.disabled(picked.isEmpty)
+                        }
                     }
                     ToolbarItem(placement: .bottomBar) {
-                        Button("Share") {
+                        Button("Share", systemImage: "square.and.arrow.up") {
                             sharing.share(picked, asksFirst: true, model: model, server: server, transcripts: transcripts)
                         }
-                        .fontWeight(.semibold)
                         .disabled(picked.isEmpty || sharing.isPreparing)
                     }
                 }
@@ -101,11 +104,17 @@ private struct SelectingBar: ViewModifier {
             .presents(sharing) { selecting.stop() }
     }
 
+    /// Beside Cancel on iOS 26. In the bar's middle, its glass would run together with that of the symbols,
+    /// which take more room than Cancel.
+    private var statusPlacement: ToolbarItemPlacement {
+        if #available(iOS 26, *) { .bottomBar } else { .status }
+    }
+
     /// In the list's order. One that a sync has joined with another since is no longer there.
     private var picked: [Recording] { recordings.filter { selecting.picked.contains($0.id) } }
 
     private var status: String {
         if let progress = sharing.progress { return "Preparing \(progress.done + 1) of \(progress.total)" }
-        return picked.isEmpty ? "Select recordings" : "\(picked.count) selected"
+        return "\(picked.count) selected"
     }
 }

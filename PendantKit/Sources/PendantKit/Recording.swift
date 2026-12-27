@@ -15,8 +15,30 @@ public struct Recording: Identifiable, Hashable, Sendable {
     public let duration: TimeInterval
     /// Audio this app cannot play, because it was encrypted for another app.
     public let hasEncryptedAudio: Bool
+    /// What the pendant's clock said at the start of the playable audio, and wherever it had moved by
+    /// something else than what plays. Empty when the pendant did not know the time.
+    let clock: [ClockReading]
 
     public var id: ID { ID(source: source, firstPage: pages.lowerBound) }
+
+    /// When the sound this far into the audio was recorded. The audio leaves out the pauses the pendant
+    /// skipped, so this is not the start plus the distance.
+    public func date(at milliseconds: Int) -> Date? {
+        let place = Int64(milliseconds)
+        // Transcription engines often put the first word after a pause too early, mostly by up to 0.2
+        // seconds, which would give it a time from before the pause. Allowing for more would misplace a
+        // short reply said just before one.
+        guard let reading = clock.last(where: { $0.place <= place + 200 }) else { return nil }
+        return Date(timeIntervalSince1970: Double(reading.time(at: max(place, reading.place))) / 1000)
+    }
+}
+
+/// Both are milliseconds: into a recording's playable audio, and on the pendant's clock.
+struct ClockReading: Hashable, Sendable {
+    let place: Int64
+    let time: Int64
+
+    func time(at place: Int64) -> Int64 { time + place - self.place }
 }
 
 struct RecordingBuilder {
@@ -76,14 +98,34 @@ struct RecordingBuilder {
     private mutating func close(before next: Page?) {
         guard let first = current.first, let last = current.last else { return }
         let unsetClock = next.map { Self.hasUnsetClock(first, followedBy: $0) } == true
+        let isDated = first.audioStartsAt >= Self.earliestDate && !unsetClock
         finished.append(Recording(
             source: first.source,
             pages: first.index...last.index,
-            startedAt: first.audioStartsAt >= Self.earliestDate && !unsetClock
-                ? Date(timeIntervalSince1970: Double(first.audioStartsAt) / 1000) : nil,
+            startedAt: isDated ? Date(timeIntervalSince1970: Double(first.audioStartsAt) / 1000) : nil,
             duration: Double(current.reduce(0) { $0 + $1.packets }) * FlashPage.packetDuration,
-            hasEncryptedAudio: current.contains { $0.encryptedChunks > 0 }
+            hasEncryptedAudio: current.contains { $0.encryptedChunks > 0 },
+            clock: isDated ? Self.clock(of: current) : []
         ))
         current = []
+    }
+
+    private static func clock(of pages: [Page]) -> [ClockReading] {
+        let packet = Int64(FlashPage.packetDuration * 1000)
+        var clock: [ClockReading] = []
+        var place: Int64 = 0
+        func read(_ time: Int64, at place: Int64) {
+            if let last = clock.last, abs(last.time(at: place) - time) <= packet { return }
+            clock.append(ClockReading(place: place, time: time))
+        }
+        for page in pages where page.packets > 0 {
+            let length = Int64(page.packets) * packet
+            read(page.audioStartsAt, at: place)
+            // Quiet inside a page: its first and last packets still have known times. In the pages captured
+            // from a real pendant, speech after quiet puts one packet at the end of a page and goes on in the next.
+            if page.audioEndsAt - page.audioStartsAt > length { read(page.audioEndsAt - packet, at: place + length - packet) }
+            place += length
+        }
+        return clock
     }
 }

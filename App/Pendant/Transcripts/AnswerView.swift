@@ -134,9 +134,7 @@ private struct CitationRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var time: String {
-        RecordingPlayer.text(for: Double(citation.match.startMs) / 1000, showsHours: citation.recording.durationMs >= 3_600_000)
-    }
+    private var time: String { citation.recording.time(at: citation.match.startMs, in: recording) }
 }
 
 private struct AnswerProblem: View {

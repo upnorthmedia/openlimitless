@@ -52,6 +52,7 @@ final class SummaryUITests: XCTestCase {
     func testAnActionItemOfADayPlaysTheSecondItWasSaid() async throws {
         let server = try await StandInServer()
         let asked = try readWithoutASummary(on: server)
+        let title = app.pageTitle
         app.goBack()
         write(about: asked, on: server)
         comeBack()
@@ -60,6 +61,9 @@ final class SummaryUITests: XCTestCase {
         XCTAssertFalse(item.exists)
         app.staticTexts["3 action items"].tap()
         XCTAssertTrue(item.waitForExistence(timeout: 5))
+        // The owner's ask: the time it was said, here 9.6 seconds into the speech after the pause.
+        let last = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Send the project notes on Friday'")).firstMatch
+        XCTAssertTrue(try app.clock(58.7 + 240 + 9.6, after: title).contains { last.label.hasPrefix($0) }, last.label)
         app.attachScreenshot(to: self, named: "Action items of a day")
 
         // The words this iPhone kept come first, and what was written about them after.

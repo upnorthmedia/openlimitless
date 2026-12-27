@@ -32,9 +32,12 @@ final class SharingTests {
         return connection
     }
 
-    private func sharing(_ connection: ServerConnection, timeZone: String = "UTC") throws -> RecordingSharing {
+    private func sharing(
+        _ connection: ServerConnection, timeZone: String = "UTC", locale: String = "en_US"
+    ) throws -> RecordingSharing {
         RecordingSharing(
-            connection: connection, cache: cache, folder: shared, timeZone: try #require(TimeZone(identifier: timeZone))
+            connection: connection, cache: cache, folder: shared, timeZone: try #require(TimeZone(identifier: timeZone)),
+            locale: Locale(identifier: locale)
         )
     }
 
@@ -67,18 +70,40 @@ final class SharingTests {
         // 587 packets of 20 ms.
         #expect(try await AVURLAsset(url: files.urls[0]).load(.duration).seconds == 11.74)
         #expect(try String(contentsOf: files.urls[1], encoding: .utf8) == """
-            2026-12-24 10:04:05, America/New_York
+            2026-12-24 10:04\u{202F}AM, America/New_York
             Length 0:00:12
 
-            [0:00:00] Hello from the simulated pendant, this is a made up recording, used to test the app
-            [0:00:04] when no real device is connected, remember to buy coffee, call the dentist, and send
-            [0:00:09] the project notes on Friday.
+            [10:04\u{202F}AM] Hello from the simulated pendant, this is a made up recording, used to test the app
+            [10:04\u{202F}AM] when no real device is connected, remember to buy coffee, call the dentist, and send
+            [10:04\u{202F}AM] the project notes on Friday.
 
             """)
         #expect((files.encrypted, files.withoutWords) == (0, 0))
 
         files.remove()
         #expect(filesLeft == [])
+    }
+
+    /// The owner's ask: each line says when it was said, on the clock of the place and the way the iPhone
+    /// writes times. The lines start 0, 4.68 and 9.8 seconds into the recording.
+    @Test(arguments: [
+        // Two seconds before midnight, before the clocks go back and before they go forward.
+        (1_798_174_798, "en_US", ["11:59\u{202F}PM", "12:00\u{202F}AM", "12:00\u{202F}AM"]),
+        (1_793_512_798, "en_US", ["1:59\u{202F}AM", "1:00\u{202F}AM", "1:00\u{202F}AM"]),
+        (1_805_007_598, "en_US", ["1:59\u{202F}AM", "3:00\u{202F}AM", "3:00\u{202F}AM"]),
+        (1_798_174_798, "en_US@hours=h23", ["23:59", "00:00", "00:00"]),
+        // Time since the pendant started, not a date.
+        (60, "en_US", ["0:00:00", "0:00:04", "0:00:09"]),
+    ])
+    func saysWhenEachLineWasSaid(second: Int, locale: String, times: [String]) async throws {
+        let connection = try await connection(paired: true)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        let recordings = try await record(SimulatedPendant.audioPages(
+            SimulatedPendant.speech, firstIndex: 100, startingAt: Date(timeIntervalSince1970: TimeInterval(second))
+        ))
+        let files = try await share(recordings, with: sharing(connection, timeZone: "America/New_York", locale: locale))
+        let text = try String(contentsOf: files.urls[1], encoding: .utf8)
+        #expect(text.matches(of: /\[(.+?)\]/).map { String($0.1) } == times)
     }
 
     @Test func sharesTheSoundWithoutAServer() async throws {
@@ -126,7 +151,7 @@ final class SharingTests {
         let files = try await share(recordings, with: sharing(connection))
         #expect((files.encrypted, files.withoutWords) == (1, 0))
         let text = try String(contentsOf: files.urls[1], encoding: .utf8)
-        #expect(text.contains("Length 0:00:12\nPart of this recording is encrypted and left out.\n\n[0:00:00] Hello"))
+        #expect(text.contains("Length 0:00:12\nPart of this recording is encrypted and left out.\n\n[3:04\u{202F}PM] Hello"))
         // The example was made from pages 100 to 108.
         #expect(text.hasSuffix("on Friday.\n\nThe rest of this recording is not transcribed yet.\n"))
     }

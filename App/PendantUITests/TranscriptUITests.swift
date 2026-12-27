@@ -29,6 +29,7 @@ final class TranscriptUITests: XCTestCase {
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "0:00")
+        let title = app.pageTitle
         app.attachScreenshot(to: self, named: "Transcript")
 
         // "dentist," starts at 8.68 seconds, and its line at 4.68.
@@ -58,7 +59,7 @@ final class TranscriptUITests: XCTestCase {
         field.typeText("dentist")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 5))
-        XCTAssertTrue(result.label.contains("At 0:08"), result.label)
+        XCTAssertTrue(try says(result, 8.68, after: title), result.label)
         app.attachScreenshot(to: self, named: "Search results")
         result.tap()
         XCTAssertTrue(line("when no real device").waitForExistence(timeout: 5))
@@ -83,6 +84,40 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertFalse(result.exists)
     }
 
+    /// The owner's ask: a transcript shows the actual time, "6:15pm instead of 3:15:24". The player says how
+    /// far into the audio it is, and the audio leaves out the pause of 4 minutes.
+    func testShowsWhenWordsWereSaidAfterAPause() async throws {
+        let server = try await StandInServer()
+        server.answer("GET /v1/transcript", Examples.transcript)
+        app.connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        let title = app.pageTitle
+        let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+        server.answer("GET /v1/search") { Examples.search($0, found: asked, afterThePause: true) }
+        app.goBack()
+        app.show("Search")
+        let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("dentist")
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        // 5 times 11.74 seconds, the pause, and 8.68 seconds.
+        XCTAssertTrue(try says(result, 58.7 + 240 + 8.68, after: title), result.label)
+        app.attachScreenshot(to: self, named: "Search result after a pause")
+        result.tap()
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
+        XCTAssertEqual(elapsed.label, "1:07")
+        XCTAssertTrue(line("when no real device").waitForExistence(timeout: 5))
+        let written = try app.writtenOnScreen().map(\.string)
+        for seconds in [4.68, 58.7 + 240 + 4.68] {
+            let times = try app.clock(seconds, after: title).map(plain)
+            XCTAssertTrue(written.contains { line in times.contains(where: line.contains) }, "\(times) in \(written)")
+        }
+        app.attachScreenshot(to: self, named: "Transcript across a pause")
+    }
+
     /// ROADMAP.md, "Ask your recordings, with links to the exact moment".
     func testAnswersAQuestionAndPlaysTheMomentItCameFrom() async throws {
         let server = try await StandInServer()
@@ -90,6 +125,7 @@ final class TranscriptUITests: XCTestCase {
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        let title = app.pageTitle
         let recording = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         app.goBack()
 
@@ -130,8 +166,9 @@ final class TranscriptUITests: XCTestCase {
         await fulfillment(of: [expectation(for: NSPredicate { _, _ in server.asked == 3 }, evaluatedWith: nil)], timeout: 5)
         app.show("Search")
         XCTAssertTrue(app.staticTexts["You wanted to call the dentist."].waitForExistence(timeout: 5))
-        let moment = app.buttons.matching(NSPredicate(format: "label CONTAINS 'At 0:08' AND label CONTAINS 'call the dentist'")).firstMatch
+        let moment = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
         XCTAssertTrue(moment.exists)
+        XCTAssertTrue(try says(moment, 8.28, after: title), moment.label)
         app.attachScreenshot(to: self, named: "Answer")
 
         // "call the dentist" starts at 8.28 seconds, and plays without another press.
@@ -187,6 +224,14 @@ final class TranscriptUITests: XCTestCase {
     }
 
     private var elapsed: XCUIElement { app.staticTexts["elapsed"] }
+
+    /// Whether a search result or a moment has the time of what was said some seconds after the title's.
+    private func says(_ element: XCUIElement, _ seconds: Double, after title: String) throws -> Bool {
+        try app.clock(seconds, after: title).contains { element.label.contains("At \($0)") }
+    }
+
+    /// As a picture is read: iOS puts a narrow space of its own before "PM".
+    private func plain(_ time: String) -> String { time.replacing("\u{202F}", with: " ") }
 
     /// The first line that starts with these words.
     private func line(_ start: String) -> XCUIElement {

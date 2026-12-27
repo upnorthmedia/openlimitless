@@ -97,14 +97,30 @@ extension XCUIApplication {
     /// Finds a word in the picture of the screen. A line is one element to the accessibility tree,
     /// as VoiceOver needs it, so the tree can't say where a word is.
     func coordinate(ofWord word: String) throws -> XCUICoordinate {
-        let picture = try XCTUnwrap(screenshot().image.cgImage)
-        let request = VNRecognizeTextRequest()
-        try VNImageRequestHandler(cgImage: picture).perform([request])
-        for text in request.results?.compactMap({ $0.topCandidates(1).first }) ?? [] {
+        for text in try writtenOnScreen() {
             guard let range = text.string.range(of: word), let box = try text.boundingBox(for: range)?.boundingBox else { continue }
             return coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY))
         }
         throw NotOnScreen(word: word)
+    }
+
+    /// What a person can read in the picture of the screen, line by line.
+    func writtenOnScreen() throws -> [VNRecognizedText] {
+        let picture = try XCTUnwrap(screenshot().image.cgImage)
+        let request = VNRecognizeTextRequest()
+        try VNImageRequestHandler(cgImage: picture).perform([request])
+        return request.results?.compactMap { $0.topCandidates(1).first } ?? []
+    }
+
+    /// The name of the page, which for a recording is the time it started.
+    var pageTitle: String { navigationBars.firstMatch.identifier }
+
+    /// What a clock can show some seconds after a recording's title, which doesn't say its own seconds.
+    func clock(_ seconds: Double, after title: String) throws -> [String] {
+        let format = DateFormatter()
+        (format.dateStyle, format.timeStyle) = (.none, .short)
+        let start = try XCTUnwrap(format.date(from: title), title)
+        return [0, 60].map { format.string(from: start + seconds + $0) }
     }
 
     /// "2:41" as seconds.

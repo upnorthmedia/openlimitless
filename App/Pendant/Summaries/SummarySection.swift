@@ -6,6 +6,7 @@ import SwiftUI
 /// model, because then nothing is missing.
 struct SummarySection: View {
     let summary: Summary?
+    let recording: Recording
     let player: RecordingPlayer
 
     @Environment(\.dynamicTypeSize) private var textSize
@@ -25,7 +26,7 @@ struct SummarySection: View {
                     VStack(alignment: .leading, spacing: textSize.isAccessibilitySize ? 16 : 4) {
                         Text("Action items").font(.headline).accessibilityAddTraits(.isHeader)
                         ForEach(summary.actionItems, id: \.self) { item in
-                            TimedLine(text: item.text, startMs: item.startMs, player: player) { play in
+                            TimedLine(text: item.text, startMs: item.startMs, recording: recording, player: player) { play in
                                 Text(item.text)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(.rect)

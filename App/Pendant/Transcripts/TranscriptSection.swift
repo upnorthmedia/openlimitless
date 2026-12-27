@@ -48,7 +48,7 @@ struct PlayerWithTranscript<Player: View>: View {
             if recording.hasEncryptedAudio {
                 Label("Part of this recording is encrypted and left out.", systemImage: "lock").font(.subheadline)
             }
-            SummarySection(summary: transcript?.summary, player: player)
+            SummarySection(summary: transcript?.summary, recording: recording, player: player)
             switch transcript?.state {
             case nil, .loading:
                 ProgressView("Opening transcript").frame(maxWidth: .infinity).padding(.top, 40)
@@ -58,7 +58,7 @@ struct PlayerWithTranscript<Player: View>: View {
                     description: Text("Your server didn't hear anyone speak. You can still play the recording.")
                 )
             case .ready(let words):
-                TranscriptLines(transcript: words, player: player, matches: hasLeftSearchedServer ? [] : matches)
+                TranscriptLines(transcript: words, recording: recording, player: player, matches: hasLeftSearchedServer ? [] : matches)
             case .notReady:
                 ContentUnavailableView(
                     "Transcript not ready", systemImage: "clock",

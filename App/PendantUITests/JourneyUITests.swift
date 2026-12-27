@@ -25,11 +25,12 @@ final class JourneyUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "2 Backed up")
 
         app.show("Recordings")
-        // The longest one: 15 repeats of the speech.
+        // The longest one: 15 repeats of the speech, with a pause of 4 minutes after 5 of them.
         app.staticTexts["2 min, 56 sec"].firstMatch.tap()
         // The worker downloads its model before the first transcript.
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch.waitForExistence(timeout: 300))
         app.attachScreenshot(to: self, named: "3 Transcript")
+        let title = app.pageTitle
         app.goBack()
 
         app.show("Search")
@@ -42,12 +43,14 @@ final class JourneyUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "4 Search results")
         // Any repeat is right. The server's sentences for looped speech differ from run to run,
         // and search opens at the one nearest in meaning.
-        let opened = String(try XCTUnwrap(result.label.firstMatch(of: /At (\d+:\d\d)/)).1)
-        try assertClock(opened, isAtAWordSaid: 8.7)
+        let found = result.label
         result.tap()
         let elapsed = app.staticTexts["elapsed"]
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
-        XCTAssertEqual(elapsed.label, opened)
+        try assertClock(elapsed.label, isAtAWordSaid: 8.7)
+        let opened = Double(try app.seconds(elapsed.label))
+        let times = try app.clock(opened < 58.7 ? opened : opened + 240, after: title)
+        XCTAssertTrue(times.contains { found.contains("At \($0)") }, "\(found) at \(elapsed.label)")
 
         // "test" is said 4 seconds into each repeat: after its line starts, and before the word that was searched for.
         try app.coordinate(ofWord: "test").tap()

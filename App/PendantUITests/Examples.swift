@@ -2,6 +2,10 @@ import Foundation
 
 /// The API description's own examples, made to fit the simulated pendant's recordings.
 enum Examples {
+    /// How often the speech is repeated in the long recording before its pause of 4 minutes, and that
+    /// in milliseconds. The pause is not in the audio.
+    private static let beforeThePause = 5 * 11740
+
     /// What the server's model wrote about a recording, if one was chosen.
     enum Summary { case none, ready, failed }
 
@@ -48,6 +52,10 @@ enum Examples {
         var answer = example("recaps")
         var recap = (answer["recaps"] as! [[String: Any]])[0]
         recap["recordings"] = [recording((recap["recordings"] as! [Any])[0], for: query(of: request))]
+        // The last of the three is said again after the pause.
+        var items = recap["action_items"] as! [[String: Any]]
+        items[2] = moved(items[2], by: beforeThePause, ["start_ms", "end_ms"])
+        recap["action_items"] = items
         if !isWritten { recap.merge(["status": "failed", "text": NSNull(), "error": "The model does not know this name."]) { $1 } }
         answer["recaps"] = [recap]
         return try? JSONSerialization.data(withJSONObject: answer)
@@ -69,10 +77,17 @@ enum Examples {
     /// - Parameters:
     ///   - request: the app's request for the transcript of the recording to find.
     ///   - words: what finds it, instead of the example's own query. Nothing else does.
-    static func search(_ query: [String: String], found request: String, example name: String = "search", for words: String? = nil) -> Data? {
+    ///   - afterThePause: finds them where they are said again after the pause.
+    static func search(
+        _ query: [String: String], found request: String, example name: String = "search", for words: String? = nil,
+        afterThePause: Bool = false
+    ) -> Data? {
         var answer = example(name)
         var results = answer["results"] as! [[String: Any]]
         results[0]["recording"] = recording(results[0]["recording"], for: self.query(of: request))
+        if afterThePause {
+            results[0]["matches"] = (results[0]["matches"] as! [[String: Any]]).map { moved($0, by: beforeThePause, ["start_ms", "end_ms"]) }
+        }
         answer["results"] = query["q"] == words ?? answer["query"] as? String ? results : []
         return try? JSONSerialization.data(withJSONObject: answer)
     }

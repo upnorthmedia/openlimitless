@@ -5,7 +5,7 @@ from fastapi import APIRouter, Query
 
 from openlimitless.auth import SignedIn
 from openlimitless.deps import Database
-from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
+from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording, with_times
 from openlimitless.summaries.store import TOLD, time_zone
 
 router = APIRouter()
@@ -35,7 +35,7 @@ def list_recaps(
     more = len(rows) > limit
     rows = rows[:limit]
     recordings = {
-        row["id"]: wire_recording(row)
+        row["id"]: row
         for row in conn.execute(
             f"{RECORDING} WHERE recording.owner_id = %s AND recording.id = ANY(%s::uuid[])",
             [caller.owner_id, [id for row in rows for id in row["recording_ids"]]],
@@ -50,9 +50,9 @@ def list_recaps(
                 "status": row["status"] if row["fresh"] else "queued",
                 "text": row["text"],
                 "error": row["error"] if row["fresh"] else None,
-                "recordings": [recordings[id] for id in row["recording_ids"]],
+                "recordings": [wire_recording(recordings[id]) for id in row["recording_ids"]],
                 "action_items": [
-                    {"recording_id": id} | item
+                    {"recording_id": id} | with_times(recordings[id], item)
                     for id, items in zip(row["recording_ids"], row["action_items"], strict=True)
                     for item in items
                 ],

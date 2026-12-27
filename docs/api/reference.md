@@ -1577,6 +1577,8 @@ Sent as `application/json`.
       {
         "start_ms": 0,
         "end_ms": 4680,
+        "said_at": "2026-12-24T15:04:05Z",
+        "said_until": "2026-12-24T15:04:09Z",
         "speaker": 1,
         "text": "Hello from the simulated pendant, this is a made up recording, used to test the app",
         "words": [
@@ -1681,6 +1683,8 @@ Sent as `application/json`.
       {
         "start_ms": 4680,
         "end_ms": 9800,
+        "said_at": "2026-12-24T15:04:09Z",
+        "said_until": "2026-12-24T15:04:14Z",
         "speaker": 1,
         "text": "when no real device is connected, remember to buy coffee, call the dentist, and send",
         "words": [
@@ -1779,6 +1783,8 @@ Sent as `application/json`.
       {
         "start_ms": 9800,
         "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z",
         "speaker": 1,
         "text": "the project notes on Friday.",
         "words": [
@@ -1831,17 +1837,23 @@ Sent as `application/json`.
       {
         "text": "Buy coffee",
         "start_ms": 7320,
-        "end_ms": 7960
+        "end_ms": 7960,
+        "said_at": "2026-12-24T15:04:12Z",
+        "said_until": "2026-12-24T15:04:12Z"
       },
       {
         "text": "Call the dentist",
         "start_ms": 8280,
-        "end_ms": 8980
+        "end_ms": 8980,
+        "said_at": "2026-12-24T15:04:13Z",
+        "said_until": "2026-12-24T15:04:13Z"
       },
       {
         "text": "Send the project notes on Friday",
         "start_ms": 9600,
-        "end_ms": 11240
+        "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z"
       }
     ],
     "provider": "local",
@@ -2097,6 +2109,8 @@ Sent as `application/json`.
       {
         "start_ms": 0,
         "end_ms": 4680,
+        "said_at": "2026-12-24T15:04:05Z",
+        "said_until": "2026-12-24T15:04:09Z",
         "speaker": 1,
         "text": "Hello from the simulated pendant, this is a made up recording, used to test the app",
         "words": [
@@ -2201,6 +2215,8 @@ Sent as `application/json`.
       {
         "start_ms": 4680,
         "end_ms": 9800,
+        "said_at": "2026-12-24T15:04:09Z",
+        "said_until": "2026-12-24T15:04:14Z",
         "speaker": 1,
         "text": "when no real device is connected, remember to buy coffee, call the dentist, and send",
         "words": [
@@ -2299,6 +2315,8 @@ Sent as `application/json`.
       {
         "start_ms": 9800,
         "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z",
         "speaker": 1,
         "text": "the project notes on Friday.",
         "words": [
@@ -2351,17 +2369,23 @@ Sent as `application/json`.
       {
         "text": "Buy coffee",
         "start_ms": 7320,
-        "end_ms": 7960
+        "end_ms": 7960,
+        "said_at": "2026-12-24T15:04:12Z",
+        "said_until": "2026-12-24T15:04:12Z"
       },
       {
         "text": "Call the dentist",
         "start_ms": 8280,
-        "end_ms": 8980
+        "end_ms": 8980,
+        "said_at": "2026-12-24T15:04:13Z",
+        "said_until": "2026-12-24T15:04:13Z"
       },
       {
         "text": "Send the project notes on Friday",
         "start_ms": 9600,
-        "end_ms": 11240
+        "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z"
       }
     ],
     "provider": "local",
@@ -2618,6 +2642,8 @@ Sent as `application/json`.
       {
         "start_ms": 0,
         "end_ms": 4680,
+        "said_at": "2026-12-24T15:04:05Z",
+        "said_until": "2026-12-24T15:04:09Z",
         "speaker": 1,
         "text": "Hello from the simulated pendant, this is a made up recording, used to test the app",
         "words": [
@@ -2722,6 +2748,8 @@ Sent as `application/json`.
       {
         "start_ms": 4680,
         "end_ms": 9800,
+        "said_at": "2026-12-24T15:04:09Z",
+        "said_until": "2026-12-24T15:04:14Z",
         "speaker": 1,
         "text": "when no real device is connected, remember to buy coffee, call the dentist, and send",
         "words": [
@@ -2820,6 +2848,8 @@ Sent as `application/json`.
       {
         "start_ms": 9800,
         "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z",
         "speaker": 1,
         "text": "the project notes on Friday.",
         "words": [
@@ -2872,17 +2902,23 @@ Sent as `application/json`.
       {
         "text": "Buy coffee",
         "start_ms": 7320,
-        "end_ms": 7960
+        "end_ms": 7960,
+        "said_at": "2026-12-24T15:04:12Z",
+        "said_until": "2026-12-24T15:04:12Z"
       },
       {
         "text": "Call the dentist",
         "start_ms": 8280,
-        "end_ms": 8980
+        "end_ms": 8980,
+        "said_at": "2026-12-24T15:04:13Z",
+        "said_until": "2026-12-24T15:04:13Z"
       },
       {
         "text": "Send the project notes on Friday",
         "start_ms": 9600,
-        "end_ms": 11240
+        "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z"
       }
     ],
     "provider": "local",
@@ -3324,6 +3360,8 @@ Sent as `application/json`.
       {
         "start_ms": 0,
         "end_ms": 3940,
+        "said_at": "2026-12-24T15:04:05Z",
+        "said_until": "2026-12-24T15:04:08Z",
         "speaker": 1,
         "text": "Good morning. Did you sleep well after the long drive back from the lake?",
         "words": [
@@ -3416,6 +3454,8 @@ Sent as `application/json`.
       {
         "start_ms": 4440,
         "end_ms": 8040,
+        "said_at": "2026-12-24T15:04:09Z",
+        "said_until": "2026-12-24T15:04:13Z",
         "speaker": 2,
         "text": "I did thank you. The new bed is much better than the old one we had.",
         "words": [
@@ -3520,6 +3560,8 @@ Sent as `application/json`.
       {
         "start_ms": 8580,
         "end_ms": 12160,
+        "said_at": "2026-12-24T15:04:13Z",
+        "said_until": "2026-12-24T15:04:17Z",
         "speaker": 1,
         "text": "That is good to hear. I am making coffee now and there is bread on the table.",
         "words": [
@@ -3630,6 +3672,8 @@ Sent as `application/json`.
       {
         "start_ms": 12600,
         "end_ms": 17460,
+        "said_at": "2026-12-24T15:04:17Z",
+        "said_until": "2026-12-24T15:04:22Z",
         "speaker": 2,
         "text": "Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.",
         "words": [
@@ -3740,6 +3784,8 @@ Sent as `application/json`.
       {
         "start_ms": 18040,
         "end_ms": 21900,
+        "said_at": "2026-12-24T15:04:23Z",
+        "said_until": "2026-12-24T15:04:26Z",
         "speaker": 1,
         "text": "Ask him about the garden tap as well. It has been dripping since last week.",
         "words": [
@@ -3838,6 +3884,8 @@ Sent as `application/json`.
       {
         "start_ms": 22440,
         "end_ms": 25820,
+        "said_at": "2026-12-24T15:04:27Z",
+        "said_until": "2026-12-24T15:04:30Z",
         "speaker": 2,
         "text": "Good idea. I will write both of them down so that I do not forget.",
         "words": [
@@ -5002,6 +5050,8 @@ Sent as `application/json`.
         {
           "start_ms": 8680,
           "end_ms": 8980,
+          "said_at": "2026-12-24T15:04:13Z",
+          "said_until": "2026-12-24T15:04:13Z",
           "text": "dentist,"
         }
       ]
@@ -5040,6 +5090,8 @@ Sent as `application/json`.
         {
           "start_ms": 4680,
           "end_ms": 9800,
+          "said_at": "2026-12-24T15:04:09Z",
+          "said_until": "2026-12-24T15:04:14Z",
           "text": "when no real device is connected, remember to buy coffee, call the dentist, and send"
         }
       ]
@@ -5223,6 +5275,8 @@ Sent as `application/json`.
           "match": {
             "start_ms": 8280,
             "end_ms": 8980,
+            "said_at": "2026-12-24T15:04:13Z",
+            "said_until": "2026-12-24T15:04:13Z",
             "text": "when no real device is connected, remember to buy coffee, call the dentist, and send"
           }
         }
@@ -5464,19 +5518,25 @@ Sent as `application/json`.
           "recording_id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
           "text": "Buy coffee",
           "start_ms": 7320,
-          "end_ms": 7960
+          "end_ms": 7960,
+          "said_at": "2026-12-24T15:04:12Z",
+          "said_until": "2026-12-24T15:04:12Z"
         },
         {
           "recording_id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
           "text": "Call the dentist",
           "start_ms": 8280,
-          "end_ms": 8980
+          "end_ms": 8980,
+          "said_at": "2026-12-24T15:04:13Z",
+          "said_until": "2026-12-24T15:04:13Z"
         },
         {
           "recording_id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
           "text": "Send the project notes on Friday",
           "start_ms": 9600,
-          "end_ms": 11240
+          "end_ms": 11240,
+          "said_at": "2026-12-24T15:04:14Z",
+          "said_until": "2026-12-24T15:04:16Z"
         }
       ]
     }
@@ -5866,6 +5926,21 @@ unfinished copy of a page before the finished one, and the server keeps both.
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
 | `title` | string or null | yes | What it is about, in a few words. Null until its summary is ready. |
 
+### SaidAt
+
+When it was said, by the pendant's clock. This is not `started_at` plus `start_ms`: the pendant
+skips the pauses and the audio leaves them out. Null when `started_at` is, and right after an
+update of the server, until it has read the times of the recordings it already had.
+
+[Time](#time) or null.
+
+### SaidUntil
+
+When the last of it was said, by the pendant's clock. It can be minutes after `said_at` when
+there is a pause in between. Null when `said_at` is.
+
+[Time](#time) or null.
+
 ### ActionItem
 
 | Field | Type | Always there | Meaning |
@@ -5873,6 +5948,8 @@ unfinished copy of a page before the finished one, and the server keeps both.
 | `text` | string | yes | What to do. |
 | `start_ms` | integer | yes | Where it was said, as in a word's `s`. At least 0. |
 | `end_ms` | integer | yes | At least 0. |
+| `said_at` | [SaidAt](#saidat) | yes |  |
+| `said_until` | [SaidUntil](#saiduntil) | yes |  |
 
 ### Summary
 
@@ -5901,6 +5978,8 @@ Written by the model the server's owner chose. It can be wrong.
 | `action_items[].text` | string | yes | What to do. |
 | `action_items[].start_ms` | integer | yes | Where it was said, as in a word's `s`. At least 0. |
 | `action_items[].end_ms` | integer | yes | At least 0. |
+| `action_items[].said_at` | [SaidAt](#saidat) | yes |  |
+| `action_items[].said_until` | [SaidUntil](#saiduntil) | yes |  |
 | `action_items[].recording_id` | [Id](#id) | yes |  |
 
 ### Transcript
@@ -5953,6 +6032,8 @@ String, at least 1 character, at most 100 characters.
 | `speaker` | integer or null | yes | A `number` in `speakers`. Null before they are ready, or when too little was heard to tell. At least 1. |
 | `start_ms` | integer | yes | At least 0. |
 | `end_ms` | integer | yes | At least 0. |
+| `said_at` | [SaidAt](#saidat) | yes |  |
+| `said_until` | [SaidUntil](#saiduntil) | yes |  |
 | `text` | string | yes |  |
 | `words` | array of [Word](#word) | yes |  |
 
@@ -5982,6 +6063,8 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | --- | --- | --- | --- |
 | `start_ms` | integer | yes | At least 0. |
 | `end_ms` | integer | yes | At least 0. |
+| `said_at` | [SaidAt](#saidat) | yes |  |
+| `said_until` | [SaidUntil](#saiduntil) | yes |  |
 | `text` | string | yes |  |
 
 ### Claim

@@ -1258,13 +1258,26 @@ components:
           type: [string, "null"]
           description: What it is about, in a few words. Null until its summary is ready.
 
+    SaidAt:
+      description: |
+        When it was said, by the pendant's clock. This is not `started_at` plus `start_ms`: the pendant
+        skips the pauses and the audio leaves them out. Null when `started_at` is, and right after an
+        update of the server, until it has read the times of the recordings it already had.
+      oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
+    SaidUntil:
+      description: |
+        When the last of it was said, by the pendant's clock. It can be minutes after `said_at` when
+        there is a pause in between. Null when `said_at` is.
+      oneOf: [{ $ref: "#/components/schemas/Time" }, { type: "null" }]
     ActionItem:
       type: object
-      required: [text, start_ms, end_ms]
+      required: [text, start_ms, end_ms, said_at, said_until]
       properties:
         text: { type: string, description: What to do. }
         start_ms: { type: integer, minimum: 0, description: "Where it was said, as in a word's `s`." }
         end_ms: { type: integer, minimum: 0 }
+        said_at: { $ref: "#/components/schemas/SaidAt" }
+        said_until: { $ref: "#/components/schemas/SaidUntil" }
     Summary:
       type: object
       description: Written by the model the server's owner chose. It can be wrong.
@@ -1387,7 +1400,7 @@ components:
       description: On one line. Spaces around it are dropped.
     Segment:
       type: object
-      required: [start_ms, end_ms, speaker, text, words]
+      required: [start_ms, end_ms, said_at, said_until, speaker, text, words]
       properties:
         speaker:
           type: [integer, "null"]
@@ -1395,6 +1408,8 @@ components:
           description: A `number` in `speakers`. Null before they are ready, or when too little was heard to tell.
         start_ms: { type: integer, minimum: 0 }
         end_ms: { type: integer, minimum: 0 }
+        said_at: { $ref: "#/components/schemas/SaidAt" }
+        said_until: { $ref: "#/components/schemas/SaidUntil" }
         text: { type: string }
         words:
           type: array
@@ -1427,10 +1442,12 @@ components:
 
     Match:
       type: object
-      required: [start_ms, end_ms, text]
+      required: [start_ms, end_ms, said_at, said_until, text]
       properties:
         start_ms: { type: integer, minimum: 0 }
         end_ms: { type: integer, minimum: 0 }
+        said_at: { $ref: "#/components/schemas/SaidAt" }
+        said_until: { $ref: "#/components/schemas/SaidUntil" }
         text: { type: string }
 
     Claim:

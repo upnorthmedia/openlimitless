@@ -6,7 +6,7 @@ cannot find the transcript of a recording it has.
 
 import hashlib
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
@@ -20,6 +20,9 @@ _MAXIMUM_PAUSE_MS = 5 * 60 * 1000
 _EARLIEST_DATE_MS = 1_577_836_800_000
 # Neighboring pages further apart than this had the clock changed between them, or the pendant off.
 _CLOCK_JUMP_MS = 60 * 60 * 1000
+# Transcription engines put the first word after a pause up to this much too early, which would give it a
+# time from before the pause. The end of the last word before one gets as much room.
+_WORD_OFF_BY_MS = 200
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -69,10 +72,33 @@ class Recording:
         started = self.pages[0].audio_starts_at_ms
         if self.unset_clock or started < _EARLIEST_DATE_MS:
             return None
-        try:
-            return _EPOCH + timedelta(milliseconds=started)
-        except OverflowError:
-            return None
+        return _date(started)
+
+    @property
+    def clock(self) -> list[tuple[int, int]]:
+        """What the pendant's clock said along the audio, for times_of. Empty without a started_at.
+
+        Pairs of a place in the audio and the time there, both in milliseconds: one at the start, and one
+        wherever the clock had moved by something else than what plays.
+        """
+        readings: list[tuple[int, int]] = []
+
+        def read(place: int, time: int) -> None:
+            if not readings or abs(readings[-1][1] + place - readings[-1][0] - time) > PACKET_MS:
+                readings.append((place, time))
+
+        place = 0
+        for page in self.pages if self.started_at else ():
+            if not page.packet_count:
+                continue
+            length = page.packet_count * PACKET_MS
+            read(place, page.audio_starts_at_ms)
+            # Quiet inside a page. In the pages captured from a real pendant, speech after quiet puts one
+            # packet at the end of a page and goes on in the next, so the last packet has the time after it.
+            if page.audio_ends_at_ms - page.audio_starts_at_ms > length:
+                read(place + length - PACKET_MS, page.audio_ends_at_ms - PACKET_MS)
+            place += length
+        return readings
 
     @property
     def duration_ms(self) -> int:
@@ -106,6 +132,37 @@ class Recording:
         first = bisect_right(self._packets_until, start)
         pages = self.pages[first : bisect_left(self._packets_until, stop) + 1]
         return Recording(pages), start - (self._packets_until[first - 1] if first else 0)
+
+
+def times_of(
+    clock: Sequence[Sequence[int]], start_ms: int, end_ms: int
+) -> tuple[datetime | None, datetime | None]:
+    """When something in a recording's audio began and ended, from the recording's clock.
+
+    That is not the recording's start plus the place, because the audio leaves out the pauses. The start
+    follows Recording.date(at:) in Recording.swift, or the phone would show another time for the same words.
+    """
+    if not clock:
+        return None, None
+    first = bisect_right(clock, start_ms + _WORD_OFF_BY_MS, key=_place) - 1
+    # What ends where a pause begins was over before it, and a word that seems to run on a little was too.
+    last = max(bisect_left(clock, end_ms - _WORD_OFF_BY_MS, key=_place) - 1, first)
+    if last + 1 < len(clock):
+        end_ms = min(end_ms, _place(clock[last + 1]))
+    (place, time), (last_place, last_time) = clock[first], clock[last]
+    started = time + max(start_ms - place, 0)
+    return _date(started), _date(max(last_time + end_ms - last_place, started))
+
+
+def _place(reading: Sequence[int]) -> int:
+    return reading[0]
+
+
+def _date(ms: int) -> datetime | None:
+    try:
+        return _EPOCH + timedelta(milliseconds=ms)
+    except OverflowError:
+        return None
 
 
 def fullest(copies: Iterable[PageCopy]) -> list[PageCopy]:

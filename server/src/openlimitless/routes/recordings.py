@@ -24,7 +24,7 @@ from openlimitless.recordings.store import (
     source_of,
     write_audio,
 )
-from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
+from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording, with_times
 from openlimitless.summaries.store import wire_summary
 
 router = APIRouter()
@@ -162,6 +162,10 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
         "SELECT * FROM summary WHERE owner_id = %s AND transcript_id = %s",
         [owner_id, recording["transcript_id"]],
     ).fetchone()
+    if transcript:
+        transcript["segments"] = [with_times(recording, segment) for segment in transcript["segments"]]
+    if summary:
+        summary["action_items"] = [with_times(recording, item) for item in summary["action_items"]]
     return {
         "restore_id": restore_id(conn),
         "recording": wire_recording(recording),

@@ -294,7 +294,11 @@ def test_a_stored_recording_from_before_the_pendant_knew_the_time_loses_its_date
     later, earlier = ask(api, "/v1/recordings")["recordings"]
     assert (later["first_page"], later["started_at"]) == (100, "2026-12-24T15:04:05Z")
     assert earlier == stored | {"started_at": None}
-    assert transcript_of(api, earlier) == transcript
+    [hello] = transcript["segments"]
+    assert hello["said_at"] == stored["started_at"]
+    assert transcript_of(api, earlier) == transcript | {
+        "segments": [hello | {"said_at": None, "said_until": None}]
+    }
 
 
 def test_recordings_stored_by_page_times_are_made_again_after_an_update(

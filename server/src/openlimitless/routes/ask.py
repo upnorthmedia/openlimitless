@@ -14,7 +14,7 @@ from openlimitless.body import json_body
 from openlimitless.db import Connection
 from openlimitless.errors import ApiError
 from openlimitless.people import named_people
-from openlimitless.recordings.wire import RECORDING, wire_recording
+from openlimitless.recordings.wire import RECORDING, wire_recording, with_times
 from openlimitless.summaries.store import time_zone
 from openlimitless.summaries.writing import most_bytes
 
@@ -96,7 +96,7 @@ def ask(
 def _wire_claims(conn: Connection, owner_id: str, claims: list[Claim]) -> list[dict[str, Any]]:
     cited = {citation.recording_id for claim in claims for citation in claim.citations}
     recordings = {
-        row["id"]: wire_recording(row)
+        row["id"]: row
         for row in conn.execute(
             f"{RECORDING} WHERE recording.owner_id = %s AND recording.id = ANY(%s::uuid[])",
             [owner_id, list(cited)],
@@ -107,12 +107,11 @@ def _wire_claims(conn: Connection, owner_id: str, claims: list[Claim]) -> list[d
             "text": claim.text,
             "citations": [
                 {
-                    "recording": recordings[citation.recording_id],
-                    "match": {
-                        "start_ms": citation.start_ms,
-                        "end_ms": citation.end_ms,
-                        "text": citation.text,
-                    },
+                    "recording": wire_recording(recordings[citation.recording_id]),
+                    "match": with_times(
+                        recordings[citation.recording_id],
+                        {"start_ms": citation.start_ms, "end_ms": citation.end_ms, "text": citation.text},
+                    ),
                 }
                 for citation in claim.citations
                 # A recording can go while the model writes.

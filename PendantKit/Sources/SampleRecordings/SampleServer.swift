@@ -180,7 +180,8 @@ final class SampleServer: Sendable {
         let first = entries[0].startedAt
         let date = calendar.dateComponents([.year, .month, .day], from: first)
         let day = String(format: "%04d-%02d-%02d", date.year ?? 0, date.month ?? 0, date.day ?? 0)
-        let ofTheDay = entries.indices.filter { calendar.isDate(entries[$0].startedAt, inSameDayAs: first) }
+        // Its text is about the first two. Just after midnight the third, from 20 minutes ago, is on that day too.
+        let ofTheDay = [0, 1]
         let recap: [String: Any] = [
             "day": day, "status": "ready", "text": content.recap, "error": NSNull(),
             "recordings": ofTheDay.map(recording),

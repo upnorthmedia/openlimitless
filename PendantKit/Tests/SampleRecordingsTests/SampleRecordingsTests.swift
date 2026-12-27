@@ -23,8 +23,8 @@ final class SampleRecordingsTests {
 
     deinit { try? FileManager.default.removeItem(at: parent) }
 
-    private func open() async throws -> SampleRecordings {
-        try await SampleRecordings(in: parent, now: now, calendar: calendar)
+    private func open(at time: Date = now) async throws -> SampleRecordings {
+        try await SampleRecordings(in: parent, now: time, calendar: calendar)
     }
 
     /// Connects and syncs the way the app does, until every sample recording is saved.
@@ -114,8 +114,10 @@ final class SampleRecordingsTests {
         #expect(try fields(answers.get("/v1/recaps")) == fields(example("recaps")))
     }
 
-    @Test(.timeLimit(.minutes(1))) func everySampleHasATitleAndItsDayARecap() async throws {
-        let samples = try await open()
+    /// At 0:10 the newest sample, from 20 minutes ago, is on the day the recap is about.
+    @Test(.timeLimit(.minutes(1)), arguments: [now, now.addingTimeInterval(-(10 * 60 + 20) * 60)])
+    func everySampleHasATitleAndTheFirstDayARecap(openedAt time: Date) async throws {
+        let samples = try await open(at: time)
         let keys = try await sync(samples).map {
             RecordingKey(pendantId: $0.source.deviceID, storageInstance: $0.source.storageInstance, firstPage: $0.pages.lowerBound)
         }
@@ -125,7 +127,7 @@ final class SampleRecordingsTests {
         while summaries.title(of: keys[0]) == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(keys.map { summaries.title(of: $0) } == ["Three reminders", "Engine light, and a time at the garage", "Kitchen sink and garden tap"])
 
-        // It stands with yesterday's newest, and today's has none yet.
+        // It stands with the garage, the newer of the two it is about.
         let recaps = summaries.recaps(for: keys)
         #expect(Array(recaps.keys) == [keys[1]])
         let recap = try #require(recaps[keys[1]]?.first)

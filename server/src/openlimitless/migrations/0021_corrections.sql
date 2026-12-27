@@ -19,10 +19,14 @@ CREATE TABLE correction (
     heard_before text NOT NULL DEFAULT '',
     heard_after text NOT NULL DEFAULT '',
     -- applied: the transcript has the owner's words here because of this row. covered: the engine heard them.
-    -- shared: it has them because of another row for the same words. unplaced: the moment was not found, and
-    -- the owner is told. A title is covered once the owner took it back while there was no summary.
-    -- corrected is then the model's title, which is kept nowhere else.
-    state text NOT NULL DEFAULT 'applied' CHECK (state IN ('applied', 'covered', 'shared', 'unplaced'))
+    -- unplaced: the moment was not found, and the owner is told. A title is covered once the owner took it
+    -- back while there was no summary. corrected is then the model's title, which is kept nowhere else.
+    state text NOT NULL DEFAULT 'applied' CHECK (state IN ('applied', 'covered', 'unplaced')),
+    -- For an unplaced one whose words the owner wrote there themselves: the row that has them. While there is
+    -- one, the owner is not told.
+    held_by uuid,
+    UNIQUE (owner_id, id),
+    FOREIGN KEY (owner_id, held_by) REFERENCES correction (owner_id, id) ON DELETE SET NULL (held_by)
 );
 CREATE INDEX correction_place ON correction (owner_id, pendant_id, storage_instance, page_index);
 CREATE UNIQUE INDEX correction_title ON correction (owner_id, pendant_id, storage_instance, page_index)

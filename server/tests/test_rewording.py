@@ -371,6 +371,9 @@ def test_only_what_was_said_at_the_moment_is_taken_for_it(
         # The word before it says the same, and most of it is said in that time now.
         ((1300, 1700), ("Alan", "about"),
          [("Alan", 1110, 1510), ("Allen", 1300, 1700), ("about", 1700, 2000)], "Allen"),
+        # Another one that begins with it says the same, and both of them are between those two words as well.
+        ((1163, 1554), ("Alan", "about"),
+         [("Alan", 1143, 1163), ("Alan", 1163, 1208), ("Hal", 1163, 1554), ("about", 1554, 1900)], "Hal"),
         # What is between the same two words is far too short to be it.
         ((1300, 1700), ("Alan", "about"),
          [("Allen", 1000, 1300), ("Alan", 1300, 1660), ("a", 1660, 1700), ("about", 1700, 2000)], "Alan"),

@@ -289,25 +289,32 @@ def test_a_line_that_changed_meanwhile_is_not_corrected_and_no_other_is(
 
 
 class Said:
-    """An engine that hears these lines, each from its own millisecond on and a word every 400."""
+    """An engine that hears these lines, each from its own millisecond on and a word every 400.
+
+    A line can also be its words, each with the time it begins and ends.
+    """
 
     name, model = "said", "none"
 
-    def __init__(self, *lines: tuple[int, str]) -> None:
-        self.lines = lines
+    def __init__(self, *lines: tuple[int, str] | list[tuple[str, int, int]]) -> None:
+        self.lines = [line if isinstance(line, list) else self.every_400_ms(*line) for line in lines]
+
+    @staticmethod
+    def every_400_ms(start: int, line: str) -> list[tuple[str, int, int]]:
+        return [(word, start + 400 * at, start + 400 * (at + 1)) for at, word in enumerate(line.split())]
 
     def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         lines = []
-        for start, line in self.lines:
-            times = range(start, len(samples), 400)
-            words = [Word(word, at, at + 400, 0.9) for word, at in zip(line.split(), times, strict=False)]
-            lines.append(Segment(f" {line}", start, words[-1].end_ms, words))
+        for line in self.lines:
+            words = [Word(word, start, end, 0.9) for word, start, end in line]
+            text = " ".join(word.text for word in words)
+            lines.append(Segment(f" {text}", words[0].start_ms, words[-1].end_ms, words))
         return Transcription("en", lines)
 
 
 @pytest.fixture
 def said(conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    def said(*lines: tuple[int, str]) -> None:
+    def said(*lines: tuple[int, str] | list[tuple[str, int, int]]) -> None:
         monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*lines))
         store(conn, owner, kitchen())
         work("derive_recordings", "transcribe")
@@ -437,6 +444,54 @@ def test_a_correction_stays_when_the_word_before_it_says_the_same_and_comes_clos
         assert listed(api) == []
 
 
+# The second word after "on" ends before the first one does.
+INSIDE = [("on", 1000, 1400), ("the", 1400, 1800), ("about", 1410, 1450), ("Bob", 1800, 2200)]
+
+
+@pytest.mark.parametrize(
+    ("first", "corrected", "again", "back", "left"),
+    [
+        pytest.param(
+            [[("Alan", 1100, 1163), ("Al", 1163, 1554), ("about", 1554, 1900)]], (0, "Alan Alan about"),
+            [[("Alan", 1143, 1163), ("Alan", 1163, 1208), ("Hal", 1163, 1554), ("about", 1554, 1900)]],
+            ["Alan Alan Alan about"], [], id="another begins with it and says the right word",
+        ),
+        pytest.param(
+            [[("on", 1000, 1400), ("about", 1400, 1600), ("the", 1600, 1800), ("Bob", 1800, 2200)]],
+            (0, "on about Bob"), [INSIDE], ["on about Bob"], [],
+            id="one of its words is said inside the other",
+        ),
+        pytest.param(
+            [INSIDE], (0, "on Anna Bob"),
+            [[("on", 1000, 1400), ("the", 1400, 1600), ("about", 1600, 1800), ("Bob", 1800, 2200)]],
+            ["on Anna Bob"], [], id="one was inside the other when it was corrected",
+        ),
+        pytest.param(
+            [(1000, "Tom"), (1200, "Hanna Hanna")], (0, "Tom Hanna"),
+            [(1000, "Tom"), (1200, "Hanna Hanna")], ["Tom Hanna", "Hanna Hanna"], [],
+            id="the next line begins with the word that was missing",
+        ),
+        # Heard right in the second line, but from there the first one would be next.
+        pytest.param(
+            [(1000, "Tom"), (1000, "yes Tom")], (1, "yes Anna Tom"),
+            [(1200, "yes"), (1200, "Anna Anna Tom")], ["yes", "Anna Anna Tom"], [("yes", "yes Anna")],
+            id="nobody can tell in which line it is",
+        ),
+    ],
+)  # fmt: skip
+def test_a_correction_is_not_moved_by_hearing_the_same_again(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch,
+    first: list[Any], corrected: tuple[int, str], again: list[Any], back: list[str],
+    left: list[tuple[str, str]],
+) -> None:  # fmt: skip
+    said(*first)
+    rewrite(api, *corrected)
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*again))
+    for _ in range(3):
+        assert [line["text"] for line in made_again(api, work)] == back
+        assert listed(api) == left
+
+
 def test_a_correction_that_is_heard_right_goes_when_the_owner_writes_another_word_there(
     api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -456,9 +511,8 @@ def test_writing_over_what_was_heard_right_keeps_the_correction_of_the_line_said
     said((600, "Onna"), (1000, "Onna"), (1000, "Anna"), (1400, "Anna"))
     rewrite(api, 1, "Anna")
     rewrite(api, 2, "Hanna")
-    assert [line["text"] for line in made_again(api, work)] == ["Onna", "Onna", "Hanna", "Anna"]
-    # Both lines say what was heard or corrected there, so the owner is told.
-    assert listed(api) == [("Onna", "Anna")]
+    assert [line["text"] for line in made_again(api, work)] == ["Onna", "Anna", "Hanna", "Anna"]
+    assert listed(api) == []
 
 
 @pytest.mark.parametrize("second", ["Anna", "Anna Lind"])
@@ -510,6 +564,29 @@ def test_words_said_once_answer_for_one_correction_only(
     assert listed(api) == []
     rewrite(api, 2, "Onna yes")
     assert listed(api) == [("Onna", "Anna")]
+
+
+@pytest.mark.parametrize("undone", [1, 2])
+def test_what_the_owner_wrote_in_one_line_is_not_asked_for_again_with_the_other(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch, undone: int
+) -> None:
+    said(*AT_ONCE)
+    for at in (1, 2):
+        rewrite(api, at, "Anna")
+    heard = ["Onna", "Onna", "Onna yes", "Onna"]
+    hearing = zip([600, 1000, 1000, 1400], heard, strict=True)
+    monkeypatch.setattr(transcribe, "load_engine", lambda lines=list(hearing): Said(*lines))
+    made_again(api, work)
+    rewrite(api, 2, "Anna yes")
+    made_again(api, work)
+    # One is back in the first line, and the owner wrote the words of the other in the second.
+    now = ["Onna", "Anna", "Anna yes", "Onna"]
+    now[undone] = heard[undone]
+    rewrite(api, undone, now[undone])
+    for _ in range(2):
+        assert [line["text"] for line in lines_of(api)] == now
+        assert listed(api) == ([("Onna", "Anna")] if undone == 2 else [])
+        made_again(api, work)
 
 
 def test_a_correction_that_is_heard_right_is_not_forgotten_with_the_line_said_with_it(

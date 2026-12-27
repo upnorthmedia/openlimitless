@@ -11,6 +11,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
+from uuid import UUID
 
 import numpy as np
 from psycopg.types.json import Jsonb
@@ -31,6 +32,7 @@ from openlimitless.recordings.rewording import (
     reword,
     shared_ms,
     stream,
+    time_of,
     timed,
     with_ends_of,
     without_same_ends,
@@ -94,9 +96,6 @@ class _Pages:
         return self._starts[at] + (page_ms if is_there else 0)
 
 
-# Whose words come first when a transcript is made again.
-_FIRST = ("applied", "covered", "shared", "unplaced")
-
 _HERE = """
     owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s AND storage_instance = %(storage_instance)s
     AND page_index BETWEEN %(first_page)s AND %(last_page)s
@@ -144,9 +143,8 @@ def correct_lines(
                 wrong[pair] = None
         made[number] = compare(old.heard_text, old.heard_words, text)
         before = compare(old.heard_text, old.heard_words, old.text)
-        _make_room(conn, old, before, made[number], known.get(number, []))
-        for correction in _kept_of(pages, said, number, old, made[number]):
-            _add(conn, row, correction)
+        added = [_add(conn, row, kept) for kept in _kept_of(pages, said, number, old, made[number])]
+        _make_room(conn, old, before, made[number], added, known.get(number, []))
     if made:
         _write(conn, owner_id, transcript_id, lines, made)
         queue_embedding(conn, owner_id)
@@ -196,31 +194,36 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     said = stream(line.heard_words for line in lines)
     made: defaultdict[int, list[Change]] = defaultdict(list)
     taken: set[tuple[int, int]] = set()
-    # What stood in the last transcript goes first. Another one for the same words gives way.
-    for one in sorted(corrections, key=lambda one: _FIRST.index(one["state"])):
-        if one["state"] == "shared" and any(
-            _is_there(line, made.get(number, []), one)
-            for number, line in enumerate(lines)
-            if shared_ms(line.start_ms, line.end_ms, one["start_ms"], one["end_ms"]) > 0
-        ):
+    placed: set[UUID] = set()
+    for one in sorted(corrections, key=_turn):
+        if one["held_by"] in placed:
+            placed.add(one["id"])
             continue
-        moment = _find(said, one)
+        moment, place = _find(said, one), {}
+        if moment:
+            start_ms, end_ms = _time_of(moment)
+            place = _place(pages, said, _position(moment[0]), _position(moment[-1]), start_ms, end_ms)
+            # Where the same words lead somewhere else from there, nobody can tell which of the two it is, and
+            # the next transcript would move it unsaid.
+            if _find(said, one | place | {"start_ms": start_ms, "end_ms": end_ms}) != moment:
+                moment = None
         words = {_position(word) for word in moment or ()}
         # Any other one is for words of its own, and hiding it behind these would drop it unsaid.
         if words & taken:
             moment = None
-        change, state = _fit(one, moment, lines, made)
+        change, state = _fit(one, moment, lines)
         if change:
             made[moment[0].line].append(change)
-        place = {}
-        if state != "unplaced":
+        if state == "unplaced":
+            place = {}
+        else:
             taken |= words
-            first, last = moment[0], moment[-1]
-            place = _place(pages, said, _position(first), _position(last), first.start_ms, last.end_ms)
+            placed.add(one["id"])
         conn.execute(
             """
-            UPDATE correction SET state = %(state)s, page_index = %(page_index)s, page_ms = %(page_ms)s,
-                duration_ms = %(duration_ms)s, heard_before = %(heard_before)s, heard_after = %(heard_after)s
+            UPDATE correction SET state = %(state)s, held_by = NULL, page_index = %(page_index)s,
+                page_ms = %(page_ms)s, duration_ms = %(duration_ms)s, heard_before = %(heard_before)s,
+                heard_after = %(heard_after)s
             WHERE owner_id = %(owner_id)s AND id = %(id)s
             """,
             one | place | {"state": state},
@@ -228,17 +231,21 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     _write(conn, str(row["owner_id"]), transcript_id, lines, made)
 
 
+def _turn(one: dict[str, Any]) -> tuple[int, bool, int]:
+    """When a correction's turn is. What stood in the last transcript goes first, and another one for the
+    same words gives way. One that is held comes after the one that holds it, which is always newer.
+    """
+    is_held = one["held_by"] is not None
+    first = ("applied", "covered", "unplaced").index(one["state"])
+    return first, not is_held, -one["id"].int if is_held else 0
+
+
 def _fit(
-    one: dict[str, Any], moment: Sequence[Heard] | None, lines: list[_Line], made: dict[int, list[Change]]
+    one: dict[str, Any], moment: Sequence[Heard] | None, lines: list[_Line]
 ) -> tuple[Change | None, str]:
     """What the correction changes in the new transcript, if anything, and the state it is in now."""
     if not moment:
         return None, "unplaced"
-    first, last = moment[0], moment[-1]
-    line, changes = lines[first.line], made.get(first.line, [])
-    if any(change.first <= last.number and first.number < change.last for change in changes):
-        now = one | {"start_ms": first.start_ms, "end_ms": last.end_ms}
-        return None, "covered" if _is_there(line, changes, now) else "unplaced"
     parts = [(lines[number], list(words)) for number, words in groupby(moment, key=lambda word: word.line)]
     heard = " ".join(
         heard_as(line.heard_text, line.heard_words, words[0].number, words[-1].number + 1)
@@ -249,7 +256,7 @@ def _fit(
     if len(parts) > 1:
         return None, "unplaced"
     wanted = with_ends_of(heard, one["heard"], one["corrected"])
-    return Change(first.number, last.number + 1, wanted), "applied"
+    return Change(moment[0].number, moment[-1].number + 1, wanted), "applied"
 
 
 def _is_there(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> bool:
@@ -262,29 +269,28 @@ def _is_there(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> bo
         each = timed(change.text, heard)
         if len(each) != len(heard):
             # Nobody knows when each of them was said, only when all of them were.
-            each = [{"s": heard[0]["s"], "e": heard[-1]["e"]}] * len(each)
+            start, end = time_of(heard)
+            each = [{"s": start, "e": end}] * len(each)
         times += [(word["s"], word["e"]) for word in [*line.heard_words[at : change.first], *each]]
         at = change.last
     times += [(word["s"], word["e"]) for word in line.heard_words[at:]]
     return any(
-        _covers(one, [(times[run[0]][0], times[run[-1]][1])])
+        _covers(one, [(times[run[0]][0], max(times[number][1] for number in run))])
         for run in written_in(text, words, one["heard"], one["corrected"])
     )
 
 
 def _is_changed(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> bool:
     """Whether the changes are for what was said when the owner corrected something."""
-    heard = [line.heard_words[change.first : change.last] for change in changes]
-    return _covers(one, [(words[0]["s"], words[-1]["e"]) for words in heard])
+    return _covers(one, [time_of(line.heard_words[change.first : change.last]) for change in changes])
 
 
-def _is_touched(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> bool:
-    """Whether the changes are for any word that was said when the owner corrected something."""
+def _is_touched(line: _Line, change: Change, one: dict[str, Any]) -> bool:
+    """Whether the change is for any word that was said when the owner corrected something."""
     start_ms, end_ms = one["start_ms"], one["end_ms"]
     return any(
         shared_ms(word["s"], word["e"], start_ms, end_ms) * 2
         >= max(min(word["e"] - word["s"], end_ms - start_ms), 1)
-        for change in changes
         for word in line.heard_words[change.first : change.last]
     )
 
@@ -302,7 +308,7 @@ def _by_line(
     """The corrections by the number of the line they are in.
 
     One without words of its own there is in every line that has most of its time, because the owner can write
-    them in any.
+    them in any. Once they did, it is where they are.
     """
     # The lines by what is saved of their changes. Each change is one correction's.
     made: defaultdict[tuple[Any, ...], list[int]] = defaultdict(list)
@@ -311,7 +317,7 @@ def _by_line(
             changes = compare(line.heard_text, line.heard_words, line.text)
             for kept in _kept_of(pages, said, number, line, changes):
                 made[tuple(kept[name] for name in _KEPT)].append(number)
-    own: dict[str, int] = {}
+    own: dict[UUID, int] = {}
     for one in corrections:
         if one["state"] == "applied" and (same := made[tuple(one[name] for name in _KEPT)]):
             own[one["id"]] = same.pop(0)
@@ -319,11 +325,14 @@ def _by_line(
     # its correction where this transcript heard something else than was corrected.
     left = {number for numbers in made.values() for number in numbers}
     starts = np.array([line.start_ms for line in lines])
-    ends = np.array([line.end_ms for line in lines])
+    ends = np.array([time_of(line.heard_words)[1] for line in lines])
     found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
-    for one in corrections:
+    where: dict[UUID, list[int]] = {}
+    for one in sorted(corrections, key=_turn):
         if one["id"] in own:
             numbers = [own[one["id"]]]
+        elif one["held_by"]:
+            numbers = where.get(one["held_by"], [])
         else:
             shared = np.minimum(ends, one["end_ms"]) - np.maximum(starts, one["start_ms"])
             numbers = np.flatnonzero(shared * 2 >= one["end_ms"] - one["start_ms"]).tolist()
@@ -332,6 +341,7 @@ def _by_line(
             # One that has words of its own is only where those are.
             if one["state"] in ("applied", "covered") and len(numbers) > 1 and (moment := _find(said, one)):
                 numbers = [moment[0].line]
+        where[one["id"]] = numbers
         one["is_tied"] = len(numbers) > 1
         for number in numbers:
             found[number].append(one)
@@ -396,9 +406,7 @@ def _kept_of(
         was = heard_as(line.heard_text, line.heard_words, change.first, change.last)
         heard, corrected = without_same_ends(was, change.text)
         words = line.heard_words[change.first : change.last]
-        place = _place(
-            pages, said, (number, change.first), (number, change.last - 1), words[0]["s"], words[-1]["e"]
-        )
+        place = _place(pages, said, (number, change.first), (number, change.last - 1), *time_of(words))
         kept.append(place | {"heard": heard, "corrected": corrected})
     return kept
 
@@ -428,16 +436,21 @@ def _position(word: Heard) -> tuple[int, int]:
     return word.line, word.number
 
 
-def _add(conn: Connection, row: dict[str, Any], correction: dict[str, Any]) -> None:
-    conn.execute(
+def _time_of(moment: Sequence[Heard]) -> tuple[int, int]:
+    return moment[0].start_ms, max(word.end_ms for word in moment)
+
+
+def _add(conn: Connection, row: dict[str, Any], correction: dict[str, Any]) -> UUID:
+    return conn.execute(
         """
         INSERT INTO correction (owner_id, kind, pendant_id, storage_instance, page_index, page_ms,
             duration_ms, heard, corrected, heard_before, heard_after)
         VALUES (%(owner_id)s, 'words', %(pendant_id)s, %(storage_instance)s, %(page_index)s, %(page_ms)s,
             %(duration_ms)s, %(heard)s, %(corrected)s, %(heard_before)s, %(heard_after)s)
+        RETURNING id
         """,
         row | correction,
-    )
+    ).fetchone()["id"]
 
 
 def _make_room(
@@ -445,9 +458,11 @@ def _make_room(
     line: _Line,
     before: Sequence[Change],
     now: Sequence[Change],
+    added: Sequence[UUID],
     known: list[dict[str, Any]],
 ) -> None:
-    """Takes back the corrections of a line that had the changes from before, and gets the ones of now.
+    """Takes back the corrections of a line that had the changes from before and has the ones of now, which
+    were added with these ids.
 
     One that is applied goes with the changes from before, also when its words can't be told from the same
     ones beside them. One that was unplaced is off the list once the owner has written its words there
@@ -455,35 +470,45 @@ def _make_room(
     there.
 
     Of several that are in another line as well, this line answers for one. That is the longest it has the
-    words of, because those can have the others' in them. One that was off the list then goes back on it, as
-    it can be for the other line.
+    words of, because those can have the others' in them.
     """
     has_answered = False
-    for one in sorted(known, key=lambda one: len(one["corrected"]), reverse=True):
-        if one["is_tied"] and has_answered:
+    gone: set[UUID] = set()
+    # One that is held stays as it is while the one that holds it does, so it comes after that.
+    for one in sorted(known, key=lambda one: (1, 0) if one["held_by"] else (0, -len(one["corrected"]))):
+        is_held = one["held_by"] is not None
+        if is_held and one["held_by"] not in gone:
+            continue
+        if not is_held and one["is_tied"] and has_answered:
             continue
         had, has = _is_there(line, before, one), _is_there(line, now, one)
-        was_touched, is_touched = _is_touched(line, before, one), _is_touched(line, now, one)
-        if one["state"] == "applied":
+        by = next((id for id, change in zip(added, now, strict=True) if _is_touched(line, change, one)), None)
+        state, held_by = one["state"], None
+        if state == "applied":
             if one["is_tied"] and not had:
                 continue
             state = None
-        elif has and is_touched and not (had if one["state"] == "unplaced" else one["is_tied"]):
-            # The owner wrote them, alone or with more, and that correction has them now.
-            state = "shared"
-        elif has and one["state"] == "shared" and was_touched and not is_touched:
+        elif has and by and (is_held or not (had if state == "unplaced" else one["is_tied"])):
+            # The owner wrote them, alone or with more, and that correction holds this one now.
+            state, held_by = "unplaced", by
+        elif has and is_held:
             state = "covered"
-        elif one["state"] != "unplaced" and had and not has:
+        elif not has and (is_held or (state == "covered" and had)):
             state = "unplaced" if one["is_tied"] or not _is_changed(line, now, one) else None
         else:
             continue
         if state:
-            query = "UPDATE correction SET state = %(state)s WHERE owner_id = %(owner_id)s AND id = %(id)s"
+            query = """
+                UPDATE correction SET state = %(state)s, held_by = %(held_by)s
+                WHERE owner_id = %(owner_id)s AND id = %(id)s
+                """
         else:
             query = "DELETE FROM correction WHERE owner_id = %(owner_id)s AND id = %(id)s"
-        conn.execute(query, one | {"state": state})
         # Another line of the same request can have it too.
-        one["state"] = state
+        one |= {"state": state, "held_by": held_by}
+        conn.execute(query, one)
+        if state != "covered" and not held_by:
+            gone.add(one["id"])
         has_answered |= one["is_tied"]
 
 
@@ -660,7 +685,8 @@ def wire_corrections(
     here = recording | {"owner_id": owner_id}
     rows = conn.execute(
         f"""
-        SELECT * FROM correction WHERE {_HERE} AND (state = 'unplaced' OR kind = 'title')
+        SELECT * FROM correction
+        WHERE {_HERE} AND held_by IS NULL AND (state = 'unplaced' OR kind = 'title')
         ORDER BY page_index, page_ms, id
         """,
         here,

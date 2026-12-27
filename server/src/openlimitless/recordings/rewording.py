@@ -133,13 +133,18 @@ def _reach(text: str, starts: list[int], first: int, last: int) -> tuple[int, in
     return start, start + len(text[start:end].rstrip())
 
 
+def time_of(words: Words) -> tuple[int, int]:
+    """From when to when the words are said. An engine can end one after the next, also after the last."""
+    return words[0]["s"], max(word["e"] for word in words)
+
+
 def timed(text: str, heard: Words) -> list[dict[str, Any]]:
     """The words of the text in the time of the heard ones: one each, or by how long each is."""
     each = text.split()
     if len(each) == len(heard):
         times = [(word["s"], word["e"]) for word in heard]
     else:
-        begin, end = heard[0]["s"], heard[-1]["e"]
+        begin, end = time_of(heard)
         length, passed, ends = sum(map(len, each)), 0, [begin]
         for word in each:
             passed += len(word)
@@ -276,8 +281,11 @@ def find_moment(
     def was_said_then(at: int) -> bool:
         return shared(at) * 2 >= max(said[at].end_ms - said[at].start_ms, 1)
 
+    def end_of(run: range) -> int:
+        return max(said[at].end_ms for at in run)
+
     def off_by(run: range) -> tuple[int, int]:
-        return abs(said[run[0]].start_ms - start_ms), abs(said[run[-1]].end_ms - end_ms)
+        return abs(said[run[0]].start_ms - start_ms), abs(end_of(run) - end_ms)
 
     def sides(run: range) -> tuple[bool, bool]:
         """Whether the word before it is the same as then, and whether the word after it is."""
@@ -298,6 +306,10 @@ def find_moment(
         {run: _count(text) for at in near if (run := _run(said, at, letters(text)))}
         for text in (heard, corrected)
     )
+    # The same was heard then and there, so it is that, whatever else was said.
+    exact = [run for run in again if off_by(run) == (0, 0) and all(sides(run))]
+    if len(exact) == 1:
+        return said[exact[0].start : exact[0].stop]
     # An engine can hear one word as two, but the second can also be a word of its own that was said later.
     whole = {run for runs in (again, right) for run, count in runs.items() if len(run) <= count}
     same = right.keys() | {run for run in again if run in whole or min(map(shared, run)) > 0}
@@ -307,7 +319,7 @@ def find_moment(
             return False
         if all(sides(run)) or all(map(was_said_then, run)):
             return True
-        length = said[run[-1]].end_ms - said[run[0]].start_ms
+        length = end_of(run) - said[run[0]].start_ms
         if any(sides(run)):
             # One engine ends a word where another goes on into the pause beside it.
             length = min(length, end_ms - start_ms)
@@ -320,10 +332,9 @@ def find_moment(
         # A word beside it or of somebody else can say the same in its time. The ones that are where it was,
         # between the same two words, are it even so.
         runs = (range(first, last + 1) for first in near for last in near if first <= last)
-        between = [run for run in runs if all(sides(run)) and min(map(shared, run)) > 0]
-        nearest = min(between, key=lambda run: sum(off_by(run)), default=best)
-        if set(best).isdisjoint(nearest) and max(off_by(nearest)) <= _OFF_BY_MS:
-            best = nearest
+        others = (run for run in runs if set(best).isdisjoint(run) and all(sides(run)))
+        between = [run for run in others if min(map(shared, run)) > 0 and max(off_by(run)) <= _OFF_BY_MS]
+        best = min(between, key=lambda run: sum(off_by(run)), default=best)
     then = [at for at in near if was_said_then(at)]
     # What is heard besides the owner's words is new and stays, unless they took a word away. Then it can be
     # that one, heard as another.

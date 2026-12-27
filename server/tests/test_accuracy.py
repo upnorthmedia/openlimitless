@@ -1,7 +1,7 @@
 """The accuracy check hears what the pendant would send, counts right, and stops what makes it worse.
 
 docs/accuracy.md: the bars. The check itself takes too long to run here. These tests
-read the baselines it saved, which are counts from real runs of both engines.
+read the baselines it saved, which are counts from real runs of the engines.
 """
 
 import copy
@@ -141,8 +141,8 @@ def test_one_more_word_where_nobody_spoke_stops_the_change(whisper: Scores) -> N
 def test_the_two_real_runs_are_told_apart_by_what_each_does_worse(whisper: Scores, parakeet: Scores) -> None:
     """docs/accuracy.md has their scores."""
     reasons = "\n".join(compare(whisper, parakeet)[1])
-    assert "The tuning average is 8.2 points worse" in reasons
-    assert "The held-back average is 3.9 points worse" in reasons
+    assert "The tuning average is 5.9 points worse" in reasons
+    assert "The held-back average is 3.6 points worse" in reasons
     # Parakeet hears more words, which must not hide that it gets fewer names from the word list:
     # 66 of 80, where Whisper gets all of them.
     reasons = "\n".join(compare(parakeet, whisper)[1])

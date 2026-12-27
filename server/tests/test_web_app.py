@@ -1113,11 +1113,14 @@ def test_an_action_item_plays_the_moment_it_was_said(
     said = 29 * SPEECH_MS + 8280
     items = app.get_by_role("main").locator(".items")
     app.evaluate("addEventListener('scrollend', () => { window.arrived = true })")
-    plays_from(items, said).press("Enter")
-    # play() clears paused before WebKit has audio or has finished the initial seek.
+    play = plays_from(items, said)
+    play.evaluate("() => playing.addEventListener('seeked', () => { window.sought = true }, { once: true })")
+    play.press("Enter")
+    # WebKit can have audio and be playing before the initial seek starts.
     until(
         app,
-        "!playing.paused && playing.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !playing.seeking",
+        "window.sought && !playing.paused && "
+        "playing.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !playing.seeking",
     )
     assert said <= heard_at(app) < said + 1500
     until(app, "window.arrived")

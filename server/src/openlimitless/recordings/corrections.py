@@ -7,7 +7,7 @@ again, and the correction table is what stays.
 
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
@@ -304,25 +304,20 @@ def _by_line(
     One without words of its own there is in every line that has most of its time, because the owner can write
     them in any.
     """
-    changes = [
-        (number, kept)
-        for number, line in enumerate(lines)
-        if line.text != line.heard_text
-        for kept in _kept_of(pages, said, number, line, compare(line.heard_text, line.heard_words, line.text))
-    ]
-    # Each change is one correction's. This transcript can have heard something else than was corrected, so
-    # what was heard only tells apart the ones that are alike in all the rest.
+    # The lines by what is saved of their changes. Each change is one correction's.
+    made: defaultdict[tuple[Any, ...], list[int]] = defaultdict(list)
+    for number, line in enumerate(lines):
+        if line.text != line.heard_text:
+            changes = compare(line.heard_text, line.heard_words, line.text)
+            for kept in _kept_of(pages, said, number, line, changes):
+                made[_saved(kept)].append(number)
     own: dict[str, int] = {}
-    for as_heard in (str, letters, lambda heard: ""):
-        made: defaultdict[tuple[Any, ...], list[tuple[int, dict[str, Any]]]] = defaultdict(list)
-        for change in changes:
-            made[_saved(change[1], as_heard)].append(change)
-        for one in corrections:
-            if one["state"] == "applied" and one["id"] not in own and (same := made[_saved(one, as_heard)]):
-                own[one["id"]] = same[0][0]
-                changes.remove(same.pop(0))
-    # Two corrections side by side look like one change, which is like neither of them.
-    left = {number for number, _ in changes}
+    for one in corrections:
+        if one["state"] == "applied" and (same := made[_saved(one)]):
+            own[one["id"]] = same.pop(0)
+    # Two corrections side by side look like one change, which is like neither of them. Nor is a change like
+    # its correction where this transcript heard another word than was corrected.
+    left = {number for numbers in made.values() for number in numbers}
     starts = np.array([line.start_ms for line in lines])
     ends = np.array([line.end_ms for line in lines])
     found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -389,10 +384,10 @@ def _places(lines: Sequence[_Line]) -> list[tuple[int, int, int]]:
     return places
 
 
-def _saved(one: dict[str, Any], as_heard: Callable[[str], str]) -> tuple[Any, ...]:
-    """What is saved of a correction, with what was heard compared in one way."""
+def _saved(one: dict[str, Any]) -> tuple[Any, ...]:
+    """What is saved of a correction. The same word can be spelled in another way in each transcript."""
     names = ("page_index", "page_ms", "duration_ms", "corrected", "heard_before", "heard_after")
-    return as_heard(one["heard"]), *(one[name] for name in names)
+    return letters(one["heard"]), *(one[name] for name in names)
 
 
 def _kept_of(

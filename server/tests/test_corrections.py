@@ -540,10 +540,10 @@ def test_what_is_written_around_a_word_that_was_heard_right_does_not_put_its_cor
         rewrite(api, 2, text)
         assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna", text]
         assert listed(api) == []
-    # Without the owner's word around it, it is for one of its own again.
-    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((600, "Tom"), (1000, "Anna yes")))
-    assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna no"]
-    assert len(listed(api)) == 1
+    # A word that was changed beside it is not its own, so it is not hidden behind the other line's.
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((600, "Tom"), (1000, "Anna")))
+    assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna"]
+    assert listed(api) == [("Ona", "Anna"), ("yes", "no")]
 
 
 def test_what_the_owner_wrote_there_themselves_is_on_the_list_when_that_is_gone_too(

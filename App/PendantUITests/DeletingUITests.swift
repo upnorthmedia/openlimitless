@@ -326,6 +326,27 @@ final class DeletingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts[short].exists)
     }
 
+    /// "Hidden at once" also holds for what lies over the recording's page.
+    func testClosesTheQuestionWhoSpeaksWhenTheRecordingIsDeletedElsewhere() async throws {
+        openWithoutServer()
+        let server = try await StandInServer()
+        elsewhere = (server, StandInDeletions(on: server))
+        let people = StandInPeople(on: server)
+        connect(to: server)
+        app.show("Recordings")
+        app.staticTexts[short].tap()
+        let speaker = app.scrollViews.buttons["Speaker 1"].firstMatch
+        XCTAssertTrue(speaker.waitForExistence(timeout: 20))
+        speaker.tap()
+        let question = app.navigationBars["Who is this?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        try deleteElsewhere(SimulatedRecording.short.pages)
+        XCTAssertTrue(question.waitForNonExistence(timeout: Self.untilTheAppAsksAgain))
+        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts[short].exists)
+        XCTAssertEqual(people.known.names, [])
+    }
+
     func testAnAppThatIsOlderThanTheRecordingsSaysSoAndLeavesThemAlone() throws {
         openWithoutServer()
         app.terminate()

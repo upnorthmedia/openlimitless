@@ -64,28 +64,38 @@ def _derive(conn: Connection, source: Source) -> None:
     same_start = {row["first_page"]: row for row in sorted(shown, key=lambda row: row["last_page"])}
     kept: dict[int, dict[str, Any]] = {}
     cut: dict[int, tuple[str, Recording]] = {}
+    shifted: dict[int, Recording] = {}
+    looked_into = set(new)
     for recording, _ in recordings:
         row = same_start.get(recording.first_page)
         # One that lost its end is a new one. In its old row it would have parts of its transcript from
         # pages that are no longer in it, and a job at work on those could add more.
         if row and row["last_page"] <= recording.last_page:
             kept[recording.first_page] = row
+            # Appending pages leaves every name in place. Filling a gap moves the audio after it.
+            if (
+                row["content_sha256"] != recording.content_sha256
+                and any(page.index < row["last_page"] and page in looked_into for page in recording.pages)
+                and (old := _previous(row, known))
+            ):
+                shifted[recording.first_page] = old
         elif former := _cut_from(recording, before, known):
             cut[recording.first_page] = former
-    if cut:
+    if cut or shifted:
         # Before any page is written. An upload that brings one of them again takes the two in this order.
         people.lock(conn, source.owner_id)
 
     # What is in the pages and the recordings made from them commit together, so nobody sees
     # a recording that does not fit its pages.
     note_contents(conn, source, new + unusable)
-    looked_into = set(new)
     for recording, audio_path in recordings:
         row = kept.get(recording.first_page)
         if not row or row["content_sha256"] != recording.content_sha256:
             recording_id = save(conn, source, recording, audio_path, row and row["id"])
             if former := cut.get(recording.first_page):
                 take_names(conn, source, recording_id, recording, *former)
+            elif old := shifted.get(recording.first_page):
+                people.move_names(conn, source.owner_id, recording_id, recording.audio_in(old))
             transcribe(conn, source, recording_id, recording)
             continue
         # The date can change while the pages do not: it can depend on the page after them.
@@ -117,9 +127,14 @@ def _cut_from(
         return None
     # The shortest is the latest: of one that lost pages twice, the first is still there too.
     row = min(held, key=lambda row: row["last_page"] - row["first_page"])
+    return (row["id"], old) if (old := _previous(row, known)) else None
+
+
+def _previous(row: dict[str, Any], known: list[PageCopy]) -> Recording | None:
+    """The recording before the new pages arrived, if its pages still match."""
     copies = [copy for copy in known if row["first_page"] <= copy.index <= row["last_page"]]
     old = Recording(tuple(fullest(copies)))
-    return (row["id"], old) if old.content_sha256 == row["content_sha256"] else None
+    return old if old.content_sha256 == row["content_sha256"] else None
 
 
 def _with_audio(

@@ -361,6 +361,11 @@ def test_only_what_was_said_at_the_moment_is_taken_for_it(
         ((1300, 1300), "a nice", "an", [CALL, ("an", 1290, 1310), ("ice", 1300, 1320), LATER], None),
         # Another word that stands where it stood.
         ((1300, 1300), "Onna", "Anna", [CALL, ("Una", 1300, 1300), LATER], None),
+        # Another number, for the wrong one and for the right one, also where it is looked for again.
+        ((1300, 1700), "15", "20", [CALL, ("1.5", 1400, 1400), LATER], None),
+        ((1400, 1400), "15", "20", [CALL, ("1.5", 1400, 1400), LATER], None),
+        ((1300, 1700), "50", "15", [CALL, ("1.5", 1400, 1400), LATER], None),
+        ((1300, 1700), "1.5", "2.5", [CALL, ("1.5,", 1400, 1400), LATER], "1.5,"),
         # The word that was too many can be this one.
         ((1300, 1700), "about the", "about", [CALL, ("about", 1300, 1700), ("a", 1699, 1699), LATER], None),
         # The owner's word, heard right.

@@ -373,8 +373,11 @@ def find_moment(
 
 
 def _words(text: str) -> list[str]:
-    """The letters of each word, where each letter counts as one if there is no space between words."""
-    return [found for token in _TOKEN.findall(text) if (found := letters(token))]
+    """Each word without capitals and the signs around it. The signs inside it stay, because 1.5 is not 15.
+    Each letter counts as a word if there is no space between words.
+    """
+    tokens = _TOKEN.findall(text.casefold())
+    return [word for token in tokens if (word := token.strip("".join(_signs(token))))]
 
 
 def _is_part(run: range, whole: range) -> bool:

@@ -2,7 +2,7 @@
 
 A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
 
-The web app shows a recording's title in the list, its summary and action items above the transcript, and each day's recap under the day. The iPhone app does not show them yet.
+The iPhone app and the web app show a recording's title in the list, its summary and action items above the transcript, and each day's recap under the day.
 
 This is off until you choose a model. **A local model keeps the words of your transcripts on your own computers. A hosted model is sent them.** Audio is never sent to either kind.
 

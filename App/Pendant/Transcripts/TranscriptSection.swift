@@ -44,10 +44,11 @@ struct PlayerWithTranscript<Player: View>: View {
     @State private var hasLeftSearchedServer = false
 
     var body: some View {
-        TranscriptScroller(player: player, transcript: readyTranscript) {
+        TranscriptScroller(player: player, transcript: readyTranscript, summary: transcript?.summary) {
             if recording.hasEncryptedAudio {
                 Label("Part of this recording is encrypted and left out.", systemImage: "lock").font(.subheadline)
             }
+            SummarySection(summary: transcript?.summary, player: player)
             switch transcript?.state {
             case nil, .loading:
                 ProgressView("Opening transcript").frame(maxWidth: .infinity).padding(.top, 40)

@@ -110,6 +110,11 @@ public struct ServerClient: Sendable {
         try await send(request("POST", "v1/ask", body: JSONEncoder.server.encode(["question": question]), timeout: 5 * 60))
     }
 
+    /// What was written about each day, newest first.
+    public func recaps(before: String? = nil, limit: Int? = nil) async throws -> RecapsAnswer {
+        try await send("GET", "v1/recaps", query: ["before": before, "limit": limit.map(String.init)])
+    }
+
     private func send<Answer: Decodable>(
         _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil
     ) async throws -> Answer {

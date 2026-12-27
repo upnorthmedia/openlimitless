@@ -5,9 +5,13 @@ import SwiftUI
 /// Every recording by day, and above them what the pendant needs from you, if anything.
 struct RecordingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(RecordingSummaries.self) private var summaries
     @State private var selecting = Selecting()
+    /// The recaps whose action items are unfolded.
+    @State private var openRecaps: Set<String> = []
 
     var body: some View {
+        let recaps = summaries.recaps(for: model.recordings.map(\.key))
         NavigationStack {
             List(selection: $selecting.picked) {
                 if model.storageProblem != nil {
@@ -17,13 +21,25 @@ struct RecordingsView: View {
                     Section { AlertRow(alert: alert).tint(Color(.accent)) }
                 }
                 ForEach(days, id: \.title) { day in
+                    let dayRecaps = day.recordings.flatMap { recaps[$0.key] ?? [] }
+                    // In a section of its own, or an unfolded action item reads as one more recording.
+                    if !dayRecaps.isEmpty {
+                        Section {
+                            ForEach(dayRecaps, id: \.day) { recap in
+                                DayRecap(recap: recap, recordings: model.recordings, isOpen: isOpen(recap))
+                                    .selectionDisabled()
+                            }
+                        } header: {
+                            title(of: day.title)
+                        }
+                    }
                     Section {
                         ForEach(day.recordings) { recording in
                             NavigationLink(value: recording) { RecordingRow(recording: recording) }
                                 .selectionDisabled(recording.duration == 0)
                         }
                     } header: {
-                        DayTitle(title: day.title, selecting: day.title == days.first?.title ? selecting : nil)
+                        if dayRecaps.isEmpty { title(of: day.title) }
                     }
                 }
                 if isEmpty { MiddleOfPage { NoRecordings() } }
@@ -32,6 +48,19 @@ struct RecordingsView: View {
             .selects(selecting, from: model.recordings)
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
+            .navigationDestination(for: RecordingMoment.self) {
+                RecordingView(recording: $0.recording, start: $0.milliseconds, playsAtOnce: true)
+            }
+        }
+    }
+
+    private func title(of day: String) -> DayTitle {
+        DayTitle(title: day, selecting: day == days.first?.title ? selecting : nil)
+    }
+
+    private func isOpen(_ recap: Recap) -> Binding<Bool> {
+        Binding { openRecaps.contains(recap.day) } set: { isOpen in
+            if isOpen { openRecaps.insert(recap.day) } else { openRecaps.remove(recap.day) }
         }
     }
 
@@ -106,27 +135,31 @@ private struct RecordingRow: View {
     let recording: Recording
 
     @Environment(AppModel.self) private var model
+    @Environment(RecordingSummaries.self) private var summaries
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let backup = model.backup?.state(of: recording)
-        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-        layout {
-            VStack(alignment: .leading, spacing: 4) {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        VStack(alignment: .leading, spacing: 4) {
+            layout {
                 Text(recording.title).font(.headline)
-                if let backup, backup != .backedUp { BackupLabel(state: backup) }
-            }
-            if !textSize.isAccessibilitySize { Spacer() }
-            HStack(alignment: .lastTextBaseline) {
-                if recording.duration > 0 {
-                    Text(recording.durationText).foregroundStyle(.secondary).monospacedDigit()
-                } else {
-                    Label("Encrypted", systemImage: "lock").foregroundStyle(.secondary)
+                if !textSize.isAccessibilitySize { Spacer() }
+                HStack(alignment: .lastTextBaseline) {
+                    if recording.duration > 0 {
+                        Text(recording.durationText).foregroundStyle(.secondary).monospacedDigit()
+                    } else {
+                        Label("Encrypted", systemImage: "lock").foregroundStyle(.secondary)
+                    }
+                    if backup == .backedUp {
+                        Image(systemName: "checkmark").imageScale(.small).foregroundStyle(.secondary).accessibilityLabel("Backed up")
+                    }
                 }
-                if backup == .backedUp {
-                    Image(systemName: "checkmark").imageScale(.small).foregroundStyle(.secondary).accessibilityLabel("Backed up")
-                }
             }
+            if let title = summaries.title(of: recording.key) { Text(title) }
+            if let backup, backup != .backedUp { BackupLabel(state: backup) }
         }
     }
 }

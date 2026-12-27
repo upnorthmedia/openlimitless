@@ -61,6 +61,30 @@ extension XCUIApplication {
         }
     }
 
+    /// Opens the server's pairing link, and ends on Recordings.
+    func connect(to server: StandInServer) {
+        open(pairingLink(to: server))
+        acceptPairingLink()
+        // The question stays while the app connects, and takes a tap that comes before it is gone. The app
+        // gives a request 15 seconds, and the first one on a new simulator can take most of them.
+        let isConnected = navigationBars["Pairing link"].waitForNonExistence(timeout: 20)
+        XCTAssertTrue(isConnected, "The page still shows \(staticTexts.allElementsBoundByIndex.map(\.label))")
+        show("Settings")
+        let row = staticTexts.matching(NSPredicate(format: "label CONTAINS 'Home recorder'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        show("Recordings")
+    }
+
+    func pairingLink(to server: StandInServer) -> URL {
+        let address = server.address.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        return URL(string: "wordfob://pair?server=\(address)&code=\(StandInServer.code)")!
+    }
+
+    func acceptPairingLink() {
+        XCTAssertTrue(navigationBars["Pairing link"].waitForExistence(timeout: 5))
+        buttons["Connect to server"].firstMatch.tap()
+    }
+
     func goBack() { navigationBars.buttons.firstMatch.tap() }
 
     func attachScreenshot(to test: XCTestCase, named name: String) {

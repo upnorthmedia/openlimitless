@@ -129,7 +129,7 @@ final class StandInServer: Sendable {
 
     private func hold(_ start: Data, on connection: NWConnection) -> Bool {
         state.withLock {
-            guard let line = $0.held?.line, start.starts(with: Data("\(line) ".utf8)) else { return false }
+            guard let line = $0.held?.line, [" ", "?"].contains(where: { start.starts(with: Data((line + $0).utf8)) }) else { return false }
             // A small request can arrive whole, and then nothing more comes to wait for.
             $0.held?.goOn.append { [weak self] in self?.takeIn(start, on: connection) }
             return true

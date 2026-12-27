@@ -66,7 +66,7 @@ public final class RecordingTranscript {
         guard !isAskingAgain else { return }
         isAskingAgain = true
         defer { isAskingAgain = false }
-        let key = key, serverID = connection.serverID
+        let key = key, serverID = connection.serverID, changes = changes
         let answer = try await connection.perform { client in
             // Looked up each time, because the server's id for a recording changes when its first page does.
             let recording = try await client.transcript(
@@ -75,7 +75,8 @@ public final class RecordingTranscript {
             return try await client.transcribeAgain(recordingID: recording.id)
         }
         guard connection.serverID == serverID else { return }
-        _ = await take(answer, from: serverID)
+        // Without this answer, the `follow()` that comes next says that a new transcript is on its way.
+        if self.changes == changes { _ = await take(answer, from: serverID) }
         timesAskedAgain += 1
     }
 

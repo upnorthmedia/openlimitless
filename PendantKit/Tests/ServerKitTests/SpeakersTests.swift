@@ -153,6 +153,28 @@ final class SpeakersTests {
         await following.value
     }
 
+    /// The same while the server takes a request to transcribe again, whose answer has the transcript too.
+    @Test func anAnswerToTranscribingAgainFromBeforeANameDoesNotUndoIt() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript-speakers")
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+
+        let again = "POST /v1/recordings/\(recordingID)/transcript", arrives = DispatchSemaphore(value: 0)
+        server.answer(again, .held(arrives, 202, try conversation { $0["again"] = "queued" }))
+        let asking = Task { try await transcript.askAgain() }
+        try await wait { server.requests.last?.line == again }
+        let renamed = String(decoding: try example("person"), as: UTF8.self).replacing("Anna", with: "Anna Maria")
+        server.answer("PATCH /v1/people/\(anna.id)", .json(200, Data(renamed.utf8)))
+        try await transcript.rename(anna, "Anna Maria")
+        arrives.signal()
+        try await asking.value
+        #expect(names(transcript) == [nil, "Anna Maria"])
+        #expect(await names(cache.entry(for: key, from: try #require(connection.serverID))?.transcript) == [nil, "Anna Maria"])
+        // The page follows again after this, and so learns that a new transcript is on its way.
+        #expect(transcript.timesAskedAgain == 1)
+    }
+
     /// The brief: "changing the name everywhere" and "removing the person". Other recordings are read from
     /// this iPhone first, and must not bring the old name back.
     @Test func aChangedNameChangesInEveryRecordingOnThisIPhone() async throws {

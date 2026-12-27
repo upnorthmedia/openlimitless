@@ -695,16 +695,28 @@ def test_words_that_the_owner_wrote_themselves_are_forgotten_when_they_change_a_
     monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Hanna Lint later")))
     made_again(api, work)
     rewrite(api, 0, "Text Anna Lind later")
-    right = [(1000, "Text Anna Lind later"), (1000, "Text Anna Lind too")]
-    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*right))
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Anna Lind later")))
     made_again(api, work)
-    # What is written in the other line is not for them.
-    for at, text in ((1, "Text Tim too"), (0, "Text Anna Tim later")):
+    rewrite(api, 0, "Text Anna Tim later")
+    assert listed(api) == []
+    assert [line["text"] for line in made_again(api, work)] == ["Text Anna Tim later"]
+    assert listed(api) == []
+
+
+def test_words_that_the_owner_wrote_themselves_are_only_in_the_line_that_they_wrote_them_in(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((1000, "Call Onna"))
+    rewrite(api, 0, "Call Anna")
+    both = [("Text", 1000, 1400), ("Tom", 1400, 2000)], [("Tim", 1400, 1800), ("knows", 1800, 2200)]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*both))
+    made_again(api, work)
+    assert listed(api) == [("Onna", "Anna")]
+    for at, text in ((0, "Text Anna"), (1, "Anna knows"), (1, "Hanna knows"), (0, "Text Hanna")):
         rewrite(api, at, text)
-        for times in range(2):
-            lines = made_again(api, work) if times else lines_of(api)
-            assert lines[at]["text"] == text
-            assert listed(api) == []
+        assert listed(api) == []
+    assert [line["text"] for line in made_again(api, work)] == ["Text Hanna", "Hanna knows"]
+    assert listed(api) == []
 
 
 def test_what_the_owner_wrote_over_their_own_words_stands_for_all_of_those(
@@ -714,15 +726,16 @@ def test_what_the_owner_wrote_over_their_own_words_stands_for_all_of_those(
     rewrite(api, 0, "Call Anna now")
     monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Tom later")))
     made_again(api, work)
-    rewrite(api, 0, "Text Anna later")
-    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Anna later")))
-    made_again(api, work)
     rewrite(api, 0, "Text Anna Lind later")
-    assert [line["text"] for line in made_again(api, work)] == ["Text Anna Lind later"]
-    assert listed(api) == []
-    rewrite(api, 0, "Text Hanna later")
-    assert [line["text"] for line in made_again(api, work)] == ["Text Hanna later"]
-    assert listed(api) == []
+    right = [("Text", 1000, 1400), ("Anna", 1400, 1600), ("Lind", 1600, 1800), ("later", 1800, 2200)]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(right))
+    made_again(api, work)
+    # The last one takes the words of the second away, but not those of the first.
+    for text in ("Text Anna Lind Hue later", "Text Anna Tim later"):
+        rewrite(api, 0, text)
+        assert listed(api) == []
+        assert [line["text"] for line in made_again(api, work)] == [text]
+        assert listed(api) == []
 
 
 def test_what_the_next_transcript_would_change_is_on_the_list_when_the_owner_takes_their_words_back(

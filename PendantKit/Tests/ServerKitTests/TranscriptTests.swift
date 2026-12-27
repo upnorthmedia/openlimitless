@@ -68,6 +68,18 @@ final class RecordingTranscriptTests {
 
     private let queued = #"{"status":"queued","title":null,"summary":null,"action_items":[],"provider":null,"model":null,"error":null}"#
 
+    /// The plan's "Chapters": what this iPhone kept, and a server that was not updated yet, have none.
+    @Test func readsASummaryWithAndWithoutChapters() throws {
+        func chapters(_ part: String) throws -> [Summary.Chapter]? {
+            let json = #"{"status":"ready","title":"A drive","summary":"A drive.","action_items":[]"# + part + "}"
+            return try JSONDecoder.server.decode(Summary.self, from: Data(json.utf8)).chapters
+        }
+        #expect(try chapters("") == nil)
+        let written = try chapters(#","chapters":[{"title":"Dinner","start_ms":6840000,"said_at":"2026-12-24T23:48:00Z"}]"#)
+        #expect(written?.map(\.title) == ["Dinner"])
+        #expect(written?.map(\.startMs) == [6_840_000])
+    }
+
     /// The words come first, and the model writes about them minutes later.
     @Test func picksUpASummaryThatIsWrittenLater() async throws {
         let connection = try await pairedConnection(to: server)

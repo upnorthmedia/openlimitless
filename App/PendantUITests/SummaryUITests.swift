@@ -121,6 +121,32 @@ final class SummaryUITests: XCTestCase {
         XCTAssertLessThanOrEqual(Double(second), 7.4 + Date.now.timeIntervalSince(pressed))
     }
 
+    /// The owner's ask: a long recording shows a short list of headings above its transcript, each with the
+    /// time it was, and a press opens that moment.
+    func testAChapterPlaysTheMomentItStarts() async throws {
+        let server = try await StandInServer()
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .withChapters) }
+        app.connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Chapters"].waitForExistence(timeout: 5))
+        let chapter = line("Things to remember")
+        XCTAssertLessThan(line("The last reminders").frame.maxY, app.staticTexts["Action items"].frame.minY)
+        // 63.38 seconds into the audio, which leaves out 4 minutes before it. No line in view is from then.
+        let written = try app.writtenOnScreen().map { plain($0.string) }
+        let times = try app.clock(63.38 + 240, after: app.pageTitle).map(plain)
+        XCTAssertTrue(written.contains { line in times.contains(where: line.contains) }, "\(times) in \(written)")
+        app.attachScreenshot(to: self, named: "Chapters")
+
+        let tapped = Date.now
+        chapter.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        let heard = try app.seconds(app.staticTexts["elapsed"].label)
+        XCTAssertGreaterThanOrEqual(heard, 63)
+        XCTAssertLessThanOrEqual(Double(heard), 63.38 + Date.now.timeIntervalSince(tapped))
+        await fulfillment(of: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: line("when no real device"))], timeout: 10)
+        app.attachScreenshot(to: self, named: "Playing a chapter")
+    }
+
     /// Someone can be reading when the model is done.
     func testASummaryThatArrivesLeavesTheWordsWhereTheyAre() async throws {
         let server = try await StandInServer()

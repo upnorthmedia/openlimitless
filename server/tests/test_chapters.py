@@ -1,0 +1,184 @@
+"""A long recording gets a short list of chapters, each at the moment it starts.
+
+The owner's ask: a recording of 5:35:21 has one title, and it should show headings to press above its
+transcript. Recordings under about 15 minutes get none. The model is a stand-in that answers over HTTP.
+"""
+
+import re
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from pendant import STARTED, audio_pages, speech, store
+from stand_in_model import Reply, StandInModel
+from test_summaries import DENTIST, model, opened
+
+from openlimitless import llm
+from openlimitless.db import Connection
+from openlimitless.jobs import transcribe
+from openlimitless.recordings.engine import Segment, Transcription, Word
+from openlimitless.summaries.store import catch_up
+from openlimitless.summaries.writing import summarize
+
+__all__ = ["model"]
+
+type Work = Callable[..., None]
+
+MINUTE = 60_000
+TOPICS = ["we pack the car", "the tire is flat", "dinner is almost ready", "good night everyone"]
+
+
+class HearsOneTopicInEachPart:
+    """The server gives an engine 5 minutes at a time."""
+
+    name, model = "stand-in", "none"
+
+    def __init__(self) -> None:
+        self.topics = iter(TOPICS)
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        text, length_ms = next(self.topics), len(samples) // 16
+        words = text.split()
+        each = length_ms // len(words)
+        heard = [Word(word, at * each, (at + 1) * each, 0.9) for at, word in enumerate(words)]
+        return Transcription("en", [Segment(text, 0, length_ms, heard)])
+
+
+@pytest.fixture
+def drive(conn: Connection, owner: str, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """Stores 17 minutes of sound with 4 minutes of quiet inside, and what is said in it."""
+
+    def drive() -> None:
+        engine = HearsOneTopicInEachPart()
+        monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+        before, after = speech() * 24, speech() * 66
+        quiet_until = STARTED + len(before) * 20 + 4 * MINUTE
+        pages = audio_pages(before)
+        store(conn, owner, pages | audio_pages(after, 100 + len(pages), quiet_until))
+
+    return drive
+
+
+def write(work: Work) -> None:
+    """Without the speakers, whose real model takes longer than everything else here together."""
+    work("derive_recordings", "transcribe", "summarize", "add_chapters")
+
+
+def asked_for(model: StandInModel) -> list[set[str]]:
+    """What each request wanted, by the names in its schema."""
+    schemas = [request["body"]["response_format"]["json_schema"]["schema"] for request in model.requests]
+    return [set(schema["properties"]) for schema in schemas]
+
+
+def talk(length_ms: int, every_ms: int = 5000) -> list[dict[str, Any]]:
+    """One line every few seconds, the last of which ends with the recording."""
+    return [
+        {
+            "start_ms": start,
+            "end_ms": min(start + every_ms, length_ms),
+            "text": f"and then we talked about place {start // every_ms}",
+            "words": [],
+        }
+        for start in range(0, length_ms, every_ms)
+    ]
+
+
+def test_a_long_recording_gets_chapters_at_the_moment_each_starts(
+    api: TestClient, work: Work, model: StandInModel, drive: Callable
+) -> None:
+    chapters = [
+        {"title": "Dinner.", "line": 3, "quote": "dinner is almost ready"},
+        {"title": "Leaving home", "line": 1, "quote": "We pack the car"},
+        {"title": "A flat tire", "line": 2, "quote": "tire is flat"},
+        {"title": "A trip to the moon", "line": 40, "quote": "the rocket is ready"},
+    ]
+    model.reply = lambda _: DENTIST | {"chapters": chapters}
+    drive()
+    write(work)
+    found = opened(api)
+    lines = found["transcript"]["segments"]
+    leaving, tire, dinner = found["summary"]["chapters"]
+    assert leaving == {"title": "Leaving home", "start_ms": 0, "said_at": "2026-12-24T15:04:05Z"}
+    # The second word of its line, after 4 minutes that the audio leaves out.
+    assert (tire["title"], tire["start_ms"]) == ("A flat tire", lines[1]["words"][1]["s"])
+    since_the_start = tire["start_ms"] + 4 * MINUTE
+    minutes, seconds = divmod((STARTED + since_the_start) // 1000 % 3600, 60)
+    assert tire["said_at"] == f"2026-12-24T15:{minutes:02}:{seconds:02}Z"
+    assert (dinner["title"], dinner["start_ms"]) == ("Dinner", lines[2]["start_ms"])
+
+
+@pytest.mark.parametrize(("length_ms", "has_chapters"), [(15 * MINUTE - 1, False), (15 * MINUTE, True)])
+def test_a_short_recording_is_never_asked_for_chapters(
+    model: StandInModel, choose: Callable, length_ms: int, has_chapters: bool
+) -> None:
+    chapters = [
+        {"title": "Early", "line": 1, "quote": "place 0"},
+        {"title": "Late", "line": 100, "quote": "place 99"},
+    ]
+    model.reply = lambda _: DENTIST | ({"chapters": chapters} if has_chapters else {})
+    choose(context_tokens="64000")
+    written = summarize(llm.load_model(), talk(length_ms)).chapters
+    assert [chapter["title"] for chapter in written] == (["Early", "Late"] if has_chapters else [])
+    assert [("chapters" in names) for names in asked_for(model)] == [has_chapters]
+
+
+@pytest.mark.parametrize("joins", [True, False], ids=["joins them", "joins none"])
+def test_a_day_of_talk_gets_a_short_list(model: StandInModel, choose: Callable, joins: bool) -> None:
+    """5:35:21, read in dozens of parts that each start a chapter of their own."""
+
+    def reply(text: str) -> Reply:
+        names = asked_for(model)[-1]
+        numbers = [int(number) for number in re.findall(r"^\[(\d+)\]", text, re.MULTILINE)]
+        if names == {"chapters"}:
+            chosen = numbers[::5] if joins else numbers
+            return {"chapters": [{"title": f"From {number}", "first": number} for number in [*chosen, 999]]}
+        chapters = [
+            {"title": f"Place {line - 1}", "line": line, "quote": f"place {line - 1}"} for line in numbers[:1]
+        ]
+        filled = DENTIST | {"summary": "They talked about places. " * 10, "chapters": chapters}
+        return {name: filled.get(name, "They talked about places.") for name in names}
+
+    model.reply = reply
+    choose(context_tokens="4096")
+    day = talk(20_121_000)
+    chapters = summarize(llm.load_model(), day).chapters
+    parts = sum("chapters" in names for names in asked_for(model)) - 1
+    assert parts > 20
+    if joins:
+        assert [chapter["title"] for chapter in chapters] == [f"From {n}" for n in range(1, parts + 1, 5)]
+    assert 4 <= len(chapters) <= 12
+    starts = [chapter["start_ms"] for chapter in chapters]
+    assert starts == sorted(set(starts))
+    assert set(starts) <= {line["start_ms"] for line in day}
+
+
+def test_a_long_recording_from_before_the_update_gets_chapters_and_keeps_its_summary(
+    api: TestClient, conn: Connection, work: Work, model: StandInModel, drive: Callable
+) -> None:
+    model.reply = lambda _: DENTIST | {"chapters": []}
+    drive()
+    write(work)
+    before = opened(api)["summary"]
+    assert (before["title"], before["chapters"]) == ("Reminders", [])
+
+    # As the previous version left it.
+    conn.execute("UPDATE summary SET chapters = NULL")
+    assert opened(api)["summary"] == before
+    chapters = [
+        {"title": "Leaving home", "line": 1, "quote": "we pack the car"},
+        {"title": "Dinner", "line": 3, "quote": "dinner is almost ready"},
+    ]
+    model.reply = lambda _: DENTIST | {"title": "Another title", "chapters": chapters}
+    catch_up(conn)
+    write(work)
+    after = opened(api)["summary"]
+    assert [chapter["title"] for chapter in after["chapters"]] == ["Leaving home", "Dinner"]
+    assert after | {"chapters": []} == before
+
+    # Once is enough, also when a worker starts again.
+    sent = len(model.requests)
+    catch_up(conn)
+    write(work)
+    assert len(model.requests) == sent

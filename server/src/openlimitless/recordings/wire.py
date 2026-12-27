@@ -30,6 +30,12 @@ def with_times(row: dict[str, Any], said: dict[str, Any]) -> dict[str, Any]:
     return said | {"said_at": wire_time(began), "said_until": wire_time(ended)}
 
 
+def with_time(row: dict[str, Any], place: dict[str, Any]) -> dict[str, Any]:
+    """The same for a place, which has a start_ms and no end."""
+    said_at, _ = times_of(row["clock"] or [], place["start_ms"], place["start_ms"])
+    return place | {"said_at": wire_time(said_at)}
+
+
 def local_clock_times(conn: Connection, zone: str, times: Iterable[str | None]) -> dict[str | None, str]:
     """Write `said_at` times like 6:15 PM, using the same clock as the server's local days."""
     known = list({time for time in times if time is not None})

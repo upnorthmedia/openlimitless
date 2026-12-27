@@ -2653,6 +2653,7 @@ Sent as `application/json`.
         "said_until": "2026-12-24T15:04:16Z"
       }
     ],
+    "chapters": [],
     "provider": "local",
     "model": "gemma4",
     "error": null
@@ -3185,6 +3186,7 @@ Sent as `application/json`.
         "said_until": "2026-12-24T15:04:16Z"
       }
     ],
+    "chapters": [],
     "provider": "local",
     "model": "gemma4",
     "error": null
@@ -3718,6 +3720,7 @@ Sent as `application/json`.
         "said_until": "2026-12-24T15:04:16Z"
       }
     ],
+    "chapters": [],
     "provider": "local",
     "model": "gemma4",
     "error": null
@@ -8387,6 +8390,14 @@ there is a pause in between. Null when `said_at` is.
 | `said_at` | [SaidAt](#saidat) | yes |  |
 | `said_until` | [SaidUntil](#saiduntil) | yes |  |
 
+### Chapter
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `title` | string | yes | What it is about, in a few words. |
+| `start_ms` | integer | yes | Where it starts, as in a word's `s`. It lasts until the next one. At least 0. |
+| `said_at` | [SaidAt](#saidat) | yes |  |
+
 ### Summary
 
 Written by the model the server's owner chose. It can be wrong.
@@ -8397,6 +8408,7 @@ Written by the model the server's owner chose. It can be wrong.
 | `title` | string or null | yes | Null until ready, and when nothing was said. |
 | `summary` | string or null | yes | Null when `title` is. |
 | `action_items` | array of [ActionItem](#actionitem) | yes | In the order they were said. |
+| `chapters` | array of [Chapter](#chapter) | yes | Where the talk turns to something else, in order and 12 at most. Empty for a recording under about 15 minutes, for one that stays with one thing, and until a long recording summarized by an older version of the server has got its chapters. |
 | `provider` | one of `local`, `hosted`, `null` | yes | `local`: the model ran on the owner's own computer or network. `hosted`: the transcript was sent to a company the owner chose. |
 | `model` | string or null | yes |  |
 | `error` | string or null | yes | Why the last try did not work, for people. While `status` is `queued` it is tried again by itself. |

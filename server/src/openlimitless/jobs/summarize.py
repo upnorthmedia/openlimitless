@@ -1,4 +1,4 @@
-"""Writes a transcript's title, summary and action items.
+"""Writes a transcript's title, summary, action items and, if it is long, chapters.
 
 Payload: transcript_id.
 """
@@ -119,7 +119,8 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
     conn.execute(
         """
         UPDATE summary SET status = 'ready', title = %(title)s, summary = %(summary)s,
-            action_items = %(action_items)s, provider = %(provider)s, model = %(model)s
+            action_items = %(action_items)s, chapters = %(chapters)s,
+            provider = %(provider)s, model = %(model)s
         WHERE owner_id = %(owner_id)s AND id = %(id)s
         """,
         mine
@@ -127,6 +128,7 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
             "title": written and written.title,
             "summary": written and written.summary,
             "action_items": Jsonb(written.action_items if written else []),
+            "chapters": Jsonb(written.chapters if written else []),
             "provider": model.provider if written else None,
             "model": model.name if written else None,
         },

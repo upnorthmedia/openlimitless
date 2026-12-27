@@ -89,6 +89,19 @@ final class SampleRecordingsTests {
         #expect(found.flatMap { ($0["matches"] as? [[String: Any]] ?? []).map { $0["text"] as? String } } == words)
     }
 
+    /// The intent is the owner's ask that a word nobody said doesn't hide where the others were said, and is named.
+    @Test func searchNamesTheOneWordThatWasNotSaid() async throws {
+        let answers = try SampleServer.samples()
+        let answer = try answers.get("/v1/search", ["q": "bread Emma"])
+        #expect((answer["results"] as? [Any])?.isEmpty == true)
+        let found = try #require(answer["partial_results"] as? [[String: Any]])
+        #expect(found.map { ($0["recording"] as? [String: Any])?["title"] as? String } == ["Kitchen sink and garden tap"])
+        #expect(found.map { $0["missing_word"] as? String } == ["Emma"])
+        #expect(try fields(answer) == fields(example("search-partial")))
+        // Two that nobody said are too many.
+        #expect((try answers.get("/v1/search", ["q": "bread Emma Brandon"])["partial_results"] as? [Any])?.isEmpty == true)
+    }
+
     @Test(arguments: [
         ("What did the garage say about the car?", ["The garage will look at the car tomorrow at nine.", "If they have the part, you can pick the car up after lunch."]),
         ("When can I pick up the car?", ["If they have the part, you can pick the car up after lunch."]),

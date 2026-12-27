@@ -134,22 +134,28 @@ final class SampleServer: Sendable {
     /// The conversations that have every word, or the start of one: people read results while they type.
     /// Without any, those that answer the words as a question, as a server that searches by meaning does.
     private func search(_ query: String) -> [String: Any] {
-        let wanted = Self.words(query)
+        let typed = query.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let wanted = typed.map { $0.lowercased() }
         func isWanted(_ word: SampleContent.Word) -> Bool {
             Self.words(word.w).contains { spoken in wanted.contains { spoken.hasPrefix($0) } }
         }
-        let results = entries.indices.reversed().compactMap { index -> [String: Any]? in
+        let found = entries.indices.reversed().compactMap { index -> (result: [String: Any], missing: [String])? in
             let lines = entries[index].recording.lines
             let spoken = lines.flatMap { Self.words($0.text) }
-            guard !wanted.isEmpty, wanted.allSatisfy({ word in spoken.contains { $0.hasPrefix(word) } }) else { return nil }
-            let found = lines.map { line in (line, line.words.filter(isWanted)) }
-            guard let best = found.max(by: { $0.1.count < $1.1.count }) else { return nil }
-            return [
+            let missing = typed.filter { word in !spoken.contains { $0.hasPrefix(word.lowercased()) } }
+            let matches = lines.map { line in (line, line.words.filter(isWanted)) }
+            guard missing.count < wanted.count, let best = matches.max(by: { $0.1.count < $1.1.count }) else { return nil }
+            let result: [String: Any] = [
                 "recording": recording(index), "snippet": best.0.text,
                 "matches": best.1.map { match($0.w, $0.s, $0.e, in: index) },
             ]
+            return (result, missing)
         }
-        return ["query": query, "can_ask": true, "untranscribed": 0, "results": results.isEmpty ? searchByMeaning(query) : results]
+        var results = found.filter(\.missing.isEmpty).map(\.result)
+        if results.isEmpty { results = searchByMeaning(query) }
+        let partial = found.filter { results.isEmpty && $0.missing.count == 1 }
+            .map { $0.result.merging(["missing_word": $0.missing[0]]) { $1 } }
+        return ["query": query, "can_ask": true, "untranscribed": 0, "results": results, "partial_results": partial]
     }
 
     private func searchByMeaning(_ query: String) -> [[String: Any]] {

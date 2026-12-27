@@ -11,6 +11,7 @@ from openlimitless.recordings.rewording import (
     Words,
     compare,
     find_moment,
+    heard_as,
     replace_word,
     reword,
     says,
@@ -113,6 +114,23 @@ def test_only_words_that_were_heard_wrong_are_looked_for_elsewhere() -> None:
     """A word that was missing in one line is not missing wherever the word before it is said."""
     changes = compare("Call Onna about the lease.", LEASE, "Call Anna about the new lease.")
     assert [(change.text, change.replaces) for change in changes] == [("Anna", True), ("the new", False)]
+
+
+@pytest.mark.parametrize(
+    ("heard", "right", "wrong"),
+    [
+        # What Whisper's tiny model hears in fixtures/moving. Not every "a" is to become "Oskeva".
+        ("moving to a scavalain in March", "moving to Oskeva Lane in March", ["a scavalain"]),
+        # Each of these is as wrong where it stands alone.
+        ("ask Jon Smyth about it", "ask John Smith about it", ["Jon", "Smyth"]),
+    ],
+)
+def test_words_that_only_together_are_the_wrong_ones_are_looked_for_together(
+    heard: str, right: str, wrong: list[str]
+) -> None:
+    said = words(*((word, at * 300, at * 300 + 300) for at, word in enumerate(heard.split())))
+    changes = compare(heard, said, right)
+    assert [heard_as(heard, said, change.first, change.last) for change in changes] == wrong
 
 
 def test_punctuation_stays_as_it_is_heard() -> None:

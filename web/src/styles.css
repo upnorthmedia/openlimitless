@@ -204,9 +204,9 @@ html:has(.player ~ .card) {
 /* What can be done with the words stays where it can be reached from every one of them. "Done" takes the
    room of "Correct words", or at 320px only one of them would get a line of its own, and the words move. */
 .heading > .link {
+  justify-content: flex-end;
   min-width: 5.75rem;
   margin-inline-start: auto;
-  text-align: end;
 }
 
 /* On a line with the way back, the name takes no height of its own from the words. */

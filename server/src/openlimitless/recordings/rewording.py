@@ -94,11 +94,18 @@ def compare(text: str, words: Words, wanted: str) -> list[Change]:
     for first, last, start, stop, replaces in changes:
         instead = wanted[new[start].start() : new[stop - 1].end()]
         each = instead.split()
-        if replaces and len(each) == last - first:
+        heard = [heard_as(text, words, number, number + 1) for number in range(first, last)]
+        if replaces and len(each) == len(heard) and all(map(_alike, heard, each)):
             found += [Change(first + number, first + number + 1, word) for number, word in enumerate(each)]
         else:
+            # "a scavalain" for "Oskeva Lane" is one mistake. Word for word, every "a" would be wrong too.
             found.append(Change(first, last, instead, replaces))
     return found
+
+
+def _alike(heard: str, wanted: str) -> bool:
+    """Whether the one word is what the engine made of the other, rather than a part of its neighbor."""
+    return SequenceMatcher(None, letters(heard), letters(wanted)).ratio() > 0.5
 
 
 def reword(text: str, words: Words, changes: Iterable[Change]) -> tuple[str, list[dict[str, Any]]]:

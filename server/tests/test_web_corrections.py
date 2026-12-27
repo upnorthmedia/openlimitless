@@ -23,7 +23,6 @@ from test_web_app import (
     engine,
     heard_at,
     model,
-    playwright,
     refresh,
     server,
     still_network,
@@ -41,7 +40,6 @@ __all__ = [
     "ears",
     "engine",
     "model",
-    "playwright",
     "server",
     "still_network",
 ]

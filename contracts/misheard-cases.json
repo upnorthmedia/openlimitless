@@ -1,0 +1,23 @@
+[
+  {
+    "text": "Call Anna about the lease on Friday.",
+    "heard": [
+      ["Call Onna about the lease on Friday.", "Onna"],
+      ["Call Onna about the leash on Friday.", "Onna about the leash"],
+      ["Call Anna the lease on Friday.", "Anna the"],
+      ["Call Anna about the the lease on Friday.", "the"],
+      ["Anna about the lease on Friday.", "Anna"],
+      ["Call Anna about the lease on.", "on"],
+      ["Call Anna about the lease on Friday", "Friday"],
+      ["Call Anna about the lease, on Friday.", "lease,"]
+    ]
+  },
+  {
+    "text": "He said \"leash, twice.",
+    "heard": [["He said \"lease, twice.", "lease"]]
+  },
+  {
+    "text": "お寿司を食べました。",
+    "heard": [["和食を食べました。", "和食を食べました"]]
+  }
+]

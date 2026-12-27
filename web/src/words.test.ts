@@ -90,20 +90,12 @@ test("a snippet marks whole words that were found, and nothing inside another wo
   assert.equal(whole.map(({ text }) => text).join(""), snippet);
 });
 
-// OPEN-162: "Keep the heard words and the corrected words side by side". A line can have 30 words, so the page
-// names only those that were wrong.
+// "Keep the heard words and the corrected words side by side". A line can have 30 words, so the page names only
+// those that were wrong, and those beside a word that was missing. The iPhone app reads the same cases.
 test("what was misheard is the words that were changed, and not the whole line", () => {
-  const right = "Call Anna about the lease on Friday.";
-  assert.equal(misheard("Call Onna about the lease on Friday.", right), "Onna");
-  assert.equal(misheard("Call Onna about the leash on Friday.", right), "Onna about the leash");
-  // A word that was missing is told by those beside it, and so is one that was too many.
-  assert.equal(misheard("Call Anna the lease on Friday.", right), "Anna the");
-  assert.equal(misheard("Call Anna about the the lease on Friday.", right), "the");
-  assert.equal(misheard("Anna about the lease on Friday.", right), "Anna");
-  assert.equal(misheard("Call Anna about the lease on.", right), "on");
-  // The signs around a word stayed as they were, or were what was wrong.
-  assert.equal(misheard('He said "lease, twice.', 'He said "leash, twice.'), "lease");
-  assert.equal(misheard("Call Anna about the lease on Friday", right), "Friday");
-  assert.equal(misheard("Call Anna about the lease, on Friday.", right), "lease,");
-  assert.equal(misheard("和食を食べました。", "お寿司を食べました。"), "和食を食べました");
+  const file = new URL("../../contracts/misheard-cases.json", import.meta.url);
+  const cases: { text: string; heard: [string, string][] }[] = JSON.parse(readFileSync(file, "utf8"));
+  assert.ok(cases.length > 0);
+  for (const { text, heard } of cases)
+    for (const [line, wrong] of heard) assert.equal(misheard(line, text), wrong, line);
 });

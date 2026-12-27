@@ -169,14 +169,15 @@ def test_everything_that_reads_a_transcript_has_the_owners_words(
         results = ask(api, "/v1/search", q=query, mode=mode)["results"]
         return [match["text"] for result in results for match in result["matches"]]
 
-    # Of the two lines only this one is wrong for sure, so the other keeps what was heard.
     work("embed_segments")
+    assert finds("coughing", "words") == ["coughing", "Coughing"]
     model.reply = lambda _: titled("Breakfast")
     correct(api, "making coughing now", "making coffee now")
     later(conn, work, "embed_segments", "summarize")
 
     assert finds("making coffee", "words") == ["making", "coffee"]
-    assert finds("making coughing", "words") == []
+    # The other line keeps what was heard.
+    assert finds("coughing", "words") == ["Coughing"]
     assert MAKING in " ".join(finds("brewing a cup of coffee", "meaning"))
 
     [summarized] = model.texts

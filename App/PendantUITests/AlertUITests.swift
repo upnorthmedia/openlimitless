@@ -44,10 +44,12 @@ final class AlertUITests: XCTestCase {
 
     func testBehindTheLockAnAlertSaysOnlyThatThereIsOne() throws {
         FaceID.enroll()
-        open("-ADayLasts", "40")
+        open("-PendantTrouble", "storageFull", "-ADayLasts", "200")
         app.turnOnLock()
         showAlerts()
-        turnOn(noSync)
+        // It comes after a quarter of that day. The one for a missing sync is scheduled again by every sync, which
+        // would hide that it was lost.
+        turnOn(storage)
         app.goBack()
         // It waits already, and the lock that stays on must leave it there.
         app.failToTurnOffLock()
@@ -55,7 +57,7 @@ final class AlertUITests: XCTestCase {
         let words = "Something needs you. Unlock Wordfob to see it in Settings."
         waitForNotification(words)
         XCUIApplication.system.attachScreenshot(to: self, named: "An alert behind the lock")
-        XCTAssertFalse(notification("No sync for a day").exists)
+        XCTAssertFalse(notification("Pendant storage is nearly full").exists)
 
         notification(words).tap()
         XCTAssertTrue(app.staticTexts["Wordfob is locked"].waitForExistence(timeout: 10))
@@ -160,6 +162,6 @@ final class AlertUITests: XCTestCase {
     }
 
     private func waitForNotification(_ words: String) {
-        XCTAssertTrue(notification(words).waitForExistence(timeout: 40), words)
+        XCTAssertTrue(notification(words).waitForExistence(timeout: 60), words)
     }
 }

@@ -189,14 +189,22 @@ final class SpeakerUITests: XCTestCase {
         app.buttons["Save name"].tap()
     }
 
-    /// Types where the keyboard is already writing. A press on such a field opens the edit menu, and iOS can
-    /// lose the letters that come while the first one closes it.
+    /// Types where the keyboard is already writing, because a press on such a field opens the edit menu.
+    ///
+    /// The app stands still at the first key after it opened, until iOS has started its keyboard service. That
+    /// took 7 seconds once on GitHub's Mac, and iOS loses keys that come meanwhile. So that key goes alone.
     private func type(_ name: String, over old: String = "") {
-        let field = app.textFields["Name"]
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + name)
-        let typed = app.textFields.matching(NSPredicate(format: "value == %@", name)).firstMatch
-        XCTAssertTrue(typed.waitForExistence(timeout: 5), "The field says \(field.value ?? "nothing")")
+        let keys = String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + name
+        app.textFields["Name"].typeText(String(keys.prefix(1)))
+        waitForField(toSay: old.isEmpty ? String(name.prefix(1)) : String(old.dropLast()))
+        app.textFields["Name"].typeText(String(keys.dropFirst()))
+        waitForField(toSay: name)
+    }
+
+    private func waitForField(toSay text: String) {
+        let field = app.textFields.matching(NSPredicate(format: "value == %@", text)).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "The field says \(app.textFields["Name"].value ?? "nothing")")
     }
 
     /// The first of these names above a line.

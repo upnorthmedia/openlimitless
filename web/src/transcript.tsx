@@ -6,7 +6,7 @@ import type { Match, Segment, Speaker, Transcript } from "./server.ts";
 import { SpeakerName } from "./speaker.tsx";
 import { useStore } from "./store.ts";
 import { momentOf } from "./text.ts";
-import { isPartOf, pieces, spokenAt } from "./words.ts";
+import { isPartOf, keysOf, pieces, spokenAt } from "./words.ts";
 
 /** For a list whose times and words each say in `data-from` where they are. */
 export function playPressed(event: MouseEvent, player: Player): void {
@@ -18,6 +18,8 @@ export function playPressed(event: MouseEvent, player: Player): void {
 
 interface LineProperties {
   segment: Segment;
+  /** Which of the transcript's lines it is. */
+  place: string;
   /** Who begins to speak with this line. Null when nobody can tell, and undefined when it goes on. */
   speaker: Speaker | null | undefined;
   lengthMs: number;
@@ -27,7 +29,7 @@ interface LineProperties {
   spoken: number | null;
 }
 
-function Line({ segment, speaker, lengthMs, language, matches, spoken }: LineProperties) {
+function Line({ segment, place, speaker, lengthMs, language, matches, spoken }: LineProperties) {
   const isCorrecting = useIsCorrecting();
   const at = momentOf(segment, lengthMs);
   const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
@@ -57,7 +59,7 @@ function Line({ segment, speaker, lengthMs, language, matches, spoken }: LinePro
         {at}
       </button>
       <div class="said" lang={language}>
-        {isCorrecting ? <CorrectableLine segment={segment} words={said} /> : <p>{said}</p>}
+        {isCorrecting ? <CorrectableLine segment={segment} place={place} words={said} /> : <p>{said}</p>}
       </div>
     </li>
   );
@@ -107,10 +109,12 @@ export function Lines({
       if (speakers.length === 0 || goesOn) return undefined;
       return number === null ? null : byNumber.get(number);
     };
+    const keys = keysOf(segments);
     return segments.map((segment, index) => (
       <Line
-        key={segment.start_ms}
+        key={keys[index]}
         segment={segment}
+        place={keys[index] ?? ""}
         speaker={beginning(index)}
         lengthMs={lengthMs}
         language={language ?? undefined}

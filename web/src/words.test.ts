@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Segment } from "./server.ts";
-import { isPartOf, misheard, pieces, snippetPieces, spokenAt } from "./words.ts";
+import type { Segment, Transcript } from "./server.ts";
+import { isPartOf, misheard, pieces, snippetPieces, spokenAt, withLines } from "./words.ts";
 
 // What a large model heard in the simulated pendant's speech.
 const example = new URL("../../docs/api/examples/transcript.json", import.meta.url);
@@ -98,4 +98,36 @@ test("what was misheard is the words that were changed, and not the whole line",
   assert.ok(cases.length > 0);
   for (const { text, heard } of cases)
     for (const [line, wrong] of heard) assert.equal(misheard(line, text), wrong, line);
+});
+
+// DESIGN.md, Corrections: "When a correction can't be saved, the reason is where it was typed, and what was typed
+// is still there." A field goes with its line, and a transcript that is made again can put every line elsewhere.
+test("a line that somebody corrects stays until the field closes, beside what the others say now", () => {
+  const transcript = (...lines: [start_ms: number, text: string][]): Transcript => ({
+    status: "ready",
+    language: "en",
+    speakers_status: "none",
+    speakers: [],
+    segments: lines.map(([start_ms, text]) => ({ ...segment(text, ...text.split(" ")), start_ms })),
+  });
+  const said = ({ segments }: Transcript) => segments.map(({ start_ms, text }) => [start_ms, text]);
+  const older = transcript([1000, "Call Onna"], [1000, "Onna knows"], [3000, "Bye"]);
+  const first = { key: "1000 1/2", text: "Call Onna" };
+
+  const kept = transcript([1000, "Call Onna"], [1000, "Anna knows"], [3000, "Bye"]);
+  assert.equal(withLines(older, kept, [first]), kept);
+  const moved = transcript([1020, "Call Onna"], [1020, "Onna knows"], [3000, "Goodbye"]);
+  assert.deepEqual(said(withLines(older, moved, [first])), [
+    [1000, "Call Onna"],
+    [1000, "Onna knows"],
+    [3000, "Goodbye"],
+  ]);
+  // It is not the one that begins where it did.
+  const fewer = transcript([1000, "Onna knows"], [3000, "Bye"]);
+  assert.deepEqual(said(withLines(older, fewer, [first])), said(older));
+  const swapped = transcript([1000, "Onna knows"], [1000, "Call Onna"], [3000, "Bye"]);
+  assert.deepEqual(said(withLines(older, swapped, [first])), said(older));
+  // A line that begins alone is the same one, whatever it says now.
+  assert.equal(withLines(older, moved, [{ key: "3000 1/1", text: "Bye" }]), moved);
+  assert.equal(withLines(older, moved, []), moved);
 });

@@ -1,6 +1,6 @@
 /** Which words are where, in a transcript's text and in its audio. */
 
-import type { Match, Segment } from "./server.ts";
+import type { Match, Segment, Transcript } from "./server.ts";
 
 /** A word, or what stands between words. Joined, the pieces are the segment's text as it was written. */
 export interface Piece {
@@ -22,6 +22,44 @@ export function pieces(segment: Segment): Piece[] {
   });
   if (from < segment.text.length) found.push({ text: segment.text.slice(from), word: null });
   return found;
+}
+
+/** Tells every line from the others: by when it begins, and by which it is of those that begin then. */
+export function keysOf(segments: Segment[]): string[] {
+  const all = new Map<number, number>();
+  for (const { start_ms } of segments) all.set(start_ms, (all.get(start_ms) ?? 0) + 1);
+  const passed = new Map<number, number>();
+  return segments.map(({ start_ms }) => {
+    const number = (passed.get(start_ms) ?? 0) + 1;
+    passed.set(start_ms, number);
+    return `${start_ms} ${number}/${all.get(start_ms)}`;
+  });
+}
+
+/** A line of the transcript on the page. */
+export interface Place {
+  key: string;
+  text: string;
+}
+
+/**
+ * The newer transcript, unless one of these lines is not in it. Then it is the older one, with what its lines
+ * say now. Of several lines that begin at once, only the one that says the same is known to be it.
+ */
+export function withLines(older: Transcript, newer: Transcript, lines: Place[]): Transcript {
+  const keys = keysOf(newer.segments);
+  const now = new Map(newer.segments.map((segment, index) => [keys[index], segment]));
+  const find = ({ key, text }: Place) => {
+    const segment = now.get(key);
+    return segment && (key.endsWith(" 1/1") || segment.text === text) ? segment : null;
+  };
+  if (lines.every(find)) return newer;
+  const before = keysOf(older.segments);
+  const segments = older.segments.map((segment, index) => {
+    const same = find({ key: before[index] ?? "", text: segment.text });
+    return same ? { ...same, speaker: segment.speaker } : segment;
+  });
+  return { ...older, segments };
 }
 
 /** How many of these rising times have come by now. */

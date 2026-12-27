@@ -26,7 +26,7 @@ import {
 import { Store, useStore } from "./store.ts";
 import { counted, momentOf } from "./text.ts";
 import { playPressed } from "./transcript.tsx";
-import { misheard, pieces } from "./words.ts";
+import { misheard, type Place, pieces } from "./words.ts";
 
 interface Correcting {
   /** Whether pressing words corrects them instead of playing them. */
@@ -38,15 +38,29 @@ interface Correcting {
   forget: (correction: UnplacedCorrection) => Promise<void>;
   /** What can be done next about the line that was corrected last. */
   next: Store<Next | null>;
-  /** Saves what was typed in one open field, to leave it. False if that didn't work. */
-  fields: Set<() => Promise<boolean>>;
+  fields: Fields;
   /** Saves every open field, so that leaving loses nothing. False if one couldn't be saved. */
   finish: () => Promise<boolean>;
 }
 
+/** What somebody is typing in now. */
+export interface Fields {
+  open: Set<{
+    /** Saves what was typed, to leave the field. False if that didn't work. */
+    save: () => Promise<boolean>;
+    /** The line it is over, or null for the title. */
+    line: Place | null;
+  }>;
+  /** While every one of them is being saved, no other opens. It would close unsaved with the last of them. */
+  isFinishing: boolean;
+  /** After one of them has closed. */
+  onClose: () => void;
+}
+
 /** Other lines with the same wrong words, before and after they were corrected too. */
 interface Next {
-  start_ms: number;
+  /** The line that was corrected. */
+  place: string;
   same: SameWords;
   isDone: boolean;
 }
@@ -67,10 +81,10 @@ export function useCorrecting(
   id: string,
   isOn: boolean,
   inTurn: InTurn,
+  fields: Fields,
   show: (opened: Opened) => void,
 ): Correcting {
   const [next] = useState(() => new Store<Next | null>(null));
-  const [fields] = useState(() => new Set<() => Promise<boolean>>());
   useEffect(() => next.set(null), [isOn, next]);
   return useMemo(() => {
     const recording = `/v1/recordings/${encodeURIComponent(id)}`;
@@ -92,8 +106,13 @@ export function useCorrecting(
       next,
       fields,
       finish: async () => {
-        for (const save of [...fields]) if (!(await save())) return false;
-        return true;
+        fields.isFinishing = true;
+        try {
+          for (const { save } of [...fields.open]) if (!(await save())) return false;
+          return true;
+        } finally {
+          fields.isFinishing = false;
+        }
       },
       correct: async (lines) => {
         const question: Question = { method: "PUT", body: { lines } };
@@ -109,10 +128,11 @@ export function useCorrecting(
   }, [id, isOn, inTurn, show, next, fields]);
 }
 
+const CHANGED = "Nothing was saved, because this has changed on your server. Look again.";
+
 function problemOf(error: unknown): string {
   if (error instanceof NoAnswer) return "Your server didn't answer. Try again.";
-  if (error instanceof Refused && [404, 409].includes(error.status))
-    return "Nothing was saved, because this has changed on your server. Look again.";
+  if (error instanceof Refused && [404, 409].includes(error.status)) return CHANGED;
   return "Your server ran into a problem. Its log has the details.";
 }
 
@@ -146,6 +166,7 @@ type Selected = [start: number, end: number] | null;
 const tidy = (typed: string) => typed.replace(/\s+/g, " ").trim();
 
 function Field({
+  line,
   label,
   verb,
   now,
@@ -156,6 +177,8 @@ function Field({
   onSave,
   onCancel,
 }: {
+  /** The line it is over, or null for the title. */
+  line: Place | null;
   label: string;
   verb: string;
   now: string;
@@ -194,11 +217,13 @@ function Field({
     field.current?.focus();
     return false;
   };
-  useEffect(() => {
-    const leave = () => save(true);
-    fields.add(leave);
-    return () => fields.delete(leave);
+  // Before the next answer can come, which has to know what is open.
+  useLayoutEffect(() => {
+    const open = { save: () => save(true), line };
+    fields.open.add(open);
+    return () => fields.open.delete(open);
   });
+  useLayoutEffect(() => () => fields.onClose(), [fields]);
   return (
     <form
       class="correction"
@@ -273,6 +298,7 @@ function Note({
 
 /** Words that open a field when they are pressed. */
 function Editable({
+  line = null,
   text,
   version = text,
   words,
@@ -285,6 +311,8 @@ function Editable({
   before,
   children,
 }: {
+  /** Which line it is, unless it is the title. */
+  line?: Place | null;
   text: string;
   /** What another device can have changed, which nobody may write over unseen. */
   version?: string | null;
@@ -301,6 +329,7 @@ function Editable({
   before: ComponentChildren;
   children?: ComponentChildren;
 }) {
+  const { fields } = useCorrectingContext();
   const [isOpen, setOpen] = useState(false);
   const { isBusy, problem, send, forgive } = useSending();
   // While somebody types, the page can get a newer version than the one they opened. The field is over it, so
@@ -323,6 +352,7 @@ function Editable({
   if (isOpen)
     return (
       <Field
+        line={line}
         label={label}
         verb={verb}
         now={opened.text}
@@ -332,16 +362,19 @@ function Editable({
         problem={
           isNewer && isTold
             ? `This has changed on your server. It now says "${text}". Save to replace that, or cancel to keep it.`
-            : problem
+            : problem === CHANGED
+              ? "Your server can't find this any more, so nothing was saved. Copy your words before you cancel."
+              : problem
         }
         onCancel={() => !isBusy && close()}
         onSave={async (typed, isLeaving) => {
-          const isSame = [opened.text, text].includes(typed);
-          if (!isSame && isNewer && (isLeaving || !isTold)) {
+          // Once somebody is told what is there now, saving the words from before replaces that too.
+          const isUntouched = typed === opened.text && !(isNewer && isTold);
+          if (!isUntouched && isNewer && typed !== text && (isLeaving || !isTold)) {
             setTold(true);
             return false;
           }
-          const isSaved = isSame || (await send(() => onSave(typed)));
+          const isSaved = isUntouched || (await send(() => onSave(typed)));
           if (isSaved) close();
           // Refused for a version that this page didn't have yet, and has now.
           else setTold(true);
@@ -355,6 +388,7 @@ function Editable({
       type="button"
       class="editable"
       onClick={(event) => {
+        if (fields.isFinishing) return;
         setSelected(selectedIn(event));
         forgive();
         setOpened({ text, version });
@@ -392,11 +426,20 @@ function Editable({
 }
 
 /** One line of the transcript while its words can be corrected. `words` are its words as they are drawn. */
-export function CorrectableLine({ segment, words }: { segment: Segment; words: ComponentChildren }) {
+export function CorrectableLine({
+  segment,
+  place,
+  words,
+}: {
+  segment: Segment;
+  place: string;
+  words: ComponentChildren;
+}) {
   const { correct, next } = useCorrectingContext();
   const { start_ms, text, heard } = segment;
   return (
     <Editable
+      line={{ key: place, text }}
       text={text}
       words={words}
       selectedIn={(event) => placeOf(event, segment)}
@@ -405,20 +448,20 @@ export function CorrectableLine({ segment, words }: { segment: Segment; words: C
       maxLength={10_000}
       onSave={async (typed) => {
         const same = await correct([{ start_ms, was: text, text: typed ?? heard ?? text }]);
-        next.set(typed !== null && same.lines.length > 0 ? { start_ms, same, isDone: false } : null);
+        next.set(typed !== null && same.lines.length > 0 ? { place, same, isDone: false } : null);
       }}
       before={heard !== null && `Your server heard "${misheard(heard, text)}"`}
     >
-      <SameWordsNext start_ms={start_ms} />
+      <SameWordsNext place={place} />
     </Editable>
   );
 }
 
-function SameWordsNext({ start_ms }: { start_ms: number }) {
+function SameWordsNext({ place }: { place: string }) {
   const { correct, next } = useCorrectingContext();
   const now = useStore(next);
   const { isBusy, problem, send } = useSending();
-  if (now?.start_ms !== start_ms) return null;
+  if (now?.place !== place) return null;
   const { words, lines } = now.same;
   const [word] = words;
   const more = counted(lines.length, "more line");

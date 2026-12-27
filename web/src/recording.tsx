@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CorrectingProvider, Unplaced, useCorrecting } from "./correcting.tsx";
+import { CorrectingProvider, type Fields, Unplaced, useCorrecting } from "./correcting.tsx";
 import { Icon } from "./icon.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import type { Place } from "./place.ts";
@@ -25,6 +25,7 @@ import { useStore } from "./store.ts";
 import { Summarized } from "./summary.tsx";
 import { day, fullNameOf, nameOf } from "./text.ts";
 import { Lines } from "./transcript.tsx";
+import { withLines } from "./words.ts";
 
 interface Properties {
   id: string;
@@ -166,10 +167,21 @@ function Playable({
 
   // The words so far stay while the server hears the rest of a recording that has grown.
   const [transcript, setTranscript] = useState<Transcript | null>(null);
-  // An answer that says the same doesn't redraw a day of talk.
+  // An open field goes with the line or title it is over. So if the server no longer has that, it stays on
+  // the page until the field closes, and nobody loses what they typed.
+  const [fields] = useState<Fields>(() => ({ open: new Set(), isFinishing: false, onClose: () => {} }));
+  const newest = useRef<{ transcript?: Transcript; about?: OpenedAnswer }>({});
   const showTranscript = useCallback(
-    (next: Transcript) => setTranscript((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)),
-    [],
+    (next: Transcript) => {
+      newest.current.transcript = next;
+      const lines = [...fields.open].flatMap(({ line }) => line ?? []);
+      setTranscript((old) => {
+        const now = old && lines.length > 0 ? withLines(old, next, lines) : next;
+        // An answer that says the same doesn't redraw a day of talk.
+        return JSON.stringify(old) === JSON.stringify(now) ? old : now;
+      });
+    },
+    [fields],
   );
   const path = `/v1/recordings/${encodeURIComponent(id)}/transcript`;
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -181,20 +193,38 @@ function Playable({
     // The summary is written after the transcript, and the recording gets its title then.
     `${last_page} ${title}`,
   );
-  const show = useCallback(
-    ({ recording, transcript, summary, corrections }: OpenedAnswer) => {
-      if (transcript.status !== "ready") return;
+  const showAbout = useCallback(
+    (next: OpenedAnswer) => {
+      newest.current.about = next;
+      const { recording, summary, corrections } = next;
       const isWaiting = summary?.status === "queued" || summary?.status === "running";
+      const stays =
+        (isWaiting && !summary.summary) ||
+        (recording.title === null && [...fields.open].some(({ line }) => line === null));
+      setSummary((old) => (stays && old ? old : summary));
+      setCalledIt((old) => recording.title ?? (isWaiting || stays ? old : null));
+      setCorrections(corrections);
+      setWriting(isWaiting && recording.title !== null);
+    },
+    [fields],
+  );
+  const show = useCallback(
+    (next: OpenedAnswer) => {
+      if (next.transcript.status !== "ready") return;
       withoutMoving(() => {
-        showTranscript(transcript);
-        setSummary((old) => (isWaiting && !summary.summary && old ? old : summary));
-        setCalledIt((old) => recording.title ?? (isWaiting ? old : null));
-        setCorrections(corrections);
-        setWriting(isWaiting && recording.title !== null);
+        showTranscript(next.transcript);
+        showAbout(next);
       });
     },
-    [showTranscript],
+    [showTranscript, showAbout],
   );
+  fields.onClose = useCallback(() => {
+    const { transcript, about } = newest.current;
+    withoutMoving(() => {
+      if (transcript) showTranscript(transcript);
+      if (about) showAbout(about);
+    });
+  }, [showTranscript, showAbout]);
   useEffect(() => {
     if (answer.state === "ready") show(answer.value);
   }, [answer, show]);
@@ -227,6 +257,7 @@ function Playable({
     id,
     isCorrecting,
     inTurn,
+    fields,
     useCallback(
       (opened: OpenedAnswer) => {
         show(opened);

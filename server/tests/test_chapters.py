@@ -4,7 +4,6 @@ The owner's ask: a recording of 5:35:21 has one title, and it should show headin
 transcript. Recordings under about 15 minutes get none. The model is a stand-in that answers over HTTP.
 """
 
-import re
 from collections.abc import Callable
 from typing import Any
 
@@ -115,6 +114,8 @@ def test_a_short_recording_is_never_asked_for_chapters(
 ) -> None:
     chapters = [
         {"title": "Early", "line": 1, "quote": "place 0"},
+        # The same topic, which the model found again in its next part.
+        {"title": "early", "line": 50, "quote": "place 49"},
         {"title": "Late", "line": 100, "quote": "place 99"},
     ]
     model.reply = lambda _: DENTIST | ({"chapters": chapters} if has_chapters else {})
@@ -124,34 +125,23 @@ def test_a_short_recording_is_never_asked_for_chapters(
     assert [("chapters" in names) for names in asked_for(model)] == [has_chapters]
 
 
-@pytest.mark.parametrize("joins", [True, False], ids=["joins them", "joins none"])
-def test_a_day_of_talk_gets_a_short_list(model: StandInModel, choose: Callable, joins: bool) -> None:
+def test_a_day_of_talk_gets_a_short_list(model: StandInModel, choose: Callable) -> None:
     """5:35:21, read in dozens of parts that each start a chapter of their own."""
 
     def reply(text: str) -> Reply:
-        names = asked_for(model)[-1]
-        numbers = [int(number) for number in re.findall(r"^\[(\d+)\]", text, re.MULTILINE)]
-        if names == {"chapters"}:
-            chosen = numbers[::5] if joins else numbers
-            return {"chapters": [{"title": f"From {number}", "first": number} for number in [*chosen, 999]]}
-        chapters = [
-            {"title": f"Place {line - 1}", "line": line, "quote": f"place {line - 1}"} for line in numbers[:1]
-        ]
+        line = int(text[1 : text.index("]")]) if text.startswith("[") else 0
+        chapters = [{"title": f"Place {line - 1}", "line": line, "quote": f"place {line - 1}"}]
         filled = DENTIST | {"summary": "They talked about places. " * 10, "chapters": chapters}
-        return {name: filled.get(name, "They talked about places.") for name in names}
+        return {name: filled.get(name, "They talked about places.") for name in asked_for(model)[-1]}
 
     model.reply = reply
     choose(context_tokens="4096")
-    day = talk(20_121_000)
-    chapters = summarize(llm.load_model(), day).chapters
-    parts = sum("chapters" in names for names in asked_for(model)) - 1
-    assert parts > 20
-    if joins:
-        assert [chapter["title"] for chapter in chapters] == [f"From {n}" for n in range(1, parts + 1, 5)]
+    chapters = summarize(llm.load_model(), talk(20_121_000)).chapters
+    assert sum("chapters" in names for names in asked_for(model)) > 20
     assert 4 <= len(chapters) <= 12
     starts = [chapter["start_ms"] for chapter in chapters]
     assert starts == sorted(set(starts))
-    assert set(starts) <= {line["start_ms"] for line in day}
+    assert [chapter["title"] for chapter in chapters] == [f"Place {start // 5000}" for start in starts]
 
 
 def test_a_long_recording_from_before_the_update_gets_chapters_and_keeps_its_summary(

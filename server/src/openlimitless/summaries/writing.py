@@ -35,10 +35,6 @@ _CHAPTERS = """
 Chapters help a person find their way through a long recording. Each starts at the line where the talk
 turns to its topic and lasts until the next one. Give the main topics only, {most} at most, in order."""
 _COMBINE = f"{_ABOUT}You get summaries of the parts of one recording, in order. Make one summary of them."
-_FEWER = f"""\
-{_ABOUT}You get the chapters of one recording, in order, each with its number in brackets. There are too
-many. Join neighbors that belong together until {{most}} or fewer are left, spread over the whole recording.
-Give each its title and the number of the first chapter in it."""
 _RECAP = f"""\
 {_ABOUT}You get notes on the recordings of one day, in order, each with the time it started. Write a
 recap of the day in two to six sentences: what happened, what was decided and what is left to do."""
@@ -77,15 +73,6 @@ class _LongWhole(_Whole):
 class _Combined(Shape):
     summary: str = Field(description="One to six sentences")
     title: str = Field(description="What it is about, in two to seven words, without a period")
-
-
-class _Joined(Shape):
-    title: str = Field(description="What it is about, in two to six words, without a period")
-    first: int = Field(description="The number of the first chapter in it")
-
-
-class _Fewer(Shape):
-    chapters: list[_Joined]
 
 
 class _Text(Shape):
@@ -153,9 +140,7 @@ def summarize(model: Model, segments: list[dict[str, Any]]) -> Summary:
         _filled(model, _title(title)),
         _filled(model, summary),
         sorted(items.values(), key=lambda item: item["start_ms"]),
-        _chapters(model, segments, [found for part in written for found in part.chapters], most)
-        if most
-        else [],
+        _chapters(segments, [found for part in written for found in part.chapters], most) if most else [],
     )
 
 
@@ -165,34 +150,22 @@ def _most_chapters(segments: list[dict[str, Any]]) -> int:
     return min(max(end_ms // (8 * 60_000), 3), _MOST_CHAPTERS) if end_ms >= LONG_MS else 0
 
 
-def _chapters(
-    model: Model, segments: list[dict[str, Any]], found: list[_Chapter], most: int
-) -> list[dict[str, Any]]:
+def _chapters(segments: list[dict[str, Any]], found: list[_Chapter], most: int) -> list[dict[str, Any]]:
     chapters = {}
     for chapter in found:
         # As with an action item: what links to nothing was made up.
         if (title := _title(chapter.title)) and (time := moments.find(segments, chapter.line, chapter.quote)):
             chapters.setdefault(time[0], {"title": title, "start_ms": time[0]})
     chapters = [chapters[start_ms] for start_ms in sorted(chapters)]
-    end_ms = segments[-1]["end_ms"]
-    if len(chapters) > most:
-        while len(parts := _fit(model, _numbered(chapters))) > 1:
-            chapters = _without_shortest(chapters, end_ms, len(chapters) // 2)
-        fewer = model.write(_FEWER.format(most=most), parts[0], _Fewer).chapters
-        titles = {joined.first: title for joined in fewer if (title := _title(joined.title))}
-        # Numbers it made up name nothing. Without any other, its answer is no use.
-        chapters = [
-            chapter | {"title": titles[number]}
-            for number, chapter in enumerate(chapters, 1)
-            if number in titles
-        ] or chapters
-    chapters = _without_shortest(chapters, end_ms, most)
+    # A topic that goes on in the next part is found again there.
+    chapters = [
+        chapter
+        for before, chapter in zip([None, *chapters], chapters, strict=False)
+        if before is None or before["title"].casefold() != chapter["title"].casefold()
+    ]
+    chapters = _without_shortest(chapters, segments[-1]["end_ms"], most)
     # One alone would only repeat the recording's title.
     return chapters if len(chapters) > 1 else []
-
-
-def _numbered(chapters: list[dict[str, Any]]) -> list[str]:
-    return [f"[{number}] {chapter['title']}" for number, chapter in enumerate(chapters, 1)]
 
 
 def _without_shortest(chapters: list[dict[str, Any]], end_ms: int, most: int) -> list[dict[str, Any]]:

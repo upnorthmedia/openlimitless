@@ -7,7 +7,7 @@ again, and the correction table is what stays.
 
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
@@ -93,6 +93,9 @@ class _Pages:
         is_there = at < len(self._indexes) and self._indexes[at] == page_index
         return self._starts[at] + (page_ms if is_there else 0)
 
+
+# Whose words come first when a transcript is made again.
+_FIRST = ("applied", "covered", "shared", "unplaced")
 
 _HERE = """
     owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s AND storage_instance = %(storage_instance)s
@@ -194,12 +197,17 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     made: defaultdict[int, list[Change]] = defaultdict(list)
     taken: set[tuple[int, int]] = set()
     # What stood in the last transcript goes first. Another one for the same words gives way.
-    for one in sorted(corrections, key=lambda one: one["state"] != "applied"):
+    for one in sorted(corrections, key=lambda one: _FIRST.index(one["state"])):
+        if one["state"] == "shared" and any(
+            _is_there(line, made.get(number, []), one)
+            for number, line in enumerate(lines)
+            if shared_ms(line.start_ms, line.end_ms, one["start_ms"], one["end_ms"]) > 0
+        ):
+            continue
         moment = _find(said, one)
         words = {_position(word) for word in moment or ()}
-        # Only one that was covered shares its words with another. Any other is for words of its own, and
-        # hiding it behind those would drop it unsaid.
-        if one["state"] != "covered" and words & taken:
+        # Any other one is for words of its own, and hiding it behind these would drop it unsaid.
+        if words & taken:
             moment = None
         change, state = _fit(one, moment, lines, made)
         if change:
@@ -270,6 +278,17 @@ def _is_changed(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> 
     return _covers(one, [(words[0]["s"], words[-1]["e"]) for words in heard])
 
 
+def _is_touched(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> bool:
+    """Whether the changes are for any word that was said when the owner corrected something."""
+    start_ms, end_ms = one["start_ms"], one["end_ms"]
+    return any(
+        shared_ms(word["s"], word["e"], start_ms, end_ms) * 2
+        >= max(min(word["e"] - word["s"], end_ms - start_ms), 1)
+        for change in changes
+        for word in line.heard_words[change.first : change.last]
+    )
+
+
 def _covers(one: dict[str, Any], times: Sequence[tuple[int, int]]) -> bool:
     """Whether the times have most of a correction's. The next word begins where it ends, or a bit sooner."""
     start_ms, end_ms = one["start_ms"], one["end_ms"]
@@ -285,19 +304,25 @@ def _by_line(
     One without words of its own there is in every line that has most of its time, because the owner can write
     them in any.
     """
-    # The lines by what is saved of their changes. Each change is one correction's.
-    made: defaultdict[tuple[Any, ...], list[int]] = defaultdict(list)
-    for number, line in enumerate(lines):
-        if line.text != line.heard_text:
-            changes = compare(line.heard_text, line.heard_words, line.text)
-            for kept in _kept_of(pages, said, number, line, changes):
-                made[tuple(kept[name] for name in _KEPT)].append(number)
+    changes = [
+        (number, kept)
+        for number, line in enumerate(lines)
+        if line.text != line.heard_text
+        for kept in _kept_of(pages, said, number, line, compare(line.heard_text, line.heard_words, line.text))
+    ]
+    # Each change is one correction's. This transcript can have heard something else than was corrected, so
+    # what was heard only tells apart the ones that are alike in all the rest.
     own: dict[str, int] = {}
-    for one in corrections:
-        if one["state"] == "applied" and (same := made[tuple(one[name] for name in _KEPT)]):
-            own[one["id"]] = same.pop(0)
+    for as_heard in (str, letters, lambda heard: ""):
+        made: defaultdict[tuple[Any, ...], list[tuple[int, dict[str, Any]]]] = defaultdict(list)
+        for change in changes:
+            made[_saved(change[1], as_heard)].append(change)
+        for one in corrections:
+            if one["state"] == "applied" and one["id"] not in own and (same := made[_saved(one, as_heard)]):
+                own[one["id"]] = same[0][0]
+                changes.remove(same.pop(0))
     # Two corrections side by side look like one change, which is like neither of them.
-    left = {number for numbers in made.values() for number in numbers}
+    left = {number for number, _ in changes}
     starts = np.array([line.start_ms for line in lines])
     ends = np.array([line.end_ms for line in lines])
     found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -309,8 +334,9 @@ def _by_line(
             numbers = np.flatnonzero(shared * 2 >= one["end_ms"] - one["start_ms"]).tolist()
             if one["state"] == "applied":
                 numbers = [number for number in numbers if number in left]
-                if len(numbers) > 1 and (moment := _find(said, one)):
-                    numbers = [moment[0].line]
+            # One that has words of its own is only where those are.
+            if one["state"] in ("applied", "covered") and len(numbers) > 1 and (moment := _find(said, one)):
+                numbers = [moment[0].line]
         one["is_tied"] = len(numbers) > 1
         for number in numbers:
             found[number].append(one)
@@ -363,8 +389,10 @@ def _places(lines: Sequence[_Line]) -> list[tuple[int, int, int]]:
     return places
 
 
-# Without what was heard, which can be something else in each transcript.
-_KEPT = ("page_index", "page_ms", "duration_ms", "corrected", "heard_before", "heard_after")
+def _saved(one: dict[str, Any], as_heard: Callable[[str], str]) -> tuple[Any, ...]:
+    """What is saved of a correction, with what was heard compared in one way."""
+    names = ("page_index", "page_ms", "duration_ms", "corrected", "heard_before", "heard_after")
+    return as_heard(one["heard"]), *(one[name] for name in names)
 
 
 def _kept_of(
@@ -430,12 +458,12 @@ def _make_room(
     """Takes back the corrections of a line that had the changes from before, and gets the ones of now.
 
     One that is applied goes with the changes from before, also when its words can't be told from the same
-    ones beside them. One that was unplaced counts as covered once the owner has written its words there
+    ones beside them. One that was unplaced is off the list once the owner has written its words there
     themselves. It is back on the list when they take that back, and goes when they write something else
     there.
 
     Of several that are in another line as well, this line answers for one. That is the longest it has the
-    words of, because those can have the others' in them. One that was covered then goes back on the list, as
+    words of, because those can have the others' in them. One that was off the list then goes back on it, as
     it can be for the other line.
     """
     has_answered = False
@@ -443,17 +471,18 @@ def _make_room(
         if one["is_tied"] and has_answered:
             continue
         had, has = _is_there(line, before, one), _is_there(line, now, one)
-        if one["state"] == "unplaced" and has and not had:
-            state = "covered"
-        elif (
-            one["state"] == "covered" and had and not has
-            and (one["is_tied"] or not _is_changed(line, now, one))
-        ):  # fmt: skip
-            state = "unplaced"
-        elif (one["state"] == "covered" and had and not has) or (
-            one["state"] == "applied" and (had or not one["is_tied"])
-        ):
+        was_touched, is_touched = _is_touched(line, before, one), _is_touched(line, now, one)
+        if one["state"] == "applied":
+            if one["is_tied"] and not had:
+                continue
             state = None
+        elif has and is_touched and not (had if one["state"] == "unplaced" else one["is_tied"]):
+            # The owner wrote them, alone or with more, and that correction has them now.
+            state = "shared"
+        elif has and one["state"] == "shared" and was_touched and not is_touched:
+            state = "covered"
+        elif one["state"] != "unplaced" and had and not has:
+            state = "unplaced" if one["is_tied"] or not _is_changed(line, now, one) else None
         else:
             continue
         if state:

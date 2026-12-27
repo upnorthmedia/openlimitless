@@ -380,6 +380,73 @@ def test_undoing_one_of_two_lines_that_were_said_at_once_keeps_the_correction_of
     assert listed(api) == [("Onna", kept)]
 
 
+@pytest.mark.parametrize("spelled", [str, str.lower])
+@pytest.mark.parametrize("order", [(1, 2), (2, 1)])
+@pytest.mark.parametrize("undone", [1, 2])
+def test_undoing_one_of_two_lines_that_were_heard_differently_keeps_the_other_one(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch,
+    undone: int, order: tuple[int, int], spelled: Callable[[str], str],
+) -> None:  # fmt: skip
+    """The words around both are the same, so only what was heard in each tells them apart."""
+    lines = [(600, "Onna"), (1000, "Onna"), (1000, "Ona"), (1400, "Ona")]
+    said(*lines)
+    for at in order:
+        rewrite(api, at, "Anna")
+    hearing = [(start, spelled(word)) for start, word in lines]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*hearing))
+    corrected = [word for _, word in hearing]
+    corrected[1:3] = ["Anna", "Anna"]
+    assert [line["text"] for line in made_again(api, work)] == corrected
+    corrected[undone] = hearing[undone][1]
+    rewrite(api, undone, corrected[undone])
+    assert [line["text"] for line in made_again(api, work)] == corrected
+    assert listed(api) == []
+
+
+@pytest.mark.parametrize("heard", ["Anna yes", "Ona yes"])
+def test_two_that_were_put_back_do_not_share_a_word_that_is_heard_once_by_now(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch, heard: str
+) -> None:
+    lines = [(600, "Tom"), (1000, "Onna"), (1000, "Ona yes")]
+    said(*lines)
+    rewrite(api, 1, "Anna")
+    rewrite(api, 2, "Anna yes")
+
+    def hear(*lines: tuple[int, str]) -> list[str]:
+        monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*lines))
+        return [line["text"] for line in made_again(api, work)]
+
+    assert hear((600, "Tom"), (1000, "Anna"), (1000, heard)) == ["Tom", "Anna", "Anna yes"]
+    assert listed(api) == []
+    for _ in range(2):
+        assert hear((600, "Tom"), (1000, "Anna yes")) == ["Tom", "Anna yes"]
+        assert len(listed(api)) == 1
+    assert hear(*lines) == ["Tom", "Anna", "Anna yes"]
+    assert listed(api) == []
+
+
+def test_a_correction_stays_when_the_word_before_it_says_the_same_and_comes_closer(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((940, "Anna"), (1150, "Onna knows"))
+    rewrite(api, 1, "Anna knows")
+    for start in (940, 960):
+        hearing = [(start, "Anna"), (1150, "Honor knows")]
+        monkeypatch.setattr(transcribe, "load_engine", lambda hearing=hearing: Said(*hearing))
+        assert [line["text"] for line in made_again(api, work)] == ["Anna", "Anna knows"]
+        assert listed(api) == []
+
+
+def test_what_is_said_while_somebody_else_talks_on_stays_corrected(
+    api: TestClient, work: Work, said: Callable[..., None]
+) -> None:
+    said((1000, "Tom knows that Anna is here by now"), (2150, "Onna"))
+    rewrite(api, 1, "Anna")
+    for _ in range(2):
+        assert [line["text"] for line in made_again(api, work)][1] == "Anna"
+        assert listed(api) == []
+
+
 def test_writing_over_what_was_heard_right_keeps_the_correction_of_the_line_said_with_it(
     api: TestClient, work: Work, said: Callable[..., None]
 ) -> None:
@@ -451,8 +518,47 @@ def test_a_correction_that_is_heard_right_is_not_forgotten_with_the_line_said_wi
     monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*right))
     made_again(api, work)
     assert listed(api) == []
+    # It is in the first line, whatever is written in the other one.
     rewrite(api, 2, "Hanna yes")
-    assert listed(api) == [("Onna", "Anna")]
+    assert listed(api) == []
+    hearing = [(600, "Tom"), (1000, "Onna"), (1000, "Una yes")]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*hearing))
+    assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna", "Una yes"]
+    assert listed(api) == [("Anna", "Hanna")]
+
+
+def test_what_is_written_around_a_word_that_was_heard_right_does_not_put_its_correction_on_the_list(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((600, "Tom"), (1000, "Onna"), (1000, "Ona yes"))
+    rewrite(api, 1, "Anna")
+    rewrite(api, 2, "Anna yes")
+    right = [(600, "Tom"), (1000, "Anna"), (1000, "Anna yes")]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*right))
+    made_again(api, work)
+    for text in ("Anna Lind yes", "Anna no"):
+        rewrite(api, 2, text)
+        assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna", text]
+        assert listed(api) == []
+    # Without the owner's word around it, it is for one of its own again.
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((600, "Tom"), (1000, "Anna yes")))
+    assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna no"]
+    assert len(listed(api)) == 1
+
+
+def test_what_the_owner_wrote_there_themselves_is_on_the_list_when_that_is_gone_too(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((1000, "Call Onna now"))
+    rewrite(api, 0, "Call Anna now")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Tom later")))
+    made_again(api, work)
+    rewrite(api, 0, "Text Anna later")
+    assert [line["text"] for line in made_again(api, work)] == ["Text Anna later"]
+    assert listed(api) == []
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Nobody is here")))
+    assert [line["text"] for line in made_again(api, work)] == ["Nobody is here"]
+    assert listed(api) == [("Onna", "Anna"), ("Tom", "Anna")]
 
 
 @pytest.mark.parametrize(
@@ -676,6 +782,8 @@ def test_what_the_owner_writes_there_themselves_takes_it_off_the_list(
     ears.instead = {"am making coffee now": "may king of he know"}
     made_again(api, work)
     correct(api, "may king of he know", "am making coffee now")
+    assert unplaced(api) == []
+    assert "am making coffee now" in " ".join(line["text"] for line in made_again(api, work))
     assert unplaced(api) == []
 
     # Taking that back leaves the first correction without a place again, whatever else is corrected there.

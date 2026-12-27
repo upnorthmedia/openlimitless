@@ -43,13 +43,17 @@ class _Moment:
     words: list[Word]
     entry: str
     alike: float
-    before: str
-    """The word ahead of them, and the one behind. Empty where the segment starts or ends."""
-    behind: str
+    before: Word | None
+    """The word ahead of them, and the one behind, which can be in another segment."""
+    behind: Word | None
 
     @property
     def after(self) -> int:
         return self.first + len(self.words)
+
+    @property
+    def text(self) -> str:
+        return "".join(word.text for word in self.words)
 
 
 @dataclass(frozen=True)
@@ -66,18 +70,22 @@ class _Written:
         """Whether the moment is this entry, no word more and no word less."""
         if moment.entry != self.entry:
             return False
-        middles = [(word.start_ms + word.end_ms) // 2 for word in moment.words]
+        middles = [_middle(word) for word in moment.words]
         if min(middles) < self.start_ms - _APART_MS or max(middles) > self.end_ms + _APART_MS:
             return False
         first, last = _bare(moment.words[0].text), _bare(moment.words[-1].text)
         if len(moment.words) > 1 and (first == self.before or last == self.behind):
             # Whisper heard that word too, and not as part of the entry. It would be lost.
             return False
-        entry = _bare(self.entry)
-        # A word of the entry that stays beside it would be there twice.
-        return len(self.entry.split()) == 1 or not (
-            (moment.before and entry.startswith(moment.before))
-            or (moment.behind and entry.endswith(moment.behind))
+        # Where a word beside the moment is of the entry too, it would stay, and be there twice.
+        entry, letters = _letters(self.entry), _letters(moment.text)
+        before, behind = (_letters(word.text) if word else "" for word in (moment.before, moment.behind))
+        if max(_close(before + letters, entry), _close(letters + behind, entry)) > _close(letters, entry):
+            return False
+        return len(letters) >= len(entry) or not any(
+            self.start_ms + _APART_MS < _middle(word) < self.end_ms - _APART_MS
+            for word in (moment.before, moment.behind)
+            if word
         )
 
 
@@ -100,9 +108,7 @@ class ListedNames:
     def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
         heard = self._engine.transcribe(samples)
         moments = [
-            moment
-            for at, segment in enumerate(heard.segments)
-            for moment in _moments(at, segment, vocabulary)
+            moment for at in range(len(heard.segments)) for moment in _moments(heard.segments, at, vocabulary)
         ]
         if not moments:
             return heard
@@ -110,7 +116,7 @@ class ListedNames:
         written = [
             _Written(
                 entry, again[first].start_ms, again[first + count - 1].end_ms,
-                _beside(again, first - 1), _beside(again, first + count),
+                _bare_at(again, first - 1), _bare_at(again, first + count),
             )
             for entry, first, count in _entries(again, vocabulary)
         ]  # fmt: skip
@@ -134,7 +140,7 @@ class ListedNames:
         heard = self._second.transcribe(np.concatenate(joined), vocabulary)
         words = []
         for word in (word for segment in heard.segments for word in segment.words):
-            middle = (word.start_ms + word.end_ms) // 2
+            middle = _middle(word)
             for begins, ends, start in places:
                 if begins <= middle < ends:
                     moved = start - begins
@@ -142,8 +148,10 @@ class ListedNames:
         return words
 
 
-def _moments(at: int, segment: Segment, vocabulary: Sequence[str]) -> Iterator[_Moment]:
-    words = segment.words
+def _moments(segments: Sequence[Segment], at: int, vocabulary: Sequence[str]) -> Iterator[_Moment]:
+    words = segments[at].words
+    earlier = next((segment.words[-1] for segment in reversed(segments[:at]) if segment.words), None)
+    later = next((segment.words[0] for segment in segments[at + 1 :] if segment.words), None)
     right = [
         (entry, place)
         for entry, first, count in _entries(words, vocabulary)
@@ -170,12 +178,17 @@ def _moments(at: int, segment: Segment, vocabulary: Sequence[str]) -> Iterator[_
                     break
                 alike = _alike(tuple(word.text for word in some), entry)
                 if alike >= _ALIKE:
-                    before, behind = _beside(words, first - 1), _beside(words, first + count)
+                    before = words[first - 1] if first else earlier
+                    behind = words[first + count] if first + count < len(words) else later
                     yield _Moment(at, first, some, entry, alike, before, behind)
 
 
-def _beside(words: list[Word], at: int) -> str:
+def _bare_at(words: list[Word], at: int) -> str:
     return _bare(words[at].text) if 0 <= at < len(words) else ""
+
+
+def _middle(word: Word) -> int:
+    return (word.start_ms + word.end_ms) // 2
 
 
 @lru_cache(100_000)

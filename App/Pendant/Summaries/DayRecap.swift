@@ -58,6 +58,16 @@ struct DayRecap: View {
                         case 4: NavigationLink(value: moment) { row }.buttonStyle(.plain)
                         case 5: Button { openMoment(moment) } label: { row }
                         case 6: NavigationLink(value: moment) { row }.id(moment)
+                        case 7: NavigationLink { RecordingView(recording: moment.recording, start: moment.milliseconds, playsAtOnce: true) } label: { row }
+                        case 8:
+                            Button { openMoment(moment) } label: {
+                                HStack {
+                                    row
+                                    Spacer()
+                                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                                }
+                                .foregroundStyle(Color.primary)
+                            }
                         default: NavigationLink(value: moment) { row }
                         }
                     } else {

@@ -319,9 +319,6 @@ def _by_line(
     for one in corrections:
         if one["state"] == "applied" and (same := made[tuple(one[name] for name in _KEPT)]):
             own[one["id"]] = same.pop(0)
-    # Two corrections side by side look like one change, which is like neither of them. Nor is a change like
-    # its correction where this transcript heard something else than was corrected.
-    left = {number for numbers in made.values() for number in numbers}
     starts = np.array([line.start_ms for line in lines])
     ends = np.array([time_of(line.heard_words)[1] for line in lines])
     found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -332,10 +329,9 @@ def _by_line(
         elif one["held_by"]:
             numbers = where.get(one["held_by"], [])
         else:
+            # Two applied side by side can look like one change, or like none where they cancel out.
             shared = np.minimum(ends, one["end_ms"]) - np.maximum(starts, one["start_ms"])
             numbers = np.flatnonzero(shared * 2 >= one["end_ms"] - one["start_ms"]).tolist()
-            if one["state"] == "applied":
-                numbers = [number for number in numbers if number in left]
             # One that has words of its own is only where those are.
             if one["state"] in ("applied", "covered") and len(numbers) > 1 and (moment := _find(said, one)):
                 numbers = [moment[0].line]
@@ -404,10 +400,9 @@ def _kept_of(
     kept = []
     for change in changes:
         was = heard_as(line.heard_text, line.heard_words, change.first, change.last)
-        heard, corrected = without_same_ends(was, change.text)
         words = line.heard_words[change.first : change.last]
         place = _place(pages, said, (number, change.first), (number, change.last - 1), *time_of(words))
-        kept.append(place | {"heard": heard, "corrected": corrected})
+        kept.append(place | {"heard": was, "corrected": change.text})
     return kept
 
 
@@ -556,7 +551,9 @@ def _write(
         text, words = reword(line.heard_text, line.heard_words, made[number])
         written += [whole[at:start], text]
         at = end
-        is_corrected = bool(made[number])
+        # Corrections side by side can cancel out, and then the line has nothing to undo.
+        is_corrected = text != line.heard_text
+        words = words if is_corrected else line.heard_words
         conn.execute(
             """
             UPDATE segment SET id = uuidv7(), text = %(text)s, words = %(words)s, heard_text = %(heard_text)s,
@@ -719,4 +716,6 @@ def _wire_unplaced(recording: dict[str, Any], row: dict[str, Any], pages: _Pages
     start_ms = pages.ms(row["page_index"], row["page_ms"])
     kept = ("kind", "heard", "corrected", "heard_before", "heard_after")
     times = {"start_ms": start_ms, "end_ms": start_ms + row["duration_ms"]}
+    if row["kind"] == "words":
+        row["heard"], row["corrected"] = without_same_ends(row["heard"], row["corrected"])
     return with_times(recording, {"id": str(row["id"])} | {name: row[name] for name in kept} | times)

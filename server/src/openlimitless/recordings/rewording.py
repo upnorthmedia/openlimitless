@@ -5,6 +5,7 @@ stand in its text.
 """
 
 import re
+import unicodedata
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ type Words = Sequence[dict[str, Any]]
 # as one. Otherwise a whole sentence would be one word, and lose the times of the words in it.
 _UNSPACED = "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
 _TOKEN = re.compile(rf"[{_UNSPACED}]|[^\s{_UNSPACED}]+")
+
+_SENTENCE_ENDS = ".,;:!?…。、，；：！？।،؟"  # noqa: RUF001
 
 _OFF_BY_MS = 200
 """How far two engines can put the same word apart."""
@@ -166,8 +169,9 @@ def without_same_ends(heard: str, corrected: str) -> tuple[str, str]:
 def with_ends_of(now: str, heard: str, corrected: str) -> str:
     """The corrected words with the signs around what is heard now, on each end where the owner changed none.
 
-    `heard` is what they corrected, both without_same_ends.
+    `heard` is what they corrected.
     """
+    heard, corrected = without_same_ends(heard, corrected)
     before, after = _signs(now)
     changed_before, changed_after = map(any, zip(_signs(heard), _signs(corrected), strict=True))
     return f"{'' if changed_before else before}{corrected}{'' if changed_after else after}"
@@ -191,9 +195,18 @@ def written_in(text: str, words: Words, heard: str, corrected: str) -> Iterator[
 
 
 def _signs(text: str) -> tuple[str, str]:
-    """The punctuation that the text begins and ends with. Text that is nothing else only begins with it."""
-    before = re.match(r"[\W_]*", text)[0]
-    return before, re.search(r"[\W_]*$", text[len(before) :])[0]
+    """The punctuation that the text begins and ends with. Text that is nothing else only begins with it.
+
+    A vowel sign belongs to its word, as in Hindi, and the point of .5 and the minus of -5 to the number.
+    """
+    own = [
+        at
+        for at, character in enumerate(text)
+        if character.isalnum()
+        or unicodedata.category(character).startswith("M")
+        or re.match(r"[.,-]\d", text[at : at + 2])
+    ]
+    return (text[: own[0]], text[own[-1] + 1 :]) if own else (text, "")
 
 
 def letters(text: str) -> str:
@@ -312,11 +325,12 @@ def find_moment(
 
     def is_timed_or_same(run: range) -> bool:
         """An engine can say that a word took no time. How much of it was said then nobody can tell, so then
-        each word has to be the same: "an ice" is not "a nice".
+        each word has to be the same beyond doubt: "an ice" is not "a nice", and 15% may not be 15.
         """
         if start_ms < end_ms and all(said[at].start_ms < said[at].end_ms for at in run):
             return True
-        return [word for at in run for word in _words(said[at].text)] in (_words(heard), _words(corrected))
+        now = _spoken(" ".join(said[at].text for at in run))
+        return now in (_spoken(heard), _spoken(corrected))
 
     # The same was heard then and there, so it is that, whatever else was said.
     exact = [run for run in again if off_by(run) == (0, 0) and all(sides(run)) and is_timed_or_same(run)]
@@ -373,11 +387,14 @@ def find_moment(
 
 
 def _words(text: str) -> list[str]:
-    """Each word without capitals and the signs around it. The signs inside it stay, because 1.5 is not 15.
-    Each letter counts as a word if there is no space between words.
-    """
+    """The letters of each word, where each letter counts as one if there is no space between words."""
+    return [found for token in _TOKEN.findall(text) if (found := letters(token))]
+
+
+def _spoken(text: str) -> list[str]:
+    """Each word without capitals and what ends a part of a sentence. Any other sign can make it another."""
     tokens = _TOKEN.findall(text.casefold())
-    return [word for token in tokens if (word := token.strip("".join(_signs(token))))]
+    return [token.rstrip(_SENTENCE_ENDS) for token in tokens if _signs(token)[0] != token]
 
 
 def _is_part(run: range, whole: range) -> bool:

@@ -807,6 +807,16 @@ def test_words_that_the_owner_writes_for_two_said_at_once_take_their_correction_
             [(1000, "Ona yes"), (1450, "Onna Tom")], (1, "Onna Tom"),
             id="two side by side with another",
         ),
+        # Two corrections that change nothing together once it is heard as the owner wrote it.
+        pytest.param(
+            [(1000, "now its it's")], ["now it's its"], [(1000, "now it's its")], (0, "15 20 its"),
+            id="two that cancel out",
+        ),
+        pytest.param(
+            [(1000, "Onna so now its it's")], ["Anna so now it's its"], [(1000, "Onna so now it's its")],
+            (0, "Anna so 15 20 its"),
+            id="two that cancel out beside another",
+        ),
     ],
 )  # fmt: skip
 def test_what_was_put_back_stays_or_goes_with_its_own_line(
@@ -822,8 +832,21 @@ def test_what_was_put_back_stays_or_goes_with_its_own_line(
     at, text = edited
     rewrite(api, at, text)
     corrected[at] = text
-    assert [line["text"] for line in made_again(api, work)] == corrected
-    assert listed(api) == []
+    for _ in range(2):
+        assert [line["text"] for line in made_again(api, work)] == corrected
+        assert listed(api) == []
+
+
+def test_a_line_that_is_heard_as_it_was_corrected_has_nothing_to_undo(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((1000, "now its it's"))
+    rewrite(api, 0, "now it's its")
+    said_now = [("now", 1000), ("it's", 1400), ("its", 1800)]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "now it's its")))
+    [line] = made_again(api, work)
+    assert (line["text"], line["heard"]) == ("now it's its", None)
+    assert [(word["w"], word["s"]) for word in line["words"]] == said_now
 
 
 ALONE = [(1000, "Onna"), (3000, "Tom knows Onna")]
@@ -957,6 +980,31 @@ def test_a_word_said_after_the_moment_is_not_taken_for_a_part_of_it(
     said((1000, "Call Al an hour later"))
     assert [line["text"] for line in made_again(api, work)] == ["Call Al an hour later"]
     assert [(one["heard"], one["corrected"]) for one in unplaced(api)] == listed
+
+
+@pytest.mark.parametrize(
+    ("wrong", "right", "other", "shown"),
+    [
+        pytest.param("5", "20", ".5", ("5", "20"), id="another number"),
+        pytest.param(".5", ".6", "5", (".5", ".6"), id="another number the other way round"),
+        pytest.param("15%", "20%", "15", ("15", "20"), id="a number without its sign"),
+        pytest.param("की", "थी", "का", ("की", "थी"), id="another vowel sign"),
+    ],
+)
+def test_a_word_that_took_no_time_and_may_be_another_stays_and_the_correction_is_listed(
+    api: TestClient, work: Work, said: Callable[..., None],
+    wrong: str, right: str, other: str, shown: tuple[str, str],
+) -> None:  # fmt: skip
+    def line(word: str) -> list[tuple[str, int, int]]:
+        return [("Call", 1000, 1300), (word, 1300, 1300), ("later", 1300, 1700)]
+
+    said(line(wrong))
+    rewrite(api, 0, f"Call {right} later")
+    assert [line["text"] for line in made_again(api, work)] == [f"Call {right} later"]
+    assert listed(api) == []
+    said(line(other))
+    assert [line["text"] for line in made_again(api, work)] == [f"Call {other} later"]
+    assert listed(api) == [shown]
 
 
 def test_a_correction_that_no_longer_fits_is_listed_until_it_does_or_is_removed(

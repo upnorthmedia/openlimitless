@@ -14,7 +14,6 @@ from openlimitless.recordings.rewording import (
     reword,
     stream,
     with_ends_of,
-    without_same_ends,
 )
 
 
@@ -160,13 +159,17 @@ def test_words_that_only_together_are_the_wrong_ones_are_looked_for_together(
         ("now?", "now", "now?", "now"),
         ("now...", "now.", "now...", "now."),
         ("Coughing,", "Coffee,", "coffee,", "Coffee,"),
+        # A vowel sign is a part of the word, and so are the point and the minus of a number.
+        ("की,", "थी,", "का", "थी"),
+        (".5", ".6", "5", ".6"),
+        ("5", "20", ".5,", "20,"),
+        ("5", "20", "-5", "20"),
     ],
 )
 def test_the_owners_words_come_back_as_they_were_written(
     was: str, became: str, now: str, becomes: str
 ) -> None:
-    heard, corrected = without_same_ends(was, became)
-    assert with_ends_of(now, heard, corrected) == becomes
+    assert with_ends_of(now, was, became) == becomes
 
 
 NOW_DONNA = words(("Call", 1100, 1350), ("Donna", 1350, 1800), ("about", 1800, 2050), ("the", 2050, 2200))
@@ -366,6 +369,14 @@ def test_only_what_was_said_at_the_moment_is_taken_for_it(
         ((1400, 1400), "15", "20", [CALL, ("1.5", 1400, 1400), LATER], None),
         ((1300, 1700), "50", "15", [CALL, ("1.5", 1400, 1400), LATER], None),
         ((1300, 1700), "1.5", "2.5", [CALL, ("1.5,", 1400, 1400), LATER], "1.5,"),
+        ((1300, 1700), "5", "20", [CALL, (".5", 1400, 1400), LATER], None),
+        ((1300, 1700), ".5", ".6", [CALL, ("5", 1400, 1400), LATER], None),
+        ((1300, 1700), "5", "20", [CALL, ("-5", 1400, 1400), LATER], None),
+        ((1300, 1700), "15", "20", [CALL, ("15%", 1400, 1400), LATER], None),
+        # Another vowel sign, where words have a space between them and where they have none.
+        ((1300, 1700), "की", "थी", [CALL, ("का", 1400, 1400), LATER], None),
+        ((1300, 1700), "की", "थी", [CALL, ("की।", 1400, 1400), LATER], "की।"),
+        ((1300, 1700), "ที", "มี", [CALL, ("ทู", 1400, 1400), LATER], None),
         # The word that was too many can be this one.
         ((1300, 1700), "about the", "about", [CALL, ("about", 1300, 1700), ("a", 1699, 1699), LATER], None),
         # The owner's word, heard right.

@@ -7,7 +7,8 @@ CREATE TABLE correction (
     kind text NOT NULL CHECK (kind IN ('words', 'title')),
     pendant_id uint64 NOT NULL,
     storage_instance uint64 NOT NULL,
-    -- For a title, the first page the recording had.
+    -- For a title, the first page the recording had when either of the two was written. What is left of a
+    -- recording can begin with the same page and have another title, so nothing here is unique.
     page_index bigint NOT NULL,
     page_ms integer NOT NULL DEFAULT 0,
     duration_ms integer NOT NULL DEFAULT 0,
@@ -18,8 +19,8 @@ CREATE TABLE correction (
     -- one that is no longer there. Empty for a title, and where the recording begins or ends.
     heard_before text NOT NULL DEFAULT '',
     heard_after text NOT NULL DEFAULT '',
-    -- Where all of that was heard: the page that heard ends in, the one that the word before begins in and
-    -- the one that the word after ends in. When a page is deleted, whatever quotes it goes too.
+    -- Where all of that was heard: the page that heard ends in, and of the word before and the one after the
+    -- page that is farthest from it. When a page is deleted, whatever quotes it goes too.
     last_page bigint NOT NULL,
     before_page bigint,
     after_page bigint,
@@ -34,8 +35,6 @@ CREATE TABLE correction (
     FOREIGN KEY (owner_id, held_by) REFERENCES correction (owner_id, id) ON DELETE SET NULL (held_by)
 );
 CREATE INDEX correction_place ON correction (owner_id, pendant_id, storage_instance, page_index);
-CREATE UNIQUE INDEX correction_title ON correction (owner_id, pendant_id, storage_instance, page_index)
-    WHERE kind = 'title';
 
 -- What the engine heard in a line the owner corrected, both null in the others. text and words are what
 -- everything reads, so they hold the owner's words.

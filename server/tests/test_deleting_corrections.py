@@ -15,7 +15,7 @@ from deleting import ask, delete
 from fastapi.testclient import TestClient
 from pendant import audio_pages, conversation, store
 from stand_in_model import StandInModel
-from test_deletions import model
+from test_deletions import model, repeats
 from test_erasing import erase, status_of, tables_that_say
 
 from openlimitless.db import Connection
@@ -53,6 +53,7 @@ class Ears:
     name, model = "stand-in", "none"
 
     def __init__(self) -> None:
+        self.words = [(word, at * WORD_MS, (at + 1) * WORD_MS) for at, word in enumerate(WORDS)]
         self.starts: dict[int, int] = {}
         self.has((100, 118))
 
@@ -65,11 +66,11 @@ class Ears:
         length = len(samples) // 16
         start = self.starts[length]
         lines = []
-        for line in range(0, len(WORDS), IN_LINE):
+        for line in range(0, len(self.words), IN_LINE):
             words = [
-                Word(word, at * WORD_MS - start, (at + 1) * WORD_MS - start, 0.9)
-                for at, word in enumerate(WORDS[line : line + IN_LINE], line)
-                if start <= at * WORD_MS and (at + 1) * WORD_MS - start <= length
+                Word(word, began - start, ended - start, 0.9)
+                for word, began, ended in self.words[line : line + IN_LINE]
+                if start <= began and ended - start <= length
             ]
             if words:
                 text = " ".join(word.text for word in words)
@@ -199,43 +200,152 @@ def test_undoing_brings_back_every_correction_and_what_was_corrected_meanwhile(
         listen()
 
 
-def test_a_title_goes_with_the_recording_it_was_given_to(
-    api: TestClient, conn: Connection, work: Work, model: StandInModel, ears: Ears, listen: Callable[[], None]
-) -> None:
-    """It can tell of any part of it."""
+@pytest.fixture
+def summarized(conn: Connection, work: Work, model: StandInModel) -> Callable[[], None]:
+    """Does what is due, summaries too."""
 
-    def titles(first_page: int) -> tuple[str | None, str | None]:
-        whole = opened(api, first_page)
-        assert whole["recording"]["title"] == whole["summary"]["title"]
-        return whole["recording"]["title"], whole["corrections"]["written_title"]
-
-    def write_summaries() -> None:
-        listen()
+    def summarized() -> None:
+        work("derive_recordings", "transcribe")
         conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued' AND kind = 'summarize'")
         work("summarize")
 
-    write_summaries()
-    assert titles(100) == (f"About a {WORDS[-1]}", None)
+    return summarized
+
+
+def titles(api: TestClient, first_page: int) -> tuple[str | None, str | None]:
+    """The title a recording has, and the model's where the owner gave it another."""
+    whole = opened(api, first_page)
+    assert whole["recording"]["title"] == whole["summary"]["title"]
+    return whole["recording"]["title"], whole["corrections"]["written_title"]
+
+
+def test_a_title_goes_with_the_recording_it_was_given_to(
+    api: TestClient, conn: Connection, work: Work, ears: Ears, summarized: Callable[[], None],
+    listen: Callable[[], None],
+) -> None:  # fmt: skip
+    """It can tell of any part of it."""
+    summarized()
+    assert titles(api, 100) == (f"About a {WORDS[-1]}", None)
     entitle(api, 100, None, "The surprise for Emma")
     ears.has((100, 109))
     id = delete(api, 110, 118)["id"]
-    write_summaries()
-    assert titles(100) == (f"About a {spoken(100, 109).split()[-1]}", None)
+    summarized()
+    assert titles(api, 100) == (f"About a {spoken(100, 109).split()[-1]}", None)
 
     ask(api, "POST", f"deletions/{id}/undo")
-    assert titles(100) == ("The surprise for Emma", f"About a {WORDS[-1]}")
+    assert titles(api, 100) == ("The surprise for Emma", f"About a {WORDS[-1]}")
 
     id = delete(api, 110, 118)["id"]
-    write_summaries()
+    summarized()
     ask(api, "POST", f"deletions/{id}/erase")
     work("erase_deleted")
     assert status_of(api, id) == "erased"
     assert tables_that_say(conn, "emma") == set()
     # What is left is a recording like any other, whose own title goes the same way.
     entitle(api, 100, None, "Breakfast")
-    assert titles(100)[0] == "Breakfast"
+    assert titles(api, 100)[0] == "Breakfast"
     ears.has((100, 105))
     erase(api, 106, 109)
     work("erase_deleted")
-    write_summaries()
-    assert titles(100) == (f"About a {spoken(100, 105).split()[-1]}", None)
+    summarized()
+    assert titles(api, 100) == (f"About a {spoken(100, 105).split()[-1]}", None)
+
+
+@pytest.mark.parametrize("writes", ["the owner", "the model"])
+def test_a_title_goes_with_a_beginning_that_came_after_it(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel, ears: Ears,
+    summarized: Callable[[], None], writes: str,
+) -> None:  # fmt: skip
+    """The owner's title is kept beside the model's, and either can be written again for the longer one."""
+    ears.has((105, 118))
+    pages = audio_pages(PACKETS)
+    store(conn, owner, {index: body for index, body in pages.items() if index >= 105})
+    summarized()
+    entitle(api, 105, None, "A walk by the lake")
+    store(conn, owner, pages)
+    beginning = WORDS[0]
+    if writes == "the owner":
+        work("derive_recordings", "transcribe")
+        entitle(api, 100, "A walk by the lake", f"A walk to the {beginning}")
+        now = (f"A walk to the {beginning}", f"About a {WORDS[-1]}")
+    else:
+        model.reply = lambda text: repeats(f"[1] {beginning}" if beginning in text else text)
+        summarized()
+        now = ("A walk by the lake", f"About a {beginning}")
+    assert titles(api, 100) == now
+
+    id = delete(api, 100, 104)["id"]
+    summarized()
+    assert titles(api, 105) == (f"About a {WORDS[-1]}", None)
+    assert beginning not in json.dumps(opened(api, 105))
+    ask(api, "POST", f"deletions/{id}/undo")
+    assert titles(api, 100) == now
+
+    erase(api, 100, 104)
+    work("erase_deleted")
+    assert tables_that_say(conn, beginning) == set()
+
+
+@pytest.mark.parametrize(("deleted", "left"), [((110, 118), (100, 109)), ((107, 108), (100, 106))])
+@pytest.mark.parametrize("ends", ["undone", "erased"])
+def test_what_is_left_has_a_title_of_its_own(
+    api: TestClient, conn: Connection, work: Work, ears: Ears, summarized: Callable[[], None],
+    listen: Callable[[], None], deleted: tuple[int, int], left: tuple[int, int], ends: str,
+) -> None:  # fmt: skip
+    """It begins where the whole did, whose title comes back with the rest."""
+    summarized()
+    entitle(api, 100, None, "The surprise for Emma")
+    ears.has(left, (109, 118))
+    id = delete(api, *deleted)["id"]
+    summarized()
+    entitle(api, 100, None, "Breakfast")
+    if ends == "erased":
+        ask(api, "POST", f"deletions/{id}/erase")
+        work("erase_deleted")
+        assert tables_that_say(conn, "emma") == set()
+        summarized()
+        assert titles(api, 100) == ("Breakfast", f"About a {spoken(*left).split()[-1]}")
+        return
+    ask(api, "POST", f"deletions/{id}/undo")
+    for _ in range(2):
+        assert titles(api, 100) == ("The surprise for Emma", f"About a {WORDS[-1]}")
+        [other] = opened(api, 100)["corrections"]["unplaced"]
+        assert (other["kind"], other["corrected"]) == ("title", "Breakfast")
+        summarized()
+
+
+@pytest.mark.parametrize(
+    ("before", "wrong", "deleted", "left"),
+    # Page 101 begins at 1440 ms and page 102 at 2880 ms.
+    [
+        ((1300, 1550), (1360, 1400), (101, 118), (100, 100)),
+        ((1300, 3000), (1500, 1700), (102, 118), (100, 101)),
+        ((1300, 3000), (1500, 1700), (100, 100), (101, 118)),
+    ],
+    ids=["ends on the next page", "ends two pages on", "begins on the page before"],
+)
+@pytest.mark.parametrize("is_heard", [True, False], ids=["and is heard again", "and is not heard again"])
+def test_a_correction_stays_without_a_word_that_somebody_said_across_it(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, before: tuple[int, int],
+    wrong: tuple[int, int], deleted: tuple[int, int], left: tuple[int, int], is_heard: bool,
+) -> None:  # fmt: skip
+    """An engine can begin a word while the one before it goes on, when two people talk at once."""
+    ears.words = [("please", 100, 500), ("lighthouse", *before), ("Onna", *wrong), ("tomorrow", 3400, 3800)]
+    store(conn, owner, audio_pages(PACKETS))
+    work("derive_recordings", "transcribe")
+    correct(api, 100, {"Onna": "Anna"})
+    ears.has(left)
+    if not is_heard:
+        ears.words[2] = ("Texas", 3400, 3800)
+    id = delete(api, *deleted)["id"]
+    work("derive_recordings", "transcribe")
+    whole = opened(api, left[0])
+    assert "lighthouse" not in json.dumps(whole)
+    listed = [one["corrected"] for one in whole["corrections"]["unplaced"]]
+    assert ("Anna" in told(whole).split(), listed) == ((True, []) if is_heard else (False, ["Anna"]))
+
+    ask(api, "POST", f"deletions/{id}/undo")
+    ask(api, "POST", f"deletions/{delete(api, *deleted)['id']}/erase")
+    work("erase_deleted")
+    assert tables_that_say(conn, "lighthouse") == set()
+    assert "correction" in tables_that_say(conn, "anna")

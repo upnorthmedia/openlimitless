@@ -38,7 +38,7 @@ from openlimitless.recordings.rewording import (
     without_same_ends,
     written_in,
 )
-from openlimitless.recordings.shown import SHOWN_CORRECTION
+from openlimitless.recordings.shown import SHOWN_CORRECTION, TITLE_ORDER
 from openlimitless.recordings.store import find_recording, read_copies, source_of
 from openlimitless.recordings.wire import with_times
 from openlimitless.summaries.store import queue_recaps, queue_summary
@@ -106,6 +106,9 @@ _HERE = f"""
     AND page_index BETWEEN %(first_page)s AND %(last_page)s
     AND {SHOWN_CORRECTION.format(last_page="%(last_page)s")}
 """
+_WIDER = "page_index = %(first_page)s, last_page = greatest(last_page, %(last_page)s)"
+"""For a title in that recording when the owner's or the model's is written again. The new one can tell of any
+page the recording has now, and the one beside it of any it had."""
 
 
 def correct_lines(
@@ -187,8 +190,9 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     conn.execute(
         f"""
         UPDATE correction SET state = 'unplaced'
-        WHERE {_HERE} AND kind = 'title' AND state = 'applied' AND page_index > (
-            SELECT min(page_index) FROM correction WHERE {_HERE} AND kind = 'title' AND state = 'applied')
+        WHERE {_HERE} AND kind = 'title' AND state = 'applied' AND id <> (
+            SELECT id FROM correction WHERE {_HERE} AND kind = 'title' AND state = 'applied'
+            ORDER BY {TITLE_ORDER} LIMIT 1)
         """,
         row,
     )
@@ -463,19 +467,32 @@ def _place(
 ) -> dict[str, Any]:
     """Where the words from the first to the last position were said, and the words heard around them."""
     page_index, page_ms = pages.place(start_ms)
-    before = bisect_left(said, first, key=_position) - 1
-    after = bisect_right(said, last, key=_position)
-    before, after = said[max(before, 0) : before + 1], said[after : after + 1]
-    return {
+    last_page = pages.last(start_ms, end_ms)
+    place = {
         "page_index": page_index,
         "page_ms": page_ms,
         "duration_ms": end_ms - start_ms,
-        "heard_before": before[0].text if before else "",
-        "heard_after": after[0].text if after else "",
-        "last_page": pages.last(start_ms, end_ms),
-        "before_page": pages.place(before[0].start_ms)[0] if before else None,
-        "after_page": pages.last(after[0].start_ms, after[0].end_ms) if after else None,
+        "last_page": last_page,
     }
+    before = bisect_left(said, first, key=_position) - 1
+    after = bisect_right(said, last, key=_position)
+    for side, at in (("before", before), ("after", after)):
+        page = _farthest_page(pages, said[at], page_index, last_page) if 0 <= at < len(said) else None
+        place |= {f"heard_{side}": "" if page is None else said[at].text, f"{side}_page": page}
+    return place
+
+
+def _farthest_page(pages: _Pages, word: Heard, page_index: int, last_page: int) -> int | None:
+    """The page of a word beside a correction that is farthest from the correction's own, page_index to
+    last_page. The word is on no page beyond that one.
+
+    None if it begins on a page before them and ends on one after them, as when people talk at once. One
+    page can't say that, and the word would stay when one of its pages is deleted.
+    """
+    first, last = pages.place(word.start_ms)[0], pages.last(word.start_ms, word.end_ms)
+    if last <= last_page:
+        return first
+    return last if first >= page_index else None
 
 
 def _position(word: Heard) -> tuple[int, int]:
@@ -644,7 +661,7 @@ def correct_title(
         f"""
         SELECT id, heard, corrected, state FROM correction
         WHERE {_HERE} AND kind = 'title' AND state <> 'unplaced'
-        ORDER BY state <> 'applied', page_index LIMIT 1
+        ORDER BY state <> 'applied', {TITLE_ORDER} LIMIT 1
         """,
         row,
     ).fetchone()
@@ -663,9 +680,8 @@ def correct_title(
     elif own:
         # Undone without a summary, this row is the only place that still has the model's title.
         conn.execute(
-            """
-            UPDATE correction SET heard = %(heard)s, corrected = %(corrected)s, state = %(state)s,
-                last_page = %(last_page)s
+            f"""
+            UPDATE correction SET heard = %(heard)s, corrected = %(corrected)s, state = %(state)s, {_WIDER}
             WHERE owner_id = %(owner_id)s AND id = %(id)s
             """,
             here | {"state": "applied" if title else "covered"},
@@ -677,9 +693,6 @@ def correct_title(
                 heard, corrected)
             VALUES (%(owner_id)s, 'title', %(pendant_id)s, %(storage_instance)s, %(first_page)s,
                 %(last_page)s, %(heard)s, %(corrected)s)
-            ON CONFLICT (owner_id, pendant_id, storage_instance, page_index) WHERE kind = 'title'
-            DO UPDATE SET heard = excluded.heard, corrected = excluded.corrected, state = 'applied',
-                last_page = excluded.last_page
             """,
             here,
         )
@@ -720,7 +733,7 @@ def keep_written_title(conn: Connection, owner_id: str, summary_id: str, title: 
     if row:
         conn.execute(
             f"""
-            UPDATE correction SET heard = %(title)s, last_page = %(last_page)s,
+            UPDATE correction SET heard = %(title)s, {_WIDER},
                 corrected = CASE state WHEN 'covered' THEN %(title)s ELSE corrected END
             WHERE {_HERE} AND kind = 'title' AND state <> 'unplaced'
             """,
@@ -750,7 +763,7 @@ def wire_corrections(
         f"""
         SELECT * FROM correction
         WHERE {_HERE} AND held_by IS NULL AND (state = 'unplaced' OR kind = 'title')
-        ORDER BY page_index, page_ms, id
+        ORDER BY page_index, page_ms, last_page DESC, id
         """,
         here,
     ).fetchall()

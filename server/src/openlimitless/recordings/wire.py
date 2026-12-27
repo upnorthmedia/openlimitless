@@ -5,7 +5,7 @@ from typing import Any
 
 from openlimitless.db import Connection
 from openlimitless.recordings.grouping import times_of
-from openlimitless.recordings.shown import SHOWN_CORRECTION, SHOWN_RECORDING
+from openlimitless.recordings.shown import SHOWN_CORRECTION, SHOWN_RECORDING, TITLE_ORDER
 from openlimitless.wire import wire_time
 
 _KEPT_TITLE = f"""
@@ -16,8 +16,8 @@ _KEPT_TITLE = f"""
         AND {SHOWN_CORRECTION.format(last_page="recording.last_page")}
 """
 TITLE = f"""
-    coalesce(({_KEPT_TITLE} AND state = 'applied' ORDER BY page_index LIMIT 1), summary.title,
-        ({_KEPT_TITLE} AND state = 'covered' ORDER BY page_index LIMIT 1))
+    coalesce(({_KEPT_TITLE} AND state = 'applied' ORDER BY {TITLE_ORDER} LIMIT 1), summary.title,
+        ({_KEPT_TITLE} AND state = 'covered' ORDER BY {TITLE_ORDER} LIMIT 1))
 """
 """The owner's title for a recording if they gave it one, or else the model's: its newest, or the one that
 was there when the owner took theirs back."""

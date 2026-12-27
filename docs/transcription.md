@@ -97,7 +97,7 @@ The server keeps both, what it heard and what you wrote. Search, summaries, answ
 
 A correction belongs to a moment in the audio. When the recording gets a new transcript, or grows, the server puts each one back where it finds that moment. If the new transcript has other words there, the correction is listed above the transcript, and you correct the new words or remove it. None is dropped without saying so.
 
-Deleting a recording deletes its corrections too. If you delete only a part of one, the title you wrote for the whole goes with that part, and what you corrected in the rest stays.
+Deleting a recording deletes its corrections too. If you delete only a part of one, the title you wrote for the whole goes with that part, and what you corrected in the rest stays. Undoing that brings the title back. If you gave the rest another title meanwhile, that one is then listed above the transcript.
 
 A correction counts for its own recording. For a name that is heard wrong again and again, [add it to the list](#tell-it-names).
 

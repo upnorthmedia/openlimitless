@@ -100,6 +100,9 @@ def test_words_without_spaces_between_them_keep_their_times() -> None:
         # At the start of a sentence it still has its capital.
         ("lees", "lease", "Lees papers. The lees.", "Lease papers. The lease."),
         ("on a", "Anna", "Ask on  a about it", "Ask Anna about it"),
+        # Not by losing the one it is written with.
+        ("iphone", "iPhone", "Iphone or iphone", "iPhone or iPhone"),
+        ("the eye phone", "the iPhone", "The eye phone", "The iPhone"),
         ("東京", "京都", "明日東京に行く", "明日京都に行く"),
     ],
 )
@@ -222,6 +225,32 @@ def test_an_added_word_is_not_added_twice() -> None:
     now = words(("over", 1700, 2000), ("the", 2000, 2050), ("new", 2050, 2200), ("lees.", 2200, 2600))
     moment = find_moment(stream([now]), 2000, 2100, "the", "the new", "about", "lease.")
     assert [word.text for word in moment] == ["the", "new"]
+
+
+@pytest.mark.parametrize(
+    ("now", "found"),
+    [
+        (words(("Call", 1000, 1300), ("Al", 1300, 1700), ("Alan", 1700, 2000), ("about", 2000, 2300)), 1),
+        (words(("Call", 1000, 1300), ("Alan", 1300, 1700), ("Al", 1700, 2000), ("about", 2000, 2300)), 1),
+        (words(("Call", 700, 1000), ("Alan", 1000, 1300), ("Al", 1300, 1700), ("about", 1700, 2000)), 2),
+    ],
+)
+def test_of_the_wrong_word_and_the_right_one_it_is_the_one_said_then(now: Words, found: int) -> None:
+    [word] = find_moment(stream([now]), 1300, 1700, "Alan", "Al", "Call", "about")
+    assert word.number == found
+
+
+def test_of_two_lines_said_at_once_it_is_the_one_with_the_same_words_beside_it() -> None:
+    """Engines hear two people who talk at once as lines that begin together."""
+    lines = [
+        words(("Onna", 1000, 1400)),
+        words(("Onna", 1000, 1400), ("knows", 1400, 1800)),
+    ]
+    first = find_moment(stream(lines), 1000, 1400, "Onna", "Anna", "", "Onna")
+    second = find_moment(stream(lines), 1000, 1400, "Onna", "Anna", "Onna", "knows")
+    assert ([word.line for word in first], [word.line for word in second]) == ([0], [1])
+    # The words beside them are others now, and nothing else tells the two apart.
+    assert find_moment(stream(lines), 1000, 1400, "Onna", "Anna", "Ask", "now") is None
 
 
 def test_a_short_wrong_word_is_not_taken_for_the_same_word_beside_it() -> None:

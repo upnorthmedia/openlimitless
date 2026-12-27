@@ -6,7 +6,7 @@ stand in its text.
 
 import re
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import pairwise
@@ -22,7 +22,7 @@ _TOKEN = re.compile(rf"[{_UNSPACED}]|[^\s{_UNSPACED}]+")
 _OFF_BY_MS = 200
 """How far two engines can put the same word apart."""
 _ROOM_MS = 500
-"""How much sooner or later than the corrected words others can be said between the same two words."""
+"""How much sooner or later than the corrected words they are looked for."""
 
 
 @dataclass(frozen=True)
@@ -169,26 +169,20 @@ def with_ends_of(now: str, heard: str, corrected: str) -> str:
 
 
 def is_written(now: str, heard: str, corrected: str) -> bool:
-    """Whether what is heard now is what the owner wrote. A sentence can begin there now, with a capital."""
-    wanted = with_ends_of(now, heard, corrected)
-    if now[:1].isupper() and heard[:1].islower():
-        wanted = wanted[:1].upper() + wanted[1:]
-    return now == wanted
+    """Whether what is heard now is what the owner wrote, to the letter."""
+    return now == with_ends_of(now, heard, corrected)
 
 
-def has_words(text: str, words: Words, start_ms: int, end_ms: int, heard: str, corrected: str) -> bool:
-    """Whether the owner's words stand in the text at that time, as they wrote them."""
-    longest = len(letters(corrected))
-    for first, word in enumerate(words):
-        if word["e"] < start_ms - _OFF_BY_MS or word["s"] > end_ms + _OFF_BY_MS:
-            continue
-        for last in range(first, len(words)):
-            now = heard_as(text, words, first, last + 1)
-            if is_written(now, heard, corrected):
-                return True
-            if len(letters(now)) > longest:
+def written_in(text: str, words: Words, heard: str, corrected: str) -> Iterator[range]:
+    """Wherever the owner's words stand in the text, as they wrote them."""
+    starts, longest = places(text, words), len(letters(corrected))
+    for first in range(len(words)):
+        for last in range(first + 1, len(words) + 1):
+            start, end = _reach(text, starts, first, last)
+            if is_written(text[start:end], heard, corrected):
+                yield range(first, last)
+            if len(letters(text[start:end])) > longest:
                 break
-    return False
 
 
 def _signs(text: str) -> tuple[str, str]:
@@ -212,8 +206,8 @@ def replace_words(text: str, wrong: Sequence[tuple[str, str]]) -> str:
 
     def instead(found: re.Match[str]) -> str:
         heard, corrected = pairs.get(_plain(found[0]), (found[0], found[0]))
-        # The word can begin a sentence elsewhere.
-        if found[0][0].isupper() and heard[0].islower():
+        # The word can begin a sentence elsewhere. One with a capital inside, as in iPhone, is a name.
+        if found[0][0].isupper() and heard[0].islower() and corrected.split()[0].islower():
             return corrected[0].upper() + corrected[1:]
         return corrected
 
@@ -256,48 +250,54 @@ def stream(lines: Iterable[Words]) -> list[Heard]:
     ]
 
 
+def shared_ms(start_ms: int, end_ms: int, other_start_ms: int, other_end_ms: int) -> int:
+    """How long two times have in common. Words that took no time still are at a moment."""
+    ends = max(end_ms, start_ms + 1), max(other_end_ms, other_start_ms + 1)
+    return min(ends) - max(start_ms, other_start_ms)
+
+
 def find_moment(
     said: Sequence[Heard], start_ms: int, end_ms: int, heard: str, corrected: str, before: str, after: str
 ) -> Sequence[Heard] | None:
-    """The words that are heard now where the owner corrected some, or None if that moment is not there.
+    """The words that are heard now where the owner corrected some, or None if nobody can tell which.
 
-    That is what says what was heard or corrected then. If other words are between the same two now, they
-    are it when they take the same time. Otherwise some of them were not part of it.
+    Those are the words that say what was heard or corrected then. Others are it when they are between the
+    same two words now and take the same time. The nearest in time is it, and of two that are as near the
+    one with the same words beside it.
     """
     # From the word that is being said when it begins.
     first = max(bisect_left(said, start_ms - _ROOM_MS, key=_start) - 1, 0)
     near = range(first, bisect_right(said, end_ms + _ROOM_MS, key=_start))
-    between = [
-        range(first, last + 1)
-        for first in near
-        if (said[first - 1].letters if first else "") == letters(before)
-        for last in range(first, near.stop)
-        if (said[last + 1].letters if last + 1 < len(said) else "") == letters(after)
-        and said[first].start_ms >= start_ms - _ROOM_MS
-        and said[last].end_ms <= end_ms + _ROOM_MS
-    ]
+    begins = {at for at in near if (said[at - 1].letters if at else "") == letters(before)}
+    ends = {at for at in near if (said[at + 1].letters if at + 1 < len(said) else "") == letters(after)}
 
     def off_by(run: range) -> tuple[int, int]:
         return abs(said[run[0]].start_ms - start_ms), abs(said[run[-1]].end_ms - end_ms)
 
-    def nearest(runs: Iterable[range]) -> range | None:
-        now = [
-            run
-            for run in runs
-            if said[run[-1]].end_ms > start_ms - _OFF_BY_MS and said[run[0]].start_ms < end_ms + _OFF_BY_MS
-        ]
-        return min(now, key=lambda run: sum(off_by(run)), default=None)
+    def is_near(run: range) -> bool:
+        begin, end = said[run[0]].start_ms, said[run[-1]].end_ms
+        shorter = max(min(end - begin, end_ms - start_ms), 1)
+        return max(off_by(run)) <= _OFF_BY_MS or shared_ms(begin, end, start_ms, end_ms) * 2 >= shorter
 
-    around, same = nearest(between), None
-    # The longer text first: when a word was added or taken out, one text is part of the other.
-    for text in sorted({letters(heard), letters(corrected)} - {""}, key=len, reverse=True):
-        same = same or nearest(run for at in near if (run := _run(said, at, text)))
-    # The same word beside the two, and further off, is another one.
-    if same and (not around or same[0] in around or sum(off_by(same)) <= sum(off_by(around))):
-        return said[same.start : same.stop]
-    if around and max(off_by(around)) <= _OFF_BY_MS:
-        return said[around.start : around.stop]
-    return None
+    def rank(run: range) -> tuple[int, int]:
+        return sum(off_by(run)), -((run[0] in begins) + (run[-1] in ends))
+
+    texts = {letters(heard), letters(corrected)} - {""}
+    same = [run for at in near for text in texts if (run := _run(said, at, text))]
+    # When a word was added or taken out, one text is part of the other.
+    same = [run for run in same if not any(_is_part(run, other) for other in same)]
+    between = [range(begin, end + 1) for begin in begins for end in ends if begin <= end]
+    # What is heard beside the same words by now was not part of them.
+    others = [run for run in between if run not in same and not any(_is_part(one, run) for one in same)]
+    found = {run: rank(run) for run in [*same, *others] if is_near(run)}
+    best = [run for run in found if found[run] == min(found.values())]
+    if len(best) != 1 or (best[0] in others and max(off_by(best[0])) > _OFF_BY_MS):
+        return None
+    return said[best[0].start : best[0].stop]
+
+
+def _is_part(run: range, whole: range) -> bool:
+    return run != whole and whole.start <= run.start and run.stop <= whole.stop
 
 
 def _run(said: Sequence[Heard], first: int, text: str) -> range:

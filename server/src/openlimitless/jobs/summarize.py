@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import Job
-from openlimitless.recordings.shown import SHOWN_RECORDING
+from openlimitless.recordings.corrections import keep_written_title
 from openlimitless.summaries import store
 from openlimitless.summaries.writing import Gone, WhileThere, summarize
 
@@ -117,7 +117,8 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
         return
     written = None
     if any(segment["text"].strip() for segment in segments):
-        written = summarize(WhileThere(model, lambda: _is_there(conn, mine)), segments)
+        written = summarize(model, segments)
+        keep_written_title(conn, mine["owner_id"], mine["id"], written.title)
     # Matches nothing if the transcript has changed meanwhile. Its new summary has a job of its own.
     conn.execute(
         """

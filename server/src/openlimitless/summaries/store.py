@@ -122,42 +122,31 @@ def catch_up(conn: Connection) -> None:
     """
     if not llm.is_on():
         return
+    again = "(summary.status = 'failed' OR (summary.status = 'ready' AND summary.is_outdated))"
     with conn.transaction():
-        # What was written before stays until the new one is there.
-        conn.execute("""
-            UPDATE summary SET status = 'queued', error = NULL
-            WHERE status = 'failed' OR (status = 'ready' AND is_outdated)""")
-        waiting = conn.execute("""
-            SELECT transcript.owner_id::text, transcript.id::text, summary.id IS NOT NULL AS is_queued
+        waiting = conn.execute(f"""
+            SELECT transcript.owner_id::text, transcript.id::text, summary.id IS NOT NULL AS is_known
             FROM transcript LEFT JOIN summary ON summary.owner_id = transcript.owner_id
                 AND summary.transcript_id = transcript.id
             JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                 AND recording.id = transcript.recording_id
-            WHERE transcript.status = 'ready' AND coalesce(summary.status, 'queued') = 'queued'
+            WHERE transcript.status = 'ready' AND (coalesce(summary.status, 'queued') = 'queued' OR {again})
             ORDER BY recording.started_at DESC NULLS LAST""").fetchall()
         for row in waiting:
-            if row["is_queued"]:
+            if row["is_known"]:
+                # What was written before stays until the new one is there.
+                conn.execute(
+                    f"""
+                    UPDATE summary SET status = 'queued', error = NULL
+                    WHERE owner_id = %s AND transcript_id = %s AND {again}
+                    """,
+                    [row["owner_id"], row["id"]],
+                )
                 try_summary(conn, row["owner_id"], row["id"])
             else:
                 queue_summary(conn, row["owner_id"], row["id"])
-        # Long recordings whose summary was written before there were chapters.
-        without = conn.execute(
-            f"""
-            SELECT summary.owner_id::text, transcript_id::text
-            FROM summary JOIN transcript ON transcript.owner_id = summary.owner_id
-                AND transcript.id = transcript_id
-            JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
-                AND recording.id = transcript.recording_id
-            WHERE summary.status = 'ready' AND chapters IS NULL
-                AND (SELECT max(end_ms) FROM segment WHERE segment.owner_id = summary.owner_id
-                    AND segment.transcript_id = summary.transcript_id) >= %s
-            ORDER BY recording.started_at DESC NULLS LAST""",
-            [LONG_MS],
-        ).fetchall()
-        for row in without:
-            try_chapters(conn, row["owner_id"], row["transcript_id"])
-        conn.execute("DELETE FROM recap WHERE status = 'failed'")
         for owner in conn.execute("SELECT id::text FROM owner").fetchall():
+            conn.execute("DELETE FROM recap WHERE owner_id = %s AND status = 'failed'", [owner["id"]])
             queue_recaps(conn, owner["id"])
 
 

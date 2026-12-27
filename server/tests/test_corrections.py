@@ -245,6 +245,15 @@ def test_the_offer_is_for_the_wrong_word_and_not_for_the_right_one(api: TestClie
     assert correct(api, "I am making", "I'm making")["same_words"]["lines"] == []
 
 
+def test_the_line_that_was_just_corrected_is_not_offered_itself(
+    api: TestClient, said: Callable[..., None]
+) -> None:
+    """What is right in it can be what was wrong in it."""
+    said((1000, "Ann saw Bob"), (3000, "Ask Bob about Ann"))
+    offered = correct(api, "Ann saw Bob", "Bob saw Cat")["same_words"]
+    assert [line["text"] for line in offered["lines"]] == ["Ask Cat about Bob"]
+
+
 def test_a_line_that_changed_meanwhile_is_not_corrected_and_no_other_is(
     api: TestClient, conn: Connection, heard: None
 ) -> None:
@@ -309,6 +318,10 @@ def test_nothing_is_corrected_when_nobody_can_tell_which_line_is_meant(
             id="begins with it",
         ),
         pytest.param(
+            [(1000, "Onna"), (1000, "Onna knows the lees")], ["Anna", "Anna knows the lease"],
+            id="begins with it and is as wrong",
+        ),
+        pytest.param(
             [(1000, "Ask Onna"), (1800, "Onna knows the lees")], ["Ask Anna", "Anna knows the lease"],
             id="begins as it ends",
         ),
@@ -357,6 +370,7 @@ def test_a_correction_is_back_after_the_transcript_is_made_again(
         pytest.param("coughing now,", "15 now,", {"coffee": "1.5"}, id="another number"),
         pytest.param("coughing now,", "coffee now", {}, id="a sign that was taken away"),
         pytest.param("coughing now,", "Coffee now,", {}, id="a capital"),
+        pytest.param("coughing now,", "iCoffee now,", {"coffee": "ICoffee"}, id="a capital it has not"),
     ],
 )
 def test_a_correction_comes_back_as_the_owner_wrote_it(
@@ -452,6 +466,26 @@ def test_the_same_words_elsewhere_in_the_line_leave_it_on_the_list(
     assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]
     correct(api, "with the coffee", "on the counter")
     assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]
+
+
+def test_the_word_beside_it_neither_takes_it_off_the_list_nor_forgets_it(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((1000, "Call Onna tomorrow"))
+    correct(api, "Onna", "Anna")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Donna today")))
+    made_again(api, work)
+
+    def listed() -> list[str]:
+        return [listed["corrected"] for listed in unplaced(api)]
+
+    # "today" begins as "Donna" ends, which is where the correction was.
+    correct(api, "today", "Anna")
+    assert (line_with(api, "Donna")["text"], listed()) == ("Text Donna Anna", ["Anna"])
+    correct(api, "Donna", "Anna")
+    assert listed() == []
+    correct(api, "Anna Anna", "Donna tonight")
+    assert listed() == ["Anna"]
 
 
 @pytest.mark.parametrize("arrives", ["after", "before"])
@@ -748,6 +782,18 @@ def test_a_title_from_another_device_is_not_overwritten_or_taken_back_unseen(
     assert put(api, "title", {"was": None, "title": "Tuesday"})["recording"]["title"] == "Tuesday"
 
 
+def test_the_owners_title_stays_theirs_also_when_the_model_has_the_same(
+    api: TestClient, conn: Connection, work: Work, written: StandInModel
+) -> None:
+    entitle(api, "Monday morning")
+    entitle(api, "Breakfast 1")
+    assert opened(api)["corrections"]["written_title"] == "Breakfast 1"
+    correct(api, "making coughing now", "making coffee now")
+    later(conn, work)
+    assert titles_in(api) == {"Breakfast 1"}
+    assert opened(api)["corrections"]["written_title"] == "Breakfast 2"
+
+
 def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
     api: TestClient, conn: Connection, work: Work, written: StandInModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -764,11 +810,29 @@ def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
     made_again(api, work)
     assert only_recording(api)["title"] == "Breakfast 1"
 
-    # Only until the model writes another.
+    # Only until the model writes another, which is then the one that is kept.
     monkeypatch.setenv("OPENLIMITLESS_AI_PROVIDER", "local")
     catch_up(conn)
     later(conn, work)
     assert titles_in(api) == {"Breakfast 2"}
+    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    made_again(api, work)
+    assert only_recording(api)["title"] == "Breakfast 2"
+
+
+def test_the_newest_title_of_the_model_is_there_when_the_owner_takes_theirs_back(
+    api: TestClient, conn: Connection, work: Work, written: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entitle(api, "Monday morning")
+    correct(api, "making coughing now", "making coffee now")
+    later(conn, work)
+    # Without a model, no summary is left that has it.
+    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    made_again(api, work)
+    whole = opened(api)
+    assert (whole["recording"]["title"], whole["summary"]) == ("Monday morning", None)
+    assert whole["corrections"]["written_title"] == "Breakfast 2"
+    assert entitle(api, None)["recording"]["title"] == "Breakfast 2"
 
 
 def test_a_recording_without_a_title_has_none_to_correct(api: TestClient, heard: None) -> None:

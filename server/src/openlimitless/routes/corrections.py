@@ -66,17 +66,18 @@ def put_lines(
     transcript_id = str(recording["transcript_id"])
     lines = [Reworded(line.start_ms, line.was, line.text) for line in asked.lines]
     try:
-        wrong = correct_lines(conn, caller.owner_id, recording["id"], transcript_id, lines)
+        wrong, corrected = correct_lines(conn, caller.owner_id, recording["id"], transcript_id, lines)
     except Changed:
         raise ApiError(
             409, "transcript_changed", "The transcript has changed since. Read it again first."
         ) from None
     # Asked for with one line. With more, the caller is already correcting all of them.
     wrong = wrong if len(lines) == 1 else []
+    others = with_same_words(conn, caller.owner_id, transcript_id, wrong, besides=corrected)
     return transcript_answer(conn, caller.owner_id, recording) | {
         "same_words": {
             "words": [{"heard": heard, "corrected": corrected} for heard, corrected in wrong],
-            "lines": [vars(line) for line in with_same_words(conn, caller.owner_id, transcript_id, wrong)],
+            "lines": [vars(line) for line in others],
         }
     }
 

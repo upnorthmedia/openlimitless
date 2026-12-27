@@ -14,7 +14,7 @@ import pytest
 from pendant import store
 from playwright.sync_api import APIResponse, BrowserContext, Locator, Page, Route, expect
 from stand_in_model import StandInModel
-from test_corrections import GREAT, MAKING, Ears, Work, ears, kitchen, later
+from test_corrections import GREAT, MAKING, Ears, Said, Work, ears, kitchen, later
 from test_web_app import (
     Server,
     app,
@@ -340,6 +340,112 @@ def test_a_title_that_changed_on_another_device_is_shown_and_not_written_over(
     other.get_by_role("button", name="Undo the title").click()
     expect(other.get_by_role("alert").filter(has_text="Nothing was saved")).to_be_visible()
     expect(heading(other, "Wednesday")).to_be_visible()
+
+
+@pytest.mark.parametrize("learns", ["when it saves", "by itself"])
+def test_what_was_typed_stays_when_its_line_is_no_longer_there(
+    entitled: Page, browser: BrowserContext, conn: Connection, owner: str, work: Work, ears: Ears, learns: str
+) -> None:
+    """A transcript that is made again can begin the same line a little sooner."""
+    app = entitled
+    field = press(app, MISHEARD, "coughing")
+    app.keyboard.type("coffee")
+    ears.begins_ms, ears.instead = 20, {"making coffee": "may king copy"}
+    hear_again(conn, owner, work)
+    if learns == "by itself":
+        other = browser.new_page()
+        other.goto(app.url)
+        start(other)
+        entitle(other, "Monday morning", "Tuesday")
+        expect(heading(other, "Tuesday")).to_be_visible()
+        refresh(app)
+        expect(heading(app, "Tuesday")).to_be_visible()
+        expect(field).to_have_value(MAKING)
+    field.press("Enter")
+    expect(app.get_by_role("alert").filter(has_text="Your server can't find this any more")).to_be_visible()
+    expect(field).to_have_value(MAKING)
+    app.get_by_role("button", name="Done").click()
+    expect(field).to_have_value(MAKING)
+
+    # The new words are there as soon as nothing typed can be lost.
+    app.get_by_role("button", name="Cancel").click()
+    expect(line(app, "may king copy now")).to_be_visible()
+    expect(line(app, MISHEARD)).to_have_count(0)
+
+
+def test_a_title_that_was_typed_stays_when_the_recording_has_none_any_more(
+    entitled: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = entitled
+    app.get_by_role("button", name="Undo the title").click()
+    app.get_by_role("button", name="Correct Coughing for breakfast").click()
+    app.keyboard.type("Tuesday")
+    # Nothing is left of the model's title once the words are heard again without a model.
+    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    hear_again(conn, owner, work)
+    app.keyboard.press("Enter")
+    expect(app.get_by_role("alert").filter(has_text="Your server can't find this any more")).to_be_visible()
+    field = app.get_by_role("textbox", name="Title")
+    expect(field).to_have_value("Tuesday")
+    app.get_by_role("button", name="Cancel").click()
+    expect(field).to_have_count(0)
+    expect(app.get_by_text("Coughing for breakfast")).to_have_count(0)
+
+
+def test_a_title_is_the_owners_also_when_the_model_has_the_same(
+    entitled: Page, browser: BrowserContext
+) -> None:
+    app, other = entitled, browser.new_page()
+    other.goto(app.url)
+    start(other)
+    app.get_by_role("button", name="Correct Monday morning").click()
+    other.get_by_role("button", name="Undo the title").click()
+    expect(heading(other, "Coughing for breakfast")).to_be_visible()
+    app.keyboard.type("Coughing for breakfast")
+    app.keyboard.press("Enter")
+    expect(app.get_by_role("alert").filter(has_text='It now says "Coughing for breakfast"')).to_be_visible()
+    app.keyboard.press("Enter")
+    expect(app.get_by_role("textbox", name="Title")).to_have_count(0)
+    expect(app.get_by_role("button", name="Undo the title")).to_be_visible()
+
+
+def test_the_offer_is_only_under_the_line_that_was_corrected(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two people who talk at once can begin at the same moment."""
+    said = [(1000, "Ask Onna about it"), (1000, "Yes, Onna knows"), (3000, "Onna is here")]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*said))
+    store(conn, owner, kitchen())
+    work("derive_recordings", "transcribe")
+    refresh(app)
+    start(app)
+    press(app, "Yes, Onna knows", "Onna")
+    app.keyboard.type("Anna")
+    app.keyboard.press("Enter")
+    expect(line(app, "Yes, Anna knows")).to_contain_text('"Onna" is in 2 more lines')
+    expect(app.get_by_text("in 2 more lines")).to_have_count(1)
+    app.get_by_role("button", name="Correct 2 lines").click()
+    expect(line(app, "Yes, Anna knows")).to_contain_text("Corrected 2 more lines")
+    expect(app.get_by_text("Corrected 2 more lines")).to_have_count(1)
+    expect(line(app, "Ask Anna about it")).to_be_visible()
+
+
+def test_no_other_line_opens_while_done_saves(heard: Page) -> None:
+    """It would close with the first one, and what was typed in it would be lost."""
+    start(heard)
+    field = press(heard, MISHEARD, "coughing")
+    heard.keyboard.type("coffee")
+    let_go = hold(heard, "**/lines")
+    with heard.expect_request("**/lines"):
+        heard.get_by_role("button", name="Done").click()
+    press(heard, "Coughing sounds great.", "Coughing")
+    expect(field).to_have_count(1)
+    let_go()
+    expect(heard.get_by_role("button", name="Correct words")).to_be_visible()
+    expect(line(heard, MAKING)).to_be_visible()
+    # Afterwards every line opens again.
+    start(heard)
+    expect(press(heard, "Coughing sounds great.", "Coughing")).to_be_focused()
 
 
 def test_nothing_is_typed_or_canceled_while_the_server_saves(heard: Page) -> None:

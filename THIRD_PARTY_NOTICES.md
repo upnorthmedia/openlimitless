@@ -32,6 +32,10 @@ SOFTWARE.
 
 The server's image holds bekko-embedding-v1-a8m (https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m), the model that search by meaning uses, unchanged. Its author, Yuichi Tateno, publishes it under the MIT License.
 
+## wordfreq
+
+The server's image holds wordfreq (https://github.com/rspeer/wordfreq) by Robyn Speer, unchanged, which knows how common a word is. The code is under the Apache License 2.0 and the word lists under the Creative Commons Attribution-ShareAlike 4.0 License (https://creativecommons.org/licenses/by-sa/4.0/). They draw on Google Books Ngrams (http://books.google.com/ngrams), OpenSubtitles, Wikipedia and the freely available SUBTLEX lists by Marc Brysbaert and others (http://crr.ugent.be/programs-data/subtitle-frequencies), among other sources, all named in the package.
+
 ## Radio Canada
 
 The two font files in `design/fonts` are cut from Radio Canada 2.104 (https://github.com/cbcrc/radiocanadafonts), Copyright 2019 The Radio-Canada Project Authors, to the characters listed in `design/tokens.css` and to weights 400 to 600. They stay under the SIL Open Font License 1.1, which is in `design/fonts/OFL.txt`.

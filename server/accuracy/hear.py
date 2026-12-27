@@ -14,7 +14,7 @@ from typing import Any
 import av
 import ctranslate2
 
-from accuracy.sets import LISTED, fingerprint
+from accuracy.sets import LISTED, fingerprint, word_list
 from openlimitless.recordings.engine import load_engine
 from openlimitless.recordings.parts import Part
 
@@ -33,7 +33,7 @@ def hear(folder: Path, sets: dict[str, list[dict[str, Any]]], workers: int) -> d
         waiting = {
             run: {
                 stretch["name"]: pool.submit(
-                    _hear_one, folder / f"{stretch['name']}.opus", stretch["listed"] if listed else []
+                    _hear_one, folder / f"{stretch['name']}.opus", word_list(stretch) if listed else []
                 )
                 for stretch in sets[name]
             }

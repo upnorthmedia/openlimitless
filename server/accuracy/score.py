@@ -9,10 +9,10 @@ from typing import Any
 import numpy as np
 from whisper_normalizer.english import EnglishTextNormalizer
 
-from accuracy.sets import GROUPS, SILENT, fingerprint
+from accuracy.sets import GROUPS, NAMELESS, SILENT, fingerprint, word_list
 
-# In points of 100 words or names. docs/accuracy.md says why these.
-AVERAGE_BAR, SET_BAR, NAMES_BAR = 0.5, 2, 3
+# In points of 100 words or names, and the last in names an hour. docs/accuracy.md says why these.
+AVERAGE_BAR, SET_BAR, NAMES_BAR, WRONG_NAMES_BAR = 0.5, 2, 3, 1
 
 _normalize = EnglishTextNormalizer()
 # People leave these out when they write down speech, and so do engines, each in its own way.
@@ -73,13 +73,21 @@ def count_words(stretch: dict[str, Any], text: str) -> list[int]:
 
 def count_names(stretch: dict[str, Any], text: str) -> list[int]:
     """Names spelled as they should be, and names said."""
-    heard = f" {' '.join(plain(text))} "
-    right = 0
-    for name, times in groupby(sorted(stretch["names"])):
-        written = " ".join(plain(name))
-        found = len(re.findall(rf"(?<= ){re.escape(written)}s?(?= )", heard))
-        right += min(found, len(list(times)))
+    right = sum(
+        min(_times(name, text), len(list(times))) for name, times in groupby(sorted(stretch["names"]))
+    )
     return [right, len(stretch["names"])]
+
+
+def count_wrong_names(stretch: dict[str, Any], listed: list[str], text: str) -> int:
+    """How often an entry of the word list was written without anyone having said it."""
+    said = " ".join(turn["text"] for turn in stretch["said"])
+    return sum(max(_times(name, text) - _times(name, said), 0) for name in listed)
+
+
+def _times(name: str, text: str) -> int:
+    written = " ".join(plain(name))
+    return len(re.findall(rf"(?<= ){re.escape(written)}s?(?= )", f" {' '.join(plain(text))} "))
 
 
 def word_starts(stretch: dict[str, Any], words: list[list[Any]]) -> list[float]:
@@ -114,6 +122,10 @@ def score(heard: dict[str, Any], sets: dict[str, list[dict[str, Any]]]) -> dict[
         if any(stretch["names"] for stretch in stretches):
             names = [count_names(stretch, one["text"]) for stretch, one in pairs]
             counts["names"] = [sum(count) for count in zip(*names, strict=True)]
+        if name.endswith("+list"):
+            counts["wrong_names"] = sum(
+                count_wrong_names(stretch, word_list(stretch), one["text"]) for stretch, one in pairs
+            )
         if late := [start for stretch, one in pairs for start in word_starts(stretch, one["words"])]:
             counts["word_start_s"] = {
                 "median": round(float(np.median(late)), 3),
@@ -141,6 +153,14 @@ def average(scores: dict[str, Any], group: str) -> float | None:
     if not all(name in scores["sets"] for name in names):
         return None
     return float(np.mean([wrong(scores["sets"][name]["words"].values()) for name in names]))
+
+
+def wrong_names(scores: dict[str, Any], group: str) -> tuple[int, float] | None:
+    """Names from a list that nobody said, in conversations heard with one, and the hours of those."""
+    runs = [scores["sets"].get(f"{name}+list", {}) for name in GROUPS[group] if name in NAMELESS]
+    if not all("wrong_names" in run for run in runs):
+        return None
+    return sum(run["wrong_names"] for run in runs), sum(run["minutes"] for run in runs) / 60
 
 
 def spread(sets: list[list[_Counts]], of: Callable[[list[_Counts]], float]) -> tuple[float, float]:
@@ -173,14 +193,26 @@ def report(scores: dict[str, Any], baseline: dict[str, Any] | None) -> str:
         old = of(before[name]) if name in before else None
         return f"{value} ({old})" if old else value
 
-    header = ["", "wrong", "95% range", "changed", "missing", "added", "names right", "word start", "memory"]
-    rows = [[*header[:-1], "s/min", header[-1]]]
+    header = [
+        "", "wrong", "95% range", "changed", "missing", "added", "names right", "wrong names", "word start",
+        "s/min", "memory",
+    ]  # fmt: skip
+    rows = [header]
     for group in GROUPS:
         if (mean := average(scores, group)) is not None:
             old = average(baseline, group) if baseline else None
             low, high = spread([[scores["sets"][name]["words"]] for name in GROUPS[group]], _mean_wrong)
             value = f"{mean:.1f}" + (f" ({old:.1f})" if old is not None else "")
-            rows.append([f"{group} average", value, f"{low:.1f} to {high:.1f}", *[""] * 7])
+            rows.append(
+                [
+                    f"{group} average",
+                    value,
+                    f"{low:.1f} to {high:.1f}",
+                    *[""] * 4,
+                    _an_hour(scores, baseline, group),
+                    *[""] * 3,
+                ]
+            )
     for name, counts in scores["sets"].items():
         words = counts["words"]
         if name in SILENT:
@@ -197,6 +229,7 @@ def report(scores: dict[str, Any], baseline: dict[str, Any] | None) -> str:
         start = counts.get("word_start_s")
         cells += [
             names,
+            was(str(counts["wrong_names"]), name, _wrong_names) if "wrong_names" in counts else "",
             f"{start['median']:.2f} s, {start['within_0.2']:.0%} in 0.2" if start else "",
             was(
                 f"{counts['processor_s_per_minute']:.1f}",
@@ -219,6 +252,17 @@ def _written(counts: dict[str, Any]) -> int:
 def _names(counts: dict[str, Any]) -> str:
     right, said = counts["names"]
     return f"{100 * right / said:.0f}%"
+
+
+def _wrong_names(counts: dict[str, Any]) -> str | None:
+    return str(counts["wrong_names"]) if "wrong_names" in counts else None
+
+
+def _an_hour(scores: dict[str, Any], baseline: dict[str, Any] | None, group: str) -> str:
+    now, then = wrong_names(scores, group), wrong_names(baseline, group) if baseline else None
+    if not now:
+        return ""
+    return f"{now[0] / now[1]:.1f}" + (f" ({then[0] / then[1]:.1f})" if then else "") + " an hour"
 
 
 def compare(scores: dict[str, Any], baseline: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -250,6 +294,12 @@ def compare(scores: dict[str, Any], baseline: dict[str, Any]) -> tuple[list[str]
         if now - then > AVERAGE_BAR:
             worse.append(
                 f"The {group} average is {now - then:.1f} points worse, and {AVERAGE_BAR} is allowed"
+            )
+    for group in GROUPS:
+        now, then = wrong_names(scores, group), wrong_names(baseline, group)
+        if now and then and (more := now[0] / now[1] - then[0] / then[1]) > WRONG_NAMES_BAR:
+            worse.append(
+                f"{more:.1f} more names an hour that nobody said in {group}, and {WRONG_NAMES_BAR} is allowed"
             )
     for name in (name for name in new if name in old):
         if name in SILENT:

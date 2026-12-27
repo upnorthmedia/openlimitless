@@ -13,7 +13,7 @@ import pytest
 from pendant import captured_page, invoice
 
 from accuracy.__main__ import BASELINES
-from accuracy.score import align, compare, count_names, count_words, word_starts, wrong
+from accuracy.score import align, compare, count_names, count_words, count_wrong_names, word_starts, wrong
 from accuracy.sets import GROUPS, pendant_packets
 from openlimitless.recordings.flash_page import read_page
 from openlimitless.recordings.samples import stretch
@@ -70,6 +70,10 @@ def test_words_names_and_times_are_counted_as_a_person_would() -> None:
     heard = "I told Kristen 20 people came. Kirsten's was gray, okay then?"
     assert count_words(said, heard)[1:] == [1, 1, 1]
     assert count_names(said, heard) == [1, 2]
+    # Kirsten was said twice, and Soren never.
+    listed = ["Kirsten", "Soren", "Deepak"]
+    assert count_wrong_names(said, listed, fine) == 0
+    assert count_wrong_names(said, listed, f"{fine} Soren's here, Kirsten.") == 2
     timed = [["told", 1.5, 1.6], ["Came.", 2.9, 3.1], ["great", 9.0, 9.1]]
     assert word_starts(said, timed) == pytest.approx([0.5, 0.1])
 
@@ -111,6 +115,20 @@ def test_names_three_points_worse_stop_the_change(whisper: Scores, name: str) ->
     assert compare(worse, whisper)[1] == []
     worse["sets"][name]["names"][0] -= 1
     assert compare(worse, whisper)[1] == [f"{name} has 3.8 points fewer names right, and 3 are allowed"]
+
+
+@pytest.mark.parametrize("group", GROUPS)
+def test_one_more_name_an_hour_that_nobody_said_stops_the_change(whisper: Scores, group: str) -> None:
+    """The plan the owner approved: at most 2 an hour, which the count has to be able to tell."""
+    worse = copy.deepcopy(whisper)
+    listening = [name for name in GROUPS[group] if not name.endswith("terms")]
+    hours = sum(whisper["sets"][name]["minutes"] for name in listening) / 60
+    heard = worse["sets"][f"{listening[0]}+list"]
+    heard["wrong_names"] += int(hours)
+    assert compare(worse, whisper)[1] == []
+    heard["wrong_names"] += 1
+    [reason] = compare(worse, whisper)[1]
+    assert f"more names an hour that nobody said in {group}, and 1 is allowed" in reason
 
 
 def test_one_more_word_where_nobody_spoke_stops_the_change(whisper: Scores) -> None:

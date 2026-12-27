@@ -28,6 +28,11 @@ def invoice() -> list[bytes]:
     return _packets(FIXTURES / "invoice.opuspackets")
 
 
+def moving() -> list[bytes]:
+    """Two computer-generated voices saying names from a word list. fixtures/README.md has the words."""
+    return _packets(FIXTURES / "moving.opuspackets")
+
+
 def conversation(name: str) -> tuple[list[bytes], list[dict[str, Any]]]:
     """Two computer-generated voices taking turns, and who says what when. fixtures/README.md has more."""
     turns = json.loads((FIXTURES / f"{name}.json").read_text())

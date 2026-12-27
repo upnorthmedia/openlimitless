@@ -20,7 +20,7 @@ scripts/journey
 
 `web/scripts/test` also needs Node 24 and [pnpm](https://pnpm.io). It checks and builds the web app, then uses it in Chromium, Firefox and WebKit against a real server. Run it when `web/`, `design/` or an answer the web app reads changes; arguments go to pytest here too, such as `web/scripts/test -k firefox`. `pnpm format` in `web/` fixes the format.
 
-`server/scripts/accuracy` measures the transcripts on hours of public speech and fails when they got worse. Run it before a release and with every change to an engine, the silence filter, the word list or the sound an engine gets. It takes 10 to 40 minutes on our own computers and never runs in GitHub Actions. `docs/accuracy.md` says what it needs and when a new baseline may be saved.
+`server/scripts/accuracy` measures the transcripts on hours of public speech and fails when they got worse. Run it before a release and with every change to an engine, the silence filter, the word list or the sound an engine gets. It takes 25 to 50 minutes on our own computers and never runs in GitHub Actions. `docs/accuracy.md` says what it needs and when a new baseline may be saved.
 
 CI runs the server and web app tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey, so run those yourself. A push to `main` that changes the server or the web app also publishes the server's image as `latest` and under its commit, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
 
@@ -63,6 +63,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
 | `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
+| `server/src/openlimitless/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
 | `docs/export.md`, `server/src/openlimitless/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |

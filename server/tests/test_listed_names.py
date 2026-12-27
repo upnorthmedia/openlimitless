@@ -144,7 +144,8 @@ def test_an_entry_does_not_take_the_place_of_only_some_of_its_words(no_list: NoL
     """Found on public speech: "The FTC C consumer alert system" got a second F T C beside its first."""
     samples = stretch(speech(), 0)
     plain = written(no_list.transcribe(samples))
-    assert "This is a made-up recording, used to test the app when" in plain
+    # Parakeet writes a comma after "recording" on some computers and not on others.
+    assert "This is a made-up recording used to test the app when" in plain.replace("recording,", "recording")
     assert written(load_engine().transcribe(samples, [entry])) == plain
 
 

@@ -87,6 +87,24 @@ private final class Phone {
         #expect(restarted.problem == (asksAgain ? nil : .stopsWhenSwipedAway))
     }
 
+    /// The approved plan's lock: "nothing shows before unlock", and the system's sheet lies over everything the
+    /// app shows.
+    @Test func waitsWithTheSheetWhileTheAppIsLocked() async {
+        let phone = Phone(pairedWith: paired)
+        let accessories = SimulatedAccessories(.setsUp)
+        let setup = phone.startApp(accessories)
+        var isLocked = true
+        setup.mayShowSheet = { !isLocked }
+        #expect(await setup.run(), "It connects without the setup, so that recordings keep arriving.")
+        #expect(accessories.requests.isEmpty)
+        #expect(setup.isDue)
+
+        isLocked = false
+        #expect(await setup.run())
+        #expect(accessories.requests == [.move(paired)])
+        #expect(!setup.isDue)
+    }
+
     @Test func noticesAMoveThatFinishesLate() async throws {
         let phone = Phone(pairedWith: paired)
         let accessories = SimulatedAccessories(.silent)

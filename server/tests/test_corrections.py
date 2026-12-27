@@ -726,6 +726,24 @@ def test_what_the_owner_wrote_over_their_own_words_stands_for_all_of_those(
     rewrite(api, 0, "Call Anna now")
     monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Tom later")))
     made_again(api, work)
+    rewrite(api, 0, "Text Anna later")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Anna later")))
+    made_again(api, work)
+    rewrite(api, 0, "Text Anna Lind later")
+    assert [line["text"] for line in made_again(api, work)] == ["Text Anna Lind later"]
+    assert listed(api) == []
+    rewrite(api, 0, "Text Hanna later")
+    assert [line["text"] for line in made_again(api, work)] == ["Text Hanna later"]
+    assert listed(api) == []
+
+
+def test_words_that_are_left_of_what_the_owner_wrote_keep_their_correction_off_the_list(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((1000, "Call Onna now"))
+    rewrite(api, 0, "Call Anna now")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Tom later")))
+    made_again(api, work)
     rewrite(api, 0, "Text Anna Lind later")
     right = [("Text", 1000, 1400), ("Anna", 1400, 1600), ("Lind", 1600, 1800), ("later", 1800, 2200)]
     monkeypatch.setattr(transcribe, "load_engine", lambda: Said(right))

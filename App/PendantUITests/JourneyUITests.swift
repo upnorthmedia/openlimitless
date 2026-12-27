@@ -37,7 +37,8 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(app.searchFields["Search recordings"].waitForExistence(timeout: 5))
         app.searchFields["Search recordings"].tap()
         app.searchFields["Search recordings"].typeText("dentist")
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist' AND label CONTAINS 'At '")).firstMatch
+        // All three recordings say it, and only the one read above has the pause. A transcript can write "Dentist".
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'dentist' AND label CONTAINS %@", "\(title), At ")).firstMatch
         // The server loads the model that compares meanings for its first search.
         XCTAssertTrue(result.waitForExistence(timeout: 60))
         app.attachScreenshot(to: self, named: "4 Search results")

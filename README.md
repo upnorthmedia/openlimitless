@@ -131,7 +131,7 @@ A recording you delete is hidden at once and stays on the phone for now. The app
 - Somebody deleted a recording that the page is part of. The deletion names its pages, and a page outside of them is never touched. Nothing else erases pages.
 - Its time is up: 30 days have passed since they deleted it, or somebody chose **Delete now** or did the same on your server. Until then it can be put back.
 - The pendant no longer needs the phone's copy. In answer to this app's own requests, it has said that its oldest page is a later one, or that its storage is a new one. While the pendant may still have the page, the phone keeps it, hidden, because freeing needs that proven copy.
-- If the pendant doesn't come back, the wait ends 30 days after the recording's time was up, or 30 days after the pendant last answered if that is later.
+- If the pendant doesn't come back, the wait ends 30 days after the recording's time was up, or 30 days after the pendant last answered if that is later. An iPhone that first hears of a deletion when its time is already up counts from when it heard.
 - What was made from the page is gone first: the transcript on this phone, its title and recaps, its sound, any file made to share it, any upload that is still waiting and any file that an interrupted upload left behind. Erasing waits while the share sheet still offers one of those files.
 
 Then the app looks again, and counts the recording as erased only when nothing of it is left. The app keeps the list of what was deleted, without words or audio, and sends it to your server when that answers.

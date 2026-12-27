@@ -51,7 +51,7 @@ final class PageServer: Sendable {
             lastChange += 1
             deletions[index].change = lastChange
             deletions[index].status = status
-            if status == "undone" { deletions[index].undoneAt = .now } else { deletions[index].eraseAfter = .now }
+            if status == "undone" { deletions[index].undoneAt = .now + ahead } else { deletions[index].eraseAfter = .now + ahead }
         }
         var restoreId = "restore-1"
         var pages: [Page: Data] = [:]

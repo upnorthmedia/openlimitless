@@ -293,6 +293,40 @@ struct DeletingTests {
         #expect(server.deletions.map(\.status) == ["waiting"])
     }
 
+    /// The pendant has 30 days to clear its copy, however late the phone hears that the recording's time is up.
+    @Test(arguments: [-2, 2], [false, true])
+    func thePendantGetsItsWholeWaitWhateverTheServersClockSays(hoursAhead: Double, knewTheEnd: Bool) async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server)
+        let recording = phone.recordings[1]
+        await phone.finishBackup()
+        func pass(_ days: Double) {
+            phone.ahead.withLock { $0 = days * day }
+            server.ahead = days * day + hoursAhead * 3600
+        }
+        pass(0)
+        let id = server.deleteElsewhere(recording.pages)
+        if knewTheEnd { await backUp(phone) }
+
+        pass(40)
+        server.changeElsewhere(id, "erase")
+        await backUp(phone)
+        #expect(phone.deletions.fate(of: recording.key) == .isOver)
+        // With another restore ID, its whole list is read again.
+        pass(50)
+        server.restore(losing: [])
+        await backUp(phone)
+        #expect(phone.deletions.recentlyDeleted.isEmpty)
+
+        let end: Double = knewTheEnd ? 60 : 70, minute = 60 / day
+        pass(end - minute)
+        await phone.deletions.tidy()
+        #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(saved.map(\.index)))
+        #expect(try await phone.store.recordings().count == 2)
+        pass(end + minute)
+        await phone.deletions.tidy()
+        #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(pages(without: recording.pages).map(\.index)))
+    }
+
     /// It counts from when it heard, and again after a restore, so at the end of the days the phone tells it.
     @Test func aServerThatDoesNotReadTheTimeLeftErasesAtTheEndOfTheDaysToo() async throws {
         server.readsTimeLeft = false

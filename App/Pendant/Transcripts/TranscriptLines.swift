@@ -155,9 +155,22 @@ struct TranscriptLines: View {
 
     var body: some View {
         let ids = transcript.lineIDs
-        ForEach(transcript.segments.indices, id: \.self) { index in
-            TranscriptLine(segment: transcript.segments[index], id: ids[index], recording: recording, player: player, matches: matches)
-                .id(ID(line: index))
+        ForEach(transcript.segments.indices.map { Line(id: ID(of: $0, in: transcript), index: $0) }) { line in
+            VStack(alignment: .leading, spacing: 0) {
+                if let turn = transcript.turn(startingAt: line.index) { SpeakerName(turn: turn, recording: recording, ask: ask) }
+                TranscriptLine(
+                    segment: transcript.segments[line.index], id: ids[line.index],
+                    recording: recording, player: player, matches: matches
+                )
+                // Without a height, so the page can be put back to the point, however long the line has become.
+                .overlay(alignment: .top) { Color.clear.frame(height: 0).id(Top(line: line.id)) }
+                .onGeometryChange(for: CGFloat?.self) { line in
+                    line.bounds(of: .scrollView).map { -$0.minY / $0.height }
+                } action: {
+                    linesOnScreen?.depths[line.id] = $0
+                }
+                .onDisappear { linesOnScreen?.depths[line.id] = nil }
+            }
         }
     }
 }
@@ -197,7 +210,8 @@ struct TimedLine<Words: View>: View {
         let start = recording.time(at: startMs)
         layout {
             Button { play(from: startMs) } label: {
-                TimeColumn(time: start, recording: recording)
+                TimeColumn(recording: recording)
+                    .overlay(alignment: .leading) { Text(start).font(.subheadline).monospacedDigit().underline().fixedSize() }
                     .frame(minHeight: 44)
                     .contentShape(.rect)
             }
@@ -218,21 +232,6 @@ struct TimedLine<Words: View>: View {
     private func play(from milliseconds: Int) {
         followsPlayback.wrappedValue = true
         player.play(fromMilliseconds: milliseconds)
-    }
-}
-
-/// As wide as the widest time, so every line starts at the same place.
-private struct TimeColumn: View {
-    /// Nil keeps the place free.
-    var time: String?
-    let recording: Recording
-
-    var body: some View {
-        Text(recording.widestTime).hidden()
-            .overlay(alignment: .leading) { if let time { Text(time).underline().fixedSize() } }
-            .font(.subheadline)
-            .monospacedDigit()
-            .frame(minWidth: 44, alignment: .leading)
     }
 }
 

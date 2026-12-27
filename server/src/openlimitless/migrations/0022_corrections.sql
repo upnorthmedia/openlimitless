@@ -18,6 +18,11 @@ CREATE TABLE correction (
     -- one that is no longer there. Empty for a title, and where the recording begins or ends.
     heard_before text NOT NULL DEFAULT '',
     heard_after text NOT NULL DEFAULT '',
+    -- Where all of that was heard: the page that heard ends in, the one that the word before begins in and
+    -- the one that the word after ends in. When a page is deleted, whatever quotes it goes too.
+    last_page bigint NOT NULL,
+    before_page bigint,
+    after_page bigint,
     -- applied: the transcript has the owner's words here because of this row. covered: the engine heard them.
     -- unplaced: the moment was not found, and the owner is told. A title is covered once the owner took it
     -- back while there was no summary. corrected is then the model's title, which is kept nowhere else.

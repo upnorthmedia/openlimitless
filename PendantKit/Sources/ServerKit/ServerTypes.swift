@@ -245,6 +245,8 @@ public struct Transcript: Codable, Hashable, Sendable {
         public let words: [Word]
         /// What the server heard, once somebody corrected the line. Always nil from a server older than that.
         public let heard: String?
+        /// A `number` in `speakers`. Nil until they are known, and when too little was heard to tell.
+        public let speaker: Int?
     }
 
     public struct Word: Codable, Hashable, Sendable {

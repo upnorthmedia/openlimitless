@@ -23,7 +23,7 @@ final class CorrectingUITests: XCTestCase {
 
     func testCorrectsAWordInEveryLineAndTakesItBack() async throws {
         let server = try await openTranscript()
-        app.buttons["Correct words"].tap()
+        app.startCorrecting()
         XCTAssertFalse(app.buttons["Share"].exists)
         app.attachScreenshot(to: self, named: "Correcting words")
 
@@ -65,7 +65,7 @@ final class CorrectingUITests: XCTestCase {
 
     func testATitleIsCorrectedInTheListToo() async throws {
         let server = try await openTranscript()
-        app.buttons["Correct words"].tap()
+        app.startCorrecting()
         app.buttons[written].tap()
         app.type("Three reminders", saving: "Save title")
         XCTAssertTrue(app.buttons["Three reminders"].waitForExistence(timeout: 5))
@@ -78,7 +78,7 @@ final class CorrectingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts[written].exists)
 
         app.staticTexts[long].firstMatch.tap()
-        app.buttons["Correct words"].tap()
+        app.startCorrecting()
         app.buttons["Undo the title"].tap()
         XCTAssertTrue(app.buttons[written].waitForExistence(timeout: 5))
         app.goBack()
@@ -109,7 +109,7 @@ final class CorrectingUITests: XCTestCase {
 
     func testKeepsWhatWasTypedWhileTheServerIsAway() async throws {
         let server = try await openTranscript()
-        app.buttons["Correct words"].tap()
+        app.startCorrecting()
         try app.coordinate(ofWord: "stimulated").tap()
         XCTAssertTrue(app.buttons["Save words"].waitForExistence(timeout: 5))
         server.stop()
@@ -131,7 +131,7 @@ final class CorrectingUITests: XCTestCase {
     func testShowsWhatAnotherDeviceSavedBeforeItIsReplaced() async throws {
         let server = try await StandInServer(), kept = StandInCorrections(on: server)
         try open(on: server)
-        app.buttons["Correct words"].tap()
+        app.startCorrecting()
         try app.coordinate(ofWord: "stimulated").tap()
         XCTAssertTrue(app.buttons["Save words"].waitForExistence(timeout: 5))
         kept.correctElsewhere(at: 0, to: "Hello from another device")
@@ -170,7 +170,7 @@ final class CorrectingUITests: XCTestCase {
         let wrong = line("when no real device")
         XCTAssertTrue(wrong.waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Found word, marked")
-        app.buttons["Correct words"].tap()
+        app.startCorrecting()
         try app.coordinate(ofWord: "dentist", in: wrong).tap()
         app.type("doctor", saving: "Save words")
         app.attachScreenshot(to: self, named: "Corrected word, not marked any more")

@@ -2,7 +2,9 @@
 
 A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. A recording of 15 minutes or more also gets up to 12 chapters, each with the time it starts. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
 
-The iPhone app and the web app show a recording's title in the list, its summary and action items above the transcript, and each day's recap under the day. In both you can [correct](transcription.md#correct-what-was-heard) a title, and yours stays when the summary is written again.
+The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items above the transcript, and each day's recap under the day. In both you can [correct](transcription.md#correct-what-was-heard) a title, and yours stays when the summary is written again.
+
+In the iPhone app, the button beside an action item offers it to Apple's Reminders. You can change the words there before you add them. The reminder has a link that opens the recording at the second it was said. If your Reminders sync with iCloud, its words go to Apple.
 
 This is off until you choose a model. **A local model keeps the words of your transcripts on your own computers. A hosted model is sent them.** Audio is never sent to either kind.
 

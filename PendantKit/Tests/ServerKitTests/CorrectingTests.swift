@@ -39,7 +39,7 @@ final class CorrectingTests {
     private func opened(on connection: ServerConnection) -> RecordingTranscript {
         RecordingTranscript(
             of: RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123, firstPage: 100), lastPage: 108,
-            connection: connection, cache: TranscriptCache(folder: folder), retryDelay: .milliseconds(10), summaryDelay: .milliseconds(10)
+            connection: connection, cache: TranscriptCache(folder: folder), retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }
 
@@ -354,6 +354,62 @@ final class CorrectingTests {
         #expect(try firstLine(transcript).text == right)
     }
 
+    /// The answer to one change can be from before the other, and arrive after it.
+    @Test(arguments: [true, false])
+    func showsALineAndANameThatAreChangedTogether(isLineLast: Bool) async throws {
+        let transcript = try await read(misheard())
+        let line = try firstLine(transcript)
+        let speaker = Transcript.Speaker(number: 1, person: nil), nameSpeaker = "PUT \(Self.recording)/speakers/1"
+        func named(_ change: (inout [String: Any]) -> Void = { _ in }) throws -> StandInServer.Answer {
+            try answer("transcript-corrected") { answer in
+                var transcript = answer["transcript"] as! [String: Any]
+                transcript["speakers"] = [["number": 1, "person": ["id": "p1", "name": "Anna"]]]
+                answer["transcript"] = transcript
+                change(&answer)
+            }
+        }
+        let arrives = DispatchSemaphore(value: 0)
+        let before = try isLineLast ? answer("transcript-corrected") : named { answer in
+            var transcript = answer["transcript"] as! [String: Any]
+            var segments = transcript["segments"] as! [[String: Any]]
+            segments[0]["text"] = heard
+            transcript["segments"] = segments
+            answer["transcript"] = transcript
+        }
+        guard case .json(let status, let data) = before else { throw ServerError.notFound }
+        server.answer(isLineLast ? lines : nameSpeaker, .held(arrives, status, data))
+        try server.answer(isLineLast ? nameSpeaker : lines, named())
+        try server.answer("GET /v1/transcript", named())
+
+        let correcting = Correcting(transcript)
+        func correct() async -> Bool { await correcting.correct(line, id: first, to: right) }
+        func name() async -> Bool { (try? await transcript.name(speaker, "Anna")) != nil }
+        let late = Task { isLineLast ? await correct() : await name() }
+        try await wait { server.requests.last?.line == (isLineLast ? lines : nameSpeaker) }
+        #expect(isLineLast ? await name() : await correct())
+        arrives.signal()
+        #expect(await late.value)
+        #expect(try firstLine(transcript).text == right)
+        #expect(try words(of: transcript).speakers?.map { $0.person?.name } == ["Anna"])
+    }
+
+    /// Somebody's new name is written into every transcript that is kept.
+    @Test func aNewNameLeavesWhatWasCorrected() async throws {
+        guard case .json(_, let data) = try answer("transcript-corrected") else { throw ServerError.notFound }
+        let read = try JSONDecoder.server.decode(TranscriptAnswer.self, from: data)
+        let anna = Person(id: "p1", name: "Anna")
+        let spoken = Transcript(
+            status: .ready, language: nil, engine: nil, model: nil, text: nil, again: nil, segments: read.transcript.segments,
+            speakersStatus: .ready, speakers: [.init(number: 1, person: anna)]
+        )
+        let key = RecordingKey(pendantId: 1, storageInstance: 1, firstPage: 1), cache = TranscriptCache(folder: folder)
+        try await cache.save(.init(serverID: "s", lastPage: 1, transcript: spoken, corrections: read.corrections), for: key)
+        await cache.replace(anna.id, with: Person(id: anna.id, name: "Ann"), from: "s")
+        let kept = await cache.entry(for: key, from: "s")
+        #expect(kept?.transcript.speakers?.map { $0.person?.name } == ["Ann"])
+        #expect(kept?.corrections?.unplaced.map(\.corrected) == ["budget"])
+    }
+
     @Test func removesACorrectionThatNoLongerFits() async throws {
         let transcript = try await read(answer("transcript-corrected"))
         let correction = try #require(transcript.corrections?.unplaced.first)
@@ -384,7 +440,7 @@ final class CorrectingTests {
 /// DESIGN.md: "Return saves", and what the server would refuse can't be typed.
 struct TypingCorrectionTests {
     private func typed(_ new: String, after old: String, title: Bool = false) throws -> (text: String, isDone: Bool) {
-        let line = Transcript.Segment(startMs: 0, endMs: 1, text: old, words: [], heard: nil)
+        let line = Transcript.Segment(startMs: 0, endMs: 1, text: old, words: [], heard: nil, speaker: nil)
         return Correcting.typed(new, after: old, in: title ? .title(old, was: nil) : .line(line, id: .init(startMs: 0, number: 1, count: 1), word: nil))
     }
 

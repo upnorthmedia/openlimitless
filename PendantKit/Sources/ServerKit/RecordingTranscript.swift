@@ -21,10 +21,14 @@ public final class RecordingTranscript {
     public private(set) var summary: Summary?
     /// What somebody corrected, besides the words of the lines. Nil while the server can't correct anything.
     public private(set) var corrections: Corrections?
-    /// How often something was changed on the server from here. After each there is something new to `follow()`.
-    public private(set) var timesChanged = 0
+    /// How often something was corrected from here. After each there is something new to `follow()`.
+    public private(set) var timesCorrected = 0
+    /// How often the server took a request to transcribe the recording again. After each there is a
+    /// new transcript to `follow()`.
+    public private(set) var timesAskedAgain = 0
+    public private(set) var isAskingAgain = false
 
-    /// What the list of recordings should know after a change from here.
+    /// What the list of recordings should know after a correction from here.
     public struct Change: Equatable, Sendable {
         let number: Int
         /// What the recording is called now.
@@ -33,19 +37,17 @@ public final class RecordingTranscript {
 
     /// Nil before the first. It's another one too when the title only comes afterwards, as it does when another
     /// device had changed that before.
-    public var lastChange: Change? { timesChanged == 0 ? nil : Change(number: timesChanged, title: summary?.title) }
+    public var lastChange: Change? { timesCorrected == 0 ? nil : Change(number: timesCorrected, title: summary?.title) }
 
-    /// What the server calls the recording. It changes when the recording's first page does.
-    @ObservationIgnored private var recordingID: ServerRecording.ID?
-    /// Set by a change, whose answer is as new as what asking at once would bring.
+    /// Set by a correction, whose answer is as new as what asking at once would bring.
     @ObservationIgnored private var answered: Answered?
 
     private struct Answered { let nextIn: Duration? }
 
     /// The server's own name for the recording, once it has answered.
     private var recordingID: ServerRecording.ID?
-    /// How many times something was said about the speakers. An answer that was asked for before the last
-    /// of them would bring the old names back.
+    /// How many times something was changed on the server from here. An answer that was asked for before the
+    /// last of them would bring back what was there first.
     private var changes = 0
     private let key: RecordingKey
     private let lastPage: Int
@@ -84,24 +86,24 @@ public final class RecordingTranscript {
     /// Writes other words in lines.
     /// - Returns: where else the words are wrong that were corrected in a single line.
     func correct(_ lines: [CorrectedLine]) async throws -> SameWords? {
-        try await change { try await $0.correct(lines, in: $1) }
+        try await correct { try await $0.correct(lines, in: $1) }
     }
 
     /// - Parameter title: nil for the one the server's model wrote.
     /// - Parameter was: the title that somebody gave it before. Nil if nobody did.
     func entitle(_ title: String?, was: String?) async throws {
-        _ = try await change { try await $0.entitle($1, title, was: was) }
+        _ = try await correct { try await $0.entitle($1, title, was: was) }
     }
 
     func remove(_ correction: Corrections.Unplaced) async throws {
-        _ = try await change { try await $0.removeCorrection(correction.id, from: $1) }
+        _ = try await correct { try await $0.removeCorrection(correction.id, from: $1) }
     }
 
     /// Changes something about this recording on the server, and shows what it has then.
-    private func change(
+    private func correct(
         _ request: @Sendable (ServerClient, ServerRecording.ID) async throws -> CorrectionAnswer
     ) async throws -> SameWords? {
-        let key = key, serverID = connection.serverID, known = recordingID
+        let key = key, serverID = connection.serverID, known = recordingID, changes = changes
         do {
             let answer = try await connection.perform { client in
                 let id = if let known { known } else {
@@ -112,20 +114,42 @@ public final class RecordingTranscript {
                 return try await request(client, id)
             }
             guard connection.serverID == serverID else { return nil }
-            timesChanged += 1
-            answered = Answered(nextIn: await take(answer.opened, from: serverID))
+            timesCorrected += 1
+            answered = Answered(nextIn: await take(answer.opened, askedAfter: changes, from: serverID))
             return answer.sameWords
         } catch let error as ServerError where error.saysItChanged {
             // On another device, or it was transcribed again. What is there now has to be seen before the next try.
-            timesChanged += 1
+            timesCorrected += 1
+            self.changes += 1
             answered = Answered(nextIn: await fetch())
             throw error
         }
     }
 
+    /// Asks the server for a new transcript. The one it has stays until the new one is ready.
+    public func askAgain() async throws {
+        guard !isAskingAgain else { return }
+        isAskingAgain = true
+        defer { isAskingAgain = false }
+        let key = key, serverID = connection.serverID, changes = changes
+        let answer = try await connection.perform { client in
+            // Looked up each time, because the server's id for a recording changes when its first page does.
+            let recording = try await client.transcript(
+                pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: key.firstPage
+            ).recording
+            return try await client.transcribeAgain(recordingID: recording.id)
+        }
+        guard connection.serverID == serverID else { return }
+        let isLatest = self.changes == changes
+        self.changes += 1
+        // Without this answer, the `follow()` that comes next says that a new transcript is on its way.
+        if isLatest { _ = await take(answer, from: serverID) }
+        timesAskedAgain += 1
+    }
+
     /// - Returns: when to ask again, or nil when that would change nothing.
     private func fetch() async -> Duration? {
-        let key = key, serverID = connection.serverID, timesChanged = timesChanged
+        let key = key, serverID = connection.serverID, changes = changes
         let result: Result<TranscriptAnswer, any Error>
         do {
             result = .success(try await connection.perform {
@@ -136,10 +160,9 @@ public final class RecordingTranscript {
         }
         // While the answer was on its way, the person may have connected to another server. One
         // server's words must not be shown or kept as another's.
-        // They may also have corrected something, and the answer can be from before that.
-        guard connection.serverID == serverID, self.timesChanged == timesChanged else { return retryDelay }
+        guard connection.serverID == serverID, self.changes == changes else { return retryDelay }
         do {
-            return await take(try result.get(), from: serverID)
+            return try await take(result.get(), from: serverID)
         } catch ServerError.notFound {
             showUnlessReady(.notReady)
             return retryDelay
@@ -153,6 +176,16 @@ public final class RecordingTranscript {
         } catch {
             return nil
         }
+    }
+
+    /// Shows what the server had after a change from here.
+    /// - Parameter known: `changes` when it was asked. After another change since then this answer can be from
+    ///   before that one, and what the server has now says both.
+    /// - Returns: when to ask again, or nil when that would change nothing.
+    private func take(_ answer: TranscriptAnswer, askedAfter known: Int, from serverID: String?) async -> Duration? {
+        let isLatest = changes == known
+        changes += 1
+        return isLatest ? await take(answer, from: serverID) : await fetch()
     }
 
     /// Shows and keeps what the server has now.
@@ -169,8 +202,8 @@ public final class RecordingTranscript {
             show(entry)
             // Without a saved copy the transcript is only missing the next time the server is away.
             try? await cache.save(entry, for: key)
-            if isMissingTheEnd { return retryDelay }
-            return answer.summary?.isBeingWritten == true ? summaryDelay : nil
+            if isMissingTheEnd || answer.transcript.isBeingReplaced { return retryDelay }
+            return answer.summary?.isBeingWritten == true || answer.transcript.speakersStatus == .queued ? laterDelay : nil
         case .failed:
             showUnlessReady(.failed)
             return nil
@@ -183,11 +216,14 @@ public final class RecordingTranscript {
     private func summary(from answer: TranscriptAnswer) -> Summary? {
         guard let new = answer.summary else {
             // A title that somebody gave stays when the server has no model any more.
-            return answer.recording.title.map { Summary(status: .ready, title: $0, summary: nil, actionItems: []) }
+            return answer.recording.title.map { Summary(status: .ready, title: $0, summary: nil, actionItems: [], chapters: nil) }
         }
         // Until a new one is written, the one before it still tells what the recording is about.
         guard new.isBeingWritten, new.summary == nil, let summary else { return new }
-        return Summary(status: summary.status, title: new.title ?? summary.title, summary: summary.summary, actionItems: summary.actionItems)
+        return Summary(
+            status: summary.status, title: new.title ?? summary.title, summary: summary.summary,
+            actionItems: summary.actionItems, chapters: summary.chapters
+        )
     }
 
     private func show(_ entry: TranscriptCache.Entry) {
@@ -208,7 +244,7 @@ public final class RecordingTranscript {
 
     /// Says who a speaker is, in this recording. The server also uses the name where it hears the voice again.
     public func name(_ speaker: Transcript.Speaker, _ name: String) async throws {
-        let key = key, recordingID = recordingID
+        let key = key, recordingID = recordingID, changes = changes
         try await change {
             let id = if let recordingID {
                 recordingID
@@ -220,18 +256,24 @@ public final class RecordingTranscript {
             }
             return try await $0.nameSpeaker(speaker.number, in: id, name)
         } show: { answer, serverID in
-            _ = await take(answer, from: serverID)
+            _ = await take(answer, askedAfter: changes, from: serverID)
         }
     }
 
     /// Changes somebody's name in every recording.
     public func rename(_ person: Person, _ name: String) async throws {
-        try await change { try await $0.renamePerson(person.id, name) } show: { await replace(person, with: $0, from: $1) }
+        try await change { try await $0.renamePerson(person.id, name) } show: {
+            changes += 1
+            await replace(person, with: $0, from: $1)
+        }
     }
 
     /// Has the server forget somebody's name and voice. What they said stays.
     public func remove(_ person: Person) async throws {
-        try await change { try await $0.removePerson(person.id) } show: { await replace(person, with: nil, from: $1) }
+        try await change { try await $0.removePerson(person.id) } show: {
+            changes += 1
+            await replace(person, with: nil, from: $1)
+        }
     }
 
     /// - Parameter show: puts what the server did on the page, before this returns.
@@ -248,7 +290,6 @@ public final class RecordingTranscript {
             throw ServerError.notFound
         }
         guard let serverID, connection.serverID == serverID else { return }
-        changes += 1
         await show(answer, serverID)
     }
 

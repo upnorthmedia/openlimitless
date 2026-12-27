@@ -9,6 +9,7 @@ from openlimitless import llm, people
 from openlimitless.db import Connection
 from openlimitless.queue import Job
 from openlimitless.recordings.shown import SHOWN_RECORDING
+from openlimitless.recordings.wire import TITLE
 from openlimitless.summaries import store
 from openlimitless.summaries.writing import Gone, WhileThere, recap
 
@@ -64,13 +65,19 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
 
 def _told(conn: Connection, mine: dict[str, Any]) -> list[dict[str, Any]]:
     return conn.execute(
-        f"SELECT * FROM ({store.TOLD}) AS told WHERE day = %(day)s ORDER BY started, recording_id", mine
+        f"""
+        SELECT told.*, {TITLE} AS called FROM ({store.TOLD}) AS told
+        JOIN recording ON recording.owner_id = told.owner_id AND recording.id = recording_id
+        JOIN summary ON summary.owner_id = told.owner_id AND summary.id = told.id
+        WHERE day = %(day)s ORDER BY started, recording_id
+        """,
+        mine,
     ).fetchall()
 
 
 def _note(row: dict[str, Any]) -> str:
     to_do = " ".join(f"To do: {item['text']}." for item in row["action_items"])
-    return f"{row['started']:%H:%M}, {row['title']}: {row['summary']} {to_do}".strip()
+    return f"{row['started']:%H:%M}, {row['called']}: {row['summary']} {to_do}".strip()
 
 
 def _save(conn: Connection, mine: dict[str, Any], told: list[dict[str, Any]], **values: str) -> None:

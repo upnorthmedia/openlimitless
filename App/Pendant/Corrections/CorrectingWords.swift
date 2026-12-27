@@ -8,10 +8,9 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Lets somebody turn pressing words from playing them to correcting them, at the end of a recording's bar.
-    /// - Parameter isOffered: false without words, and with a server that can't keep corrections.
-    func correctsWords(_ isOn: Binding<Bool>, with correcting: Correcting?, isOffered: Bool) -> some View {
-        modifier(WordCorrector(isOn: isOn, correcting: correcting, isOffered: isOffered))
+    /// While this is on, pressing words corrects them instead of playing them, until somebody is done.
+    func correctsWords(_ isOn: Binding<Bool>, with correcting: Correcting?) -> some View {
+        modifier(WordCorrector(isOn: isOn, correcting: correcting))
     }
 
     /// Looks like the field that opens when it's pressed. Nothing moves when its edges appear.
@@ -22,7 +21,6 @@ extension View {
 private struct WordCorrector: ViewModifier {
     @Binding var isOn: Bool
     let correcting: Correcting?
-    let isOffered: Bool
 
     func body(content: Content) -> some View {
         content
@@ -30,8 +28,6 @@ private struct WordCorrector: ViewModifier {
             .toolbar {
                 if isOn {
                     ToolbarItem(placement: .topBarTrailing) { Button("Done") { isOn = false }.fontWeight(.semibold) }
-                } else if isOffered {
-                    ToolbarItem(placement: .topBarTrailing) { Button("Correct words", systemImage: "pencil") { isOn = true } }
                 }
             }
             .sheet(item: Binding { correcting?.opened } set: { correcting?.opened = $0 }) { opened in

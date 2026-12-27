@@ -286,7 +286,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 
 - **iPhone:** SF Symbols.
 - **Web:** [Lucide](https://lucide.dev), under the ISC license. Apple's terms keep SF Symbols to apps on its own platforms. Copy the icons in, don't load them from another site, and keep the license notice with them.
-- An icon supports words. It stands alone only in the player, as the check on a backed-up row and as the buttons in a recording's bar, share and correct words, where Apple's apps have the same ones. There it has a spoken label.
+- An icon supports words. It stands alone only in the player, as the check on a backed-up row and as the share and More buttons in a recording's bar, where Apple's apps have the same ones. There it has a spoken label.
 
 | Meaning | SF Symbol | Lucide |
 | --- | --- | --- |
@@ -309,6 +309,9 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
 | Share | `square.and.arrow.up` | `share` |
 | Correct words | `pencil` | |
+| More | `ellipsis` | |
+| Transcribe again | `arrow.clockwise` | |
+| Word list | `character.book.closed` | |
 | Who gets your words | `text.quote` | |
 | Privacy policy | `hand.raised` | |
 | Other people in a recording | `person.2` | |
@@ -417,7 +420,7 @@ A name above the first line of each turn, in the headline style, over the words 
 
 ### Corrections
 
-"Correct words" stands at the end of the recording's heading, across from the way back on a narrow page. On iPhone it's a pencil in the bar, because the words would push the recording's time aside. So it's in view beside any line. Until "Done", pressing a word corrects it instead of playing from it. Times play as before.
+"Correct words" stands at the end of the recording's heading, across from the way back on a narrow page. On iPhone it's the first in the More menu, because a third button in the bar would push the recording's time aside. Until "Done", pressing a word corrects it instead of playing from it. Times play as before.
 
 - **Every line and the title get the edges of a field**, so it shows what a press does now. The words don't move when the edges appear or go. The line being spoken is still marked.
 - Pressing a word opens its line with that word selected, so typing replaces it. On the web the field takes the line's place. On iPhone it's a sheet, because the keyboard would cover most lines. Return saves, and so does "Save words" or "Save title".

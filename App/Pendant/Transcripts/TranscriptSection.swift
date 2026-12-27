@@ -47,8 +47,12 @@ struct PlayerWithTranscript<Player: View>: View {
 
     @Environment(ServerConnection.self) private var server
     @Environment(RecordingSummaries.self) private var summaries
+    @Environment(\.transcripts) private var cache
     @State private var transcript: RecordingTranscript?
     @State private var correcting: Correcting?
+    @State private var people: NamedPeople?
+    /// Who the person is asked about.
+    @State private var asked: Transcript.Speaker?
     /// The times in `matches` belong to the transcript of the server that was searched.
     @State private var hasLeftSearchedServer = false
 
@@ -74,7 +78,7 @@ struct PlayerWithTranscript<Player: View>: View {
             if let correcting, let corrections = transcript?.corrections {
                 UnplacedCorrections(corrections: corrections.unplaced, correcting: correcting, recording: recording, player: player)
             }
-            switch transcript?.state {
+            switch state {
             case nil, .loading:
                 ProgressView("Opening transcript").frame(maxWidth: .infinity).padding(.top, 40)
             case .ready(let words) where words.segments.isEmpty:
@@ -116,7 +120,7 @@ struct PlayerWithTranscript<Player: View>: View {
                 AccessibilityNotification.Announcement(words.again == nil ? "New transcript ready" : "Could not make a new transcript").post()
             }
         }
-        .offersTranscribingAgain(transcript)
+        .offersMore(with: transcript, correct: canCorrect ? { isCorrecting = true } : nil, isHidden: isCorrecting)
         .onChange(of: server.serverID) {
             hasLeftSearchedServer = true
             asked = nil
@@ -124,20 +128,22 @@ struct PlayerWithTranscript<Player: View>: View {
         .sheet(item: $asked) { speaker in
             if let transcript, let people { SpeakerSheet(speaker: speaker, transcript: transcript, people: people) }
         }
-        .correctsWords(
-            $isCorrecting, with: correcting,
-            isOffered: readyTranscript?.segments.isEmpty == false && transcript?.corrections != nil
-        )
-        .onChange(of: server.serverID) { hasLeftSearchedServer = true }
+        .correctsWords($isCorrecting, with: correcting)
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
                 of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache
             )
             self.transcript = transcript
+            people = NamedPeople(connection: server)
             correcting = Correcting(transcript)
             isCorrecting = false
         }
         .task(id: transcript.map(Followed.init)) { await transcript?.follow() }
+        // Before anybody presses a name, so that the sheet opens with the people in it. Then once more, because
+        // another device can have changed them.
+        .task(id: NameAsked(speakers: speakers, isAsking: asked != nil)) {
+            if !speakers.isEmpty { await people?.refresh() }
+        }
         .task(id: transcript?.lastChange) {
             // The list shows a title that was corrected here as soon as somebody goes back to it.
             if let change = transcript?.lastChange { await summaries.corrected(recording.key, title: change.title) }
@@ -147,28 +153,13 @@ struct PlayerWithTranscript<Player: View>: View {
     /// What ends one wait for the server and starts the next.
     private struct Followed: Equatable {
         let transcript: ObjectIdentifier
-        let timesChanged: Int
-
-        @MainActor init(_ transcript: RecordingTranscript) {
-            self.transcript = ObjectIdentifier(transcript)
-            timesChanged = transcript.timesChanged
-        }
-        .task(id: transcript.map(Followed.init)) { await transcript?.follow() }
-        // Before anybody presses a name, so that the sheet opens with the people in it. Then once more, because
-        // another device can have changed them.
-        .task(id: NameAsked(speakers: speakers, isAsking: asked != nil)) {
-            if !speakers.isEmpty { await people?.refresh() }
-        }
-    }
-
-    /// What ends one wait for the server and starts the next.
-    private struct Followed: Equatable {
-        let transcript: ObjectIdentifier
         let timesAskedAgain: Int
+        let timesCorrected: Int
 
         @MainActor init(_ transcript: RecordingTranscript) {
             self.transcript = ObjectIdentifier(transcript)
             timesAskedAgain = transcript.timesAskedAgain
+            timesCorrected = transcript.timesCorrected
         }
     }
 
@@ -182,6 +173,9 @@ struct PlayerWithTranscript<Player: View>: View {
     }
 
     private var speakers: [Transcript.Speaker] { readyTranscript?.speakers ?? [] }
+
+    /// Not without words, nor with a server that can't keep corrections.
+    private var canCorrect: Bool { readyTranscript?.segments.isEmpty == false && transcript?.corrections != nil }
 }
 
 /// What is true of the words on this page, above or below them.

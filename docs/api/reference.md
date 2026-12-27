@@ -9451,7 +9451,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `w` | string | yes | The word. |
 | `s` | integer | yes | Where it starts. At least 0. |
 | `e` | integer | yes | Where it ends. At least 0. |
-| `p` | number | yes | How sure the engine is. 1 for the owner's words. At least 0, at most 1. |
+| `p` | number | yes | How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which does not say. At least 0, at most 1. |
 
 ### CorrectedLine
 

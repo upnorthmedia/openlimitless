@@ -38,6 +38,7 @@ from openlimitless.recordings.rewording import (
     without_same_ends,
     written_in,
 )
+from openlimitless.recordings.shown import SHOWN_CORRECTION
 from openlimitless.recordings.store import find_recording, read_copies, source_of
 from openlimitless.recordings.wire import with_times
 from openlimitless.summaries.store import queue_recaps, queue_summary
@@ -90,15 +91,20 @@ class _Pages:
         at = min(bisect_right(self._starts, ms), len(self._indexes)) - 1
         return self._indexes[at], ms - self._starts[at]
 
+    def last(self, start_ms: int, end_ms: int) -> int:
+        """The page that something said from start_ms to end_ms ends in."""
+        return self.place(max(end_ms - 1, start_ms))[0]
+
     def ms(self, page_index: int, page_ms: int) -> int:
         at = bisect_left(self._indexes, page_index)
         is_there = at < len(self._indexes) and self._indexes[at] == page_index
         return self._starts[at] + (page_ms if is_there else 0)
 
 
-_HERE = """
+_HERE = f"""
     owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s AND storage_instance = %(storage_instance)s
     AND page_index BETWEEN %(first_page)s AND %(last_page)s
+    AND {SHOWN_CORRECTION.format(last_page="%(last_page)s")}
 """
 
 
@@ -173,8 +179,8 @@ def with_same_words(
     return found
 
 
-def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transcript_id: str) -> None:
-    """Corrects a transcript that was just made as the owner corrected the ones before it.
+def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transcript_id: str) -> bool:
+    """Corrects a transcript as the owner corrected the ones before it. Returns whether that changed it.
 
     Whatever no longer fits is kept as unplaced, for the owner to see.
     """
@@ -188,8 +194,6 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     )
     pages = _Pages(recording)
     corrections = _corrected_words(conn, row, pages)
-    if not corrections:
-        return
     lines = _lines(conn, str(row["owner_id"]), transcript_id)
     said = stream(line.heard_words for line in lines)
     made: defaultdict[int, list[Change]] = defaultdict(list)
@@ -207,7 +211,9 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
             taken |= words
             placed[one["id"]] = words
             continue
-        moment, place = _find(said, one), {}
+        # What reaches past the end was for more than is heard here.
+        moment = _find(said, one) if one["last_page"] <= row["last_page"] else None
+        place = {}
         if moment:
             start_ms, end_ms = _time_of(moment)
             place = _place(pages, said, _position(moment[0]), _position(moment[-1]), start_ms, end_ms)
@@ -222,21 +228,53 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
         change, state = _fit(one, moment, lines)
         if change:
             made[moment[0].line].append(change)
-        if state == "unplaced":
-            place = {}
-        else:
+        if state != "unplaced":
             taken |= words
             placed[one["id"]] = words
+            conn.execute(
+                """
+                UPDATE correction SET page_index = %(page_index)s, page_ms = %(page_ms)s,
+                    duration_ms = %(duration_ms)s, heard_before = %(heard_before)s,
+                    heard_after = %(heard_after)s, last_page = %(last_page)s, before_page = %(before_page)s,
+                    after_page = %(after_page)s
+                WHERE owner_id = %(owner_id)s AND id = %(id)s
+                """,
+                one | place,
+            )
         conn.execute(
-            """
-            UPDATE correction SET state = %(state)s, held_by = NULL, page_index = %(page_index)s,
-                page_ms = %(page_ms)s, duration_ms = %(duration_ms)s, heard_before = %(heard_before)s,
-                heard_after = %(heard_after)s
-            WHERE owner_id = %(owner_id)s AND id = %(id)s
-            """,
-            one | place | {"state": state},
+            "UPDATE correction SET state = %s, held_by = NULL WHERE owner_id = %s AND id = %s",
+            [state, one["owner_id"], one["id"]],
         )
-    _write(conn, str(row["owner_id"]), transcript_id, lines, made)
+    # The transcript can have corrections already, also some that the owner has taken back since.
+    changed = {
+        number: made[number]
+        for number, line in enumerate(lines)
+        if (number in made or line.text != line.heard_text)
+        and reword(line.heard_text, line.heard_words, made[number])[0] != line.text
+    }
+    _write(conn, str(row["owner_id"]), transcript_id, lines, changed)
+    return bool(changed)
+
+
+def put_back_again(conn: Connection, owner_id: str, recording_id: str) -> None:
+    """Does that for the transcript a recording has, whose corrections were changed without it."""
+    # A restored database can be an older version's, which has none.
+    if not conn.execute("SELECT to_regclass('correction') AS found").fetchone()["found"]:
+        return
+    row = conn.execute(
+        "SELECT * FROM recording WHERE owner_id = %s AND id = %s FOR KEY SHARE", [owner_id, recording_id]
+    ).fetchone()
+    found = find_recording(conn, row) if row else None
+    transcript = conn.execute(
+        """
+        SELECT id::text FROM transcript
+        WHERE owner_id = %s AND recording_id = %s AND status = 'ready' FOR UPDATE
+        """,
+        [owner_id, recording_id],
+    ).fetchone()
+    if found and transcript and put_back(conn, row, found[1], transcript["id"]):
+        queue_embedding(conn, owner_id)
+        queue_summary(conn, owner_id, transcript["id"], keep=True)
 
 
 def _turn(one: dict[str, Any]) -> tuple[int, bool, int]:
@@ -359,7 +397,16 @@ def _corrected_words(conn: Connection, row: dict[str, Any], pages: _Pages) -> li
     for one in found:
         one["start_ms"] = pages.ms(one["page_index"], one["page_ms"])
         one["end_ms"] = one["start_ms"] + one["duration_ms"]
+        _leave_out_others(row, one)
     return found
+
+
+def _leave_out_others(recording: dict[str, Any], one: dict[str, Any]) -> None:
+    """Drops the word before or after that is in no page of the recording now, which begins or ends there."""
+    for side in ("before", "after"):
+        page = one[f"{side}_page"]
+        if page is not None and not recording["first_page"] <= page <= recording["last_page"]:
+            one[f"heard_{side}"] = ""
 
 
 def _lines(conn: Connection, owner_id: str, transcript_id: str) -> list[_Line]:
@@ -418,12 +465,16 @@ def _place(
     page_index, page_ms = pages.place(start_ms)
     before = bisect_left(said, first, key=_position) - 1
     after = bisect_right(said, last, key=_position)
+    before, after = said[max(before, 0) : before + 1], said[after : after + 1]
     return {
         "page_index": page_index,
         "page_ms": page_ms,
         "duration_ms": end_ms - start_ms,
-        "heard_before": said[before].text if before >= 0 else "",
-        "heard_after": said[after].text if after < len(said) else "",
+        "heard_before": before[0].text if before else "",
+        "heard_after": after[0].text if after else "",
+        "last_page": pages.last(start_ms, end_ms),
+        "before_page": pages.place(before[0].start_ms)[0] if before else None,
+        "after_page": pages.last(after[0].start_ms, after[0].end_ms) if after else None,
     }
 
 
@@ -439,9 +490,10 @@ def _add(conn: Connection, row: dict[str, Any], correction: dict[str, Any]) -> U
     return conn.execute(
         """
         INSERT INTO correction (owner_id, kind, pendant_id, storage_instance, page_index, page_ms,
-            duration_ms, heard, corrected, heard_before, heard_after)
+            duration_ms, heard, corrected, heard_before, heard_after, last_page, before_page, after_page)
         VALUES (%(owner_id)s, 'words', %(pendant_id)s, %(storage_instance)s, %(page_index)s, %(page_ms)s,
-            %(duration_ms)s, %(heard)s, %(corrected)s, %(heard_before)s, %(heard_after)s)
+            %(duration_ms)s, %(heard)s, %(corrected)s, %(heard_before)s, %(heard_after)s, %(last_page)s,
+            %(before_page)s, %(after_page)s)
         RETURNING id
         """,
         row | correction,
@@ -612,7 +664,8 @@ def correct_title(
         # Undone without a summary, this row is the only place that still has the model's title.
         conn.execute(
             """
-            UPDATE correction SET heard = %(heard)s, corrected = %(corrected)s, state = %(state)s
+            UPDATE correction SET heard = %(heard)s, corrected = %(corrected)s, state = %(state)s,
+                last_page = %(last_page)s
             WHERE owner_id = %(owner_id)s AND id = %(id)s
             """,
             here | {"state": "applied" if title else "covered"},
@@ -620,12 +673,13 @@ def correct_title(
     else:
         conn.execute(
             """
-            INSERT INTO correction (owner_id, kind, pendant_id, storage_instance, page_index, heard,
-                corrected)
-            VALUES (%(owner_id)s, 'title', %(pendant_id)s, %(storage_instance)s, %(first_page)s, %(heard)s,
-                %(corrected)s)
+            INSERT INTO correction (owner_id, kind, pendant_id, storage_instance, page_index, last_page,
+                heard, corrected)
+            VALUES (%(owner_id)s, 'title', %(pendant_id)s, %(storage_instance)s, %(first_page)s,
+                %(last_page)s, %(heard)s, %(corrected)s)
             ON CONFLICT (owner_id, pendant_id, storage_instance, page_index) WHERE kind = 'title'
-            DO UPDATE SET heard = excluded.heard, corrected = excluded.corrected, state = 'applied'
+            DO UPDATE SET heard = excluded.heard, corrected = excluded.corrected, state = 'applied',
+                last_page = excluded.last_page
             """,
             here,
         )
@@ -666,7 +720,7 @@ def keep_written_title(conn: Connection, owner_id: str, summary_id: str, title: 
     if row:
         conn.execute(
             f"""
-            UPDATE correction SET heard = %(title)s,
+            UPDATE correction SET heard = %(title)s, last_page = %(last_page)s,
                 corrected = CASE state WHEN 'covered' THEN %(title)s ELSE corrected END
             WHERE {_HERE} AND kind = 'title' AND state <> 'unplaced'
             """,
@@ -713,6 +767,7 @@ def wire_corrections(
 
 
 def _wire_unplaced(recording: dict[str, Any], row: dict[str, Any], pages: _Pages) -> dict[str, Any]:
+    _leave_out_others(recording, row)
     start_ms = pages.ms(row["page_index"], row["page_ms"])
     kept = ("kind", "heard", "corrected", "heard_before", "heard_after")
     times = {"start_ms": start_ms, "end_ms": start_ms + row["duration_ms"]}

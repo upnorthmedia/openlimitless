@@ -33,7 +33,7 @@ final class JourneyUITests: XCTestCase {
         let title = app.pageTitle
 
         // One of the lines is corrected, and the search finds the others.
-        app.buttons["Correct words"].tap()
+        app.startCorrecting()
         try app.correct("dentist", to: "orthodontist")
         let corrected = app.buttons.matching(NSPredicate(format: "label CONTAINS 'orthodontist'")).firstMatch
         XCTAssertTrue(corrected.waitForExistence(timeout: 5))
@@ -41,7 +41,7 @@ final class JourneyUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "4 Corrected a line")
         app.goBack()
         // The words that this iPhone kept.
-        app.staticTexts["2 min, 56 sec"].firstMatch.tap()
+        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
         XCTAssertTrue(corrected.waitForExistence(timeout: 10))
         app.goBack()
 

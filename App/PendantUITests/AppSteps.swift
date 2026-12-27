@@ -151,6 +151,17 @@ extension XCUIApplication {
         return request.results?.compactMap { $0.topCandidates(1).first } ?? []
     }
 
+    /// Until "Done", pressing a word of the open recording corrects it.
+    /// - Parameter menuOpen: runs while the recording's menu is open.
+    func startCorrecting(menuOpen: () -> Void = {}) {
+        buttons["More"].tap()
+        let correct = buttons["Correct words"]
+        XCTAssertTrue(correct.waitForExistence(timeout: 5))
+        menuOpen()
+        correct.tap()
+        XCTAssertTrue(correct.waitForNonExistence(timeout: 5))
+    }
+
     /// Presses a word while words are being corrected, writes another in its place and saves the line.
     func correct(_ word: String, to other: String) throws {
         try coordinate(ofWord: word).tap()

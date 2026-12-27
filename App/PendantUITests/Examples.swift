@@ -40,7 +40,10 @@ enum Examples {
                 "error": "The model does not know this name.",
             ]) { $1 }
         }
-        answer["recording"] = recording(answer["recording"], for: query)
+        var about = recording(answer["recording"], for: query)
+        // The title in the example is the model's. Without a summary a title is one the owner wrote.
+        if [.none, .failed].contains(summary) { about["title"] = NSNull() }
+        answer["recording"] = about
         var transcript = answer["transcript"] as! [String: Any]
         transcript["again"] = again ?? NSNull()
         let segments = (transcript["segments"] as! [[String: Any]]).map { segment in

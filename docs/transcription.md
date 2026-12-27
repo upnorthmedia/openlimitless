@@ -89,13 +89,15 @@ Whisper and Parakeet read the list themselves. Cohere Transcribe cannot, so the 
 
 ## Correct what was heard
 
-In the iPhone app and the web app, open a recording and press **Correct words**. Press a wrong word, write the right one and save. If the same wrong word is in other lines of the recording, the app offers to correct those too. **Undo** brings back what was heard.
+In the iPhone app and the web app, open a recording and press **Correct words**. On the iPhone that is in the **More** menu, the three dots at the top. Press a wrong word, write the right one and save. If the same wrong word is in other lines of the recording, the app offers to correct those too. **Undo** brings back what was heard.
 
 A recording's title is corrected the same way, and the model never writes over yours.
 
 The server keeps both, what it heard and what you wrote. Search, summaries, answers, tools and exports use your words, and pressing a word still plays it.
 
 A correction belongs to a moment in the audio. When the recording gets a new transcript, or grows, the server puts each one back where it finds that moment. If the new transcript has other words there, the correction is listed above the transcript, and you correct the new words or remove it. None is dropped without saying so.
+
+Deleting a recording deletes its corrections too. If you delete only a part of one, the title you wrote for the whole goes with that part, and what you corrected in the rest stays.
 
 A correction counts for its own recording. For a name that is heard wrong again and again, [add it to the list](#tell-it-names).
 

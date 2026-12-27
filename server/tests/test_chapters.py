@@ -177,6 +177,33 @@ def test_a_long_recording_from_before_the_update_gets_chapters_and_keeps_its_sum
     assert len(model.requests) == sent
 
 
+def test_a_title_corrected_while_the_chapters_are_written_leaves_both(
+    api: TestClient, conn: Connection, work: Work, model: StandInModel, drive: Callable
+) -> None:
+    """The owner's title counts, and it says nothing against chapters that are made from the words."""
+    model.reply = lambda _: DENTIST | {"chapters": []}
+    drive()
+    write(work)
+    # As the previous version left it.
+    conn.execute("UPDATE summary SET chapters = NULL")
+
+    def reply(_: str) -> dict[str, Any]:
+        [recording] = ask(api, "GET", "recordings")["recordings"]
+        ask(api, "PUT", f"recordings/{recording['id']}/title", was=None, title="The way home")
+        chapters = [
+            {"title": "Leaving home", "line": 1, "quote": "we pack the car"},
+            {"title": "Dinner", "line": 3, "quote": "dinner is almost ready"},
+        ]
+        return {"summary": "Another one.", "action_items": [], "chapters": chapters}
+
+    model.reply = reply
+    catch_up(conn)
+    write(work)
+    after = opened(api)["summary"]
+    chapters = [chapter["title"] for chapter in after["chapters"]]
+    assert (after["title"], chapters) == ("The way home", ["Leaving home", "Dinner"])
+
+
 @pytest.mark.parametrize(
     "deleted", ["before a worker starts", "while the job waits", "while the model writes"]
 )

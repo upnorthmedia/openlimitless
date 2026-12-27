@@ -23,6 +23,7 @@ final class SampleServer: Sendable {
     private let entries: [SampleTimeline.Entry]
     private let calendar: Calendar
     private let people = Mutex(SamplePeople())
+    private let corrections = Mutex(SampleCorrections())
 
     init(_ content: SampleContent, _ timeline: SampleTimeline, calendar: Calendar) {
         self.content = content
@@ -64,6 +65,10 @@ final class SampleServer: Sendable {
             answer = ask((try? JSONDecoder().decode([String: String].self, from: request.body))?["question"] ?? "")
         case ("GET", "/v1/recaps"):
             answer = recaps(before: request.query["before"])
+        case ("PUT", let path) where path.hasPrefix("/v1/recordings/") && path.hasSuffix("/lines"):
+            answer = correct(path, request.body)
+        case ("PUT", let path) where path.hasPrefix("/v1/recordings/") && path.hasSuffix("/title"):
+            answer = entitle(path, request.body)
         case ("PUT", let path) where path.hasPrefix("/v1/recordings/"):
             answer = nameSpeaker(path, request.body)
         case (_, let path) where path.hasPrefix("/v1/people"):
@@ -101,8 +106,17 @@ final class SampleServer: Sendable {
             "storage_instance": String(SampleTimeline.storageInstance),
             "first_page": entry.pages.lowerBound, "last_page": entry.pages.upperBound,
             "started_at": entry.startedAt.ISO8601Format(), "duration_ms": entry.durationMs,
-            "has_encrypted_audio": false, "transcript_status": "ready", "title": entry.recording.title,
+            "has_encrypted_audio": false, "transcript_status": "ready", "title": title(index),
         ]
+    }
+
+    private func title(_ index: Int) -> String {
+        corrections.withLock { $0.title(of: index) } ?? entries[index].recording.title
+    }
+
+    /// With what somebody corrected in them.
+    private func lines(_ index: Int) -> [SampleContent.Line] {
+        corrections.withLock { corrections in entries[index].recording.lines.map { corrections.line($0, in: index) } }
     }
 
     /// When something was said, in the recording and by the clock.
@@ -114,15 +128,15 @@ final class SampleServer: Sendable {
     }
 
     private func transcript(_ index: Int) -> [String: Any] {
-        let sample = entries[index].recording
+        let sample = entries[index].recording, lines = lines(index)
         return [
             "recording": recording(index),
             "transcript": [
                 "status": "ready", "language": "en", "engine": "samples", "model": "samples",
-                "text": sample.lines.map(\.text).joined(separator: " "), "error": NSNull(), "again": NSNull(),
-                "segments": sample.lines.map { line in
+                "text": lines.map(\.text).joined(separator: " "), "error": NSNull(), "again": NSNull(),
+                "segments": zip(lines, sample.lines).map { line, written in
                     [
-                        "speaker": line.speaker, "text": line.text,
+                        "speaker": line.speaker, "text": line.text, "heard": line.text == written.text ? NSNull() : written.text,
                         "words": line.words.map { ["w": $0.w, "s": $0.s, "e": $0.e, "p": $0.p] as [String: Any] },
                     ].merging(times(line.startMs, line.endMs, in: index)) { $1 }
                 },
@@ -133,12 +147,48 @@ final class SampleServer: Sendable {
                 },
             ] as [String: Any],
             "summary": [
-                "status": "ready", "title": sample.title, "summary": sample.summary,
+                "status": "ready", "title": title(index), "summary": sample.summary,
                 "action_items": sample.actionItems.map { actionItem($0, in: index) },
                 // A server writes them only for recordings of 15 minutes and longer.
                 "chapters": [Any](), "provider": "local", "model": "samples", "error": NSNull(),
             ] as [String: Any],
+            "corrections": [
+                "written_title": title(index) == sample.title ? NSNull() : sample.title, "unplaced": [Any](),
+            ] as [String: Any],
         ]
+    }
+
+    /// - Parameter path: `/v1/recordings/{id}/lines`.
+    private func correct(_ path: String, _ body: Data) -> [String: Any]? {
+        struct Asked: Decodable {
+            struct Line: Decodable { let start_ms: Int, was: String, text: String }
+            let lines: [Line]
+        }
+        guard let index = entries.indices.first(where: { path == "/v1/recordings/\(Self.id($0))/lines" }),
+              let asked = try? JSONDecoder().decode(Asked.self, from: body).lines, let first = asked.first else { return nil }
+        // No two lines of a sample start together.
+        let now = Dictionary(uniqueKeysWithValues: lines(index).map { ($0.startMs, $0.text) })
+        guard asked.allSatisfy({ now[$0.start_ms] == $0.was }) else { return nil }
+        corrections.withLock { corrections in
+            for line in entries[index].recording.lines {
+                if let text = asked.first(where: { $0.start_ms == line.startMs })?.text { corrections.correct(line, in: index, to: text) }
+            }
+        }
+        let same = asked.count == 1 ? SampleCorrections.same(from: first.was, to: first.text, in: lines(index)) : (words: [:], lines: [])
+        return transcript(index).merging(["same_words": [
+            "words": same.words.map { ["heard": $0, "corrected": $1] },
+            "lines": same.lines.map {
+                ["start_ms": $0.line.startMs, "number": 1, "count": 1, "was": $0.line.text, "text": $0.text] as [String: Any]
+            },
+        ] as [String: Any]]) { $1 }
+    }
+
+    /// - Parameter path: `/v1/recordings/{id}/title`.
+    private func entitle(_ path: String, _ body: Data) -> [String: Any]? {
+        guard let index = entries.indices.first(where: { path == "/v1/recordings/\(Self.id($0))/title" }),
+              let asked = try? JSONDecoder().decode([String: String?].self, from: body), let title = asked["title"] else { return nil }
+        corrections.withLock { $0.entitle(index, title) }
+        return transcript(index)
     }
 
     private func actionItem(_ item: SampleContent.ActionItem, in index: Int) -> [String: Any] {
@@ -192,7 +242,7 @@ final class SampleServer: Sendable {
             Self.words(word.w).contains { spoken in wanted.contains { spoken.hasPrefix($0) } }
         }
         let found = entries.indices.reversed().compactMap { index -> (result: [String: Any], missing: [String])? in
-            let lines = entries[index].recording.lines
+            let lines = lines(index)
             let spoken = lines.flatMap { Self.words($0.text) }
             let missing = typed.filter { word in !spoken.contains { $0.hasPrefix(word.lowercased()) } }
             let matches = lines.map { line in (line, line.words.filter(isWanted)) }
@@ -213,7 +263,7 @@ final class SampleServer: Sendable {
     private func searchByMeaning(_ query: String) -> [[String: Any]] {
         let found = Dictionary(grouping: topics(sharingWordsWith: query), by: \.recording)
         return found.sorted { $0.key > $1.key }.map { index, topics in
-            let lines = topics.map { entries[index].recording.lines[$0.line] }
+            let spoken = self.lines(index), lines = topics.map { spoken[$0.line] }
             return ["recording": recording(index), "snippet": lines[0].text, "matches": lines.map { match($0.text, $0.startMs, $0.endMs, in: index) }]
         }
     }
@@ -232,7 +282,7 @@ final class SampleServer: Sendable {
 
     private func ask(_ question: String) -> [String: Any] {
         let claims = topics(sharingWordsWith: question).map { topic -> [String: Any] in
-            let line = entries[topic.recording].recording.lines[topic.line]
+            let line = lines(topic.recording)[topic.line]
             return [
                 "text": topic.answer,
                 "citations": [[

@@ -17,6 +17,7 @@ from openlimitless import llm, people
 from openlimitless.db import Connection
 from openlimitless.derive_queue import queue_derive
 from openlimitless.queue import enqueue
+from openlimitless.recordings.corrections import put_back_again
 from openlimitless.recordings.saving import take_names
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import Source, find_recording, source_of
@@ -310,6 +311,7 @@ def _join(conn: Connection, source: Source) -> None:
         vars(source),
     ).fetchall()
     whole: dict[str, Any] = {"last_page": -1}
+    longer = {}
     for row in rows:
         if row["last_page"] > whole["last_page"]:
             whole = row
@@ -319,3 +321,7 @@ def _join(conn: Connection, source: Source) -> None:
         if joined and part and take_names(conn, source, whole["id"], joined[1], row["id"], part[1]):
             people.label_again(conn, source.owner_id, whole["id"])
         conn.execute("DELETE FROM recording WHERE owner_id = %s AND id = %s", [source.owner_id, row["id"]])
+        longer[whole["id"]] = None
+    for id in longer:
+        # Someone can have corrected a word in it too, or taken a correction back.
+        put_back_again(conn, source.owner_id, id)

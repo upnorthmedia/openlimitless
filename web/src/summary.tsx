@@ -19,7 +19,7 @@ export function NotWritten({ what }: { what: string }) {
 export function Summarized({
   title,
   written,
-  summary: { status, summary, action_items },
+  summary: { status, summary, action_items, chapters },
   language,
   lengthMs,
   player,
@@ -28,7 +28,7 @@ export function Summarized({
   title: string | null;
   /** The model's, if the owner corrected it. */
   written: string | null;
-  summary: Pick<Summary, "status" | "summary"> & { action_items: readonly ActionItem[] };
+  summary: Pick<Summary, "status" | "summary" | "chapters"> & { action_items: readonly ActionItem[] };
   language: string | undefined;
   lengthMs: number;
   player: Player;
@@ -40,30 +40,14 @@ export function Summarized({
         <Title title={title} written={written} />
         {summary && <p>{summary}</p>}
         {status === "failed" && <NotWritten what="a summary" />}
-        {action_items.length > 0 && (
-          <>
-            <h3 lang="en">Action items</h3>
-            {/* biome-ignore lint/a11y/useKeyWithClickEvents: with a keyboard, the time beside each one does this. */}
-            <ul class="items" onClick={(event) => playPressed(event, player)}>
-              {action_items.map((item) => {
-                const { text, start_ms } = item;
-                const at = momentOf(item, lengthMs);
-                return (
-                  <li key={`${start_ms} ${text}`}>
-                    <button type="button" data-from={start_ms} aria-label={`Play from ${at}`}>
-                      {at}
-                    </button>
-                    <p>
-                      <span class="word" data-from={start_ms}>
-                        {text}
-                      </span>
-                    </p>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
+        {/* First, because a long recording can have dozens of action items. */}
+        <Moments
+          heading="Chapters"
+          moments={(chapters ?? []).map((chapter) => ({ ...chapter, text: chapter.title }))}
+          lengthMs={lengthMs}
+          player={player}
+        />
+        <Moments heading="Action items" moments={action_items} lengthMs={lengthMs} player={player} />
       </section>
       <h2 class="words">Transcript</h2>
     </>
@@ -78,7 +62,7 @@ function Moments({
   player,
 }: {
   heading: string;
-  moments: { text: string; start_ms: number; said_at?: string | null }[];
+  moments: readonly { text: string; start_ms: number; said_at?: string | null }[];
   lengthMs: number;
   player: Player;
 }) {

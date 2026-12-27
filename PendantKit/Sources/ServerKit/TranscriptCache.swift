@@ -57,7 +57,7 @@ public actor TranscriptCache {
             // One that can't be written keeps the old name until the server is asked again.
             try? write(Entry(
                 serverID: entry.serverID, lastPage: entry.lastPage,
-                transcript: entry.transcript.replacing(person, with: new), summary: entry.summary
+                transcript: entry.transcript.replacing(person, with: new), summary: entry.summary, corrections: entry.corrections
             ), to: file)
         }
     }

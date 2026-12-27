@@ -10,7 +10,8 @@ import psycopg
 from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import enqueue
-from openlimitless.recordings.wire import TITLE
+from openlimitless.recordings.shown import SHOWN_RECORDING
+from openlimitless.summaries.writing import LONG_MS
 
 log = logging.getLogger("openlimitless.summaries")
 
@@ -22,9 +23,8 @@ CORRECTING = timedelta(minutes=1)
 # The summaries that say something, each with the day its recording started. A recording from
 # before the pendant knew the time belongs to no day.
 TOLD = f"""
-    SELECT summary.owner_id, summary.id, {TITLE} AS title, summary.summary, action_items,
-        recording.id AS recording_id, started_at AT TIME ZONE %(zone)s AS started,
-        (started_at AT TIME ZONE %(zone)s)::date AS day
+    SELECT summary.owner_id, summary.id, title, summary.summary, action_items, recording.id AS recording_id,
+        started_at AT TIME ZONE %(zone)s AS started, (started_at AT TIME ZONE %(zone)s)::date AS day
     FROM summary
     JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
     JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
@@ -116,7 +116,7 @@ def queue_recaps(conn: Connection, owner_id: str) -> None:
 
 
 def catch_up(conn: Connection) -> None:
-    """Queues everything that has no summary or recap, failed to get one, or was corrected since.
+    """Queues everything that has no summary, chapters or recap, failed to get one, or was corrected since.
 
     For the start of a worker, which is when a model has just been chosen or its settings mended.
     """
@@ -145,6 +145,22 @@ def catch_up(conn: Connection) -> None:
                 try_summary(conn, row["owner_id"], row["id"])
             else:
                 queue_summary(conn, row["owner_id"], row["id"])
+        # Long recordings whose summary was written before there were chapters.
+        without = conn.execute(
+            f"""
+            SELECT summary.owner_id::text, transcript_id::text
+            FROM summary JOIN transcript ON transcript.owner_id = summary.owner_id
+                AND transcript.id = transcript_id
+            JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
+                AND recording.id = transcript.recording_id
+            WHERE summary.status = 'ready' AND chapters IS NULL
+                AND (SELECT max(end_ms) FROM segment WHERE segment.owner_id = summary.owner_id
+                    AND segment.transcript_id = summary.transcript_id) >= %s
+            ORDER BY recording.started_at DESC NULLS LAST""",
+            [LONG_MS],
+        ).fetchall()
+        for row in without:
+            try_chapters(conn, row["owner_id"], row["transcript_id"])
         for owner in conn.execute("SELECT id::text FROM owner").fetchall():
             conn.execute("DELETE FROM recap WHERE owner_id = %s AND status = 'failed'", [owner["id"]])
             queue_recaps(conn, owner["id"])

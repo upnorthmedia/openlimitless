@@ -2201,7 +2201,13 @@ components:
         w: { type: string, description: The word. }
         s: { type: integer, minimum: 0, description: Where it starts. }
         e: { type: integer, minimum: 0, description: Where it ends. }
-        p: { type: number, minimum: 0, maximum: 1, description: "How sure the engine is. 1 for the owner's words." }
+        p:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which
+            does not say.
 
     CorrectedLine:
       type: object

@@ -9,6 +9,7 @@ from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import Job
 from openlimitless.recordings.corrections import keep_written_title
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.summaries import store
 from openlimitless.summaries.writing import Gone, WhileThere, summarize
 
@@ -117,14 +118,14 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
         return
     written = None
     if any(segment["text"].strip() for segment in segments):
-        written = summarize(model, segments)
+        written = summarize(WhileThere(model, lambda: _is_there(conn, mine)), segments)
         keep_written_title(conn, mine["owner_id"], mine["id"], written.title)
     # Matches nothing if the transcript has changed meanwhile. Its new summary has a job of its own.
     conn.execute(
         """
         UPDATE summary SET status = 'ready', title = %(title)s, summary = %(summary)s,
-            action_items = %(action_items)s, provider = %(provider)s, model = %(model)s,
-            is_outdated = false
+            action_items = %(action_items)s, chapters = %(chapters)s,
+            provider = %(provider)s, model = %(model)s, is_outdated = false
         WHERE owner_id = %(owner_id)s AND id = %(id)s
         """,
         mine

@@ -54,8 +54,6 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(line("Bring the car in tomorrow at nine").exists)
         assertSaysTheyAreSamples()
         assertOffersNoReminder()
-        // Its menu has only "Transcribe again", and no engine made these words.
-        XCTAssertFalse(app.buttons["More"].exists)
         app.attachScreenshot(to: self, named: "Sample transcript")
         app.buttons["Speaker 1"].firstMatch.tap()
         XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: patience))
@@ -71,6 +69,18 @@ final class SampleUITests: XCTestCase {
         let heard = try clockWhilePlaying()
         XCTAssertGreaterThanOrEqual(heard, 3)
         XCTAssertLessThanOrEqual(Double(heard), 3.92 + Date.now.timeIntervalSince(tapped))
+        app.startCorrecting {
+            // No engine made these words.
+            XCTAssertFalse(app.buttons["Transcribe again"].exists)
+            app.attachScreenshot(to: self, named: "The menu of a sample")
+        }
+        try app.correct("driving", to: "riding")
+        let corrected = "Hello, this is about the car. The engine light came on yesterday when I was riding home from work."
+        XCTAssertTrue(line(corrected).waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Your server heard “driving”"].exists)
+        assertSaysTheyAreSamples()
+        app.attachScreenshot(to: self, named: "Corrected a sample")
+        app.buttons["Done"].tap()
         app.buttons["Share"].tap()
         XCTAssertTrue(app.shareSheet.waitForExistence(timeout: patience))
         app.attachScreenshot(to: self, named: "Sharing a sample")

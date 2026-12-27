@@ -120,6 +120,21 @@ public struct ServerClient: Sendable {
         try await send("DELETE", "v1/recordings/\(recordingID)/corrections/\(id)")
     }
 
+    /// Has the server transcribe a recording once more, with the engine and the words it knows now.
+    /// - Returns: the transcript it has until then.
+    public func transcribeAgain(recordingID: ServerRecording.ID) async throws -> TranscriptAnswer {
+        try await send("POST", "v1/recordings/\(recordingID)/transcript")
+    }
+
+    /// The words the server should know, most important first.
+    public func vocabulary() async throws -> VocabularyAnswer {
+        try await send("GET", "v1/vocabulary")
+    }
+
+    public func replaceVocabulary(with words: [String]) async throws -> VocabularyAnswer {
+        try await send("PUT", "v1/vocabulary", body: JSONEncoder.server.encode(["words": words]))
+    }
+
     public func search(_ text: String, limit: Int? = nil) async throws -> SearchAnswer {
         try await send("GET", "v1/search", query: ["q": text, "limit": limit.map(String.init)])
     }

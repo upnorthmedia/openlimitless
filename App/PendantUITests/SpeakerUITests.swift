@@ -37,7 +37,7 @@ final class SpeakerUITests: XCTestCase {
         // Nobody has a name yet, so there is nothing to do but type.
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Save name"].isEnabled)
-        app.textFields["Name"].typeText("Emma")
+        type("Emma")
         app.attachScreenshot(to: self, named: "Who is this")
         app.buttons["Save name"].tap()
         XCTAssertTrue(name("Emma").waitForExistence(timeout: 5))
@@ -78,7 +78,7 @@ final class SpeakerUITests: XCTestCase {
         app.buttons["Someone else spoke here"].tap()
         XCTAssertTrue(app.navigationBars["Who is this?"].waitForExistence(timeout: 5))
         app.textFields["Name"].tap()
-        app.textFields["Name"].typeText("Carl")
+        type("Carl")
         app.buttons["Save name"].tap()
         XCTAssertTrue(name("Carl").waitForExistence(timeout: 5))
         XCTAssertEqual(people.known.names, ["Adam", "Carl", "Emma B."])
@@ -175,8 +175,9 @@ final class SpeakerUITests: XCTestCase {
             name(speaker).tap()
             let field = app.textFields["Name"]
             XCTAssertTrue(field.waitForExistence(timeout: 5))
-            field.tap()
-            field.typeText(given)
+            // Only while there are names to choose from does the field wait for a press.
+            if given == "Adam" { field.tap() }
+            type(given)
             app.buttons["Save name"].tap()
             XCTAssertTrue(name(given).waitForExistence(timeout: 5))
             XCTAssertTrue(field.waitForNonExistence(timeout: 5))
@@ -184,9 +185,18 @@ final class SpeakerUITests: XCTestCase {
     }
 
     private func replaceName(_ old: String, with new: String) {
-        app.textFields["Name"].tap()
-        app.textFields["Name"].typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + new)
+        type(new, over: old)
         app.buttons["Save name"].tap()
+    }
+
+    /// Types where the keyboard is already writing. A press on such a field opens the edit menu, and iOS can
+    /// lose the letters that come while the first one closes it.
+    private func type(_ name: String, over old: String = "") {
+        let field = app.textFields["Name"]
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + name)
+        let typed = app.textFields.matching(NSPredicate(format: "value == %@", name)).firstMatch
+        XCTAssertTrue(typed.waitForExistence(timeout: 5), "The field says \(field.value ?? "nothing")")
     }
 
     /// The first of these names above a line.

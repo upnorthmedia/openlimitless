@@ -8,4 +8,10 @@ cd "$(dirname "$0")/.."
 uv sync --locked --quiet
 uv run ruff check .
 uv run ruff format --check .
+if [ "${1-}" = --parallel ]; then
+    shift
+    # As in the server image, keep each speech engine to one CPU.
+    export OMP_NUM_THREADS=1
+    exec uv run python scripts/parallel.py "$@"
+fi
 exec uv run pytest "$@"

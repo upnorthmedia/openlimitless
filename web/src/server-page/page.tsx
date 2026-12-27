@@ -11,6 +11,7 @@ import { Devices } from "./devices.tsx";
 import { Jobs } from "./jobs.tsx";
 import { Troubles } from "./section.tsx";
 import { Storage } from "./storage.tsx";
+import { Tools } from "./tools.tsx";
 
 /** What the server's owner would otherwise open a terminal for. Restoring a backup stays there. */
 export function ServerPage({ me, here }: { me: Me; here: Place }) {
@@ -45,6 +46,7 @@ export function ServerPage({ me, here }: { me: Me; here: Place }) {
       <div class="parts">
         <div>
           <Devices me={me} {...part} />
+          <Tools {...part} />
           <Storage />
           <Backups {...part} />
         </div>

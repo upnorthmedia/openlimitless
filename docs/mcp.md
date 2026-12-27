@@ -79,6 +79,8 @@ Give it the address `https://<your address>/mcp`, the transport Streamable HTTP 
 
 ## Take a token back
 
+On the web app's [Server page](setup.md#use-it-in-a-browser), press **Revoke** beside the tool. Or use a command:
+
 ```sh
 docker compose exec api openlimitless tokens list
 docker compose exec api openlimitless tokens revoke <id>

@@ -779,12 +779,13 @@ def _keep_changes(restored: Connection, live: Connection) -> None:
     changes = live.execute(
         sql.SQL("SELECT {} FROM server_change WHERE owner_id = ANY(%s)").format(columns), [owners]
     ).fetchall()
-    restored.cursor().executemany(
-        sql.SQL("INSERT INTO server_change ({}) VALUES ({}) ON CONFLICT (id) DO NOTHING").format(
-            columns, sql.SQL(", ").join(map(sql.Placeholder, names))
-        ),
-        changes,
+    keep = sql.SQL("INSERT INTO server_change ({}) VALUES ({}) ON CONFLICT (id) DO NOTHING").format(
+        columns, sql.SQL(", ").join(map(sql.Placeholder, names))
     )
+    for change in changes:
+        # An older version refuses an action that came after it, and could not show it either.
+        with suppress(errors.CheckViolation), restored.transaction():
+            restored.execute(keep, change)
 
 
 def shared_columns(restored: Connection, live: Connection, table: str) -> list[str]:

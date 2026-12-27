@@ -32,6 +32,7 @@ from openlimitless.jobs import label_speakers
 from openlimitless.pairing import make_code
 from openlimitless.recordings.again import transcribe_again
 from openlimitless.recordings.speakers import Heard
+from openlimitless.tool_access import make_token
 
 type Work = Callable[..., None]
 
@@ -93,10 +94,11 @@ def test_one_owner_cannot_see_or_change_what_is_anothers(
     store(conn, owner, audio_pages(speech()))
     [derive] = conn.execute("SELECT id::text FROM job").fetchall()
     fail(conn, derive["id"])
+    _, tool = make_token(conn, owner, "Claude")
     waiting = make_code(conn, owner)
     [shown] = conn.execute("SELECT id FROM pairing_code").fetchall()
     conn.execute("INSERT INTO backup_run (finished_at, status) VALUES (now(), 'failed')")
-    mine = ("device", "job", "pairing_code", "backup_run", "server_state", "server_change")
+    mine = ("device", "tool_token", "job", "pairing_code", "backup_run", "server_state", "server_change")
     # Their own first request notes when they were seen.
     assert [one["name"] for one in ask(other, "GET", "/v1/devices")["devices"]] == ["Their iPhone"]
     before = everything(conn, *mine)
@@ -104,17 +106,20 @@ def test_one_owner_cannot_see_or_change_what_is_anothers(
     jobs = ask(other, "GET", "/v1/jobs")
     assert (jobs["waiting"], jobs["failed"], jobs["failed_count"]) == ([], [], 0)
     assert changes(other) == []
+    assert ask(other, "GET", "/v1/tool-tokens")["tool_tokens"] == []
     storage = ask(other, "GET", "/v1/storage")
     assert (storage["page_bytes"], storage["audio_bytes"], storage["database_bytes"]) == (0, 0, None)
     assert ask(other, "GET", "/v1/backups", 403)["error"]["code"] == "not_server_owner"
     assert ask(other, "POST", "/v1/backups", 403)["error"]["code"] == "not_server_owner"
     ask(other, "GET", f"/v1/pairing-codes/{shown['id']}", 404)
     ask(other, "DELETE", f"/v1/devices/{phone}", 404)
+    ask(other, "DELETE", f"/v1/tool-tokens/{tool}", 404)
     ask(other, "POST", f"/v1/jobs/{derive['id']}/retry", 404)
     assert everything(conn, *mine) == before
 
     # What the owner can see of the same things.
     assert [one["name"] for one in ask(api, "GET", "/v1/devices")["devices"]] == ["iPhone"]
+    assert [one["id"] for one in ask(api, "GET", "/v1/tool-tokens")["tool_tokens"]] == [tool]
     assert [one["id"] for one in ask(api, "GET", "/v1/jobs")["failed"]] == [derive["id"]]
     assert ask(api, "GET", "/v1/backups")["state"] == "failed"
     ask(other, "POST", "/v1/pairing-codes", 201)
@@ -136,6 +141,36 @@ def test_a_revoked_devices_next_request_fails(api: TestClient, conn: Connection,
     assert [one["name"] for one in ask(api, "GET", "/v1/devices")["devices"]] == ["iPhone"]
     ask(api, "DELETE", f"/v1/devices/{lost}", 404)
     assert changes(api) == [("iPhone", "device_revoked", "Lost iPhone"), ("Lost iPhone", "code_made", None)]
+
+
+def test_a_revoked_tools_next_request_fails(api: TestClient, conn: Connection, owner: str) -> None:
+    """The brief: the page "lists the tools that have a token, such as Claude, with when each was last used,
+    and revokes one"."""
+    token, claude = make_token(conn, owner, "Claude on my laptop")
+    _, script = make_token(conn, owner, "Notes script")
+    laptop = add_device(conn, owner, "Safari on my laptop", "a token", "web")
+
+    def use() -> int:
+        said = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        return api.post("/mcp", headers={"Authorization": f"Bearer {token}"}, json=said).status_code
+
+    def listed() -> list[tuple[str, bool]]:
+        tools = ask(api, "GET", "/v1/tool-tokens")["tool_tokens"]
+        return [(one["id"], one["last_used_at"] is not None) for one in tools]
+
+    assert listed() == [(script, False), (claude, False)]
+    # A laptop that has lost its access says nothing about the tool on it.
+    ask(api, "DELETE", f"/v1/devices/{laptop}", 204)
+    assert use() == 200
+    assert listed() == [(claude, True), (script, False)]
+
+    ask(api, "DELETE", f"/v1/tool-tokens/{claude}", 204)
+
+    assert use() == 401
+    assert listed() == [(script, False)]
+    ask(api, "DELETE", f"/v1/tool-tokens/{claude}", 404)
+    assert changes(api)[0] == ("iPhone", "tool_revoked", "Claude on my laptop")
+    assert len(changes(api)) == 2
 
 
 @pytest.fixture(params=["page", "terminal", "signing out"])
@@ -193,18 +228,21 @@ def test_nothing_is_changed_that_cannot_be_recorded(api: TestClient, conn: Conne
     """ "Every action ... is recorded with who did it and when", so one that cannot be is not done."""
     lost = add_device(conn, owner, "Lost iPhone", "a lost token")
     job = fail(conn, queue.enqueue(conn, owner, "recap", {"day": "2026-12-24"}, "2026-12-24"))
+    _, tool = make_token(conn, owner, "Claude")
     make_code(conn, owner)
     ask(api, "GET", "/v1/me")
-    before = everything(conn, "device", "job", "pairing_code", "server_state")
+    tables = ("device", "tool_token", "job", "pairing_code", "server_state")
+    before = everything(conn, *tables)
     conn.execute("ALTER TABLE server_change ADD CONSTRAINT nobody CHECK (device_name <> 'iPhone')")
     for method, path in (
         ("DELETE", f"/v1/devices/{lost}"),
+        ("DELETE", f"/v1/tool-tokens/{tool}"),
         ("POST", f"/v1/jobs/{job}/retry"),
         ("POST", "/v1/pairing-codes"),
         ("POST", "/v1/backups"),
     ):
         assert api.request(method, path).status_code == 500, path
-        assert everything(conn, "device", "job", "pairing_code", "server_state") == before, path
+        assert everything(conn, *tables) == before, path
 
 
 def test_a_browser_that_has_to_sign_in_again_is_not_listed(
@@ -489,14 +527,17 @@ def test_what_was_changed_says_when_and_from_which_device(
     phone = ask(api, "GET", "/v1/me")["device"]["id"]
     lost = add_device(conn, owner, "Lost iPhone", "a lost token")
     job = fail(conn, queue.enqueue(conn, owner, "recap", {"day": "2026-12-24"}, "2026-12-24"))
+    _, tool = make_token(conn, owner, "Claude")
     since = conn.execute("SELECT date_trunc('second', now()) AS now").fetchone()["now"]
     ask(api, "POST", "/v1/pairing-codes", 201)
     ask(api, "POST", f"/v1/jobs/{job}/retry", 204)
     ask(api, "POST", "/v1/backups", 202)
     ask(api, "DELETE", f"/v1/devices/{lost}", 204)
+    ask(api, "DELETE", f"/v1/tool-tokens/{tool}", 204)
     # The name a device had then, whatever it is called or whether it is let in by now.
     conn.execute("UPDATE device SET name = 'Renamed' WHERE id = %s", [phone])
     assert changes(api) == [
+        ("iPhone", "tool_revoked", "Claude"),
         ("iPhone", "device_revoked", "Lost iPhone"),
         ("iPhone", "backup_asked", None),
         ("iPhone", "job_retried", "recap"),
@@ -506,13 +547,14 @@ def test_what_was_changed_says_when_and_from_which_device(
     assert {one["device_id"] for one in listed} == {phone}
     assert all(one["changed_at"] >= f"{since:%Y-%m-%dT%H:%M:%SZ}" for one in listed)
     rows = everything(conn, "server_change")["server_change"]
-    assert {str(row["subject_id"]) for row in rows if row["subject_id"]} == {job, lost}
+    assert {str(row["subject_id"]) for row in rows if row["subject_id"]} == {job, lost, tool}
 
 
 @pytest.mark.parametrize(
     "asked",
     [
         "GET devices",
+        "GET tool-tokens",
         "GET storage",
         "GET jobs",
         "GET backups",
@@ -520,6 +562,7 @@ def test_what_was_changed_says_when_and_from_which_device(
         "POST pairing-codes",
         "POST backups",
         "DELETE devices/019b56b4-7c1e-7a50-9d3b-52f1c0a9e677",
+        "DELETE tool-tokens/019b56b4-7c1e-7a50-9d3b-52f1c0a9e677",
         "POST jobs/019b56b4-7c1e-7a50-9d3b-52f1c0a9e677/retry",
     ],
 )

@@ -47,6 +47,7 @@ from openlimitless import backup, queue
 from openlimitless.db import Connection
 from openlimitless.jobs import transcribe
 from openlimitless.pairing import make_code
+from openlimitless.tool_access import make_token
 
 pytestmark = pytest.mark.browser
 
@@ -106,6 +107,46 @@ def test_a_device_loses_access_only_after_a_second_press(
     expect(rows).to_have_count(1)
     expect(part(app, "Recent changes").get_by_role("listitem")).to_contain_text(["Revoked Lost iPhone"])
     assert ask(playwright, server, "/v1/me", "a lost token") == 401
+
+
+def test_a_tool_loses_access_only_after_a_second_press(app: Page, conn: Connection, owner: str) -> None:
+    """The brief: the page "lists the tools that have a token, such as Claude, with when each was last used,
+    and revokes one after asking, recorded like the page's other actions"."""
+    make_token(conn, owner, "Notes script")
+    _, claude = make_token(conn, owner, "Claude on my laptop")
+    conn.execute("UPDATE tool_token SET last_used_at = '2026-12-25 15:05Z' WHERE id = %s", [claude])
+    conn.execute("UPDATE tool_token SET created_at = '2026-12-24 15:05Z'")
+    open_page(app)
+    tools = part(app, "Tools")
+    rows = tools.get_by_role("listitem")
+    expect(rows).to_contain_text(
+        ["Claude on my laptopLast used today at 9:05 AM", "Notes scriptNot used yet"]
+    )
+
+    revoke = tools.get_by_role("button", name="Revoke Claude on my laptop")
+    for leave in ("Enter", "Escape"):
+        revoke.press("Enter")
+        expect(tools.get_by_role("button", name="Keep tool")).to_be_focused()
+        app.keyboard.press(leave)
+        expect(revoke).to_be_focused()
+    left = "SELECT name FROM tool_token WHERE revoked_at IS NULL ORDER BY name"
+    assert [one["name"] for one in conn.execute(left)] == ["Claude on my laptop", "Notes script"]
+
+    revoke.click()
+    tools.get_by_role("button", name="Revoke tool").click()
+    expect(tools.get_by_role("status")).to_have_text("Claude on my laptop no longer has access.")
+    expect(tools.get_by_role("heading", name="Tools")).to_be_focused()
+    expect(rows).to_contain_text(["Notes script"])
+    changed = part(app, "Recent changes").get_by_role("listitem")
+    expect(changed).to_contain_text(["Revoked Claude on my laptop"])
+    assert [one["name"] for one in conn.execute(left)] == ["Notes script"]
+
+    # The other one is revoked in a terminal while its question is open here.
+    tools.get_by_role("button", name="Revoke Notes script").click()
+    conn.execute("UPDATE tool_token SET revoked_at = now()")
+    tools.get_by_role("button", name="Revoke tool").click()
+    expect(tools.get_by_text("No tool, such as Claude, can read your recordings.")).to_be_visible()
+    expect(rows).to_have_count(0)
 
 
 def test_a_phone_pairs_with_the_code_that_is_shown_on_request(
@@ -531,6 +572,7 @@ def test_nothing_on_the_page_scrolls_sideways(
     """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
     monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.a-rather-long-name.example.ts.net")
     add_device(conn, owner, "The_iPhone_that_stays_in_the_kitchen_downstairs", "a token")
+    make_token(conn, owner, "The_Claude_that_is_on_the_laptop_in_the_kitchen")
     record(conn, owner)
     work("derive_recordings")
     [job] = conn.execute("SELECT id::text FROM job WHERE kind = 'transcribe'").fetchall()
@@ -541,10 +583,11 @@ def test_nothing_on_the_page_scrolls_sideways(
     open_page(app)
     app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
     app.get_by_role("button", name="Revoke The_iPhone").click()
+    app.get_by_role("button", name="Revoke The_Claude").click()
     app.get_by_role("button", name="Pair a device").click()
     expect(app.get_by_role("button", name="Hide code")).to_be_visible()
     app.get_by_text("What went wrong").click()
     expect(app.get_by_text("ModelError: http://model")).to_be_visible()
-    for shown in ("Keep device", "Hide code", "Try again", "Back up now"):
+    for shown in ("Keep device", "Keep tool", "Hide code", "Try again", "Back up now"):
         expect(app.get_by_role("button", name=shown)).to_be_visible()
     assert app.evaluate("document.documentElement.scrollWidth") == width

@@ -8,7 +8,7 @@ interface Change {
   id: string;
   changed_at: string;
   device_name: string;
-  action: "code_made" | "device_revoked" | "job_retried" | "backup_asked";
+  action: "code_made" | "device_revoked" | "tool_revoked" | "job_retried" | "backup_asked";
   subject: string | null;
 }
 
@@ -45,6 +45,7 @@ function done({ action, subject }: Change): string {
     case "code_made":
       return "Made a pairing code";
     case "device_revoked":
+    case "tool_revoked":
       return `Revoked ${subject}`;
     case "job_retried":
       return `Tried the ${one(subject ?? "")} again`;

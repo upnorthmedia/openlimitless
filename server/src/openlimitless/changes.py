@@ -9,7 +9,7 @@ from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.pairing import one_at_a_time
 
-Action = Literal["code_made", "device_revoked", "job_retried", "backup_asked"]
+Action = Literal["code_made", "device_revoked", "tool_revoked", "job_retried", "backup_asked"]
 
 
 def _change(caller: SignedIn, conn: Database) -> Connection:

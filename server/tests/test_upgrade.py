@@ -497,6 +497,27 @@ def test_a_revoked_tool_token_stays_refused_after_going_back_and_updating(
     assert answer() == 401
 
 
+def test_going_back_leaves_out_a_change_that_the_older_version_does_not_know(
+    backups: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its database refuses the action, which must not keep somebody from going back."""
+    [tool_revoked] = [number for number, sql in REAL.items() if "'tool_revoked'" in sql]
+    make_older(tool_revoked - 1)
+    upgrade.until_ready(backups, 7, OneTry())
+    actions = ("code_made", "tool_revoked", "device_revoked")
+    with live() as conn:
+        for action in actions:
+            conn.execute(
+                """
+                INSERT INTO server_change (owner_id, device_id, device_name, action)
+                SELECT id, gen_random_uuid(), 'Safari on Mac', %s FROM owner
+                """,
+                [action],
+            )
+    assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    assert {row["action"] for row in everything()["server_change"]} == {"code_made", "device_revoked"}
+
+
 def test_the_older_version_runs_after_going_back_and_can_be_upgraded_again(
     backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

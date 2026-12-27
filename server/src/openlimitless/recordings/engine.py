@@ -6,7 +6,7 @@ else's computers would send them audio, which README.md promises does not happen
 
 import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from typing import Protocol
@@ -60,11 +60,12 @@ class FasterWhisper:
     name = "faster-whisper"
     reads_vocabulary = True
 
-    def __init__(self, model: str, device: str, compute_type: str) -> None:
+    def __init__(self, model: str, device: str, compute_type: str, language: str | None) -> None:
         # Imported here because it takes seconds, and only a worker with audio to transcribe needs it.
         from faster_whisper import WhisperModel
 
         self.model = model
+        self._language = language
         options = {"device": device, "compute_type": compute_type}
         try:
             # Asking only for what is on disk keeps a server that has its model from calling out.
@@ -82,6 +83,7 @@ class FasterWhisper:
             # minutes, and sentences run on across long silences.
             condition_on_previous_text=False,
             hotwords=self._sentence(vocabulary),
+            language=self._language,
         )
         return Transcription(
             info.language,
@@ -148,13 +150,19 @@ class EngineUnavailable(Exception):
 _NAMES_MODEL = "small"
 
 
+def _setting(name: str) -> str:
+    return os.environ.get(f"OPENLIMITLESS_TRANSCRIBE_{name}", "").strip()
+
+
 def _faster_whisper() -> Engine:
-    return _whisper(os.environ.get("OPENLIMITLESS_TRANSCRIBE_MODEL") or "small")
+    return _whisper(_setting("MODEL") or "small", _setting("DEVICE") or "cpu")
 
 
 def _second_listen() -> Engine:
+    # Vulkan is not for Whisper.
+    device = _setting("DEVICE").replace("vulkan", "") or "cpu"
     try:
-        return _whisper(_NAMES_MODEL)
+        return _whisper(_NAMES_MODEL, device)
     except Exception as error:
         raise EngineUnavailable(
             f"Whisper {_NAMES_MODEL}, which spells the names on the word list, did not load. "
@@ -162,40 +170,76 @@ def _second_listen() -> Engine:
         ) from error
 
 
-def _whisper(model: str) -> Engine:
-    device = os.environ.get("OPENLIMITLESS_TRANSCRIBE_DEVICE") or "cpu"
+def _whisper(model: str, device: str) -> Engine:
     return FasterWhisper(
         model=model,
         device=device,
-        compute_type=os.environ.get("OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE")
-        or ("int8" if device == "cpu" else "float16"),
+        compute_type=_setting("COMPUTE_TYPE") or ("int8" if device == "cpu" else "float16"),
+        language=_setting("LANGUAGE") or None,
     )
+
+
+def _threads() -> int:
+    """The setting that says how many threads Whisper uses, and what it uses without one."""
+    return int(os.environ.get("OMP_NUM_THREADS") or 4)
 
 
 def _parakeet() -> Engine:
     from openlimitless.recordings.parakeet import Parakeet
 
-    # The setting that says how many threads Whisper uses, and what it uses without one.
-    return Parakeet(threads=int(os.environ.get("OMP_NUM_THREADS") or 4))
+    return Parakeet(_threads())
 
 
-ENGINES: dict[str, Callable[[], Engine]] = {"faster-whisper": _faster_whisper, "parakeet": _parakeet}
+def _cohere() -> Engine:
+    from openlimitless.recordings.cohere import LANGUAGES, SIZES, Cohere
+
+    size, language = _setting("SIZE") or "nano", _setting("LANGUAGE")
+    if size not in SIZES:
+        raise EngineUnavailable(f"OPENLIMITLESS_TRANSCRIBE_SIZE is {size!r}, and it can be {_either(SIZES)}")
+    if language and language not in LANGUAGES:
+        raise EngineUnavailable(
+            f"OPENLIMITLESS_TRANSCRIBE_LANGUAGE is {language!r}, and Cohere Transcribe writes "
+            f"{_either(LANGUAGES)}. docs/transcription.md has engines for other languages"
+        )
+    return Cohere(size, language or None, _setting("DEVICE") == "vulkan", _threads())
+
+
+ENGINES: dict[str, Callable[[], Engine]] = {
+    "cohere": _cohere,
+    "faster-whisper": _faster_whisper,
+    "parakeet": _parakeet,
+}
+
+
+def _either(names: Iterable[str], word: str = "or") -> str:
+    *first, last = names
+    return f"{', '.join(first)} {word} {last}"
+
+
+def _name() -> str:
+    if name := _setting("ENGINE"):
+        return name
+    # Both were settings of Whisper when it was the only default, so a server that has one of them
+    # chose Whisper. compose.gpu.yaml sets the device.
+    whisper = _setting("MODEL") or _setting("DEVICE") not in ("", "cpu", "vulkan")
+    return "faster-whisper" if whisper else "cohere"
 
 
 @cache
 def load_engine() -> Engine:
     """The engine the settings name. It stays loaded, because loading takes longer than most recordings."""
-    name = os.environ.get("OPENLIMITLESS_TRANSCRIBE_ENGINE") or "faster-whisper"
+    from openlimitless.recordings.listed_names import ListedNames
+    from openlimitless.recordings.loudness import Evened
+
+    name = _name()
     if name not in ENGINES:
         raise EngineUnavailable(
-            f"OPENLIMITLESS_TRANSCRIBE_ENGINE is {name!r}, and this server has {' and '.join(ENGINES)}"
+            f"OPENLIMITLESS_TRANSCRIBE_ENGINE is {name!r}, and this server has {_either(ENGINES, 'and')}"
         )
     try:
         engine = ENGINES[name]()
+    except EngineUnavailable as error:
+        raise EngineUnavailable(f"The {name} engine did not load. {error}") from error
     except Exception as error:
         raise EngineUnavailable(f"The {name} engine did not load. {type(error).__name__}: {error}") from error
-    if engine.reads_vocabulary:
-        return engine
-    from openlimitless.recordings.listed_names import ListedNames
-
-    return ListedNames(engine, _second_listen)
+    return Evened(engine if engine.reads_vocabulary else ListedNames(engine, _second_listen))

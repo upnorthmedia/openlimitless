@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pendant import STARTED, audio_pages, page, speech, store
+from pendant import STARTED, audio_pages, invoice, page, speech, store
 from test_asking import AskedModel, answer, model, says
 from test_transcripts import ask, only_recording, transcript_of
 
@@ -113,45 +113,45 @@ def test_every_answer_gives_the_time_something_was_said(
     def notes(text: str) -> dict[str, Any]:
         if "[1] " not in text:
             return {"text": "A day."}
-        line = int(re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)[-1])
-        item = {"text": "Call the dentist", "line": line, "quote": "call the dentist"}
+        [line] = re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
+        item = {"text": "Call the dentist", "line": int(line), "quote": "call the dentist"}
         return {"title": "Reminders", "summary": "Reminders.", "action_items": [item]}
 
     model.reply = notes
-    store(conn, owner, WITH_A_PAUSE)
+    # 4.08 seconds of speech, 4 minutes of quiet, and other speech. Whisper writes words that are said twice
+    # differently on every run: they look to it like a loop of its own, so it guesses at random.
+    pause = 4080
+    after = audio_pages(speech(), first=103, started_at_ms=STARTED + pause + 240_000)
+    store(conn, owner, audio_pages(invoice()) | after)
     work()
     listed = only_recording(api)
-    # "call the dentist" is said from 8.28 to 8.98 seconds: docs/api/examples/transcript.json. The second
-    # time is 11.74 seconds further into the audio, and 251.74 seconds later.
-    first, second = STARTED / 1000 + 8.5, STARTED / 1000 + 260.2
+    # "call the dentist" is said from 8.28 to 8.98 seconds of the speech: docs/api/examples/transcript.json.
+    dentist = STARTED / 1000 + 4.08 + 240 + 8.5
 
     found = ask(api, f"/v1/recordings/{listed['id']}/transcript")
     segments = found["transcript"]["segments"]
     assert segments[0]["said_at"] == listed["started_at"] == "2026-12-24T15:04:05Z"
-    later = [segment for segment in segments if segment["start_ms"] > 11_740]
-    assert [_seconds(segment) for segment in later] == [
-        (STARTED + segment["start_ms"] + 240_000) // 1000 for segment in later
+    assert segments[0]["start_ms"] < pause <= segments[-1]["start_ms"]
+    assert [_seconds(segment) for segment in segments] == [
+        (STARTED + start + (240_000 if start >= pause else 0)) // 1000
+        for start in (segment["start_ms"] for segment in segments)
     ]
-    assert later
-    # The last line ends with the sound at most, 11.74 seconds after the pause.
-    assert segments[-1]["said_until"] in {"2026-12-24T15:08:27Z", "2026-12-24T15:08:28Z"}
+    # The last line ends with the sound at most, 255.82 seconds after the start.
+    assert segments[-1]["said_until"] in {"2026-12-24T15:08:19Z", "2026-12-24T15:08:20Z"}
 
     [result] = ask(api, "/v1/search", q="dentist")["results"]
-    assert sorted(map(_seconds, result["matches"])) == [
-        pytest.approx(first, abs=1.5),
-        pytest.approx(second, abs=1.5),
-    ]
+    [match] = result["matches"]
+    assert _seconds(match) == pytest.approx(dentist, abs=1.5)
 
     [item] = found["summary"]["action_items"]
-    assert _seconds(item) == pytest.approx(second, abs=1.5)
+    assert _seconds(item) == pytest.approx(dentist, abs=1.5)
     [day] = ask(api, "/v1/recaps")["recaps"]
     assert day["action_items"] == [{"recording_id": listed["id"]} | item]
 
     model.reply = says("You wanted to call the dentist.", "call the dentist")
     [claim] = answer(api, "What did I want to do about my teeth?")
     [citation] = claim["citations"]
-    near = first if citation["match"]["start_ms"] < 11_740 else second
-    assert _seconds(citation["match"]) == pytest.approx(near, abs=1.5)
+    assert _seconds(citation["match"]) == pytest.approx(dentist, abs=1.5)
 
 
 def test_a_recording_from_before_the_update_gets_its_times_and_keeps_its_transcript(

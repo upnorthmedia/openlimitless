@@ -261,63 +261,83 @@ def find_moment(
 ) -> Sequence[Heard] | None:
     """The words that are heard now where the owner corrected some, or None if nobody can tell which.
 
-    Those are the words that say what was heard or corrected then. The nearest in time is it, and of two
-    that are as near the one with the same words beside it. Others are it when they are between the same
-    two words now and take the same time.
+    A correction belongs to a time, so those are the words that were said in it, and never one that shares
+    none of it. What they say or what is beside them confirms it: they say what was heard or corrected then,
+    or they are between the same two words as then. Where that speaks for other words too, nobody can tell.
     """
     # From the word that is being said when it begins.
     first = max(bisect_left(said, start_ms - _ROOM_MS, key=_start) - 1, 0)
     near = range(first, bisect_right(said, end_ms + _ROOM_MS, key=_start))
-    begins = {at for at in near if (said[at - 1].letters if at else "") == letters(before)}
-    ends = {at for at in near if (said[at + 1].letters if at + 1 < len(said) else "") == letters(after)}
+    before, after = letters(before), letters(after)
+
+    def shared(at: int) -> int:
+        return shared_ms(said[at].start_ms, said[at].end_ms, start_ms, end_ms)
+
+    def was_said_then(at: int) -> bool:
+        return shared(at) * 2 >= max(said[at].end_ms - said[at].start_ms, 1)
 
     def off_by(run: range) -> tuple[int, int]:
         return abs(said[run[0]].start_ms - start_ms), abs(said[run[-1]].end_ms - end_ms)
 
-    def is_in_time(run: range) -> bool:
-        return max(off_by(run)) <= _OFF_BY_MS
+    def sides(run: range) -> tuple[bool, bool]:
+        """Whether the word before it is the same as then, and whether the word after it is."""
+        return (
+            (said[run[0] - 1].letters if run[0] else "") == before,
+            (said[run[-1] + 1].letters if run[-1] + 1 < len(said) else "") == after,
+        )
 
-    def is_near(run: range) -> bool:
-        begin, end = said[run[0]].start_ms, said[run[-1]].end_ms
-        shorter = max(min(end - begin, end_ms - start_ms), 1)
-        return is_in_time(run) or shared_ms(begin, end, start_ms, end_ms) * 2 >= shorter
-
-    def was_said_then(at: int) -> bool:
-        begin, end = said[at].start_ms, said[at].end_ms
-        return shared_ms(begin, end, start_ms, end_ms) * 2 >= max(end - begin, 1)
-
-    def beside(run: range) -> int:
-        """How many of the words beside it are the same as then."""
-        return (run[0] in begins) + (run[-1] in ends)
+    def without_sides(run: range) -> range:
+        """A word that was beside it stays beside it, even when it is heard in its time now."""
+        if len(run) > 1 and said[run[0]].letters == before and not sides(run)[0]:
+            run = run[1:]
+        if len(run) > 1 and said[run[-1]].letters == after and not sides(run)[1]:
+            run = run[:-1]
+        return run
 
     again, right = (
         {run: _count(text) for at in near if (run := _run(said, at, letters(text)))}
         for text in (heard, corrected)
     )
-    same = again | right
-    between = [range(begin, end + 1) for begin in begins for end in ends if begin <= end]
-    # What is heard beside the same words by now was not part of them.
-    others = [run for run in between if run not in same and not any(_is_part(one, run) for one in same)]
     # An engine can hear one word as two, but the second can also be a word of its own that was said later.
-    split = {run for run in [*same, *others] if len(run) > max(again.get(run, 1), right.get(run, 1))}
+    whole = {run for runs in (again, right) for run, count in runs.items() if len(run) <= count}
+    same = right.keys() | {run for run in again if run in whole or min(map(shared, run)) > 0}
 
-    def gives_way(run: range, other: range) -> bool:
-        """Whether one that is a part of the other, or has it as a part, is not what was said then."""
-        if _is_part(other, run):
-            return is_in_time(other) and beside(other) > beside(run)
-        # The wrong words are all there again, or the right ones already, which are not to be there twice.
-        is_whole = other in right or (other in again and other not in split)
-        return _is_part(run, other) and is_whole and beside(run) <= beside(other) and beside(run) < 2
+    def is_confirmed(run: range) -> bool:
+        if min(map(shared, run)) <= 0:
+            return False
+        if all(sides(run)) or all(map(was_said_then, run)):
+            return True
+        length = said[run[-1]].end_ms - said[run[0]].start_ms
+        if any(sides(run)):
+            # One engine ends a word where another goes on into the pause beside it.
+            length = min(length, end_ms - start_ms)
+        return run in whole and sum(map(shared, run)) * 2 >= length
 
-    runs = [run for run in [*same, *others] if not any(gives_way(run, one) for one in [*same, *others])]
-    ranks = {run: (sum(off_by(run)), -beside(run)) for run in runs if is_near(run)}
-    best = [run for run in ranks if ranks[run] == min(ranks.values())]
-    if len(best) != 1:
+    found = {without_sides(run) for run in same if is_confirmed(run)}
+    found = {run for run in found if not any(_is_part(run, other) for other in found)}
+    best = min(found, key=lambda run: (sum(off_by(run)), -sum(sides(run))), default=None)
+    then = [at for at in near if was_said_then(at)]
+    # What is heard besides the owner's words is new and stays, unless they took a word away. Then it can be
+    # that one, heard as another.
+    has_one_too_many = best in right and _count(corrected) < _count(heard) and not set(then) <= set(best)
+    if best is None or has_one_too_many:
+        if not then or then != list(range(then[0], then[-1] + 1)):
+            return None
+        best = without_sides(range(then[0], then[-1] + 1))
+    if best not in same and not (all(sides(best)) and max(off_by(best)) <= _OFF_BY_MS):
         return None
-    [run] = best
-    if (run in others and not is_in_time(run)) or (run in split and not all(map(was_said_then, run))):
-        return None
-    return said[run.start : run.stop]
+
+    for other in same - {best}:
+        if _is_part(best, other):
+            # What completes it can be a part of it, unless it was beside it then.
+            is_first, is_last = other[0] == best[0], other[-1] == best[-1]
+            if not (is_first or sides(best)[0]) or not (is_last or sides(best)[1]):
+                return None
+        elif not _is_part(other, best):
+            more = sum(sides(other)) - sum(sides(best))
+            if (other in found and more >= 0) or (more > 0 and max(off_by(other)) <= _OFF_BY_MS):
+                return None
+    return said[best.start : best.stop]
 
 
 def _count(text: str) -> int:

@@ -558,17 +558,17 @@ public actor PageStore {
         }
     }
 
-    func data(_ statement: OpaquePointer, _ column: Int32) -> Data {
+    private func data(_ statement: OpaquePointer, _ column: Int32) -> Data {
         guard let bytes = sqlite3_column_blob(statement, column) else { return Data() }
         return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column)))
     }
 
-    func bind(_ source: Source, to statement: OpaquePointer) {
+    private func bind(_ source: Source, to statement: OpaquePointer) {
         sqlite3_bind_int64(statement, 1, Int64(bitPattern: source.deviceID))
         sqlite3_bind_int64(statement, 2, Int64(bitPattern: source.storageInstance))
     }
 
-    func bind(_ data: Data, at position: Int32, to statement: OpaquePointer) {
+    private func bind(_ data: Data, at position: Int32, to statement: OpaquePointer) {
         // A nil pointer would bind NULL, so empty data needs its own call.
         if data.isEmpty {
             sqlite3_bind_zeroblob(statement, position, 0)

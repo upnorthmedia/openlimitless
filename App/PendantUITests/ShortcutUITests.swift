@@ -64,10 +64,16 @@ final class ShortcutUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-SavedIn", UUID().uuidString]
         app.launch()
-        run("Play the latest recording")
-        assertShortcutsSay("There is no recording to play yet.", picture: "No recording")
         run("Sync now")
         assertShortcutsSay("Your pendant isn't connected. Keep it near this iPhone, then try again.", picture: "No pendant")
+
+        app.activate()
+        app.show("Settings")
+        run("Play the latest recording")
+        // Recordings, which says that there are none and why.
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Recordings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.staticTexts["Not connected"].exists)
     }
 
     func testBehindTheLockTheyWaitOrSayNothing() {
@@ -92,6 +98,12 @@ final class ShortcutUITests: XCTestCase {
         app.terminate()
         run("Sync now")
         assertShortcutsSay("Shortcuts are off. Turn them on in Wordfob's Settings.", picture: "Shortcuts are off")
+
+        run("Play the latest recording")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertEqual(toggle.valueText, "0")
+        app.attachScreenshot(to: self, named: "Shortcuts are off, in the app")
     }
 
     // MARK: Steps

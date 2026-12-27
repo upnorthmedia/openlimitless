@@ -77,7 +77,7 @@ struct SearchRecordings: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Search recordings for \(\.$words)") }
 
     @MainActor func perform() async throws -> some IntentResult {
-        try extras.checkShortcutsAreOn()
+        try extras.checkShortcutsAreOn(orShowSwitch: true)
         extras.wanted = .search(words)
         return .result()
     }
@@ -88,34 +88,33 @@ struct PlayLatestRecording: AppIntent {
     static let description = IntentDescription("Opens your newest recording and plays it.")
     static let openAppWhenRun = true
 
-    @Dependency private var model: AppModel
     @Dependency private var extras: Extras
 
     @MainActor func perform() async throws -> some IntentResult {
-        try extras.checkShortcutsAreOn()
-        // A locked app doesn't say whether there is one.
-        if !extras.lock.isLocked, model.hasReadRecordings, model.latestPlayable == nil { throw ShortcutProblem.noRecordings }
+        try extras.checkShortcutsAreOn(orShowSwitch: true)
         extras.wanted = .recording(.latest)
         return .result()
     }
 }
 
 enum ShortcutProblem: Error, CustomLocalizedStringResourceConvertible {
-    case off, notConnected, noRecordings
+    case off, notConnected
     case failed(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .off: "Shortcuts are off. Turn them on in Wordfob's Settings."
         case .notConnected: "Your pendant isn't connected. Keep it near this iPhone, then try again."
-        case .noRecordings: "There is no recording to play yet."
         case .failed(let sentence): "\(sentence)"
         }
     }
 }
 
 private extension Extras {
-    func checkShortcutsAreOn() throws {
-        if !shortcutsAreOn { throw ShortcutProblem.off }
+    /// - Parameter orShowSwitch: for a shortcut that opens the app. iOS doesn't show what goes wrong in one then.
+    func checkShortcutsAreOn(orShowSwitch: Bool = false) throws {
+        guard !shortcutsAreOn else { return }
+        if orShowSwitch { wanted = .settings }
+        throw ShortcutProblem.off
     }
 }

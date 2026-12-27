@@ -276,6 +276,7 @@ They are for what goes wrong while nobody looks: the pendant's storage is over 8
 - The widget says what the app knew last: the pendant's battery, the last sync and the backup's status word. Small and medium sizes hold the same three. Tapping it opens Settings.
 - It uses the app's words, symbols and system colors. A battery level older than a day isn't shown, because a pendant lasts only a few.
 - The shortcuts are "Sync now", "Search recordings" and "Play the latest". Siri answers in one sentence, in the app's own words.
+- iOS doesn't show what goes wrong in a shortcut that opens the app, so the app shows it: Recordings when there is nothing to play, and the switch in Settings while shortcuts are off.
 - Both are on from the start, because nothing happens until somebody adds the widget or runs a shortcut. Each has a switch.
 
 ### Glass

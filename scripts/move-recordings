@@ -7,8 +7,8 @@
 It moves the saved pages and the sync history. The connection to a server is in the iPhone's Keychain
 and stays with the old app. It stops at the first thing that doesn't match, and never changes the old app.
 
-Both apps have to be installed from Xcode: iOS lets nobody read or write the files of an app from
-TestFlight or the App Store. docs/setup.md says what to do on the iPhone first. Needs Xcode and uv.
+Install both apps from Xcode: iOS lets nobody read or write the files of an app from the App Store.
+A Wordfob from TestFlight worked too. docs/setup.md says what to do on the iPhone first. Needs Xcode and uv.
 """
 
 import argparse

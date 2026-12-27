@@ -74,7 +74,9 @@ import UIKit
 
 extension AppLock {
     /// VoiceOver says an announcement whatever is on the screen, so there is none while the cover is up.
-    func announce(_ words: String) {
+    func announce(_ words: String) { announce(AttributedString(words)) }
+
+    func announce(_ words: AttributedString) {
         if !isCovering { AccessibilityNotification.Announcement(words).post() }
     }
 }

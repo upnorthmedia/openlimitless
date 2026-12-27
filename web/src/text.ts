@@ -69,6 +69,16 @@ export function capital(words: string): string {
   return words.charAt(0).toLocaleUpperCase() + words.slice(1);
 }
 
+/** When something was said, such as 6:15 PM. Null without a date, and undefined from an older server. */
+export function whenSaid({ said_at }: { said_at?: string | null }): string | null {
+  return said_at ? timeOfDay(new Date(said_at)) : null;
+}
+
+/** Beside what was said: when that was, or how far into the recording if nobody knows. */
+export function momentOf(said: { start_ms: number; said_at?: string | null }, lengthMs: number): string {
+  return whenSaid(said) ?? clock(said.start_ms, lengthMs);
+}
+
 /** What a device list should call this browser, such as Safari on iPhone. */
 export function browserName(agent: string, touchPoints: number): string {
   // The order matters: Edge also says Chrome, and Chrome also says Safari.

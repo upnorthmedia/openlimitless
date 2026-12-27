@@ -1,7 +1,7 @@
 import { Icon } from "./icon.tsx";
 import type { Player } from "./player.ts";
 import type { Summary } from "./server.ts";
-import { clock } from "./text.ts";
+import { momentOf } from "./text.ts";
 import { playPressed } from "./transcript.tsx";
 
 /** For something that the server's model gave up on. The words are there without it. */
@@ -38,8 +38,9 @@ export function Summarized({
             <h3 lang="en">Action items</h3>
             {/* biome-ignore lint/a11y/useKeyWithClickEvents: with a keyboard, the time beside each one does this. */}
             <ul class="items" onClick={(event) => playPressed(event, player)}>
-              {action_items.map(({ text, start_ms }) => {
-                const at = clock(start_ms, lengthMs);
+              {action_items.map((item) => {
+                const { text, start_ms } = item;
+                const at = momentOf(item, lengthMs);
                 return (
                   <li key={`${start_ms} ${text}`}>
                     <button type="button" data-from={start_ms} aria-label={`Play from ${at}`}>

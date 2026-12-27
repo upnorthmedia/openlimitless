@@ -199,12 +199,8 @@ def talk(
     return talk
 
 
-KITCHEN = [
-    time + turn["text"]
-    for time, turn in zip(
-        ["0:00", "0:04", "0:08", "0:12", "0:18", "0:22"], conversation("kitchen")[1], strict=True
-    )
-]
+# It starts at 9:04:05 and takes 27 seconds.
+KITCHEN = ["9:04 AM" + turn["text"] for turn in conversation("kitchen")[1]]
 
 
 def lines(tab: Page) -> Locator:
@@ -380,6 +376,11 @@ def said_at(milliseconds: int) -> str | None:
 def word(tab: Page, text: str, time: int) -> Locator:
     """The word said at this time. The same words are said many times."""
     return tab.locator(f'.word[data-from="{time}"]', has_text=text)
+
+
+def plays_from(place: Page | Locator, time: int) -> Locator:
+    """The button beside a line, by its place in the recording. Lines of one minute have the same name."""
+    return place.locator(f'button[data-from="{time}"]')
 
 
 def test_a_code_signs_a_browser_in_and_a_wrong_one_says_what_to_do(
@@ -570,7 +571,7 @@ def test_pressing_a_word_plays_from_it_and_marks_each_word_as_it_is_said(
     assert late == []
     app.get_by_role("button", name="Pause").click()
 
-    app.get_by_role("button", name="Play from 0:11").click()
+    plays_from(app, SPEECH_MS).click()
     app.get_by_role("button", name="Pause").click()
     assert SPEECH_MS <= heard_at(app) < SPEECH_MS + 2000
 
@@ -611,7 +612,7 @@ def test_search_opens_a_recording_at_the_exact_second(
     expect(app.get_by_role("status")).to_have_text("2 recordings")
     result = app.get_by_role("link", name=re.compile("Monday, December 21, 2026, 9:04 AM"))
     expect(result.locator("mark")).to_have_text("dentist,")
-    expect(result).to_contain_text("At 0:08")
+    expect(result).to_contain_text("At 9:04 AM")
     result.click()
 
     expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?q=dentist&t=8680$"))
@@ -622,6 +623,58 @@ def test_search_opens_a_recording_at_the_exact_second(
     # Somebody can keep or share the address.
     app.reload()
     expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+
+
+def test_every_moment_has_the_time_it_was_said_also_after_a_pause(
+    app: Page,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    model: StandInModel,
+    choose: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner's ask: "the transcript should show relative actual times in our set timezone i.e. 6:15pm
+    instead of 3:15:24". The sound leaves out the pause of 4 minutes, and only the player counts by it."""
+    monkeypatch.setattr(transcribe, "load_engine", HearsTheDentistOnce)
+    # From 9:04:05, and again from 9:08:16.
+    after = audio_pages(speech(), first=109, started_at_ms=STARTED + SPEECH_MS + 4 * MINUTE)
+    store(conn, owner, audio_pages(speech()) | after)
+    work()
+    refresh(app)
+    transcript, items = app.locator(".transcript"), app.get_by_role("main").locator(".items")
+    expect(transcript.locator("button")).to_have_text(["9:04 AM"] * 2 + ["9:08 AM"] * 3)
+    expect(items.locator("button")).to_have_text(["9:08 AM"] * 3)
+    expect(plays_from(transcript, SPEECH_MS)).to_have_accessible_name("Play from 9:08 AM")
+    plays_from(transcript, SPEECH_MS).click()
+    app.get_by_role("button", name="Pause").click()
+    expect(app.get_by_role("slider", name="Position")).to_have_attribute("aria-valuetext", re.compile("^0:1"))
+
+    app.get_by_text("3 action items").click()
+    left_to_do = app.get_by_role("navigation").locator(".items").get_by_role("link")
+    expect(left_to_do).to_have_text([f"9:08 AM{to_do}" for to_do in TO_DO])
+
+    with AskedModel() as asked:
+        asked.reply = says(DENTIST, "call the dentist")
+        choose(provider="local", url=asked.url, model="stand-in")
+        ask(app, TEETH)
+        expect(app.locator(".moments .time")).to_have_text("Play from 9:08 AM")
+        app.get_by_role("searchbox", name="Search recordings").fill("dentist")
+        expect(app.locator(".result .time")).to_have_text("At 9:08 AM")
+
+
+def test_a_recording_without_a_date_counts_from_its_start(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Transcript: "Only the player counts from the start, and so does everything in a recording
+    whose date is unknown." """
+    # A minute after 1970 began, which is what a pendant says that doesn't know the time.
+    record(conn, owner, started_at=MINUTE)
+    work()
+    refresh(app)
+    expect(app.locator(".transcript button")).to_have_text(["0:00", "0:04", "0:09"])
+    app.get_by_role("searchbox", name="Search recordings").fill("dentist")
+    expect(app.locator(".result .time")).to_have_text("At 0:08")
 
 
 def test_a_result_in_the_recording_that_is_open_goes_to_its_moment(
@@ -718,7 +771,7 @@ def test_a_question_gets_an_answer_whose_moments_play(app: Page, asked: AskedMod
     expect(app.get_by_text("A language model wrote this, and it can be wrong.")).to_be_visible()
     [line] = [segment["text"] for segment in HEARD["segments"] if "dentist" in segment["text"]]
     moment = app.locator(".moments").get_by_role("link")
-    expect(moment).to_have_text(f'Play from 0:08"{line}"Yesterday, 9:04 AM')
+    expect(moment).to_have_text(f'Play from 9:04 AM"{line}"Yesterday, 9:04 AM')
 
     moment.click()
     expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?q=.*&t=8280$"))
@@ -916,7 +969,7 @@ def test_an_action_item_plays_the_moment_it_was_said(
     said = 29 * SPEECH_MS + 8280
     items = app.get_by_role("main").locator(".items")
     app.evaluate("addEventListener('scrollend', () => { window.arrived = true })")
-    items.get_by_role("button", name="Play from 5:48").press("Enter")
+    plays_from(items, said).press("Enter")
     # play() clears paused before WebKit has audio or has finished the initial seek.
     until(
         app,
@@ -1209,7 +1262,7 @@ def test_on_a_phone_the_name_the_way_back_and_the_player_stay_above_the_words(
     app.set_viewport_size({"width": 390, "height": 844})
     refresh(app)
     app.get_by_role("link", name="9:04 AM").click()
-    expect(app.get_by_role("button", name="Play from 5:40")).to_be_attached()
+    expect(plays_from(app.locator(".transcript"), 29 * SPEECH_MS)).to_be_attached()
     app.evaluate("scrollTo(0, document.body.scrollHeight)")
     server.stop()
     refresh(app)
@@ -1220,7 +1273,7 @@ def test_on_a_phone_the_name_the_way_back_and_the_player_stay_above_the_words(
     }.items():
         expect(app.get_by_role(role, name=name)).to_be_in_viewport(ratio=1)
     expect(app.get_by_role("heading", level=1)).to_be_in_viewport(ratio=1)
-    expect(app.get_by_role("button", name="Play from 5:40")).to_be_in_viewport(ratio=1)
+    expect(plays_from(app.locator(".transcript"), 29 * SPEECH_MS)).to_be_in_viewport(ratio=1)
     server.start()
 
 
@@ -1353,7 +1406,7 @@ def test_a_line_that_gets_the_focus_is_not_behind_the_player(
     record(conn, owner, times=30)
     work()
     refresh(app)
-    line = app.get_by_role("button", name="Play from 3:31")
+    line = plays_from(app, 18 * SPEECH_MS)
     line.evaluate("(line) => scrollBy(0, line.getBoundingClientRect().top - 20)")
     line.focus()
     player = app.get_by_role("region", name="Player").bounding_box()

@@ -5,7 +5,7 @@ import { Link } from "./link.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import { searchFor } from "./place.ts";
 import { type Result, useAnswer } from "./server.ts";
-import { clock, fullNameOf, recordings } from "./text.ts";
+import { fullNameOf, momentOf, recordings } from "./text.ts";
 import { snippetPieces } from "./words.ts";
 
 /** The most that the server gives. */
@@ -132,12 +132,12 @@ export function Results({
       {count > 0 && (
         <ul class="rows">
           {value.results.map(({ recording, snippet, matches }) => {
-            const at = matches[0]?.start_ms ?? 0;
+            const first = matches[0] ?? { start_ms: 0 };
             return (
               <li key={recording.id}>
                 <Link
                   class="result"
-                  to={{ recording: recording.id, query: value.query, at }}
+                  to={{ recording: recording.id, query: value.query, at: first.start_ms }}
                   isCurrent={recording.id === current}
                 >
                   <span>
@@ -147,7 +147,7 @@ export function Results({
                         found ? <mark>{text}</mark> : text,
                       )}
                     </span>
-                    <span class="secondary time">At {clock(at, recording.duration_ms)}</span>
+                    <span class="secondary time">At {momentOf(first, recording.duration_ms)}</span>
                   </span>
                   <Icon name="right" />
                 </Link>

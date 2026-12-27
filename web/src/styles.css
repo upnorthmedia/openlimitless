@@ -738,13 +738,12 @@ summary .icon,
 .items li:has(button),
 .items a {
   display: grid;
-  grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr);
+  /* Wide enough for every time of day, so that all the words start at one line. */
+  grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr);
   column-gap: var(--space-2);
 }
 
-/* Wide enough for every time of day, so that what to do starts at one line. */
 .items a {
-  grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr);
   align-items: baseline;
 }
 
@@ -912,7 +911,6 @@ mark {
 }
 
 .moments a {
-  grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr);
   font: var(--type-secondary);
 }
 

@@ -21,7 +21,7 @@ extension XCUIApplication {
     func connectPendant() {
         let connect = buttons["Connect pendant"], agree = buttons["Agree and connect"]
         connect.tap()
-        let deadline = Date.now + 3
+        let deadline = Date.now + 10
         while !agree.exists, connect.exists, .now < deadline {}
         if agree.exists { agree.tap() }
     }

@@ -173,7 +173,7 @@ final class SampleUITests: XCTestCase {
         // Files made to share samples are among the samples too, and go with them.
         app.buttons["Select recordings"].tap()
         // The one that was only opened is not picked.
-        XCTAssertTrue(app.staticTexts["Select recordings"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["0 selected"].waitForExistence(timeout: patience))
         app.staticTexts["19 sec"].tap()
         app.staticTexts["12 sec"].tap()
         XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: patience))

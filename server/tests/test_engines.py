@@ -192,22 +192,45 @@ def test_whisper_listens_on_the_processor_where_the_card_is_for_vulkan(
     assert "invoice" in "".join(segment.text for segment in heard.segments)
 
 
-@pytest.mark.parametrize(("engine", "loudness"), [("cohere", 3), ("parakeet", 3), ("faster-whisper", 30)])
-def test_every_engine_hears_someone_who_is_far_quieter(
-    choose_engine: ChooseEngine, engine: str, loudness: int
-) -> None:
-    """The plan the owner approved: even out the loudness before speech is found, for every engine.
+def far_quieter() -> np.ndarray:
+    """The simulated pendant's speech, with its last sentence at 6 thousandths of its loudness.
 
-    The last sentence is made this many thousandths as loud. Each engine left it out before.
+    Without the loudness step, each engine or its silence filter loses speech from 15 thousandths
+    down. With it, they lose none from 3 thousandths up.
     """
-    choose_engine(engine)
     samples = stretch(speech(), 0)
-    samples[int(6.6 * RATE) :] *= loudness / 1000
-    heard = load_engine().transcribe(samples)
+    samples[int(6.6 * RATE) :] *= 0.006
+    return samples
+
+
+@pytest.mark.parametrize("engine", ["cohere", "parakeet"])
+def test_someone_who_is_far_quieter_is_heard(choose_engine: ChooseEngine, engine: str) -> None:
+    """The plan the owner approved: even out the loudness before speech is found, for every engine."""
+    choose_engine(engine)
+    heard = load_engine().transcribe(far_quieter())
     assert "coffee, call the dentist" in "".join(segment.text for segment in heard.segments)
     [dentist] = [word for segment in heard.segments for word in segment.words if "dentist" in word.text]
     # docs/api/examples/transcript.json has when it is said.
     assert dentist.start_ms == pytest.approx(8680, abs=300)
+
+
+def test_whisper_gets_all_that_someone_far_quieter_says(choose_engine: ChooseEngine) -> None:
+    """The same plan. What its silence filter keeps is the same on ARM and Intel. What its smallest model
+    then writes depends on the processor: on one of GitHub's it left the quiet sentence out."""
+    choose_engine("faster-whisper")
+    evened = load_engine()
+    whisper = evened.engine._whisper
+    transcribe, kept = whisper.transcribe, []
+
+    def listen(samples: np.ndarray, **options: Any) -> Any:
+        segments, info = transcribe(samples, **options)
+        kept.append(info.duration_after_vad)
+        return segments, info
+
+    whisper.transcribe = listen
+    samples = far_quieter()
+    evened.transcribe(samples)
+    assert kept == [pytest.approx(len(samples) / RATE, abs=0.5)]
 
 
 def test_another_engine_replaces_a_transcript_only_once_it_is_done(

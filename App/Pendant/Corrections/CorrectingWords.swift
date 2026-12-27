@@ -183,6 +183,7 @@ struct UnplacedCorrections: View {
             } label: {
                 Text(corrections.count == 1 ? "1 correction no longer fits" : "\(corrections.count) corrections no longer fit")
                     .fontWeight(.semibold)
+                    .multilineTextAlignment(.leading)
                     .frame(minHeight: 44)
             }
         }

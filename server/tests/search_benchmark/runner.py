@@ -23,6 +23,7 @@ from tests.conftest import running_postgres
 from .corpus import ROOT
 from .labels import cases
 from .load import peak_bytes, populate
+from .score import listed
 
 
 def measure(token: str, split: str, mode: str) -> dict[str, Any]:
@@ -38,12 +39,7 @@ def measure(token: str, split: str, mode: str) -> dict[str, Any]:
             body = response.json()
             if body["untranscribed"]:
                 raise RuntimeError("A recording was not ready")
-            readings[q] = {
-                "ms": ms,
-                "hits": [
-                    [row["recording"]["first_page"], row["matches"][0]["start_ms"]] for row in body["results"]
-                ],
-            }
+            readings[q] = {"ms": ms, "hits": listed(body)}
     del readings["was the room open"]
     return {"mode": mode, "peak_api_bytes": peak_bytes(), "readings": readings}
 

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from search_benchmark.corpus import library
 from search_benchmark.labels import Case, cases
 from search_benchmark.load import add
-from search_benchmark.score import changes, judge
+from search_benchmark.score import changes, judge, listed
 
 from openlimitless.db import Connection
 from openlimitless.jobs import embed_segments
@@ -45,7 +45,7 @@ def seed(conn: Connection, owner: str, *numbers: int) -> None:
 def hits(api: TestClient, q: str, mode: str = "words") -> list[tuple[int, int]]:
     response = api.get("/v1/search", params={"q": q, "mode": mode})
     response.raise_for_status()
-    return [(r["recording"]["first_page"], r["matches"][0]["start_ms"]) for r in response.json()["results"]]
+    return listed(response.json())
 
 
 def test_literal_name_needs_the_spoken_spelling(api: TestClient, conn: Connection, owner: str) -> None:
@@ -68,6 +68,9 @@ def test_one_absent_word_blocks_a_literal_hit(api: TestClient, conn: Connection,
     extra = judge(case, matches, {})
     assert exact["recording@1"] and exact["moment@1"]
     assert not extra["recording@5"] and not extra["moment@5"]
+    # The apps list the partial match that combined gives for it, so it counts as a hit.
+    partial = judge(case, hits(api, case.query, "combined"), {})
+    assert partial["recording@1"] and partial["moment@1"]
 
 
 def test_combined_opens_the_phrase_over_three_hours_after_its_first_word(

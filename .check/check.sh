@@ -11,7 +11,7 @@ build() { # <folder>
   (cd "$1" && xcodebuild build-for-testing -project Pendant.xcodeproj -scheme Pendant -configuration ${config:-Debug} -destination "id=$id" -derivedDataPath dd ARCHS=arm64 > build.log 2>&1) || { grep -E "error:|\*\*" "$1/build.log" | sort -u | head -30 | tee -a out/log.txt; exit 1; }
   # A new simulator loads its Mac for minutes after it has booted.
   xcrun simctl bootstatus "$id" -b > /dev/null
-  for n in $(seq 1 36); do [ "$(sysctl -n vm.loadavg | awk '{print ($2 < 15)}')" = 1 ] && break; sleep 10; done; uptime
+  for wait in $(seq 1 12); do [ "$(sysctl -n vm.loadavg | awk '{print ($2 < 15)}')" = 1 ] && break; sleep 10; done; uptime
 }
 watch() { # <log> <folder>: what the app does whenever the test stands still
   mkdir -p "$2"; local n=0 before=-1 same=0 size
@@ -84,6 +84,12 @@ pictures)
       TEST_RUNNER_WHICH=$w TEST_RUNNER_LARGEST=1 tests $f "$w-$mode-XXXL" || failed=1
     done
   done ;;
+back)
+  build .; tests . back -only-testing:PendantUITests/BackUITests || failed=1 ;;
+main)
+  git checkout -q origin/main -- App PendantKit; git clean -fdq App; rm -f App/PendantUITests/{Back,Sample}UITests.swift; rm -rf App/Pendant/Samples
+  git checkout -q origin/main -- .; git apply .check/back.patch; git status --short | head
+  build .; tests . main -only-testing:PendantUITests/SummaryUITests/testAnActionItemOfADayPlaysTheSecondItWasSaid || failed=1 ;;
 line-*)
   find App/PendantUITests -name '*UITests.swift' -delete
   cp .check/PicturesUITests.swift App/PendantUITests/

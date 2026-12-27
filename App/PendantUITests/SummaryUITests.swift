@@ -82,6 +82,8 @@ final class SummaryUITests: XCTestCase {
         let shown = try linesNow().filter { abs($0.middle - middle) < 100 }.map(\.words)
         XCTAssertTrue(shown.contains { words in said.contains(where: words.hasPrefix) }, "\(shown) at \(heard)")
         app.attachScreenshot(to: self, named: "Opened from an action item")
+        app.goBack()
+        XCTAssertTrue(recap.waitForExistence(timeout: 5))
     }
 
     func testASummaryStandsAboveTheTranscriptAndPlays() async throws {

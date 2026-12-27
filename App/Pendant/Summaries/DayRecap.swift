@@ -11,6 +11,8 @@ struct RecordingMoment: Hashable {
 /// What happened on a day, as rows above its recordings. What's left to do is folded, because a full
 /// day can have dozens and the recordings come after it.
 struct DayRecap: View {
+    static let variant = UserDefaults.standard.integer(forKey: "RecapVariant")
+    @Environment(\.openMoment) private var openMoment
     let recap: Recap
     /// Those on this iPhone.
     let recordings: [Recording]
@@ -33,19 +35,42 @@ struct DayRecap: View {
                 onThisIPhone[recording.key]?.title ?? recording.startedAt?.formatted(date: .omitted, time: .shortened) ?? ""
             }
             let widest = times.max { $0.count < $1.count } ?? ""
+            if Self.variant == 3 {
+                Button { isOpen.toggle() } label: { Text("^[\(items.count) action item](inflect: true)") }
+                if isOpen { rows(items, onThisIPhone, times, widest) }
+            } else {
             DisclosureGroup(isExpanded: $isOpen) {
+                rows(items, onThisIPhone, times, widest)
+            } label: {
+                Text("^[\(items.count) action item](inflect: true)")
+            }
+            }
+        }
+    }
+
+    @ViewBuilder private func rows(_ items: [(recording: ServerRecording, item: Recap.ActionItem)], _ onThisIPhone: [RecordingKey: Recording], _ times: [String], _ widest: String) -> some View {
                 ForEach(items.indices, id: \.self) { index in
                     let row = ActionItemRow(text: items[index].item.text, time: times[index], widestTime: widest)
                     if let recording = onThisIPhone[items[index].recording.key] {
-                        NavigationLink(value: RecordingMoment(recording: recording, milliseconds: items[index].item.startMs)) { row }
+                        let moment = RecordingMoment(recording: recording, milliseconds: items[index].item.startMs)
+                        switch Self.variant {
+                        case 1: NavigationLink(value: moment) { row }.selectionDisabled()
+                        case 4: NavigationLink(value: moment) { row }.buttonStyle(.plain)
+                        case 5: Button { openMoment(moment) } label: { row }
+                        case 6: NavigationLink(value: moment) { row }.id(moment)
+                        default: NavigationLink(value: moment) { row }
+                        }
                     } else {
                         row
                     }
                 }
-            } label: {
-                Text("^[\(items.count) action item](inflect: true)")
-            }
-        }
+    }
+}
+
+extension EnvironmentValues { @Entry var openMoment: (RecordingMoment) -> Void = { _ in } }
+extension View {
+    @ViewBuilder func recapSelection() -> some View {
+        if DayRecap.variant == 1 || DayRecap.variant == 2 { self } else { selectionDisabled() }
     }
 }
 

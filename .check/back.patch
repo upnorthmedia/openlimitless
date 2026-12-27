@@ -1,0 +1,13 @@
+diff --git a/App/PendantUITests/SummaryUITests.swift b/App/PendantUITests/SummaryUITests.swift
+index bd4baa1..c934e96 100644
+--- a/App/PendantUITests/SummaryUITests.swift
++++ b/App/PendantUITests/SummaryUITests.swift
+@@ -82,6 +82,8 @@ final class SummaryUITests: XCTestCase {
+         let shown = try linesNow().filter { abs($0.middle - middle) < 100 }.map(\.words)
+         XCTAssertTrue(shown.contains { words in said.contains(where: words.hasPrefix) }, "\(shown) at \(heard)")
+         app.attachScreenshot(to: self, named: "Opened from an action item")
++        app.goBack()
++        XCTAssertTrue(recap.waitForExistence(timeout: 5))
+     }
+ 
+     func testASummaryStandsAboveTheTranscriptAndPlays() async throws {

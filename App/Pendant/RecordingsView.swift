@@ -8,6 +8,7 @@ struct RecordingsView: View {
     @Environment(RecordingSummaries.self) private var summaries
     @State private var selecting = Selecting()
     /// The recaps whose action items are unfolded.
+    @State private var opened: RecordingMoment?
     @State private var openRecaps: Set<String> = []
 
     var body: some View {
@@ -27,7 +28,7 @@ struct RecordingsView: View {
                         Section {
                             ForEach(dayRecaps, id: \.day) { recap in
                                 DayRecap(recap: recap, recordings: model.recordings, isOpen: isOpen(recap))
-                                    .selectionDisabled()
+                                    .recapSelection()
                             }
                         } header: {
                             title(of: day.title)
@@ -48,6 +49,8 @@ struct RecordingsView: View {
             .selects(selecting, from: model.recordings)
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
+            .environment(\.openMoment) { opened = $0 }
+            .navigationDestination(item: $opened) { RecordingView(recording: $0.recording, start: $0.milliseconds, playsAtOnce: true) }
             .navigationDestination(for: RecordingMoment.self) {
                 RecordingView(recording: $0.recording, start: $0.milliseconds, playsAtOnce: true)
             }

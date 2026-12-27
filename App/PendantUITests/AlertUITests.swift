@@ -44,10 +44,13 @@ final class AlertUITests: XCTestCase {
 
     func testBehindTheLockAnAlertSaysOnlyThatThereIsOne() throws {
         FaceID.enroll()
-        open("-ADayLasts", "15")
+        open("-ADayLasts", "40")
         app.turnOnLock()
         showAlerts()
         turnOn(noSync)
+        app.goBack()
+        // It waits already, and the lock that stays on must leave it there.
+        app.failToTurnOffLock()
         XCUIDevice.shared.press(.home)
         let words = "Something needs you. Unlock Wordfob to see it in Settings."
         waitForNotification(words)

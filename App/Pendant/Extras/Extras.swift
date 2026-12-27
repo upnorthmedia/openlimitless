@@ -68,8 +68,10 @@ final class Extras {
 
     /// Turned on, it takes back right away what the app has told outside itself.
     func turnLock(on: Bool) async {
+        let wasOn = lock.isOn
         await lock.turn(on: on)
-        guard lock.isOn else { return }
+        // One that stays on, because somebody else tried to turn it off, has no details out there.
+        guard lock.isOn, !wasOn else { return }
         notifications.remove(AppAlert.allCases)
         tellWidget(.locked)
     }

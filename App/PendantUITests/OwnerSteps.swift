@@ -15,6 +15,16 @@ import XCTest
     static func sees(owner: Bool) {
         notify_post("com.apple.BiometricKit_Sim.pearl.\(owner ? "match" : "nomatch")")
     }
+
+    /// Ends on iOS's question whether to try again.
+    static func refusesAStranger(file: StaticString = #filePath, line: UInt = #line) {
+        let cancel = XCUIApplication.system.buttons["Cancel"].firstMatch
+        for _ in 0..<20 where !cancel.exists {
+            sees(owner: false)
+            _ = cancel.waitForExistence(timeout: 1)
+        }
+        XCTAssertTrue(cancel.exists, "iOS didn't refuse the face", file: file, line: line)
+    }
 }
 
 extension XCUIApplication {
@@ -36,7 +46,15 @@ extension XCUIApplication {
         XCTAssertTrue(ownerLooks { isOn.evaluate(with: self.lockSwitch) }, "The lock stayed off", file: file, line: line)
     }
 
-    /// - Parameter isThere: whether an owner's face has opened the app.
+    /// A stranger tries to turn it off, and gives up.
+    func failToTurnOffLock(file: StaticString = #filePath, line: UInt = #line) {
+        lockSwitch.switches.firstMatch.tap()
+        FaceID.refusesAStranger(file: file, line: line)
+        XCUIApplication.system.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(lockSwitch.wait(for: \.isEnabled, toEqual: true, timeout: 5), file: file, line: line)
+        XCTAssertEqual(lockSwitch.value as? String, "1", file: file, line: line)
+    }
+
     func unlock(file: StaticString = #filePath, line: UInt = #line) {
         let cover = staticTexts["Wordfob is locked"]
         XCTAssertTrue(cover.waitForExistence(timeout: 10), "The app isn't locked", file: file, line: line)

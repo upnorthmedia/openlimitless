@@ -54,7 +54,7 @@ final class LockUITests: XCTestCase {
         app.terminate()
         app.launch()
         try app.assertOnlyTheCoverShows()
-        strangerLooks()
+        FaceID.refusesAStranger()
         app.attachScreenshot(to: self, named: "A stranger's face")
         try app.assertOnlyTheCoverShows()
         XCUIApplication.system.buttons["Cancel"].firstMatch.tap()
@@ -69,11 +69,7 @@ final class LockUITests: XCTestCase {
 
     func testOnlyItsOwnerTurnsItOff() {
         app.turnOnLock()
-        app.lockSwitch.switches.firstMatch.tap()
-        strangerLooks()
-        XCUIApplication.system.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(app.lockSwitch.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        XCTAssertEqual(app.lockSwitch.value as? String, "1")
+        app.failToTurnOffLock()
     }
 
     /// iOS takes the picture for the app switcher as the app leaves the front.
@@ -169,15 +165,6 @@ final class LockUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-SavedIn", folder] + arguments
         app.launch()
-    }
-
-    private func strangerLooks(line: UInt = #line) {
-        let cancel = XCUIApplication.system.buttons["Cancel"].firstMatch
-        for _ in 0..<20 where !cancel.exists {
-            FaceID.sees(owner: false)
-            _ = cancel.waitForExistence(timeout: 1)
-        }
-        XCTAssertTrue(cancel.exists, "iOS didn't refuse the face", line: line)
     }
 
     /// Ends in the unlocked app, as it was left.

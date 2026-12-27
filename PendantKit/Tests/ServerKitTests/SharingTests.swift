@@ -73,9 +73,9 @@ final class SharingTests {
             2026-12-24 10:04\u{202F}AM, America/New_York
             Length 0:00:12
 
-            [10:04\u{202F}AM] Hello from the simulated pendant, this is a made up recording, used to test the app
-            [10:04\u{202F}AM] when no real device is connected, remember to buy coffee, call the dentist, and send
-            [10:04\u{202F}AM] the project notes on Friday.
+            [10:04\u{202F}AM] Speaker 1: Hello from the simulated pendant, this is a made up recording, used to test the app
+            [10:04\u{202F}AM] Speaker 1: when no real device is connected, remember to buy coffee, call the dentist, and send
+            [10:04\u{202F}AM] Speaker 1: the project notes on Friday.
 
             """)
         #expect((files.encrypted, files.withoutWords) == (0, 0))
@@ -104,6 +104,46 @@ final class SharingTests {
         let files = try await share(recordings, with: sharing(connection, timeZone: "America/New_York", locale: locale))
         let text = try String(contentsOf: files.urls[1], encoding: .utf8)
         #expect(text.matches(of: /\[(.+?)\]/).map { String($0.1) } == times)
+    }
+
+    /// The server's export, docs/export.md: the text says who spoke. Each line carries the name given to
+    /// the speaker, else their number, and nothing when the server couldn't tell or says nothing about
+    /// speakers, as an older one.
+    @Test func saysWhoSaidEachLine() async throws {
+        let connection = try await connection(paired: true)
+        let speech = SimulatedPendant.speech
+        let recordings = try await record(
+            SimulatedPendant.audioPages(speech + speech + speech, firstIndex: 100, startingAt: start)
+        )
+        // The conversation between Anna and somebody unnamed, with its third line given to nobody.
+        var answer = try #require(JSONSerialization.jsonObject(with: example("transcript-speakers")) as? [String: Any])
+        var transcript = try #require(answer["transcript"] as? [String: Any])
+        var segments = try #require(transcript["segments"] as? [[String: Any]])
+        segments[2]["speaker"] = NSNull()
+        transcript["segments"] = segments
+        answer["transcript"] = transcript
+        server.answer("GET /v1/transcript", .json(200, try JSONSerialization.data(withJSONObject: answer)))
+        #expect(try await lines(of: recordings, with: sharing(connection)).prefix(4) == [
+            "Speaker 1: Good morning. Did you sleep well after the long drive back from the lake?",
+            "Anna: I did thank you. The new bed is much better than the old one we had.",
+            "That is good to hear. I am making coffee now and there is bread on the table.",
+            "Anna: Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.",
+        ])
+
+        transcript["speakers"] = nil
+        transcript["segments"] = segments.map { $0.filter { $0.key != "speaker" } }
+        answer["transcript"] = transcript
+        server.answer("GET /v1/transcript", .json(200, try JSONSerialization.data(withJSONObject: answer)))
+        #expect(try await lines(of: recordings, with: sharing(connection)).first
+            == "Good morning. Did you sleep well after the long drive back from the lake?")
+    }
+
+    /// What was said, line by line, without the times.
+    private func lines(of recordings: [Recording], with sharing: RecordingSharing) async throws -> [String] {
+        let files = try await share(recordings, with: sharing)
+        defer { files.remove() }
+        let text = try String(contentsOf: files.urls[1], encoding: .utf8)
+        return text.split(separator: "\n").compactMap { $0.wholeMatch(of: /\[.+?\] (.*)/).map { String($0.1) } }
     }
 
     @Test func sharesTheSoundWithoutAServer() async throws {
@@ -151,7 +191,7 @@ final class SharingTests {
         let files = try await share(recordings, with: sharing(connection))
         #expect((files.encrypted, files.withoutWords) == (1, 0))
         let text = try String(contentsOf: files.urls[1], encoding: .utf8)
-        #expect(text.contains("Length 0:00:12\nPart of this recording is encrypted and left out.\n\n[3:04\u{202F}PM] Hello"))
+        #expect(text.contains("Length 0:00:12\nPart of this recording is encrypted and left out.\n\n[3:04\u{202F}PM] Speaker 1: Hello"))
         // The example was made from pages 100 to 108.
         #expect(text.hasSuffix("on Friday.\n\nThe rest of this recording is not transcribed yet.\n"))
     }

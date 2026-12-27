@@ -12,7 +12,7 @@ Add a server that you run yourself, and it backs the recordings up and turns the
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 
-<img src="docs/images/iphone.webp" alt="Two iPhone screens. The first lists recordings by day, under a recap of the day. The second shows one recording's summary, action items and transcript, with the player below." width="560">
+<img src="docs/images/iphone.webp" alt="Two iPhone screens. The first lists recordings by day, under a recap of the day. The second shows one recording's summary, action items and transcript with each speaker's name, and the player below." width="560">
 
 *Wordfob with made-up recordings.*
 

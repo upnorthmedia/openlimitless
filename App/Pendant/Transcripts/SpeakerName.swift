@@ -4,8 +4,6 @@ import SwiftUI
 
 extension Transcript.Speaker: @retroactive Identifiable {
     public var id: Int { number }
-    /// "Speaker 1" until somebody gives a name.
-    var name: String { person?.name ?? "Speaker \(number)" }
 }
 
 /// Who says the lines under it, over their words and not over their times. Pressing it asks who that is.

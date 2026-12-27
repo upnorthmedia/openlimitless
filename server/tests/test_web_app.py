@@ -607,6 +607,16 @@ def test_the_player_skips_and_goes_where_the_slider_is_put(
     refresh(app)
     slider = app.get_by_role("slider", name="Position")
     expect(slider).to_have_attribute("aria-valuetext", "0:00")
+    # Only listens, from before the first press, for the failure of the last check to tell.
+    app.evaluate("""() => {
+        window.audioEvents = [];
+        const note = (event) => audioEvents.push(
+            [Math.round(event.timeStamp), event.type, playing.currentTime, playing.seeking].join(" "));
+        for (const type of ["loadstart", "loadedmetadata", "durationchange", "canplay", "seeking",
+            "seeked", "timeupdate", "waiting", "stalled", "suspend", "abort", "emptied", "error",
+            "play", "pause"]) playing.addEventListener(type, note);
+        document.addEventListener("click", note, true);
+    }""")
     app.get_by_role("button", name="Forward 15 seconds").click()
     app.get_by_role("button", name="Forward 15 seconds").click()
     expect(slider).to_have_attribute("aria-valuetext", "0:30")
@@ -618,7 +628,18 @@ def test_the_player_skips_and_goes_where_the_slider_is_put(
     until(app, "playing.currentTime === 16")
     for _ in range(5):
         app.get_by_role("button", name="Forward 15 seconds").click()
-    expect(slider).to_have_attribute("aria-valuetext", "1:10")
+    try:
+        expect(slider).to_have_attribute("aria-valuetext", "1:10")
+    except AssertionError as failure:
+        failure.add_note(
+            app.evaluate("""() => [
+                `audio now: currentTime ${playing.currentTime}, seeking ${playing.seeking}, ` +
+                    `duration ${playing.duration}`,
+                "since 0:00, as ms, event, currentTime, seeking (a click is a press of a button):",
+                ...audioEvents,
+            ].join("\\n")""")
+        )
+        raise
 
 
 def test_search_opens_a_recording_at_the_exact_second(

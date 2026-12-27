@@ -25,7 +25,7 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | --- | --- |
 | The audio exactly as the pendant recorded it, with its times and the pendant's number | In the app's own storage. It is part of the iPhone's backups, so iCloud has it if you use iCloud Backup. |
 | When each sync ran and what it copied | The same |
-| Transcripts you opened, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
+| Transcripts you opened with their summaries and action items, and the title of every recording and recap of every day, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
 | The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
 
 The app sends recordings to nothing but a server you connect it to. Connecting tells that server the iPhone's name, that it is an iPhone and the app's version.
@@ -42,6 +42,7 @@ A server you connect gets every recording, always over https. It turns them into
 - the words you taught it to know
 - the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token
 - a daily [backup](backups.md) of the database, the newest 7 unless you change that
+- once you put a backup back, the ID of each phone, browser and tool you took access from, and when, in a file beside the backups
 - the [recovery key](backups.md#lock-backups-with-a-recovery-key) that locks those backups, if you made one
 
 It does not keep what you search for, your questions or the answers.

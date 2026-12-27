@@ -61,7 +61,10 @@ final class JourneyUITests: XCTestCase {
         app.goBack()
 
         // The ask: a word that wasn't found doesn't hide where the other one was said, and is named.
+        // On iOS 26 the menu has only a button for Search until it is pressed again.
+        app.show("Search")
         let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.buttons["Clear text"].tap()
         field.tap()
         field.typeText("Kaitlyn real")

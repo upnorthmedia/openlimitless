@@ -17,10 +17,15 @@ import Testing
 
         func cancel() {}
 
-        func answers(_ answer: OwnerAnswer) async {
-            while questions.isEmpty { await Task.yield() }
+        func answers(_ answer: OwnerAnswer) async throws {
+            try await isAsked()
             questions.removeFirst().resume(returning: answer)
             await appSettles()
+        }
+
+        /// Gives up with the test's time limit, so that a lock that never asks fails it.
+        func isAsked() async throws {
+            while questions.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
         }
 
         /// A question or an answer reaches the lock a moment later.
@@ -42,7 +47,7 @@ import Testing
         #expect(lock.isCovering)
         lock.cameToTheFront()
         #expect(lock.isCovering)
-        await person.answers(.isOwner)
+        try await person.answers(.isOwner)
         #expect(!lock.isLocked)
         #expect(!lock.isCovering)
     }
@@ -51,8 +56,8 @@ import Testing
     func everythingButAYesLeavesItLocked(answer: OwnerAnswer) async throws {
         let lock = try lockedApp()
         lock.cameToTheFront()
-        await person.answers(answer)
-        #expect(lock.isLocked)
+        try await person.answers(answer)
+        try #require(lock.isLocked)
         // Face ID's sheet closes and the app is in front again. Asking by itself once more would never end.
         lock.leftTheFront()
         lock.cameToTheFront()
@@ -60,7 +65,7 @@ import Testing
         #expect(lock.isCovering)
         #expect(person.asked == 1)
         async let again: Void = lock.unlock()
-        await person.answers(.isOwner)
+        try await person.answers(.isOwner)
         await again
         #expect(!lock.isCovering)
     }
@@ -68,7 +73,7 @@ import Testing
     @Test func leavingCoversAtOnceAndTheBackgroundLocks() async throws {
         let lock = try lockedApp()
         lock.cameToTheFront()
-        await person.answers(.isOwner)
+        try await person.answers(.isOwner)
         // The app switcher, or a call: covered, and there again without a question.
         lock.leftTheFront()
         #expect(lock.isCovering)
@@ -79,19 +84,19 @@ import Testing
         #expect(person.asked == 1)
         lock.leftTheFront()
         lock.wentToTheBackground()
-        #expect(lock.isLocked)
+        try #require(lock.isLocked)
         lock.cameToTheFront()
         #expect(lock.isCovering)
-        await person.answers(.canceled)
+        try await person.answers(.canceled)
         #expect(person.asked == 2)
     }
 
     @Test func aLateYesDoesNotOpenALaterLock() async throws {
         let lock = try lockedApp()
         lock.cameToTheFront()
-        while person.questions.isEmpty { await Task.yield() }
+        try await person.isAsked()
         lock.wentToTheBackground()
-        await person.answers(.isOwner)
+        try await person.answers(.isOwner)
         #expect(lock.isLocked)
     }
 
@@ -100,9 +105,9 @@ import Testing
         let lock = AppLock(setting: LockSetting(folder: folder), check: person)
         lock.cameToTheFront()
         async let turned: Void = lock.turn(on: true)
-        while person.questions.isEmpty { await Task.yield() }
+        try await person.isAsked()
         lock.wentToTheBackground()
-        await person.answers(.isOwner)
+        try await person.answers(.isOwner)
         await turned
         #expect(!lock.isOn)
         #expect(!lock.isAsking)
@@ -114,18 +119,18 @@ import Testing
         #expect(!lock.isCovering)
         for (answer, isOn) in [(OwnerAnswer.noPasscode, false), (.isOwner, true)] {
             async let turned: Void = lock.turn(on: true)
-            await person.answers(answer)
+            try await person.answers(answer)
             await turned
-            #expect(lock.isOn == isOn)
+            try #require(lock.isOn == isOn)
             #expect(LockSetting(folder: folder).isOn == isOn)
         }
         // They have just shown who they are.
         #expect(!lock.isLocked)
         for (answer, isOn) in [(OwnerAnswer.canceled, true), (.isOwner, false)] {
             async let turned: Void = lock.turn(on: false)
-            await person.answers(answer)
+            try await person.answers(answer)
             await turned
-            #expect(lock.isOn == isOn)
+            try #require(lock.isOn == isOn)
             #expect(LockSetting(folder: folder).isOn == isOn)
         }
     }

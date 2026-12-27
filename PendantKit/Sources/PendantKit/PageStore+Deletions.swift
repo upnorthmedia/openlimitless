@@ -358,7 +358,7 @@ extension PageStore {
             case .integer(let integer): sqlite3_bind_int64(statement, position, Int64(integer))
             case .bits(let bits): sqlite3_bind_int64(statement, position, Int64(bitPattern: bits))
             case .text(let text?): sqlite3_bind_text(statement, position, text, -1, Self.transient)
-            case .date(let date?): sqlite3_bind_int64(statement, position, Int64((date.timeIntervalSince1970 * 1000).rounded()))
+            case .date(let date?): sqlite3_bind_int64(statement, position, date.milliseconds)
             case .text(nil), .date(nil): sqlite3_bind_null(statement, position)
             }
         }

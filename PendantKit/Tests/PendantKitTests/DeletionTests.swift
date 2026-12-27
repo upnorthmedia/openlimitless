@@ -172,6 +172,17 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         #expect(try await store.recordings().count == 2)
     }
 
+    /// "Delete now" erases right after it noted when, whichever part of a millisecond that was.
+    @Test(arguments: 0..<10) func whatIsDueFromNowOnIsErasedAtOnce(tenth: Int) async throws {
+        let store = try PageStore(url: nil), now = start + Double(tenth) / 10_000
+        try await store.save(twoConversations().map(stored), from: source)
+        try await store.heard(.init(oldestPage: 100, newestPage: 200, freePages: 1, totalPages: 95_232), from: source, at: now)
+        try await store.delete(firstConversation, at: now)
+        try await store.eraseSoon(try #require(try await store.recentlyDeleted(at: now).first), at: now)
+        let due = try await store.deletions().filter { $0.isDue(at: now) }
+        #expect(try await store.eraseDue(due, at: now).map(\.pages) == [firstConversation])
+    }
+
     /// A server can list pages that no phone ever had. Going through them one by one would take hours.
     @Test func aDeletionOfVeryManyPagesIsListedByThoseThatAreHere() async throws {
         let store = try PageStore(url: nil)

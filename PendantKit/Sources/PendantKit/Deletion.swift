@@ -38,7 +38,7 @@ public struct Deletion: Identifiable, Hashable, Sendable {
         self.serverStatus = serverStatus
     }
 
-    public func isDue(at now: Date) -> Bool { undoneAt == nil && eraseAfter <= now }
+    public func isDue(at now: Date) -> Bool { undoneAt == nil && eraseAfter.milliseconds <= now.milliseconds }
 
     /// Whether the server still has to hear of something: what was done to it here, or that its time is
     /// over, because a server that doesn't read what was left of it counts from a later day.
@@ -76,4 +76,10 @@ public struct DeletedRecording: Identifiable, Hashable, Sendable {
 
     public var id: UUID { deletions[0].id }
     public var eraseAfter: Date { deletions.map(\.eraseAfter).min() ?? .distantPast }
+}
+
+extension Date {
+    /// As the page database keeps it. Rounding can move a moment ahead, so times from there are compared
+    /// like this too: otherwise what is due from now on would not be due yet.
+    var milliseconds: Int64 { Int64((timeIntervalSince1970 * 1000).rounded()) }
 }

@@ -280,27 +280,37 @@ def _covers(one: dict[str, Any], times: Sequence[tuple[int, int]]) -> bool:
 def _by_line(
     lines: list[_Line], pages: _Pages, said: Sequence[Heard], corrections: list[dict[str, Any]]
 ) -> dict[int, list[dict[str, Any]]]:
-    """The corrections by the number of the line they are in. One that fits several equally is in them all."""
-    found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
-    # Which lines have their words from a correction that says exactly this.
-    owners: defaultdict[tuple[Any, ...], list[int]] = defaultdict(list)
+    """The corrections by the number of the line they are in.
+
+    One without words of its own there is in every line that has most of its time, because the owner can write
+    them in any.
+    """
+    # The lines by what is saved of their changes. Each change is one correction's.
+    made: defaultdict[tuple[Any, ...], list[int]] = defaultdict(list)
     for number, line in enumerate(lines):
         if line.text != line.heard_text:
             changes = compare(line.heard_text, line.heard_words, line.text)
             for kept in _kept_of(pages, said, number, line, changes):
-                owners[tuple(kept[name] for name in _KEPT)].append(number)
+                made[tuple(kept[name] for name in _KEPT)].append(number)
+    own: dict[str, int] = {}
+    for one in corrections:
+        if one["state"] == "applied" and (same := made[tuple(one[name] for name in _KEPT)]):
+            own[one["id"]] = same.pop(0)
+    # Two corrections side by side look like one change, which is like neither of them.
+    left = {number for numbers in made.values() for number in numbers}
     starts = np.array([line.start_ms for line in lines])
     ends = np.array([line.end_ms for line in lines])
+    found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
     for one in corrections:
-        own = owners[tuple(one[name] for name in _KEPT)] if one["state"] == "applied" else []
-        if own:
-            numbers = [own.pop(0)]
+        if one["id"] in own:
+            numbers = [own[one["id"]]]
         else:
-            # Below zero it is the distance to the line, so the largest is the nearest.
             shared = np.minimum(ends, one["end_ms"]) - np.maximum(starts, one["start_ms"])
-            numbers = np.flatnonzero(shared == shared.max()).tolist()
-            if len(numbers) > 1 and (moment := _find(said, one)):
-                numbers = [moment[0].line]
+            numbers = np.flatnonzero(shared * 2 >= one["end_ms"] - one["start_ms"]).tolist()
+            if one["state"] == "applied":
+                numbers = [number for number in numbers if number in left]
+                if len(numbers) > 1 and (moment := _find(said, one)):
+                    numbers = [moment[0].line]
         one["is_tied"] = len(numbers) > 1
         for number in numbers:
             found[number].append(one)
@@ -353,7 +363,8 @@ def _places(lines: Sequence[_Line]) -> list[tuple[int, int, int]]:
     return places
 
 
-_KEPT = ("page_index", "page_ms", "duration_ms", "heard", "corrected", "heard_before", "heard_after")
+# Without what was heard, which can be something else in each transcript.
+_KEPT = ("page_index", "page_ms", "duration_ms", "corrected", "heard_before", "heard_after")
 
 
 def _kept_of(
@@ -418,11 +429,14 @@ def _make_room(
 ) -> None:
     """Takes back the corrections of a line that had the changes from before, and gets the ones of now.
 
-    One that was unplaced counts as covered once the owner has written its words there themselves. It is
-    back on the list when they take that back, and goes when they write something else there.
+    One that is applied goes with the changes from before, also when its words can't be told from the same
+    ones beside them. One that was unplaced counts as covered once the owner has written its words there
+    themselves. It is back on the list when they take that back, and goes when they write something else
+    there.
 
-    Of several that fit another line as well, this line answers for one. That is the longest it has the words
-    of, because those can have the others' in them.
+    Of several that are in another line as well, this line answers for one. That is the longest it has the
+    words of, because those can have the others' in them. One that was covered then goes back on the list, as
+    it can be for the other line.
     """
     has_answered = False
     for one in sorted(known, key=lambda one: len(one["corrected"]), reverse=True):
@@ -431,9 +445,14 @@ def _make_room(
         had, has = _is_there(line, before, one), _is_there(line, now, one)
         if one["state"] == "unplaced" and has and not had:
             state = "covered"
-        elif one["state"] == "covered" and had and not has and not _is_changed(line, now, one):
+        elif (
+            one["state"] == "covered" and had and not has
+            and (one["is_tied"] or not _is_changed(line, now, one))
+        ):  # fmt: skip
             state = "unplaced"
-        elif had and (one["state"] == "applied" or (one["state"] == "covered" and not has)):
+        elif (one["state"] == "covered" and had and not has) or (
+            one["state"] == "applied" and (had or not one["is_tied"])
+        ):
             state = None
         else:
             continue

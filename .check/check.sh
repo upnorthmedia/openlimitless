@@ -104,6 +104,16 @@ probe)
     cp .check/probe.py /tmp/probe.py; (cd $f && python3 /tmp/probe.py $v); build $f
     tests $f "probe-$v" -only-testing:PendantUITests/SummaryUITests/testAnActionItemOfADayPlaysTheSecondItWasSaid || failed=1
   done ;;
+loop-*)
+  v=${part#loop-}
+  if [ $v = main ]; then git worktree add -q before origin/main; f=before; else f=.; fi
+  cp .check/BackProbe.swift $f/App/Pendant/; cp .check/BackProbeUITests.swift $f/App/PendantUITests/
+  python3 - $f/App/Pendant/PendantApp.swift <<'P'
+import sys
+p=sys.argv[1]; t=open(p).read(); a="        SharedFiles.removeAll()\n"; assert t.count(a)==1
+open(p,'w').write(t.replace(a, a+"        BackProbe.start()\n"))
+P
+  build $f; TEST_RUNNER_VERSION=$v TEST_RUNNER_MINUTES=${minutes:-20} tests $f "loop-$v" -only-testing:PendantUITests/BackProbeUITests || failed=1 ;;
 line-*)
   find App/PendantUITests -name '*UITests.swift' -delete
   cp .check/PicturesUITests.swift App/PendantUITests/

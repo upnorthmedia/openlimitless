@@ -413,7 +413,7 @@ def test_the_offer_is_only_under_the_line_that_was_corrected(
     app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two people who talk at once can begin at the same moment."""
-    said = [(1000, "Ask Onna about it"), (1000, "Yes, Onna knows"), (3000, "Onna is here")]
+    said = [(1000, "Onna?"), (1000, "Yes, Onna knows"), (3000, "Onna is here")]
     monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*said))
     store(conn, owner, kitchen())
     work("derive_recordings", "transcribe")
@@ -427,7 +427,7 @@ def test_the_offer_is_only_under_the_line_that_was_corrected(
     app.get_by_role("button", name="Correct 2 lines").click()
     expect(line(app, "Yes, Anna knows")).to_contain_text("Corrected 2 more lines")
     expect(app.get_by_text("Corrected 2 more lines")).to_have_count(1)
-    expect(line(app, "Ask Anna about it")).to_be_visible()
+    expect(line(app, "Anna?")).to_be_visible()
 
 
 def test_no_other_line_opens_while_done_saves(heard: Page) -> None:

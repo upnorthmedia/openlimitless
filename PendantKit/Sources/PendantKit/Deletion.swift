@@ -43,7 +43,28 @@ public struct Deletion: Identifiable, Hashable, Sendable {
 
     public func isDue(at now: Date) -> Bool { undoneAt == nil && eraseAfter <= now }
 
+    /// Whether the server still has to hear of something that was done to it here.
+    public var waitsForServer: Bool {
+        if undoneAt != nil { return serverStatus == .waiting }
+        return serverStatus == nil || erasesNow && serverStatus == .waiting
+    }
+
     public func overlaps(_ other: Deletion) -> Bool { source == other.source && pages.overlaps(other.pages) }
+}
+
+/// The pages that deletions name, by the storage they are from.
+public struct DeletedPages: Equatable, Sendable {
+    public private(set) var ranges: [PageStore.Source: [ClosedRange<Int>]]
+
+    public init(_ deletions: some Sequence<Deletion> = []) {
+        ranges = Dictionary(grouping: deletions, by: \.source).mapValues { $0.map(\.pages) }
+    }
+
+    public var isEmpty: Bool { ranges.isEmpty }
+
+    public func overlap(_ pages: ClosedRange<Int>, from source: PageStore.Source) -> Bool {
+        ranges[source]?.contains { $0.overlaps(pages) } ?? false
+    }
 }
 
 /// A recording in Recently Deleted.

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PendantKit
 
 /// The titles and recaps the server's model wrote: from the cache at once, then from the server for as
 /// long as someone looks at the app. Empty when nobody has chosen a model.
@@ -9,6 +10,13 @@ public final class RecordingSummaries {
         var titles: [RecordingKey: String] = [:]
         /// Newest first.
         var recaps: [Recap] = []
+
+        func without(_ deleted: DeletedPages) -> Overview {
+            Overview(
+                titles: titles.filter { !deleted.overlap($0.key.firstPage...$0.key.firstPage, from: $0.key.source) },
+                recaps: recaps.filter { !$0.isAbout(deleted) }
+            )
+        }
     }
 
     /// How often something was corrected on the server from here. What it answered before that can lack it.
@@ -36,9 +44,11 @@ public final class RecordingSummaries {
 
     /// The recaps, each at the newest of its recordings that is among these. A day of the server can end
     /// at another hour than a day of this iPhone, and this way a recap is always beside what it is about.
-    public func recaps(for keys: some Sequence<RecordingKey>) -> [RecordingKey: [Recap]] {
+    ///
+    /// One that was written from a deleted recording stays away until the server has written it again without.
+    public func recaps(for keys: some Sequence<RecordingKey>, without deleted: DeletedPages = .init()) -> [RecordingKey: [Recap]] {
         let keys = Set(keys)
-        return overview.recaps.filter(\.hasSomethingToShow).reduce(into: [:]) { places, recap in
+        return overview.recaps.filter { $0.hasSomethingToShow && !$0.isAbout(deleted) }.reduce(into: [:]) { places, recap in
             if let newest = recap.recordings.last(where: { keys.contains($0.key) }) { places[newest.key, default: []].append(recap) }
         }
     }
@@ -101,6 +111,8 @@ public final class RecordingSummaries {
 }
 
 extension Recap {
+    fileprivate func isAbout(_ deleted: DeletedPages) -> Bool { recordings.contains { $0.isDeleted(deleted) } }
+
     /// The server lists a day once one of its recordings has a summary, before the recap is written.
     fileprivate var hasSomethingToShow: Bool { text != nil || status == .failed || !actionItems.isEmpty }
 

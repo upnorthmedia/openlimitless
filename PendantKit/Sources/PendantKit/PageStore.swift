@@ -440,7 +440,7 @@ public actor PageStore {
         let body = try prepare("SELECT body FROM page WHERE rowid = ?")
         defer { sqlite3_finalize(body) }
         var builder = RecordingBuilder()
-        builder.deleted = try deletedPages()
+        builder.deleted = try deletedPages().ranges
         var unnoted: [(row: Int64, audio: Range<Int64>)] = []
         while try step(statement) {
             var audio: Range<Int64> = 0..<0

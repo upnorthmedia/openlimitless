@@ -1,0 +1,149 @@
+import Foundation
+import Observation
+import os
+import PendantKit
+
+/// Deletes recordings from this phone and tells the server, with or without one.
+///
+/// A recording is hidden once that is written down. Everything else follows when it can: the server
+/// when it answers, the pages when the pendant shows that it no longer needs them.
+@MainActor @Observable
+public final class Deletions {
+    /// What can still be put back, last deleted first.
+    public private(set) var recentlyDeleted: [DeletedRecording] = []
+    /// Recordings nobody can put back whose pages stay until the pendant has cleared its own.
+    public private(set) var waitingForPendant = 0
+    /// Whether the server still has to hear of something. False without a server.
+    public private(set) var isWaitingForServer = false
+    /// The server is older than deleting, so it keeps what is deleted here.
+    public private(set) var serverIsTooOld = false
+    /// What nobody may see, also in an answer the server gave before it heard.
+    public private(set) var hidden = DeletedPages()
+
+    /// Runs when recordings may have been hidden or have come back.
+    @ObservationIgnored public var listChanged: @MainActor () async -> Void = {}
+
+    @ObservationIgnored private var tidying: Task<Void, Never>?
+
+    private let store: PageStore
+    private let server: ServerConnection
+    private let backup: Backup
+    private let cache: TranscriptCache
+    private let sound: SoundFiles
+    private let now: @Sendable () -> Date
+    private static let log = Logger(subsystem: "ServerKit", category: "deleting")
+
+    public init(
+        store: PageStore, server: ServerConnection, backup: Backup, cache: TranscriptCache, sound: SoundFiles = SoundFiles(),
+        now: @escaping @Sendable () -> Date = { .now }
+    ) {
+        self.store = store
+        self.server = server
+        self.backup = backup
+        self.cache = cache
+        self.sound = sound
+        self.now = now
+        backup.agreeOnDeletions = { [weak self] in try await self?.agree(as: $0) }
+    }
+
+    // MARK: - What someone does
+
+    public func delete(_ recordings: [Recording]) async throws {
+        try await store.delete(recordings, at: now())
+        await changed()
+    }
+
+    public func putBack(_ recording: DeletedRecording) async throws {
+        try await store.putBack(recording, at: now())
+        await changed()
+    }
+
+    public func deleteNow(_ recording: DeletedRecording) async throws {
+        try await store.eraseSoon(recording, at: now())
+        await changed()
+    }
+
+    private func changed() async {
+        await tidy()
+        await listChanged()
+        backup.start()
+    }
+
+    // MARK: - What follows
+
+    /// Erases what is due and may go, and looks again at what is left. Call it when time has passed or
+    /// the pendant may have said something new.
+    public func tidy() async {
+        // One after the other, or two would trip over the files the other removes.
+        let before = tidying
+        let tidying = Task {
+            await before?.value
+            await tidyOnce()
+        }
+        self.tidying = tidying
+        await tidying.value
+    }
+
+    private func tidyOnce() async {
+        do {
+            try await eraseWhatIsDue()
+        } catch {
+            // What isn't checked isn't noted as erased, so the next call does it again.
+            Self.log.error("Erasing stopped: \(String(describing: error), privacy: .public)")
+        }
+        await look()
+    }
+
+    /// The words and the sound go first. Pages count as erased only after them, so whatever stops this
+    /// in the middle, it starts over.
+    private func eraseWhatIsDue() async throws {
+        let now = now()
+        let deletions = try await store.deletions()
+        let deleted = DeletedPages(deletions.filter { $0.undoneAt == nil })
+        guard !deleted.isEmpty else { return await cache.keepOut(deleted) }
+        try sound.remove(deleted)
+        try await backup.stopUploadsOfDeletedPages()
+        // The server can always send the words of a recording that is put back. Until then they stay
+        // readable without it.
+        let due = deletions.filter { $0.isDue(at: now) }
+        await cache.keepOut(DeletedPages(due))
+        try await cache.erase(DeletedPages(due.filter { $0.erasedAt == nil }))
+        try await store.eraseDue(at: now)
+    }
+
+    private static func isAboutTheConnection(_ error: any Error) -> Bool {
+        [.notReachable, .notSecure, .deviceRefused, .notPaired, .pairingUnreadable].contains(error as? ServerError)
+    }
+
+    private func look() async {
+        do {
+            let deletions = try await store.deletions()
+            hidden = DeletedPages(deletions.filter { $0.undoneAt == nil })
+            recentlyDeleted = try await store.recentlyDeleted(at: now())
+            waitingForPendant = try await store.waitingForPendant(at: now())
+            isWaitingForServer = server.serverID != nil && deletions.contains(where: \.waitsForServer)
+            // Asking again helps only once somebody has upgraded it.
+            backup.hasDeletionsToSend = isWaitingForServer && !serverIsTooOld
+        } catch {
+            Self.log.error("Could not read what is deleted: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func agree(as pairing: ServerConnection.Pairing) async throws {
+        let before = try await store.deletions()
+        do {
+            try await DeletionExchange(store: store, server: server).run(as: pairing)
+            serverIsTooOld = false
+        } catch ServerError.notFound {
+            serverIsTooOld = true
+        } catch let error where error is CancellationError || error is BackupStore.ServerRestored || Self.isAboutTheConnection(error) {
+            throw error
+        } catch {
+            // A server that trips over a deletion can still keep pages, and those are the only other copy.
+            Self.log.error("The server did not take a deletion: \(String(describing: error), privacy: .public)")
+        }
+        guard try await store.deletions() != before else { return await look() }
+        await tidy()
+        await listChanged()
+    }
+}

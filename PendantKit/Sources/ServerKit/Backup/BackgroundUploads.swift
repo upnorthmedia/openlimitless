@@ -71,6 +71,16 @@ public final class BackgroundUploads: Sendable {
         try folder.setResourceValues(values)
     }
 
+    /// Stops these uploads and removes the pages written for them.
+    func cancel(where isUnwanted: @Sendable (Delivery) async throws -> Bool) async throws {
+        for task in await session.allTasks {
+            guard let delivery = Self.delivery(of: task), try await isUnwanted(delivery) else { continue }
+            task.cancel()
+            // The cancelled task removes it too, but the app may not live until then.
+            do { try FileManager.default.removeItem(at: folder.appending(path: delivery.file)) } catch CocoaError.fileNoSuchFile {}
+        }
+    }
+
     func cancelAll() async {
         for task in await session.allTasks { task.cancel() }
         // Also removes what a crash left behind. One by one, because each cancelled task removes its

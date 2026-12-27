@@ -96,9 +96,9 @@ extension PageStore {
         IndexSet(ranges.map { IndexSet(integersIn: $0) }.joined()).rangeView.map { $0.lowerBound...$0.upperBound - 1 }
     }
 
-    /// The pages nobody may see, by the storage they are from.
-    public func deletedPages() throws -> [Source: [ClosedRange<Int>]] {
-        Dictionary(grouping: try deletions(where: "undone_at_ms IS NULL"), by: \.source).mapValues { $0.map(\.pages) }
+    /// The pages nobody may see.
+    public func deletedPages() throws -> DeletedPages {
+        DeletedPages(try deletions(where: "undone_at_ms IS NULL"))
     }
 
     // MARK: - Erasing
@@ -261,9 +261,10 @@ extension PageStore {
         }
     }
 
-    /// The server has no such deletion, so there is nothing to undo there.
-    public func forgetOnServer(_ deletion: Deletion) throws {
-        try run("UPDATE deletion SET server_status = 'undone' WHERE id = ?", [.id(deletion.id)])
+    /// Notes that the server refused to undo it, because it is erased there or was never known. What was
+    /// put back here stays here.
+    public func stopUndoing(_ deletion: Deletion, as status: Deletion.ServerStatus) throws {
+        try run("UPDATE deletion SET server_status = ? WHERE id = ?", [.text(status.rawValue), .id(deletion.id)])
     }
 
     // MARK: - Rows

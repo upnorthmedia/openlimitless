@@ -1,4 +1,5 @@
 import Foundation
+import PendantKit
 
 public enum ServerError: Error, Equatable {
     /// No answer, or a proxy answering that nothing is behind it.
@@ -173,6 +174,25 @@ public struct ServerClient: Sendable {
     /// Marks who the person using the app is, or nobody for nil.
     public func markSelf(_ id: Person.ID?) async throws {
         _ = try await load(request("PUT", "v1/people/self", body: JSONEncoder.server.encode(["person_id": id])))
+    }
+
+    /// Safe to repeat: the same id with the same pages gets the same deletion.
+    func delete(_ deletion: Deletion) async throws -> DeletionAnswer {
+        try await send("POST", "v1/deletions", body: JSONEncoder.server.encode(DeletionRequest(deletion)))
+    }
+
+    /// What was deleted, undone or erased since. Throws `ServerError.notFound` when the server is older than that.
+    func deletions(after: String?) async throws -> DeletionsAnswer {
+        try await send("GET", "v1/deletions", query: ["after": after])
+    }
+
+    func undo(_ id: UUID) async throws -> DeletionAnswer {
+        try await send("POST", "v1/deletions/\(id.uuidString.lowercased())/undo")
+    }
+
+    /// Ends the time to undo it.
+    func erase(_ id: UUID) async throws -> DeletionAnswer {
+        try await send("POST", "v1/deletions/\(id.uuidString.lowercased())/erase")
     }
 
     private func send<Answer: Decodable>(

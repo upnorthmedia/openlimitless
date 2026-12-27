@@ -40,6 +40,11 @@ public final class Backup {
     @ObservationIgnored private var backgroundUploadsHelped = false
     /// iOS can be done before anyone asks, so this is kept until someone does.
     @ObservationIgnored private var eventsAreFinished = false
+    /// Tells the server what was deleted here and hears what was deleted elsewhere. It comes before the
+    /// pages, so that none of a deleted recording is asked about or sent.
+    @ObservationIgnored var agreeOnDeletions: ((ServerConnection.Pairing) async throws -> Void)?
+    /// Whether the server still has to hear of a deletion, which is worth trying again for.
+    @ObservationIgnored var hasDeletionsToSend = false
     @ObservationIgnored private var waitingForEvents: [CheckedContinuation<Void, Never>] = []
 
     private let server: ServerConnection
@@ -210,8 +215,9 @@ public final class Backup {
             let hasEverything = try await backUp()
             // Not after each answer: a server that keeps changing its mind answers some requests well,
             // and would be asked again without a pause for as long as it does.
-            failures = 0
+            failures = hasDeletionsToSend ? failures + 1 : 0
             problem = hasEverything ? nil : .refusedPages
+            if hasDeletionsToSend { retryLater() }
         } catch {
             fail(with: error)
         }
@@ -249,7 +255,7 @@ public final class Backup {
     /// Only while the app is in front. Otherwise it is about to be suspended, and tries again after
     /// the next sync or when it is opened.
     private func retryLater() {
-        guard isInForeground, snapshot?.pending.isEmpty != true else { return }
+        guard isInForeground, snapshot?.pending.isEmpty != true || hasDeletionsToSend else { return }
         let delay = min(firstRetry * (1 << min(failures - 1, 10)), Self.longestRetry)
         retry?.cancel()
         retry = Task { [weak self] in
@@ -263,6 +269,8 @@ public final class Backup {
     /// - Returns: false when the server refused some pages and has everything else.
     private func backUp() async throws -> Bool {
         guard let pairing = try await signIn() else { return true }
+        try await agreeOnDeletions?(pairing)
+        try await look()
         if isInForeground {
             await uploads?.cancelAll()
             for question in try await store.deletedPages() { try await ask(question, as: pairing) }
@@ -348,6 +356,11 @@ public final class Backup {
 
     private static func holder(_ pairing: ServerConnection.Pairing) -> BackupLedger.Holder {
         .init(serverId: pairing.server.id, ownerId: pairing.owner.id, restoreId: pairing.server.restoreId)
+    }
+
+    /// Stops what iOS was given to send of a recording that has been deleted since.
+    func stopUploadsOfDeletedPages() async throws {
+        try await uploads?.cancel { [store] in try await store.hasDeleted($0.rows) }
     }
 
     // MARK: - While the app isn't in front

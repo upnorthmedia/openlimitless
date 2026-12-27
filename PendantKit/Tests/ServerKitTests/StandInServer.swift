@@ -47,7 +47,8 @@ final class StandInServer: Sendable {
     var address: ServerAddress { get throws { try ServerAddress(host) } }
     var requests: [Request] { state.withLock { $0.requests } }
 
-    /// - Parameter line: the method and path, such as `GET /v1/me`.
+    /// - Parameter line: the method and path, such as `GET /v1/me`. One that ends in `*` answers every
+    ///   path that starts like it and has no answer of its own.
     func answer(_ line: String, _ answer: Answer) {
         state.withLock { $0.answers[line] = answer }
     }
@@ -59,7 +60,9 @@ final class StandInServer: Sendable {
     fileprivate func receive(_ request: Request) -> Answer {
         var answer = state.withLock {
             $0.requests.append(request)
-            return $0.answers[request.line] ?? .failure(.cannotConnectToHost)
+            return $0.answers[request.line]
+                ?? $0.answers.first { $0.key.last == "*" && request.line.hasPrefix($0.key.dropLast()) }?.value
+                ?? .failure(.cannotConnectToHost)
         }
         while case .reply(let reply) = answer { answer = reply(request) }
         return answer

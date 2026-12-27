@@ -422,7 +422,7 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         try await checkWhatIsGone()
         try checkWhatIsLeft()
         let deleted = try await store.deletedPages()
-        for (source, ranges) in deleted {
+        for (source, ranges) in deleted.ranges {
             for index in try await store.savedPageIndexes(from: source) { #expect(!ranges.contains { $0.contains(index) }) }
         }
         #expect(erased > 0)

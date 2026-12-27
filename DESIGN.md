@@ -285,6 +285,8 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Server not reachable, Could not transcribe | `exclamationmark.triangle` | `triangle-alert` |
 | Encrypted | `lock` | `lock` |
 | Opens a recording | drawn by `NavigationLink` | `chevron-right` |
+| Asks who a speaker is, or changes it | `chevron.right`, small and `.secondary` | `chevron-down` |
+| "This is me", on and off | `checkmark.square.fill`, `square` | the browser's checkbox |
 | Back to the list | drawn by `NavigationStack` | `chevron-left` |
 | Unfolds what's under it, on the web | | `chevron-down`, turned over when open |
 | No recordings, no words in one | `waveform` | `audio-lines` |
@@ -390,6 +392,7 @@ Lines with the time they were said at the left. Pressing a word plays from it. P
 A name above the first line of each turn, in the headline style, over the words and not over the times. It reads "Speaker 1", "Speaker 2" until somebody gives a name.
 
 - A line whose speaker isn't known gets "Unknown speaker", in the secondary style, so it doesn't seem to belong to the one before. It can't be pressed.
+- On iPhone the name sits low in its 44 pt target, nearer to its own words than to those before it, and has a small chevron. At accessibility sizes it starts at the left edge, as the words do.
 - When no speaker is known, there's no name and no message. Nothing is missing, because the words can be read and played.
 - Names that arrive while you read don't move the words you're reading.
 - **Pressing "Speaker 1"** asks "Who is this?", with a name field and the people you named before. It says that the name is also used in other recordings with this voice.
@@ -397,6 +400,7 @@ A name above the first line of each turn, in the headline style, over the words 
 - **Removing a person** asks once more, and says what goes and what stays. The way back is "Keep Emma".
 - "This is me" is a checkbox. One person can have it, so beside anybody else it says who has it now. When the recording has a summary, which takes a language model, it also says that it's used for questions about what you said.
 - On the web all of this unfolds under the name, and the words move down to make room. Opening another speaker closes the previous form.
+- On iPhone it's a sheet at half height, so the words above it can still be read, with the system's list in it. The name field is ready to type in only while there's nobody to choose, because the keyboard covers the names. "Remove Emma" asks in an alert, whose way back iOS always shows.
 - When a name can't be saved, the reason is under the field and what you typed is still in it.
 
 ### Search

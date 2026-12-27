@@ -83,7 +83,7 @@ final class SummaryUITests: XCTestCase {
         // What was played last is still where the page puts it, between the title and the player, instead of a
         // summary further down. The label leaves out the part of a second that can have reached the next line.
         let middle = app.windows.firstMatch.frame.midY, said = [heard, heard + 1].map(speech(at:))
-        let shown = try linesNow().filter { abs($0.middle - middle) < 100 }.map(\.words)
+        let shown = try app.linesNow().filter { abs($0.middle - middle) < 100 }.map(\.words)
         XCTAssertTrue(shown.contains { words in said.contains(where: words.hasPrefix) }, "\(shown) at \(heard)")
         app.attachScreenshot(to: self, named: "Opened from an action item")
     }
@@ -159,19 +159,14 @@ final class SummaryUITests: XCTestCase {
         server.hold("GET /v1/transcript")
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
-        app.swipeUp(velocity: .slow)
-        // The page slides on after a finger leaves it.
-        var before = try linesNow()
-        while case let now = try linesNow(), now != before { before = now }
-        let middle = app.windows.firstMatch.frame.midY
-        let read = try XCTUnwrap(before.min { abs($0.middle - middle) < abs($1.middle - middle) })
+        let read = try app.scrollToSomeLine()
         wait(for: "the request") { server.isHolding }
         let answered = server.requests.count
         server.release()
         wait(for: "the answer") { server.requests.count > answered }
         // The summary is above the screen, where it may not be drawn, so nothing says when it is there.
         _ = app.staticTexts[title].waitForExistence(timeout: 3)
-        XCTAssertTrue(try linesNow().contains { $0.words == read.words && abs($0.middle - read.middle) < 1 })
+        XCTAssertTrue(try app.linesNow().contains { $0.words == read.words && abs($0.middle - read.middle) < 1 })
         for _ in 1...4 where !app.staticTexts[title].isHittable { app.swipeDown() }
         XCTAssertTrue(app.staticTexts[title].isHittable)
     }
@@ -223,20 +218,6 @@ final class SummaryUITests: XCTestCase {
 
     private func sentence(_ start: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
-    }
-
-    private struct Line: Equatable {
-        let words: String
-        let middle: CGFloat
-    }
-
-    /// Every line that is drawn, all at the same moment, so a page that moves can't mix two places.
-    private func linesNow() throws -> [Line] {
-        func lines(in element: any XCUIElementSnapshot) -> [Line] {
-            let own = element.elementType == .button && element.label.contains(" ") ? [Line(words: element.label, middle: element.frame.midY)] : []
-            return own + element.children.flatMap(lines)
-        }
-        return lines(in: try app.snapshot())
     }
 
     /// How the line starts that is said then. The speech is 11.74 seconds long and is said again and again.

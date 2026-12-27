@@ -50,7 +50,7 @@ struct AnswerView: View {
                     SectionTitle(question.text)
                 }
             default:
-                Section { whyThereIsNone.listRowBackground(Color.clear) } header: { SectionTitle(question.text) }
+                Section { whyThereIsNone.listRowBackground(Color.clear) } header: { AnswerHeader(question: question) }
             }
         }
         .navigationTitle("Answer")
@@ -102,13 +102,27 @@ struct AnswerView: View {
                     CitationRow(citation: citation, recording: recordings[citation.recording.key])
                 }
             } header: {
-                if index == claims.startIndex { SectionTitle(question.text) }
+                if index == claims.startIndex { AnswerHeader(question: question) }
             } footer: {
                 if index == claims.endIndex - 1 {
                     Text("A language model wrote this, and it can be wrong. Press a moment to hear what was said.")
                 }
             }
         }
+    }
+}
+
+/// The question, and under it what the server has to say about how it looked for the answer.
+private struct AnswerHeader: View {
+    let question: RecordingQuestion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(question.text)
+            // The color, the case and the spacing are a list's own, which are for headings.
+            if let notice = question.notice { Text(notice).font(.subheadline).foregroundStyle(Color(.label)).textCase(nil) }
+        }
+        .padding(.bottom, question.notice == nil ? 0 : 8)
     }
 }
 

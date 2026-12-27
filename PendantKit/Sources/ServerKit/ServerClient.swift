@@ -133,6 +133,31 @@ public struct ServerClient: Sendable {
         try await send("GET", "v1/recaps", query: ["before": before, "limit": limit.map(String.init)])
     }
 
+    /// Says who a speaker is. The name of somebody known means that person, and any other adds one.
+    public func nameSpeaker(_ number: Int, in recordingID: ServerRecording.ID, _ name: String) async throws -> TranscriptAnswer {
+        try await send("PUT", "v1/recordings/\(recordingID)/speakers/\(number)", body: JSONEncoder.server.encode(["name": name]))
+    }
+
+    public func people() async throws -> PeopleAnswer {
+        try await send("GET", "v1/people")
+    }
+
+    /// Changes the name in every recording. The server refuses one that somebody else has, as `name_taken`.
+    public func renamePerson(_ id: Person.ID, _ name: String) async throws -> Person {
+        let answer: PersonAnswer = try await send("PATCH", "v1/people/\(id)", body: JSONEncoder.server.encode(["name": name]))
+        return answer.person
+    }
+
+    /// Forgets the name and the voice. What they said stays.
+    public func removePerson(_ id: Person.ID) async throws {
+        _ = try await load(request("DELETE", "v1/people/\(id)"))
+    }
+
+    /// Marks who the person using the app is, or nobody for nil.
+    public func markSelf(_ id: Person.ID?) async throws {
+        _ = try await load(request("PUT", "v1/people/self", body: JSONEncoder.server.encode(["person_id": id])))
+    }
+
     private func send<Answer: Decodable>(
         _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil
     ) async throws -> Answer {
@@ -161,24 +186,37 @@ public struct ServerClient: Sendable {
     }
 
     private func send<Answer: Decodable>(_ request: URLRequest) async throws -> Answer {
+        let (data, response) = try await load(request)
+        return try answer(data, response)
+    }
+
+    /// Throws the error the server answered with, if it did.
+    private func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let (data, response): (Data, URLResponse)
         do {
             (data, response) = try await session.data(for: request, delegate: RedirectRefuser.shared)
         } catch let error as URLError {
             throw try Self.failure(for: error)
         }
-        return try answer(data, response)
+        try check(data, response)
+        return (data, response)
     }
 
     /// What the server said, or the error it answered with.
     func answer<Answer: Decodable>(_ data: Data, _ response: URLResponse) throws -> Answer {
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard 200..<300 ~= status else { throw failure(status: status, data) }
+        let status = try check(data, response)
         do {
             return try JSONDecoder.server.decode(Answer.self, from: data)
         } catch {
             throw ServerError.unexpectedAnswer(status: status)
         }
+    }
+
+    @discardableResult
+    private func check(_ data: Data, _ response: URLResponse) throws -> Int {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard 200..<300 ~= status else { throw failure(status: status, data) }
+        return status
     }
 
     private static func failure(for error: URLError) throws -> ServerError {

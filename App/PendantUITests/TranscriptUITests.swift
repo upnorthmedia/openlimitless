@@ -151,6 +151,9 @@ final class TranscriptUITests: XCTestCase {
         server.answer("POST /v1/ask") { _ in .json("200 OK", Examples.data("ask-nothing-found")) }
         app.buttons["Try again"].tap()
         XCTAssertTrue(app.staticTexts["No answer found"].waitForExistence(timeout: 5))
+        // DESIGN.md, Ask: "It's there without an answer too, because then it can be the reason."
+        let notice = app.staticTexts["You haven't marked a speaker as yourself, so I searched everyone's lines."]
+        XCTAssertTrue(notice.exists)
         app.attachScreenshot(to: self, named: "No answer found")
         app.goBack()
 
@@ -170,6 +173,7 @@ final class TranscriptUITests: XCTestCase {
         let moment = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
         XCTAssertTrue(moment.exists)
         XCTAssertTrue(try says(moment, 8.28, after: title), moment.label)
+        XCTAssertTrue(notice.exists)
         app.attachScreenshot(to: self, named: "Answer")
 
         // "call the dentist" starts at 8.28 seconds, and plays without another press.

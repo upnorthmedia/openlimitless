@@ -87,7 +87,7 @@ final class SharingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         app.goBack()
         app.buttons["Select recordings"].tap()
-        XCTAssertTrue(app.staticTexts["Select recordings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["0 selected"].waitForExistence(timeout: 5))
         for (length, status) in [(long, "1 selected"), (short, "2 selected")] {
             app.staticTexts[length].firstMatch.tap()
             XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 5), status)

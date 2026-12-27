@@ -154,8 +154,10 @@ def certificate(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A key and a certificate that nobody trusts. A browser gives its cookie only over https."""
     file = tmp_path_factory.mktemp("https") / "server.pem"
     subject = ("-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1")
+    # Browsers refuse a curve written out as numbers, which the openssl of macOS does unless told to name it.
+    curve = ("-pkeyopt", "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve")
     subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+        ["openssl", "req", "-x509", "-newkey", "ec", *curve, "-nodes",
          "-days", "2", *subject, "-keyout", file, "-out", file.with_suffix(".crt")],
         check=True, capture_output=True,
     )  # fmt: skip

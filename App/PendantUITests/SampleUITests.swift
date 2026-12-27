@@ -74,10 +74,14 @@ final class SampleUITests: XCTestCase {
             XCTAssertFalse(app.buttons["Transcribe again"].exists)
             app.attachScreenshot(to: self, named: "The menu of a sample")
         }
+        let place = line("Hello, this is about the car.").frame.minY
         try app.correct("driving", to: "riding")
         let corrected = "Hello, this is about the car. The engine light came on yesterday when I was riding home from work."
         XCTAssertTrue(line(corrected).waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["Your server heard “driving”"].exists)
+        // The page stays where the words were pressed, though it plays on. The line after the next is said from 10 seconds.
+        while app.buttons["Pause"].exists, try app.seconds(elapsed.label) < 11 { continue }
+        XCTAssertEqual(line(corrected).frame.minY, place, accuracy: 1)
         assertSaysTheyAreSamples()
         app.attachScreenshot(to: self, named: "Corrected a sample")
         app.buttons["Done"].tap()

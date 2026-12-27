@@ -12,6 +12,7 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
     @ViewBuilder let content: (RecordingTranscript.State?) -> Content
     @ViewBuilder let controls: Controls
 
+    @Environment(\.correcting) private var correcting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isFollowing = true
@@ -31,6 +32,11 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
             .keepsTitleReadable()
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { isFollowing = false }
+            }
+            // Words that move while somebody aims at them get another line opened, and what stands under a corrected
+            // line would be gone from the screen when the sheet closes.
+            .onChange(of: correcting.map { $0.opened?.id }) { _, open in
+                if open != nil { isFollowing = false }
             }
             .onChange(of: player.isPlaying) {
                 guard player.isPlaying else { return }

@@ -396,7 +396,7 @@ Lines with the time they were said at the left. Pressing a word plays from it. P
 - **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
 - **A word that is both** keeps the match and gains the underline. This is the first thing you see after opening a search result, so neither mark may hide the other.
 - The spoken mark never changes the space a word takes, so lines don't reflow during playback.
-- The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is, even if the audio you already asked to play starts late.
+- The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is or correct words, even if the audio you already asked to play starts late.
 - With no transcript, show "Transcript not ready" or "Could not transcribe" where the words would be, with the player still above.
 - **"Transcribe again" is in the More menu**, because it's done once in a while. It asks first and says that the old transcript stays until the new one is ready, then which engine made it. After "Could not transcribe" it asks nothing, because nothing is replaced. The next engine is the server's setting, so the app doesn't name one.
 - While a new one is made, one note at the top of the page says so, above the summary too, and one in `.primary` says when it failed and how to try again. The words stay readable and playable through both.

@@ -227,7 +227,7 @@ Recordings opens on your recordings, so the pendant's state is one tap away in S
 
 - **Before the first pendant is connected**, a page says that it records other people too, where recordings go and that asking people is up to the wearer. It comes once, after "Connect pendant" and before iPhone's own sheet. It has one filled button, "Agree and connect", which stays in view at the largest text, and Cancel in the bar.
 - **Before a question goes to a company**, the page where the answer will be names the company and says what it would get. "Send question" is filled and "Don't send" goes back. A yes counts for that company only. The company is written as its host name, which is what the server knows, so nobody is told a name we guessed. It never gets a hyphen at the end of a line, which would be another name.
-- **The web app asks the same** on the page called "Answer". After a yes, a line under the offer to ask says where questions go, with "Stop sending" beside it. The web app has no settings page, and this line is in sight before each question.
+- **The web app asks the same** on the page called "Answer". After a yes, a line under the offer to ask says where questions go, with "Stop sending" beside it. It stands there and not on the Server page, because the yes is this browser's and the line is read before each question.
 - **Settings shows who gets the words now**, and asks the server each time it opens. When the server can't be reached, the page says that this is what it said last.
 - Say what is sent by whom. The server sends transcripts by its own settings, and a yes in the app changes only questions. Don't let the switch look as if it stopped both.
 - These pages state facts in plain text. They have no warning color, because nothing is lost.

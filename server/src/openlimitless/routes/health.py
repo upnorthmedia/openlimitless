@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
 from openlimitless import __version__, backup
+from openlimitless.backup_order import ORDER_KEY
 from openlimitless.deps import NotUpgraded
 from openlimitless.wire import wire_time
 
@@ -15,11 +16,12 @@ def health(request: Request) -> JSONResponse:
     row = backups = None
     try:
         with request.app.state.pool.connection() as conn:
-            row = conn.execute("""
+            row = conn.execute(f"""
                 SELECT server_id::text, restore_id::text,
-                    (SELECT max(finished_at) FROM backup_run WHERE status = 'ok') AS last_backup_at,
-                    (SELECT max(restore_checked_at) FROM backup_run WHERE restore_check_status = 'passed')
-                        AS last_restore_check_at
+                    (SELECT finished_at FROM backup_run WHERE status = 'ok'
+                        ORDER BY {ORDER_KEY} DESC, id DESC LIMIT 1) AS last_backup_at,
+                    (SELECT restore_checked_at FROM backup_run WHERE restore_check_status = 'passed'
+                        ORDER BY {ORDER_KEY} DESC, id DESC LIMIT 1) AS last_restore_check_at
                 FROM server_state""").fetchone()
             backups = backup.state(conn, backup.schedule().every)
         status = database = "ok"

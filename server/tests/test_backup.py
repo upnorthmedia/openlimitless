@@ -17,11 +17,14 @@ from threading import Event
 import psycopg
 import pytest
 from conftest import ROOT, until_stopped
+from fastapi.testclient import TestClient
 
 from openlimitless import backup
+from openlimitless.app import create_app
 from openlimitless.backup import BackupError
 from openlimitless.db import Connection, connect
 from openlimitless.migrate import migrate, migrations
+from openlimitless.wire import wire_time
 
 DAY = timedelta(days=1)
 PENDANT, STORAGE = "17293822569102707538", "1733774400123"
@@ -214,6 +217,70 @@ class Restart(Event):
     def wait(self, timeout: float | None = None) -> bool:
         self.set()
         return True
+
+
+def test_backups_recover_after_the_clock_is_set_back(backups: Path) -> None:
+    folder = backups
+    with live() as conn:
+        migrate(conn)
+    assert backup.back_up(folder, keep=1)
+    [old] = folder.iterdir()
+    with live() as conn:
+        conn.execute("""
+            UPDATE backup_run SET started_at = started_at + interval '40 days',
+                finished_at = finished_at + interval '40 days',
+                restore_checked_at = restore_checked_at + interval '40 days'""")
+
+    def health() -> dict:
+        with TestClient(create_app()) as api:
+            return api.get("/healthz").json()
+
+    def catch_up() -> None:
+        def made() -> int:
+            return one("SELECT count(*) AS made FROM backup_run")["made"]
+
+        before = made()
+
+        class WithoutRepeating(Restart):
+            def is_set(self) -> bool:
+                assert made() <= before + 1, "a catch-up must not keep running"
+                return super().is_set()
+
+        backup.run_forever(folder, DAY, 1, WithoutRepeating())
+        assert made() == before + 1
+
+    assert health()["backups"] == "late"
+    assert backup._until_due(folder, DAY) <= timedelta(0)
+
+    # A failed catch-up never displaces the only copy, and the failure is not hidden by its date.
+    folder.chmod(0o500)
+    try:
+        catch_up()
+    finally:
+        folder.chmod(0o700)
+    assert health()["backups"] == "failed"
+    assert list(folder.iterdir()) == [old]
+    assert backup._until_due(folder, DAY) / timedelta(hours=1) == pytest.approx(1, abs=0.1)
+    with live() as conn:
+        conn.execute("UPDATE backup_run SET started_at = started_at - interval '1 hour' WHERE file IS NULL")
+
+    catch_up()
+    [current] = folder.iterdir()
+    assert current != old
+    with live() as conn:
+        runs = backup.recent(conn)
+    assert runs.last["file"] == runs.last_passed["file"] == current.name
+    observed = health()
+    assert observed["backups"] == "ok"
+    assert observed["last_backup_at"] == wire_time(runs.last["finished_at"])
+    assert observed["last_restore_check_at"] == wire_time(runs.last_passed["restore_checked_at"])
+    assert backup._until_due(folder, DAY) / timedelta(hours=1) == pytest.approx(24, abs=0.1)
+    with live() as conn:
+        conn.execute(
+            "UPDATE backup_run SET started_at = started_at - interval '23 hours' WHERE file = %s",
+            [current.name],
+        )
+    assert backup._until_due(folder, DAY) / timedelta(hours=1) == pytest.approx(1, abs=0.1)
 
 
 def test_a_restart_keeps_the_schedule_and_a_failure_is_tried_again_soon(folder: Path) -> None:

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from openlimitless import backup, deletions
 from openlimitless.auth import Caller, SignedIn
+from openlimitless.backup_order import ORDER_KEY
 from openlimitless.body import json_body
 from openlimitless.db import Connection
 from openlimitless.deps import Database
@@ -110,10 +111,10 @@ def _answer(conn: Connection, caller: Caller, row: dict[str, Any] | None) -> dic
 def _wire(conn: Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     now = conn.execute("SELECT now() AS now").fetchone()["now"]
     runs = conn.execute(
-        """
-        SELECT started_at, status = 'ok' AS finished, removed_at IS NULL AS there,
+        f"""
+        SELECT started_at, {ORDER_KEY} AS ordered_at, status = 'ok' AS finished, removed_at IS NULL AS there,
             restore_check_status IS NOT DISTINCT FROM 'passed' AS proven
-        FROM backup_run ORDER BY started_at DESC
+        FROM backup_run ORDER BY {ORDER_KEY} DESC, id DESC
         """
     ).fetchall()
     return [
@@ -150,8 +151,7 @@ def _in_backups_until(row: dict[str, Any], now: datetime, runs: list[dict[str, A
 
     None only once backup.prune has seen that no file is left of any that was there when the pages were gone.
     Until then it expects what prune does: the newest backups that are proven to restore are kept, as many
-    as the server is set to, and the newest of all. Prune goes by the time each one says it began. After the
-    clock was set back, that can be a later time than now, and then the backup stays that much longer.
+    as the server is set to, and the newest of all. The order key, not the displayed date, matches the cutoff.
     """
     schedule = backup.schedule()
     if row["undone_at"]:
@@ -160,13 +160,13 @@ def _in_backups_until(row: dict[str, Any], now: datetime, runs: list[dict[str, A
     last = row["last_backup"]
     if not last:
         over = now if row["erasing_since"] else row["erase_after"]
-        return max(over, newest) + schedule.keep * schedule.every
-    left = [run for run in runs if run["there"] and run["started_at"] <= last]
+        return max(over, min(newest, now)) + schedule.keep * schedule.every
+    left = [run for run in runs if run["there"] and run["ordered_at"] <= last]
     if not left:
         return None
     # Counted from now when the next one is late, so while backups fail this moves on day by day.
-    following = max(newest + schedule.every, now)
+    following = now if newest > now else max(newest + schedule.every, now)
     if not any(run["proven"] for run in left):
         return following
-    newer = sum(run["proven"] and run["started_at"] > last for run in runs)
+    newer = sum(run["proven"] and run["ordered_at"] > last for run in runs)
     return following + max(schedule.keep - newer - 1, 0) * schedule.every

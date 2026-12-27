@@ -18,6 +18,7 @@ from psycopg import errors, sql
 
 from openlimitless import backup, erasing
 from openlimitless.backup import BackupError, Busy
+from openlimitless.backup_order import NEXT_ORDER, ORDER_KEY
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.migrate import LOCK, applied, is_ready, last_image, migrate, start, this_image
 
@@ -106,13 +107,14 @@ def upgrade(folder: Path, keep: int) -> None:
             log.info("the copy is fine. Upgrading the live database")
             newest = max(migrate(live))
             live.execute(
-                """
-                INSERT INTO backup_run (started_at, finished_at, file, bytes, status, restore_check_status,
-                    restore_checked_at, detail, made_by, upgraded_from, upgraded_to, go_back_to)
-                VALUES (%s, %s, %s, %s, 'ok', 'passed', %s, %s, %s, %s, %s, %s)
+                f"""
+                INSERT INTO backup_run (started_at, ordered_at, finished_at, file, bytes, status,
+                    restore_check_status, restore_checked_at, detail, made_by, upgraded_from, upgraded_to,
+                    go_back_to)
+                SELECT at, {NEXT_ORDER}, %s, %s, %s, 'ok', 'passed', %s, %s, %s, %s, %s, %s
+                FROM (SELECT %s::timestamptz AS at) AS clock
                 """,
                 [
-                    started_at,
                     finished_at,
                     file.name.replace(ending, ".dump"),
                     file.stat().st_size,
@@ -122,6 +124,7 @@ def upgrade(folder: Path, keep: int) -> None:
                     had,
                     newest,
                     before,
+                    started_at,
                 ],
             )
         except BaseException:
@@ -157,10 +160,10 @@ def way_back(conn: Connection, folder: Path) -> WayBack | None:
     # After going back, the history still has the upgrade that was undone. The database lacks what that
     # one applied, which can be a lower number than others it has had: numbers can arrive in any order.
     last = conn.execute(
-        """
-        SELECT file, started_at AS made_at, go_back_to AS image, coalesce(upgraded_from, '{}') AS had
+        f"""
+        SELECT file, started_at AS made_at, go_back_to AS image, coalesce(upgraded_from, '{{}}') AS had
         FROM backup_run
-        WHERE upgraded_to = ANY(%s) ORDER BY started_at DESC LIMIT 1
+        WHERE upgraded_to = ANY(%s) ORDER BY {ORDER_KEY} DESC, id DESC LIMIT 1
         """,
         [list(applied(conn))],
     ).fetchone()

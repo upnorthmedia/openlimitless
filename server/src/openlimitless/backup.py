@@ -36,6 +36,7 @@ from psycopg import errors, sql
 
 from openlimitless import backup_lock, backup_revocations, erasing
 from openlimitless.backup_lock import SUFFIX, BackupError, RecoveryKey, is_locked
+from openlimitless.backup_order import NEXT_ORDER, ORDER_KEY
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.derive_queue import queue_derive
 from openlimitless.migrate import NewerDatabase, is_ready, migrate, this_image
@@ -63,6 +64,7 @@ _UNFINISHED = re.compile(
 _SPARE = 64 * 2**20
 
 _EVERY = sql.SQL("true")
+_AHEAD = "greatest(started_at, finished_at, restore_checked_at) > clock_timestamp()"
 
 # SQL for when the backup that runs began. One that was cut off with its computer still says that it
 # runs, but nobody holds its lock.
@@ -72,7 +74,7 @@ _RUNNING = f"""
         SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted
             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
             AND classid = 0 AND objid = {_LOCK} AND objsubid = 1)
-    ORDER BY started_at DESC LIMIT 1
+    ORDER BY {ORDER_KEY} DESC, id DESC LIMIT 1
 """
 
 _IN_USE = (
@@ -101,10 +103,11 @@ def schedule() -> Schedule:
 def state(conn: Connection, every: timedelta) -> str:
     """How backups are doing, as `backups` in GET /healthz. docs/api/openapi.yaml explains each word."""
     newest = conn.execute(
-        """
-        SELECT status = 'ok' AND restore_check_status = 'passed' AS good, finished_at < now() - %s AS late
+        f"""
+        SELECT status = 'ok' AND restore_check_status = 'passed' AS good,
+            ({_AHEAD}) OR finished_at < now() - %s AS late
         FROM backup_run WHERE status = 'failed' OR restore_check_status IS NOT NULL
-        ORDER BY started_at DESC LIMIT 1
+        ORDER BY {ORDER_KEY} DESC, id DESC LIMIT 1
         """,
         [every + max(every, _HOUR)],
     ).fetchone()
@@ -125,9 +128,10 @@ class Recent:
 
 def recent(conn: Connection) -> Recent:
     """What happened to the backups last. One that was cut off is no news until the next one settles it."""
-    over = """
+    over = f"""
         SELECT *, status = 'ok' AND restore_check_status = 'passed' AS restores FROM backup_run
-        WHERE (status = 'failed' OR restore_check_status IS NOT NULL) {} ORDER BY started_at DESC LIMIT 1
+        WHERE (status = 'failed' OR restore_check_status IS NOT NULL) {{}}
+        ORDER BY {ORDER_KEY} DESC, id DESC LIMIT 1
         """
     return Recent(
         **conn.execute(
@@ -177,13 +181,13 @@ def _until_due(folder: Path, every: timedelta) -> timedelta:
     with connect() as conn:
         # A backup cut off in its check can already be settled as failed, by a restore that was then
         # refused. _settle records the end of its file as the time of the check, as no real check does.
-        last = conn.execute("""
-            SELECT status, file, now() - started_at AS age,
+        last = conn.execute(f"""
+            SELECT status, file, now() - started_at AS age, {_AHEAD} AS ahead,
                 status = 'running' OR status = 'ok' AND (restore_check_status IS NULL
                     OR restore_check_status = 'failed' AND restore_checked_at = finished_at) AS unfinished,
                 (SELECT backup_asked_at IS NOT NULL FROM server_state) AS asked
-            FROM backup_run ORDER BY started_at DESC LIMIT 1""").fetchone()
-    if not last or last["unfinished"] or last["asked"]:
+            FROM backup_run ORDER BY {ORDER_KEY} DESC, id DESC LIMIT 1""").fetchone()
+    if not last or last["unfinished"] or last["asked"] or last["ahead"]:
         return timedelta(0)
     # The folder was changed or emptied, or its disk is missing, which the next try then reports.
     if last["status"] == "ok" and not (folder / last["file"]).is_file():
@@ -191,8 +195,7 @@ def _until_due(folder: Path, every: timedelta) -> timedelta:
     # A dump that could not be written is tried again soon. A dump that was written and then failed
     # its check would most likely fail again, and trying costs as much as a backup.
     interval = min(every, _HOUR) if last["status"] == "failed" else every
-    # A clock that was set back would otherwise put the next backup far away.
-    return min(interval - last["age"], every)
+    return interval - last["age"]
 
 
 def back_up(folder: Path, keep: int) -> bool:
@@ -273,7 +276,12 @@ def _settle(conn: Connection, folder: Path) -> None:
 
 def _begin(conn: Connection) -> dict[str, Any]:
     return conn.execute(
-        "INSERT INTO backup_run (made_by) VALUES (%s) RETURNING id, started_at", [this_image()]
+        f"""
+        INSERT INTO backup_run (made_by, started_at, ordered_at)
+        SELECT %s, at, {NEXT_ORDER} FROM (SELECT clock_timestamp() AS at) AS clock
+        RETURNING id, started_at
+        """,
+        [this_image()],
     ).fetchone()
 
 
@@ -331,7 +339,11 @@ def _beginning(conn: Connection, id: UUID) -> Iterator[datetime]:
     """
     with conn.transaction():
         yield conn.execute(
-            "UPDATE backup_run SET started_at = clock_timestamp() WHERE id = %s RETURNING started_at", [id]
+            f"""
+            UPDATE backup_run SET started_at = at, ordered_at = {NEXT_ORDER}
+            FROM (SELECT clock_timestamp() AS at) AS clock WHERE id = %s RETURNING started_at
+            """,
+            [id],
         ).fetchone()["started_at"]
 
 
@@ -640,7 +652,10 @@ def prune(conn: Connection, folder: Path, keep: int) -> None:
     backup of all is kept. A file this database has no record of is not touched.
     """
     runs = conn.execute(
-        "SELECT file, restore_check_status FROM backup_run WHERE status = 'ok' ORDER BY started_at DESC"
+        f"""
+        SELECT file, restore_check_status FROM backup_run WHERE status = 'ok'
+        ORDER BY {ORDER_KEY} DESC, id DESC
+        """
     ).fetchall()
     kept = {run["file"] for run in runs[:1]}
     kept |= {run["file"] for run in [run for run in runs if run["restore_check_status"] == "passed"][:keep]}
@@ -676,7 +691,7 @@ def _note_removed(conn: Connection, folder: Path) -> None:
 
 
 def _files(folder: Path) -> list[Path]:
-    """The backups in a folder, newest first."""
+    """The backups in a folder, by the UTC times in their names, newest date first."""
     return sorted((*folder.glob("*.dump"), *folder.glob(f"*.dump{SUFFIX}")), reverse=True)
 
 
@@ -774,7 +789,7 @@ def _key_to(file: Path) -> RecoveryKey:
 
 
 def listing(folder: Path) -> list[str]:
-    """One line for each backup in the folder, newest first."""
+    """One line for each backup in the folder, ordered by the dates in the file names."""
     files = _files(folder)
     sizes = [f"{file.stat().st_size / 1e6:,.2f} MB" for file in files]
     keys = backup_lock.keys_at_hand()

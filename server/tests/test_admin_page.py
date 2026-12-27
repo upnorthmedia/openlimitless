@@ -416,6 +416,27 @@ def test_a_backup_is_made_from_the_page_and_a_failed_one_is_said(
     expect(shown.get_by_role("heading", name="Backups")).to_be_focused()
 
 
+def test_the_page_warns_until_a_backup_recovers_from_a_clock_correction(
+    app: Page, conn: Connection, backups: Path
+) -> None:
+    assert backup.back_up(backups, backup.schedule().keep)
+    conn.execute("""
+        UPDATE backup_run SET started_at = started_at + interval '40 days',
+            finished_at = finished_at + interval '40 days',
+            restore_checked_at = restore_checked_at + interval '40 days'""")
+    open_page(app)
+    shown = part(app, "Backups")
+    expect(shown.get_by_role("alert")).to_contain_text("The next backup is late")
+    shown.get_by_role("button", name="Back up now").click()
+    assert backup.back_up(backups, backup.schedule().keep)
+    expect(shown.get_by_role("status")).to_have_text("The backup is made, and it passed its check.")
+    expect(shown.get_by_role("alert")).to_have_count(0)
+    last = backup.recent(conn).last
+    expect(shown.locator("dd")).to_have_text(
+        [in_chicago(last[name]) for name in ("started_at", "restore_checked_at")]
+    )
+
+
 def test_a_backup_that_is_made_before_the_page_looks_again_is_said_too(
     app: Page, conn: Connection, backups: Path
 ) -> None:

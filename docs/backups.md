@@ -126,7 +126,9 @@ The **Server** page of the [web app](setup.md#use-it-in-a-browser) says when the
 - `none`: no backup has finished yet.
 - `ok`: the newest backup was written and proven to restore.
 - `failed`: the newest backup could not be written, or failed its check. `docker compose logs backup` says why, and names a damaged page. If the server has lost its recovery key, [give it back](#what-a-lost-key-costs).
-- `late`: the newest backup is good, but the next one is long overdue. Look at `docker compose ps backup`.
+- `late`: the next backup is long overdue, or the clock moved back and a new backup is due. Look at `docker compose ps backup`.
+
+If the clock was set back and the last backup is now dated in the future, the server tries a backup right away, then resumes its usual schedule. The server keeps new backups in creation order, not date order. For backups made by older versions, it only knows their recorded dates.
 
 `last_backup_at` and `last_restore_check_at` say when the last good backup finished and when one last passed its check.
 
@@ -140,7 +142,7 @@ docker compose exec backup openlimitless backup --now
 
 This replaces everything in the live database with what is in the backup, except for what must not go back in time: the history of the backups, what you revoked, and the list of who changed what on the Server page. It also ends every pairing code. It is a command on purpose: the web app does not offer it.
 
-1. List the backups, newest first, and choose one marked `restore checked`. The time in each name is UTC.
+1. List the backups and choose one marked `restore checked`. The list sorts by the UTC dates in the file names, which may differ from the order the backups were made in if the clock was set back.
 
    ```sh
    docker compose exec backup openlimitless restore

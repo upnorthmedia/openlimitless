@@ -128,6 +128,33 @@ def test_an_upgrade_keeps_every_row_and_the_backup_from_before(
     assert databases() == {os.environ["PGDATABASE"]}
 
 
+def test_an_upgrade_keeps_its_new_backup_after_the_clock_is_set_back(
+    backups: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with live() as conn:
+        migrate.migrate(conn)
+    assert backup.back_up(backups, keep=1)
+    [old] = backups.iterdir()
+    with live() as conn:
+        conn.execute("""
+            UPDATE backup_run SET started_at = started_at + interval '40 days',
+                finished_at = finished_at + interval '40 days',
+                restore_checked_at = restore_checked_at + interval '40 days',
+                upgraded_to = (SELECT max(number) FROM schema_migration)""")
+        # This is the schema of the version just before backup order was recorded.
+        conn.execute("ALTER TABLE backup_run DROP COLUMN ordered_at")
+        conn.execute("DELETE FROM schema_migration WHERE number = 21")
+
+    become(monkeypatch, NEW, NEXT_SQL)
+    upgrade.until_ready(backups, 1, OneTry())
+    [current] = backups.iterdir()
+    assert current != old
+    with live() as conn:
+        assert backup.state(conn, backup.schedule().every) == "ok"
+        way = upgrade.way_back(conn, backups)
+    assert way and way.file == current.name and way.kept
+
+
 def test_a_new_database_is_ready_at_once_without_a_backup(backups: Path) -> None:
     upgrade.until_ready(backups, 7, OneTry())
     assert migrations_in(everything()) == set(REAL)

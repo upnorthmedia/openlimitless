@@ -14,6 +14,7 @@ from typing import Any
 
 from psycopg import sql
 
+from openlimitless.backup_order import ORDER_KEY
 from openlimitless.db import Connection
 from openlimitless.deletions import (
     NEXT_CHANGE,
@@ -75,7 +76,9 @@ def _locked(conn: Connection, source: Source, how: str) -> Iterator[None]:
         raise
 
 
-def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int) -> int:
+def erase_rows(
+    conn: Connection, source: Source, first_page: int, last_page: int, *, backup_order: str = ORDER_KEY
+) -> int:
     """Removes these pages, in every copy, and all that was made from them. Returns how many rows went.
 
     A recording that reaches past them goes too, and what it has left becomes a recording of its own. The
@@ -108,22 +111,22 @@ def erase_rows(conn: Connection, source: Source, first_page: int, last_page: int
     _learn_voices_again(conn, pages)
     # What is left has no audio file yet, and pages can have come that nobody has looked into.
     queue_derive(conn, **vars(source))
-    _note_last_backup(conn, pages)
+    _note_last_backup(conn, pages, backup_order)
     return gone
 
 
-def _note_last_backup(conn: Connection, pages: dict[str, Any]) -> None:
+def _note_last_backup(conn: Connection, pages: dict[str, Any], backup_order: str) -> None:
     """Notes which backups can have these pages: none that begins once the caller's transaction is committed.
 
     Erasing can be done again for days before the audio is gone, with backups made meanwhile. So the first
     time stands.
     """
     # From here to that commit no backup begins. One that had begun has its copy of the database already, and
-    # one that is only in the history yet gets a later time. backup._beginning sees to both.
+    # one that is only in the history yet gets a later order key. backup._beginning sees to both.
     conn.execute("LOCK TABLE backup_run IN SHARE MODE")
     conn.execute(
         f"""
-        UPDATE deletion SET last_backup = (SELECT coalesce(max(started_at), 'epoch') FROM backup_run)
+        UPDATE deletion SET last_backup = (SELECT coalesce(max({backup_order}), 'epoch') FROM backup_run)
         WHERE {next_with("last_backup")}
         """,
         pages,
@@ -304,8 +307,11 @@ def carry_over(restored: Connection, live: Connection) -> None:
     gone = restored.execute(
         f"SELECT * FROM deletion WHERE undone_at IS NULL AND scope = 'all' AND {OVER}"
     ).fetchall()
+    # A go-back can write into the old schema. New cutoffs there use its wall-clock order. Previously
+    # recorded cutoffs are conservative there: the order key was never less than the recorded start.
+    backup_order = ORDER_KEY if "ordered_at" in _columns(restored, "backup_run") else "started_at"
     for row in gone:
-        erase_rows(restored, source_of(row), row["first_page"], row["last_page"])
+        erase_rows(restored, source_of(row), row["first_page"], row["last_page"], backup_order=backup_order)
     if known:
         for row in listed:
             if row["undone_at"] and (row["owner_id"], row["id"]) in hidden:

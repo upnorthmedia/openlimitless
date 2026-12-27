@@ -25,21 +25,42 @@ final class SampleUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", time)).firstMatch.exists, time)
         }
         assertSaysTheyAreSamples()
+        for title in ["Three reminders", "Engine light, and a time at the garage", "Kitchen sink and garden tap"] {
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: patience), title)
+        }
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You had breakfast'")).firstMatch.exists)
+        app.staticTexts["3 action items"].tap()
+        let item = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Call the plumber about the kitchen sink'")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: patience))
         app.attachScreenshot(to: self, named: "Sample recordings")
+        // "call the plumber" is said at 14.38 seconds.
+        let pressed = Date.now
+        item.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: patience))
+        app.buttons["Pause"].tap()
+        let said = try app.seconds(elapsed.label)
+        XCTAssertGreaterThanOrEqual(said, 14)
+        XCTAssertLessThanOrEqual(Double(said), 14.38 + Date.now.timeIntervalSince(pressed))
+        assertSaysTheyAreSamples()
+        app.goBack()
+        app.staticTexts["3 action items"].tap()
+        XCTAssertTrue(item.waitForNonExistence(timeout: patience))
 
         app.staticTexts["19 sec"].tap()
         XCTAssertTrue(line("Okay, no problem.").waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Engine light, and a time at the garage"].exists)
+        XCTAssertTrue(line("Bring the car in tomorrow at nine").exists)
         assertSaysTheyAreSamples()
         app.attachScreenshot(to: self, named: "Sample transcript")
-        // "tomorrow" is said at 7.44 seconds, and the line it is in starts at 5.69.
-        let word = try app.coordinate(ofWord: "tomorrow")
+        // "driving" is said at 3.92 seconds, and the line it is in starts at 0.3. The summary doesn't have the word.
+        let word = try app.coordinate(ofWord: "driving")
         let tapped = Date.now
         word.tap()
         // The clock can still show the start right after the tap. If the tap did nothing, it stays there.
         wait(for: [expectation(for: NSPredicate(format: "label != '0:00'"), evaluatedWith: elapsed)], timeout: patience)
         let heard = try app.seconds(elapsed.label)
-        XCTAssertGreaterThanOrEqual(heard, 7)
-        XCTAssertLessThanOrEqual(Double(heard), 7.44 + Date.now.timeIntervalSince(tapped))
+        XCTAssertGreaterThanOrEqual(heard, 3)
+        XCTAssertLessThanOrEqual(Double(heard), 3.92 + Date.now.timeIntervalSince(tapped))
         app.buttons["Share"].tap()
         XCTAssertTrue(app.shareSheet.waitForExistence(timeout: patience))
         app.attachScreenshot(to: self, named: "Sharing a sample")
@@ -134,15 +155,18 @@ final class SampleUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Selecting samples")
         app.buttons["Share"].tap()
         XCTAssertTrue(app.shareSheet.waitForExistence(timeout: patience))
-        let shared = try app.temporaryFiles(in: "Samples").filter { ["m4a", "txt"].contains($0.pathExtension) }
+        let shared = try app.files(in: "tmp/Samples").filter { ["m4a", "txt"].contains($0.pathExtension) }
         XCTAssertEqual(shared.map(\.pathExtension), ["m4a", "txt", "m4a", "txt"])
-        XCTAssertEqual(try app.temporaryFiles(in: "Shared"), [])
+        XCTAssertEqual(try app.files(in: "tmp/Shared"), [])
         app.closeShareSheet()
 
         app.buttons["Leave samples"].tap()
         XCTAssertTrue(open.waitForExistence(timeout: patience))
         XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
-        XCTAssertEqual(try app.temporaryFiles(in: "Samples"), [])
+        XCTAssertEqual(try app.files(in: "tmp/Samples"), [])
+        // What was written about them is not kept among the person's own either. Their server's address ends in ".invalid".
+        let kept = try app.files(in: "Library/Application Support/Transcripts").map { $0.path(percentEncoded: false) }
+        XCTAssertEqual(kept.filter { $0.contains("invalid") }, [])
         app.swipeDown()
         app.buttons["Sync now"].tap()
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: patience))
@@ -150,6 +174,7 @@ final class SampleUITests: XCTestCase {
         app.show("Recordings")
         XCTAssertTrue(app.staticTexts["2 min, 56 sec"].firstMatch.waitForExistence(timeout: patience))
         XCTAssertFalse(app.staticTexts["19 sec"].exists)
+        XCTAssertFalse(app.staticTexts["Three reminders"].exists)
         XCTAssertEqual(pages.stored, backedUp)
         // 2026 is the storage that every sample page and request names.
         XCTAssertEqual(server.requests.filter { $0.contains("storage_instance=2026") }, [])
@@ -168,8 +193,10 @@ final class SampleUITests: XCTestCase {
     private var elapsed: XCUIElement { app.staticTexts["elapsed"] }
 
     private func assertSaysTheyAreSamples(line: UInt = #line) {
-        XCTAssertTrue(app.staticTexts["Sample recordings"].isHittable, line: line)
-        XCTAssertTrue(app.buttons["Leave samples"].isHittable, line: line)
+        for element in [app.staticTexts["Sample recordings"], app.buttons["Leave samples"]] {
+            // On a busy Mac the page before can still be sliding away, and nothing can be pressed until it has.
+            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: patience), "\(element) can't be reached", line: line)
+        }
     }
 
     /// The first line that starts with these words.

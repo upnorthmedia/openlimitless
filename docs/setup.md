@@ -35,7 +35,7 @@ The app is called **Wordfob** on the iPhone.
 
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
 
-To look around first, tap **Try sample recordings**. It needs no pendant and no server: a simulated pendant brings three made-up conversations with transcripts you can search and ask. They stay apart from your own recordings and are deleted when you tap **Leave samples**.
+To look around first, tap **Try sample recordings**. It needs no pendant and no server: a simulated pendant brings three made-up conversations with summaries, and transcripts you can search and ask. They stay apart from your own recordings and are deleted when you tap **Leave samples**.
 
 Open the app and tap **Connect pendant**. Pick your pendant in the sheet iPhone shows, and if it asks to pair, tap **Pair**. The pendant pairs with one device at a time, and it may not be discoverable while charging. If it is still paired to another device, see [the pendant didn't pair](#the-pendant-didnt-pair).
 

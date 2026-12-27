@@ -47,12 +47,13 @@ final class CorrectingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Corrected 14 more lines"].waitForExistence(timeout: 5))
         app.goBack()
         app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        let corrected = line("Hello from the simulated pendant")
+        XCTAssertTrue(corrected.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Your server heard “stimulated”"].exists)
         XCTAssertTrue(app.buttons["Share"].exists)
 
-        // In the corrected line "test" is still said 4.06 seconds into the audio.
-        let word = try app.coordinate(ofWord: "used to test"), pressed = Date.now
+        // In the corrected line "test" is still said 4.06 seconds into the audio. The summary above has the word too.
+        let word = try app.coordinate(ofWord: "test", in: corrected), pressed = Date.now
         word.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         let heard = try app.seconds(app.staticTexts["elapsed"].label)

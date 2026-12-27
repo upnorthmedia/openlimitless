@@ -132,9 +132,12 @@ extension XCUIApplication {
 
     /// Finds a word in the picture of the screen. A line is one element to the accessibility tree,
     /// as VoiceOver needs it, so the tree can't say where a word is.
-    func coordinate(ofWord word: String) throws -> XCUICoordinate {
+    /// - Parameter line: where the word has to be, when other parts of the screen have it too.
+    func coordinate(ofWord word: String, in line: XCUIElement? = nil) throws -> XCUICoordinate {
+        let place = line?.frame ?? frame
         for text in try writtenOnScreen() {
-            guard let range = text.string.range(of: word), let box = try text.boundingBox(for: range)?.boundingBox else { continue }
+            guard let range = text.string.range(of: word), let box = try text.boundingBox(for: range)?.boundingBox,
+                  place.contains(CGPoint(x: box.midX * frame.width, y: (1 - box.midY) * frame.height)) else { continue }
             return coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY))
         }
         throw NotOnScreen(word: word)

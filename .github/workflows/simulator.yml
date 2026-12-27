@@ -21,18 +21,25 @@ jobs:
     steps:
       - id: hash
         env:
-          TESTS: ''
+          TESTS: two
         run: echo "hash=$(printf %s "$TESTS" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
   app:
-    name: App on avrea-macos-26-8-vcpu
+    name: ${{ matrix.name }}
     needs: list
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Both at Avrea once, runner: avrea-macos-26-8-vcpu, rounds: 1, tests: 'SampleUITests/testTriesEveryFeatureWithoutAPendantOrAServer RemindersUITests/testAnActionItemBecomesAReminderThatLeadsBack' }
+          - { name: Samples ten times, runner: macos-26, rounds: 10, tests: 'SampleUITests/testTriesEveryFeatureWithoutAPendantOrAServer' }
+          - { name: Reminders ten times, runner: macos-26, rounds: 10, tests: 'RemindersUITests/testAnActionItemBecomesAReminderThatLeadsBack' }
     # A newer run of the same list on the same branch replaces the older one.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-${{ needs.list.outputs.hash }}
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.name }}
       cancel-in-progress: true
-    runs-on: avrea-macos-26-8-vcpu
-    timeout-minutes: 30
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ startsWith(matrix.runner, 'avrea') && 15 || 75 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Without a sound output a recording never plays, and Avrea's Macs have none. This one is silent.
@@ -64,8 +71,8 @@ jobs:
           -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/build"
       - name: Test
         env:
-          TESTS: ''
-          ROUNDS: 1
+          TESTS: ${{ matrix.tests }}
+          ROUNDS: ${{ matrix.rounds }}
         run: |
           options=()
           # xcodebuild refuses a single iteration.
@@ -81,6 +88,6 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: App.xcresult
+          name: App-${{ strategy.job-index }}.xcresult
           path: ${{ runner.temp }}/App.xcresult
           retention-days: 7

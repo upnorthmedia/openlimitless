@@ -69,7 +69,7 @@ ERASED = {
     "segment_embedding", "summary",
 }  # fmt: skip
 REMADE = {"recap", "person", "job"}
-KEPT = {"device", "pairing_code", "tool_token", "vocabulary", "deletion", "removed_person"}
+KEPT = {"device", "pairing_code", "tool_token", "server_change", "vocabulary", "deletion", "removed_person"}
 
 
 @pytest.fixture

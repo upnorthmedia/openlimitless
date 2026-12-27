@@ -167,6 +167,31 @@ def test_a_deleted_recording_is_gone_at_once_and_undoing_brings_back_all_of_it(
     assert conn.execute("SELECT * FROM page ORDER BY page_index").fetchall() == pages
 
 
+def test_work_that_failed_for_a_deleted_recording_is_not_listed(
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: AskedModel
+) -> None:
+    """What a job says when it fails can quote what it was given."""
+    three_recordings(conn, owner, work, ears)
+    middle = ask(api, "GET", "recordings")["recordings"][1]["id"]
+    conn.execute(
+        """
+        UPDATE job SET status = 'failed', last_error = 'ValueError: unicorn'
+        WHERE payload->>'recording_id' = %(id)s OR payload->>'transcript_id' IN
+            (SELECT id::text FROM transcript WHERE recording_id::text = %(id)s)
+        """,
+        {"id": middle},
+    )
+    listed = ask(api, "GET", "jobs")["failed"]
+    assert {one["kind"] for one in listed} >= {"transcribe", "summarize"}
+    assert {one["recording"]["id"] for one in listed} == {middle}
+
+    deletion = delete(api, *MIDDLE)
+    now = ask(api, "GET", "jobs")
+    assert (now["failed"], now["failed_count"]) == ([], 0)
+    ask(api, "POST", f"deletions/{deletion['id']}/undo")
+    assert ask(api, "GET", "jobs")["failed"] == listed
+
+
 def test_an_export_leaves_out_a_recording_that_is_deleted_while_it_is_sent(
     api: TestClient, conn: Connection, owner: str, work: Work
 ) -> None:

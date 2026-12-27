@@ -10,6 +10,7 @@ from openlimitless.changes import Change, note
 from openlimitless.deps import Database
 from openlimitless.discovery import modules
 from openlimitless.errors import ApiError
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.wire import restore_id
 from openlimitless.wire import wire_time
 
@@ -36,7 +37,7 @@ def list_jobs(caller: SignedIn, conn: Database) -> dict[str, Any]:
         FROM job
         LEFT JOIN transcript ON transcript.owner_id = job.owner_id
             AND transcript.id = (job.payload ->> 'transcript_id')::uuid
-        LEFT JOIN recording ON recording.owner_id = job.owner_id
+        LEFT JOIN {SHOWN_RECORDING} ON recording.owner_id = job.owner_id
             AND recording.id = coalesce((job.payload ->> 'recording_id')::uuid, transcript.recording_id)
         WHERE job.owner_id = %s AND {queue.STILL_FAILED}
             -- Recordings are joined and split as pages arrive. Work for one that is gone has nothing to do.

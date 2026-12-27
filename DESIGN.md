@@ -388,6 +388,7 @@ A name above the first line of each turn, in the headline style, over the words 
 A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, with the field in the menu from iOS 26 on and in the navigation bar on iOS 18.
 
 - A result is the recording's day and time, the words around the match, and when it was said: beside the words on iPhone, under them on the web. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
+- When nothing fits a search of several words, list the recordings that lack only one of them. Their count says "partial match", and a line under the words says which word is missing: "Emma" wasn't found here. A partial match must never look like an exact one.
 - On the web, "Clear search" ends the label's line while there is a search, because not every browser puts a clear button in the field.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.
 

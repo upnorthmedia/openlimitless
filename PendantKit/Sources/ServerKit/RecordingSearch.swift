@@ -6,6 +6,7 @@ import Observation
 public final class RecordingSearch {
     public enum State {
         case searching
+        /// All of them lack one word if any does.
         case found([SearchAnswer.Result])
         /// - Parameter untranscribed: how many recordings couldn't be searched, if that is known.
         case nothing(query: String, untranscribed: Int?)
@@ -65,7 +66,7 @@ public final class RecordingSearch {
         do {
             let answer = try await connection.perform { try await $0.search(query, limit: Self.limit) }
             canAsk = answer.canAsk ?? false
-            let results = answer.results
+            let results = answer.results.isEmpty ? answer.partialResults ?? [] : answer.results
             if !results.isEmpty { return .found(results) }
             let known = try? await connection.allRecordings()
             let transcribed = known.map { Set($0.filter { $0.transcriptStatus == .ready }.map(\.key)) }

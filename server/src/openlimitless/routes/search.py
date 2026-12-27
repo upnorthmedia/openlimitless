@@ -15,12 +15,14 @@ _MOST_MATCHES = 100
 _MOST_NEAR = 1000
 """How many segments a search by meaning considers. One long recording can hold many of them."""
 _SNIPPET_BEFORE, _SNIPPET_AFTER = 80, 120
+_AROUND_A_WORD = ".,;:!?()\"'\u201c\u201d\u2018\u2019"
 
 # Something without letters or digits in it, such as a dash, asks for nothing.
 ASKED = """
     asked AS MATERIALIZED (
-        SELECT DISTINCT query FROM unnest(%(words)s::text[]) AS word, plainto_tsquery('simple', word) AS query
-        WHERE numnode(query) > 0)
+        SELECT query, min(word) AS typed
+        FROM unnest(%(words)s::text[]) AS word, plainto_tsquery('simple', word) AS query
+        WHERE numnode(query) > 0 GROUP BY query)
 """
 
 
@@ -40,22 +42,29 @@ def search(
         """,
         [caller.owner_id],
     ).fetchone()["found"]
+    results = find(conn, caller.owner_id, q, mode, limit)
+    # Apart from the results, because an app that doesn't know them would show them as if every word was said.
+    partial = find(conn, caller.owner_id, q, "words", limit, 1) if mode == "combined" and not results else []
     return {
         "restore_id": restore_id(conn),
         "query": q,
         "can_ask": llm.is_on(),
         "untranscribed": untranscribed,
-        "results": [
-            {"recording": recording, **_wire_matches(matches)}
-            for recording, matches in find(conn, caller.owner_id, q, mode, limit)
+        "results": [{"recording": recording, **_wire_matches(matches)} for recording, matches, _ in results],
+        "partial_results": [
+            {"recording": recording, **_wire_matches(matches), "missing_word": word.strip(_AROUND_A_WORD)}
+            for recording, matches, word in partial
         ],
     }
 
 
 def find(
-    conn: Connection, owner_id: str, q: str, mode: str, limit: int
-) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
-    """The recordings that fit best, each with its matches: the best place first, then in order."""
+    conn: Connection, owner_id: str, q: str, mode: str, limit: int, missing: int = 0
+) -> list[tuple[dict[str, Any], list[dict[str, Any]], str | None]]:
+    """The recordings that fit best, each with its matches: the best place first, then in order.
+
+    missing is how many of the words each one lacks, 0 or 1. The word comes last, as it was typed.
+    """
     # Postgres text cannot hold a zero byte.
     text = q.replace("\0", " ")
     near = _near(conn, owner_id, text) if mode != "words" else []
@@ -65,6 +74,7 @@ def find(
         "near": [segment["segment_id"] for segment in near],
         "distances": [segment["distance"] for segment in near],
         "limit": limit,
+        "missing": missing,
     }
     # Every word asked for has to be somewhere in a recording, not all in one sentence, and such
     # recordings come before those that only mean something alike. Each way of searching ranks its
@@ -77,8 +87,8 @@ def find(
             FROM asked JOIN segment ON tsv @@ query AND segment.owner_id = %(owner)s
             GROUP BY transcript_id, query
         ), by_words AS (
-            SELECT transcript_id, rank() OVER (ORDER BY sum(rank) DESC) AS place FROM hit
-            GROUP BY transcript_id HAVING count(*) = (SELECT count(*) FROM asked)
+            SELECT transcript_id, rank() OVER (ORDER BY sum(rank) DESC) AS place, array_agg(query) AS said
+            FROM hit GROUP BY transcript_id HAVING count(*) = (SELECT count(*) FROM asked) - %(missing)s
         ), by_meaning AS (
             SELECT transcript_id, rank() OVER (ORDER BY min(distance)) AS place,
                 (array_agg(segment_id ORDER BY distance))[1] AS nearest
@@ -86,11 +96,13 @@ def find(
             JOIN segment ON segment.id = near.segment_id AND segment.owner_id = %(owner)s
             GROUP BY transcript_id
         ), best AS (
-            SELECT transcript_id, by_words.place IS NOT NULL AS has_words, nearest,
+            SELECT transcript_id, by_words.place IS NOT NULL AS has_words, nearest, said,
                 coalesce(1.0 / (60 + by_words.place), 0) + coalesce(1.0 / (60 + by_meaning.place), 0) AS score
             FROM by_words FULL JOIN by_meaning USING (transcript_id)
         )
-        SELECT transcript_id, has_words, nearest FROM best
+        SELECT transcript_id, has_words, nearest,
+            (SELECT typed FROM asked WHERE query <> ALL(said)) AS missing_word
+        FROM best
         JOIN transcript ON transcript.id = transcript_id AND transcript.owner_id = %(owner)s
         JOIN recording ON recording.id = recording_id AND recording.owner_id = %(owner)s
             AND recording.content_sha256 = transcript.content_sha256
@@ -106,7 +118,11 @@ def find(
     recording_of = {row["transcript_id"]: row for row in recordings}
     matches = _matches(conn, asked, best)
     return [
-        (wire_recording(recording), [with_times(recording, match) for match in matches[row["transcript_id"]]])
+        (
+            wire_recording(recording),
+            [with_times(recording, match) for match in matches[row["transcript_id"]]],
+            row["missing_word"],
+        )
         for row in best
         # A transcript can be replaced between these queries, when its recording grows.
         if (recording := recording_of.get(row["transcript_id"])) and matches[row["transcript_id"]]

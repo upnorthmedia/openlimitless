@@ -716,6 +716,21 @@ def test_a_search_by_meaning_opens_and_marks_the_whole_line(
     expect(app.locator("mark .spoken")).to_have_text("dentist,")
 
 
+def test_a_partial_match_says_which_word_was_not_found(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Search: "A partial match must never look like an exact one." """
+    record(conn, owner)
+    work()
+    refresh(app)
+    app.get_by_role("searchbox", name="Search recordings").fill("Kaitlyn real")
+    expect(app.get_by_role("status")).to_have_text("1 partial match")
+    result = app.get_by_role("link", name=re.compile("Yesterday, 9:04 AM"))
+    expect(result).to_contain_text('"Kaitlyn" wasn\'t found here.')
+    result.click()
+    expect(app.get_by_role("main").locator("mark")).to_have_text("real")
+
+
 def test_a_search_without_results_says_what_it_could_not_look_through(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:

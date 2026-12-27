@@ -5,7 +5,7 @@ import { Link } from "./link.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import { searchFor } from "./place.ts";
 import { type Result, useAnswer } from "./server.ts";
-import { fullNameOf, momentOf, recordings } from "./text.ts";
+import { counted, fullNameOf, momentOf, recordings } from "./text.ts";
 import { snippetPieces } from "./words.ts";
 
 /** The most that the server gives. */
@@ -17,6 +17,17 @@ interface Found {
   can_ask: boolean;
   untranscribed: number;
   results: Result[];
+  /** Recordings that lack one of the words, when there are no results. */
+  partial_results: PartialResult[];
+}
+
+interface PartialResult extends Result {
+  missing_word: string;
+}
+
+/** What there is to list: either all of it fits, or all of it lacks one word. */
+export function listed(found: Found): (Result & Partial<PartialResult>)[] {
+  return found.results.length ? found.results : found.partial_results;
 }
 
 export function useSearch(query: string) {
@@ -116,22 +127,29 @@ export function Results({
   if (answer.state === "refused") return <ServerProblem title="Can't search" askAgain={askAgain} />;
   if (answer.state === "asking") return <Waiting>Searching</Waiting>;
   const { value } = answer;
-  const count = value.results.length;
+  const results = listed(value);
+  const isPartial = !value.results.length;
   return (
     <>
       {value.can_ask && <AskRow query={query} question={question} isOpen={!current} />}
       <div role="status">
         {value.query !== query ? (
           <p class="secondary">Searching</p>
-        ) : count ? (
-          <p class="secondary">{count === MOST ? `The ${MOST} best matches` : recordings(count)}</p>
+        ) : results.length ? (
+          <p class="secondary">
+            {results.length === MOST
+              ? `The ${MOST} best ${isPartial ? "partial " : ""}matches`
+              : isPartial
+                ? counted(results.length, "partial match", "partial matches")
+                : recordings(results.length)}
+          </p>
         ) : (
           <NoResults {...value} />
         )}
       </div>
-      {count > 0 && (
+      {results.length > 0 && (
         <ul class="rows">
-          {value.results.map(({ recording, snippet, matches }) => {
+          {results.map(({ recording, snippet, matches, missing_word }) => {
             const first = matches[0] ?? { start_ms: 0 };
             return (
               <li key={recording.id}>
@@ -147,6 +165,7 @@ export function Results({
                         found ? <mark>{text}</mark> : text,
                       )}
                     </span>
+                    {missing_word && <span class="secondary">"{missing_word}" wasn't found here.</span>}
                     <span class="secondary time">At {momentOf(first, recording.duration_ms)}</span>
                   </span>
                   <Icon name="right" />

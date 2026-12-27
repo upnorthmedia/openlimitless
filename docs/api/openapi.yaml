@@ -794,6 +794,9 @@ paths:
         Capitals and punctuation make no difference. Only whole words match. Then come
         recordings where something was said that means about the same as `q`.
 
+        When `combined` finds nothing and `q` has several words, `partial_results` has the
+        recordings that lack exactly one of them, such as a name the transcript spells another way.
+
         A new recording is found by its words as soon as it has a transcript, and by its
         meaning shortly after.
       parameters:
@@ -812,7 +815,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [restore_id, query, can_ask, untranscribed, results]
+                required: [restore_id, query, can_ask, untranscribed, results, partial_results]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
                   query: { type: string }
@@ -826,9 +829,16 @@ paths:
                   results:
                     type: array
                     items: { $ref: "#/components/schemas/SearchResult" }
+                  partial_results:
+                    type: array
+                    description: |
+                      Recordings with every word of `q` but one, best first. Empty unless
+                      `results` is. Say which word is missing wherever you show them.
+                    items: { $ref: "#/components/schemas/PartialResult" }
               examples:
                 dentist: { externalValue: examples/search.json }
                 by_meaning: { externalValue: examples/search-by-meaning.json }
+                partial: { externalValue: examples/search-partial.json }
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "403": { $ref: "#/components/responses/OtherSite" }
         "422": { $ref: "#/components/responses/InvalidRequest" }
@@ -1722,6 +1732,14 @@ components:
             that was said in it, earliest first. At most 100 in all. A place found by its
             meaning is a whole segment of the transcript.
           items: { $ref: "#/components/schemas/Match" }
+
+    PartialResult:
+      allOf:
+        - { $ref: "#/components/schemas/SearchResult" }
+        - type: object
+          required: [missing_word]
+          properties:
+            missing_word: { type: string, description: The word of `q` that is not in its transcript. }
 
     Match:
       type: object

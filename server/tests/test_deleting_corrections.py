@@ -7,6 +7,8 @@ A correction quotes what was heard, and the words beside it.
 
 import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from types import ModuleType
 from typing import Any
 
 import numpy as np
@@ -14,12 +16,12 @@ import pytest
 from deleting import ask, delete
 from fastapi.testclient import TestClient
 from pendant import audio_pages, conversation, store
-from stand_in_model import StandInModel
+from stand_in_model import Reply, StandInModel
 from test_deletions import model, repeats
-from test_erasing import erase, status_of, tables_that_say
+from test_erasing import erase, status_of, tables_that_say, until_stopped_or_done
 
 from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
+from openlimitless.jobs import summarize, transcribe
 from openlimitless.recordings.engine import Segment, Transcription, Word
 
 __all__ = ["model"]
@@ -349,3 +351,105 @@ def test_a_correction_stays_without_a_word_that_somebody_said_across_it(
     work("erase_deleted")
     assert tables_that_say(conn, "lighthouse") == set()
     assert "correction" in tables_that_say(conn, "anna")
+
+
+@pytest.mark.parametrize("late", ["transcribe", "transcribe_again", "summarize"])
+@pytest.mark.parametrize("ends", ["erased", "undone"])
+def test_a_job_that_ends_after_the_deletion_leaves_what_was_corrected_since(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel, ears: Ears,
+    monkeypatch: pytest.MonkeyPatch, summarized: Callable[[], None], late: str, ends: str,
+) -> None:  # fmt: skip
+    """An engine or a model can take minutes for its last answer. Meanwhile another worker makes a recording
+    of what is left, and the owner corrects it."""
+    # Page 110 begins at 14400 ms. With the audio after that, the engine hears the name end in it.
+    whole = [("please", 100, 500), ("Onna", 14300, 14440), ("tomorrow", 20000, 20400)]
+    ears.words = whole
+    ears.has((100, 109))
+    store(conn, owner, audio_pages(PACKETS))
+    work("derive_recordings")
+    deletions = []
+
+    def correct_what_is_left() -> None:
+        deletions.append(delete(api, 110, 118)["id"])
+        ears.words = [("please", 100, 500), ("Onna", 14300, 14390)]
+        summarized()
+        correct(api, 100, {"Onna": "Anna"})
+        entitle(api, 100, None, "Breakfast")
+        ears.words = whole
+
+    title = "Breakfast"
+    if late == "summarize":
+
+        def write(text: str) -> Reply:
+            model.reply = repeats
+            correct_what_is_left()
+            return repeats(text)
+
+        model.reply = write
+        summarized()
+    else:
+        if late == "transcribe_again":
+            summarized()
+            title = "The surprise for Emma"
+            entitle(api, 100, None, title)
+            ask(api, "POST", f"recordings/{opened(api, 100)['recording']['id']}/transcript", 202)
+        hear = ears.transcribe
+
+        def transcribe_late(samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+            monkeypatch.setattr(ears, "transcribe", hear)
+            correct_what_is_left()
+            return hear(samples, vocabulary)
+
+        monkeypatch.setattr(ears, "transcribe", transcribe_late)
+        work(late)
+    [id] = deletions
+
+    def is_kept() -> None:
+        left = opened(api, 100)
+        assert (told(left), left["corrections"]["unplaced"]) == ("please Anna", [])
+        assert left["recording"]["title"] == "Breakfast"
+
+    is_kept()
+    if ends == "erased":
+        ears.words = [("please", 100, 500), ("Onna", 14300, 14390)]
+        ask(api, "POST", f"deletions/{id}/erase")
+        work("erase_deleted")
+        is_kept()
+        ask(api, "POST", f"recordings/{opened(api, 100)['recording']['id']}/transcript", 202)
+        work("transcribe_again")
+        is_kept()
+        return
+    ask(api, "POST", f"deletions/{id}/undo")
+    work("transcribe_again")
+    summarized()
+    again = opened(api, 100)
+    assert (told(again), again["recording"]["title"]) == ("please Anna tomorrow", title)
+    assert again["corrections"]["written_title"] == "About a tomorrow"
+    listed = [one["corrected"] for one in again["corrections"]["unplaced"]]
+    assert listed == ([] if title == "Breakfast" else ["Breakfast"])
+    assert conn.execute("SELECT FROM transcript WHERE status <> 'ready' OR again IS NOT NULL").rowcount == 0
+
+
+@pytest.mark.parametrize(
+    ("job", "saves"), [(transcribe, "put_back"), (summarize, "keep_written_title")], ids=["words", "a title"]
+)
+def test_a_deletion_waits_for_a_job_that_is_saving(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel, ears: Ears,
+    monkeypatch: pytest.MonkeyPatch, summarized: Callable[[], None], job: ModuleType, saves: str,
+) -> None:  # fmt: skip
+    """That has just seen that the recording is there. What is corrected once it is gone comes after it."""
+    save, waited = getattr(job, saves), []
+    ears.has((100, 109))
+    with ThreadPoolExecutor() as threads:
+
+        def save_while_someone_deletes_it(*args: Any) -> Any:
+            monkeypatch.setattr(job, saves, save)
+            deletion = threads.submit(delete, api, 110, 118)
+            until_stopped_or_done(conn, deletion)
+            waited.append(not deletion.done())
+            return save(*args)
+
+        monkeypatch.setattr(job, saves, save_while_someone_deletes_it)
+        store(conn, owner, audio_pages(PACKETS))
+        summarized()
+    assert waited == [True]

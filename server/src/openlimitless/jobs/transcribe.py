@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 
 from openlimitless import vocabulary
 from openlimitless.db import Connection
+from openlimitless.deletions import hold
 from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.corrections import put_back
@@ -99,12 +100,24 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
             return True
     else:
         heard = Transcription(None, [])
+    # The last part can take minutes. If the recording was deleted meanwhile, what the owner has corrected in
+    # the rest of it since is not for this transcript to move. Undoing the deletion has this done again.
+    hold(conn, row["owner_id"])
+    if not _is_shown(conn, row):
+        return False
     _hold_parts(conn, row)
     if _done_until(conn, row, recording, engine) != start:
         # The parts before this one were deleted or replaced meanwhile, so there would be a gap.
         return True
     _finish(conn, row, mine, recording, engine, start * PACKET_MS, heard)
     return False
+
+
+def _is_shown(conn: Connection, row: dict[str, Any]) -> bool:
+    found = conn.execute(
+        f"SELECT FROM {SHOWN_RECORDING} WHERE owner_id = %s AND id = %s", [row["owner_id"], row["id"]]
+    )
+    return bool(found.rowcount)
 
 
 def _done_until(conn: Connection, row: dict[str, Any], recording: Recording, engine: Engine) -> int:

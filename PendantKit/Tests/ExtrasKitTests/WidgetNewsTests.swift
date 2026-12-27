@@ -65,7 +65,7 @@ struct WidgetNewsTests {
         var pendant = PendantSnapshot()
         pendant.link = .searching
         let said = { (hasPendant: Bool, backup: BackupStatus?, hasServer: Bool) in
-            writer.news(pendant: pendant, hasPendant: hasPendant, lastSync: hasPendant ? nine : nil, backup: backup, hasServer: hasServer, at: nine + 60)
+            writer.news(pendant: pendant, hasPendant: hasPendant, lastSync: hasPendant ? nine : nil, backup: backup, hasServer: hasServer)
         }
         #expect(said(true, nil, true) == news())
         #expect(said(true, .serverNotReachable(recordings: 3), true) == news(backup: .serverNotReachable))
@@ -73,7 +73,7 @@ struct WidgetNewsTests {
         #expect(said(false, nil, false) == .pendant(PendantNews()))
 
         pendant.link = .connected
-        pendant.battery = PendantBattery(percent: 40, milliamps: 200)
+        (pendant.battery, pendant.batteryAsOf) = (PendantBattery(percent: 40, milliamps: 200), nine + 60)
         #expect(said(true, nil, false) == .pendant(PendantNews(battery: .init(percent: 40, isCharging: true), batteryAsOf: nine + 60, lastSync: nine)))
     }
 

@@ -21,7 +21,7 @@ private struct OpeningWhatWasAsked: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: extras.wanted, initial: true, open)
-            // Behind the lock a recording would already play.
+            // The screens behind the lock stay as they were left.
             .onChange(of: extras.lock.isLocked, open)
     }
 

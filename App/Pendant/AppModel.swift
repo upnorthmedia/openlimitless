@@ -36,8 +36,8 @@ final class AppModel {
     private var store: PageStore?
     private var session: PendantSession?
     private var following: [Task<Void, Never>] = []
-    /// Those waiting for the running sync to end.
-    private var syncWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Those waiting for a sync to end, by what `startSync` gave them.
+    private var syncWaiters: [(sync: Int, waiter: CheckedContinuation<Void, Never>)] = []
     private var isInFront = false
 
     /// The sample recordings, which know nothing of the person's own. Their pendant connects at once,
@@ -86,10 +86,10 @@ final class AppModel {
                 await session.setInBackground(!isInFront)
                 guard reconnects else { return }
                 if setup?.isDue == true {
-                    // Setting the pendant up comes before connecting, and `cameToTheFront` does it.
-                    // Started in the background, the app never comes to the front, and connects.
+                    // Setting the pendant up comes before connecting, and `setUpIfDue` does it. Started in
+                    // the background, or locked, the app connects without.
                     try? await Task.sleep(for: .seconds(2))
-                    if isInFront { return }
+                    guard let setup, setup.isDue, !maySetUp else { return }
                 }
                 await session.connect()
             }
@@ -153,6 +153,17 @@ final class AppModel {
 
     private var hasPendant: Bool { setup?.hasPendant ?? BluetoothTransport.hasKnownPendant() }
 
+    private var maySetUp: Bool { isInFront && setup?.mayShowSheet() == true }
+
+    /// Offers the setup once somebody can see the app: when it comes to the front, or after its lock was opened.
+    /// - Returns: Whether there was something to set up. Connecting follows by itself then.
+    @discardableResult
+    func setUpIfDue() -> Bool {
+        guard setup?.isDue == true, maySetUp else { return false }
+        setUpPendant()
+        return true
+    }
+
     /// Shows the system's sheet for the pendant, then connects.
     func setUpPendant() {
         guard let setup else { return }
@@ -164,21 +175,27 @@ final class AppModel {
     }
 
     func syncNow() {
-        Task { await session?.sync(.manual) }
+        Task { await startSync() }
     }
+
+    /// Starts a sync, or joins the one that runs.
+    /// - Returns: What tells this sync from earlier ones, for `isOver`. Nil without a pendant to sync with.
+    @discardableResult
+    func startSync() async -> Int? { await session?.sync(.manual) }
+
+    func isOver(_ sync: Int) -> Bool { pendant.syncsEnded > sync }
 
     /// Returns once the sync is over, or right away when there is no pendant to sync with.
     func syncUntilDone() async {
-        guard pendant.link == .connected else { return }
-        await session?.sync(.manual)
-        await withCheckedContinuation { syncWaiters.append($0) }
+        guard let sync = await startSync(), !isOver(sync) else { return }
+        await withCheckedContinuation { syncWaiters.append((sync, $0)) }
     }
 
     func cameToTheFront() {
         isInFront = true
         Task {
             await session?.setInBackground(false)
-            if setup?.isDue == true { return setUpPendant() }
+            if setUpIfDue() { return }
             await session?.sync(.opened)
             await setup?.forgetIfRemoved()
         }
@@ -314,10 +331,8 @@ final class AppModel {
         }
         if snapshot.link == .connected, pendant.link != .connected { setup?.refresh() }
         pendant = snapshot
-        if case .running = snapshot.sync {} else {
-            for waiter in syncWaiters { waiter.resume() }
-            syncWaiters = []
-        }
+        for (sync, waiter) in syncWaiters where isOver(sync) { waiter.resume() }
+        syncWaiters.removeAll { isOver($0.sync) }
         if hasNewPages {
             await reloadRecordings()
             backup?.start()

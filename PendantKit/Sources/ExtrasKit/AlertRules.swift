@@ -17,7 +17,6 @@ public struct AlertNews: Equatable, Sendable {
         /// The server has confirmed something since this backup began.
         case moving
         case waiting
-        case refused
     }
 
     /// Nil while a sync may still make room, and without a link.
@@ -25,8 +24,13 @@ public struct AlertNews: Equatable, Sendable {
     public var lastSync: Date?
     public var hasPendant: Bool
     public var backup: Backup
+    /// Whether the server stopped accepting this iPhone, with or without something to back up. Nil when that
+    /// can't be read.
+    public var isRefused: Bool?
 
-    public init(pendant: PendantSnapshot, lastSync: Date?, hasPendant: Bool, backup: BackupStatus?, hasServer: Bool) {
+    public init(
+        pendant: PendantSnapshot, lastSync: Date?, hasPendant: Bool, backup: BackupStatus?, server: ServerConnection.State
+    ) {
         if pendant.link == .connected, let storage = pendant.storage {
             isStorageNearlyFull = switch pendant.sync {
             case .finished, .failed: storage.isNearlyFull
@@ -36,11 +40,15 @@ public struct AlertNews: Equatable, Sendable {
         self.lastSync = lastSync
         self.hasPendant = hasPendant
         self.backup = switch backup {
-        case nil: hasServer ? .unknown : .noServer
+        case nil: server == .notPaired ? .noServer : .unknown
         case .backedUp: .done
         case .backingUp(_, _, let progress): progress > 0 ? .moving : .unknown
-        case .waiting(_, .server(.deviceRefused)): .refused
         case .waiting, .serverNotReachable: .waiting
+        }
+        isRefused = switch server {
+        case .refused: true
+        case .paired, .notPaired: false
+        case .unreadable: nil
         }
     }
 }
@@ -64,53 +72,55 @@ public struct AlertRules: Codable, Equatable, Sendable {
     public struct Due: Codable, Equatable, Sendable {
         public let at: Date
         public let words: AlertWords
+
+        public init(at: Date, words: AlertWords) {
+            self.at = at
+            self.words = words
+        }
     }
 
-    private var lastSync: Date?
+    /// When there was last no pendant to follow. A sync from before was another one's.
+    private var pendantLeft: Date?
+    private(set) var lastSync: Date?
     private var nearlyFullSince: Date?
-    /// When the pendant's storage was last nearly full long enough for an alert.
-    private var nearlyFullTold: Date?
+    /// When an alert about it was last shown and is over. `AlertPlan` knows what was.
+    var nearlyFullTold: Date?
     private var notBackedUpSince: Date?
     private var refusedSince: Date?
 
     public init() {}
 
-    public mutating func hear(_ news: AlertNews, at now: Date, waits: Waits = Waits()) {
-        if !news.hasPendant {
-            (lastSync, nearlyFullSince, nearlyFullTold) = (nil, nil, nil)
+    mutating func hear(_ news: AlertNews, at now: Date) {
+        if news.hasPendant {
+            if let sync = news.lastSync, sync > pendantLeft ?? .distantPast { lastSync = max(lastSync ?? sync, sync) }
+            if let isStorageNearlyFull = news.isStorageNearlyFull {
+                nearlyFullSince = isStorageNearlyFull ? nearlyFullSince ?? now : nil
+            }
         } else {
-            lastSync = [lastSync, news.lastSync].compactMap(\.self).max()
-            hear(isStorageNearlyFull: news.isStorageNearlyFull, at: now, waits)
+            if lastSync != nil || pendantLeft == nil { pendantLeft = now }
+            (lastSync, nearlyFullSince, nearlyFullTold) = (nil, nil, nil)
         }
         switch news.backup {
         case .unknown: break
-        case .noServer, .done: (notBackedUpSince, refusedSince) = (nil, nil)
+        case .noServer, .done: notBackedUpSince = nil
         case .moving:
             // A running backup says so many times a second, and each new time makes a new notification.
-            if notBackedUpSince.map({ now.timeIntervalSince($0) > waits.day / 1440 }) ?? true { notBackedUpSince = now }
-            refusedSince = nil
-        case .waiting: (notBackedUpSince, refusedSince) = (notBackedUpSince ?? now, nil)
-        case .refused: (notBackedUpSince, refusedSince) = (notBackedUpSince ?? now, refusedSince ?? now)
+            if notBackedUpSince.map({ now.timeIntervalSince($0) > 60 }) ?? true { notBackedUpSince = now }
+        case .waiting: notBackedUpSince = notBackedUpSince ?? now
         }
-    }
-
-    private mutating func hear(isStorageNearlyFull: Bool?, at now: Date, _ waits: Waits) {
-        guard let isStorageNearlyFull else { return }
-        if isStorageNearlyFull {
-            // Never twice within a day, however often the pendant fills up and is cleared.
-            if nearlyFullSince == nil { nearlyFullSince = max(now, nearlyFullTold.map { $0 + waits.day } ?? now) }
-        } else {
-            if let told = nearlyFullSince.map({ $0 + waits.storage }), told <= now { nearlyFullTold = told }
-            nearlyFullSince = nil
-        }
+        if let isRefused = news.isRefused { refusedSince = isRefused ? refusedSince ?? now : nil }
     }
 
     /// Nil while there is nothing to say. A time that has passed stands for an alert already given.
     /// - Parameter on: when the person turned this alert on. What went on before then counts from there.
-    public func due(_ alert: AppAlert, on: Date, waits: Waits = Waits()) -> Due? {
+    func due(_ alert: AppAlert, on: Date, waits: Waits) -> Due? {
         switch alert {
         case .storageNearlyFull:
-            nearlyFullSince.map { Due(at: max($0, on) + waits.storage, words: .storageNearlyFull) }
+            nearlyFullSince.map {
+                // Never twice within a day, however often the pendant fills up and is cleared.
+                let earliest = nearlyFullTold.map { $0 + waits.day } ?? .distantPast
+                return Due(at: max(max($0, on) + waits.storage, earliest), words: .storageNearlyFull)
+            }
         case .noSync:
             lastSync.map { Due(at: max($0, on) + waits.day, words: .noSync) }
         case .backupFailing:
@@ -127,6 +137,11 @@ public struct AlertRules: Codable, Equatable, Sendable {
 public struct AlertWords: Codable, Equatable, Sendable {
     public let title: String?
     public let body: String
+
+    public init(title: String?, body: String) {
+        self.title = title
+        self.body = body
+    }
 
     static let storageNearlyFull = AlertWords(
         title: "Pendant storage is nearly full",
@@ -145,5 +160,5 @@ public struct AlertWords: Codable, Equatable, Sendable {
         body: "New recordings stay only on this iPhone. Connect again with a new code."
     )
     /// All that a notification says while the app's lock is on. iOS puts the app's name above it.
-    static let locked = AlertWords(title: nil, body: "Something needs you. Unlock Wordfob to see it in Settings.")
+    public static let locked = AlertWords(title: nil, body: "Something needs you. Unlock Wordfob to see it in Settings.")
 }

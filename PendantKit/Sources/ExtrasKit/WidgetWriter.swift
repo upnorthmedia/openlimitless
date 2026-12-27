@@ -59,14 +59,14 @@ extension WidgetWriter {
     /// What the widget may say about the pendant now. Right after a start the app has yet to hear from the
     /// pendant and the server, and until then what the widget said before stands.
     public func news(
-        pendant: PendantSnapshot, hasPendant: Bool, lastSync: Date?, backup: BackupStatus?, hasServer: Bool, at now: Date
+        pendant: PendantSnapshot, hasPendant: Bool, lastSync: Date?, backup: BackupStatus?, hasServer: Bool
     ) -> WidgetNews {
         let old: PendantNews? = if case .pendant(let old) = written { old } else { nil }
         var news = PendantNews()
         if hasPendant {
             news.lastSync = lastSync
-            if pendant.link == .connected, let battery = pendant.battery {
-                (news.battery, news.batteryAsOf) = (.init(battery), now)
+            if let battery = pendant.battery, let batteryAsOf = pendant.batteryAsOf {
+                (news.battery, news.batteryAsOf) = (.init(battery), batteryAsOf)
             } else {
                 (news.battery, news.batteryAsOf) = (old?.battery, old?.batteryAsOf)
             }

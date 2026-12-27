@@ -42,19 +42,16 @@ struct SyncNow: AppIntent {
     @MainActor private func sync() async -> Result<LocalizedStringResource, ShortcutProblem> {
         // iOS may just have started the app, and the pendant takes a few seconds to connect.
         guard await wait(seconds: 10, until: { model.pendant.link == .connected }) else { return .failure(.notConnected) }
-        let before = model.pendant.lastSyncedAt
-        model.syncNow()
-        var failure: String?
-        let ended = await wait(seconds: 15) {
-            if case .failed(let message) = model.pendant.sync { failure = message }
-            return failure != nil || model.pendant.lastSyncedAt != before
+        guard let sync = await model.startSync() else { return .failure(.notConnected) }
+        // Until this one is over, how an earlier one ended is still there to read.
+        let isOver = await wait(seconds: 15) { model.isOver(sync) }
+        switch model.pendant.sync {
+        case .failed(let message) where isOver: return .failure(.failed(FailureWords(message).sentence))
+        case .finished(let summary) where isOver:
+            return .success(summary.missingPages > 0 ? "Some audio didn't arrive. Sync again to retry." : "Your pendant is synced.")
+        case .idle where isOver: return .failure(.notConnected)
+        default: return .success("Your pendant is still syncing. It goes on by itself.")
         }
-        if let failure { return .failure(.failed(FailureWords(failure).sentence)) }
-        guard ended else { return .success("Your pendant is still syncing. It goes on by itself.") }
-        if case .finished(let summary) = model.pendant.sync, summary.missingPages > 0 {
-            return .success("Some audio didn't arrive. Sync again to retry.")
-        }
-        return .success("Your pendant is synced.")
     }
 
     @MainActor private func wait(seconds: Double, until isDone: () -> Bool) async -> Bool {
@@ -98,12 +95,13 @@ struct PlayLatestRecording: AppIntent {
 }
 
 enum ShortcutProblem: Error, CustomLocalizedStringResourceConvertible {
-    case off, notConnected
+    case off, notReady, notConnected
     case failed(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .off: "Shortcuts are off. Turn them on in Wordfob's Settings."
+        case .notReady: "Wordfob can't read its settings yet. Unlock this iPhone, then try again."
         case .notConnected: "Your pendant isn't connected. Keep it near this iPhone, then try again."
         case .failed(let sentence): "\(sentence)"
         }
@@ -113,6 +111,8 @@ enum ShortcutProblem: Error, CustomLocalizedStringResourceConvertible {
 private extension Extras {
     /// - Parameter orShowSwitch: for a shortcut that opens the app. iOS doesn't show what goes wrong in one then.
     func checkShortcutsAreOn(orShowSwitch: Bool = false) throws {
+        readSettings()
+        guard settings != nil else { throw ShortcutProblem.notReady }
         guard !shortcutsAreOn else { return }
         if orShowSwitch { wanted = .settings }
         throw ShortcutProblem.off

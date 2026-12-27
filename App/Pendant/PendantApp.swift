@@ -56,11 +56,14 @@ struct PendantApp: App {
             // Coming to the front starts a backup, which also asks whether the server still accepts this iPhone.
             model.backup?.isInForeground = scenePhase != .background
             switch scenePhase {
-            case .active: model.cameToTheFront()
+            case .active:
+                model.cameToTheFront()
+                Task { await extras.lookWhetherAlertsAreAllowed() }
             case .background: model.wentToTheBackground()
             default: break
             }
         }
+        .onChange(of: extras.lock.isCovering) { model.setUpIfDue() }
         .onChange(of: server.state) { model.backup?.start() }
         .backgroundTask(.urlSession(AppModel.uploadsIdentifier)) { [model] in await model.backup?.finishBackgroundUploads() }
     }

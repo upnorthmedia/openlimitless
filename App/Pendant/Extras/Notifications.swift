@@ -8,7 +8,9 @@ import UserNotifications
     /// Called when somebody taps one.
     var opened: @MainActor () -> Void = {}
 
-    private nonisolated static let log = Logger(subsystem: "Pendant", category: "alerts")
+    private static let log = Logger(subsystem: "Pendant", category: "alerts")
+    /// The time an alert is due goes along with it. Asked later, iOS counts its wait from then.
+    private static let dueKey = "due"
     private let center = UNUserNotificationCenter.current()
 
     override init() {
@@ -27,22 +29,40 @@ import UserNotifications
         await center.notificationSettings().authorizationStatus == .denied
     }
 
-    func perform(_ steps: [AlertPlan.Step]) {
-        for step in steps {
-            switch step {
-            case .remove(let alert):
-                center.removePendingNotificationRequests(withIdentifiers: [alert.rawValue])
-                center.removeDeliveredNotifications(withIdentifiers: [alert.rawValue])
-            case .schedule(let alert, let words, let time):
-                let content = UNMutableNotificationContent()
-                content.title = words.title ?? ""
-                content.body = words.body
-                content.sound = .default
-                let wait = UNTimeIntervalNotificationTrigger(timeInterval: max(1, time.timeIntervalSinceNow), repeats: false)
-                center.add(UNNotificationRequest(identifier: alert.rawValue, content: content, trigger: wait)) { error in
-                    if let error { Self.log.error("Could not schedule an alert: \(error.localizedDescription, privacy: .public)") }
-                }
-            }
+    /// The alerts iOS has, shown or still to come.
+    func held() async -> [AppAlert: AlertRules.Due] {
+        let requests = await center.deliveredNotifications().map(\.request) + center.pendingNotificationRequests()
+        var held: [AppAlert: AlertRules.Due] = [:]
+        for request in requests {
+            guard let alert = AppAlert(rawValue: request.identifier) else { continue }
+            let due = request.content.userInfo[Self.dueKey] as? Double ?? 0
+            let title = request.content.title
+            let words = AlertWords(title: title.isEmpty ? nil : title, body: request.content.body)
+            held[alert] = AlertRules.Due(at: Date(timeIntervalSinceReferenceDate: due), words: words)
+        }
+        return held
+    }
+
+    /// Shown already or not.
+    func remove(_ alerts: [AppAlert]) {
+        center.removePendingNotificationRequests(withIdentifiers: alerts.map(\.rawValue))
+        center.removeDeliveredNotifications(withIdentifiers: alerts.map(\.rawValue))
+    }
+
+    /// - Returns: Whether iOS took it.
+    func schedule(_ alert: AppAlert, _ due: AlertRules.Due) async -> Bool {
+        let content = UNMutableNotificationContent()
+        content.title = due.words.title ?? ""
+        content.body = due.words.body
+        content.sound = .default
+        content.userInfo = [Self.dueKey: due.at.timeIntervalSinceReferenceDate]
+        let wait = UNTimeIntervalNotificationTrigger(timeInterval: max(1, due.at.timeIntervalSinceNow), repeats: false)
+        do {
+            try await center.add(UNNotificationRequest(identifier: alert.rawValue, content: content, trigger: wait))
+            return true
+        } catch {
+            Self.log.error("Could not schedule an alert: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 

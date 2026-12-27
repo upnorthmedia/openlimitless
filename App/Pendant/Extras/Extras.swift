@@ -4,6 +4,7 @@ import Observation
 import os
 import PendantKit
 import ServerKit
+import UIKit
 import WidgetKit
 import WidgetSupport
 
@@ -29,7 +30,7 @@ final class Extras {
     }
 
     let lock: AppLock
-    /// Nil while the choices can't be read. Nothing is told to iOS or the widget then.
+    /// Nil while the choices can't be read. Until then nothing is on but the lock.
     private(set) var settings: ExtrasSettings?
     /// Whether iOS keeps the app from alerting, as of the last look.
     private(set) var alertsAreRefused = false
@@ -43,6 +44,9 @@ final class Extras {
     @ObservationIgnored private let notifications = Notifications()
     @ObservationIgnored private let cover: LockCover
     @ObservationIgnored private var widget = WidgetNewsFile.shared.map(WidgetWriter.init)
+    @ObservationIgnored private var hasComparedAlerts = false
+    @ObservationIgnored private var isTellingAlerts = false
+    @ObservationIgnored private var hasMoreToTell = false
 
     init(model: AppModel, server: ServerConnection) {
         self.model = model
@@ -50,10 +54,25 @@ final class Extras {
         lock = AppLock(setting: LockSetting(folder: AppModel.folder), check: OwnerChecks.make())
         cover = LockCover(lock: lock)
         notifications.opened = { [weak self] in self?.wanted = .settings }
+        model.setup?.mayShowSheet = { [lock] in !lock.isCovering }
+        // The passcode was typed for the first time since the iPhone started.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.readSettings() }
+        }
         follow()
     }
 
     // MARK: - Choices
+
+    /// Turned on, it takes back right away what the app has told outside itself.
+    func turnLock(on: Bool) async {
+        await lock.turn(on: on)
+        guard lock.isOn else { return }
+        notifications.remove(AppAlert.allCases)
+        tellWidget(.locked)
+    }
 
     func isOn(_ alert: AppAlert) -> Bool { settings?.alerts.isOn(alert) ?? false }
 
@@ -69,32 +88,56 @@ final class Extras {
             await lookWhetherAlertsAreAllowed()
             guard !alertsAreRefused else { return }
         }
-        change { $0.alerts.turn(alert, on: on, at: .now) }
+        choose { $0.alerts.turn(alert, on: on, at: .now) }
     }
 
+    /// The person can go to iOS's Settings and back, so this is asked each time the app comes to the front.
     func lookWhetherAlertsAreAllowed() async {
-        alertsAreRefused = await notifications.areRefused()
+        let areRefused = await notifications.areRefused()
+        if areRefused != alertsAreRefused { alertsAreRefused = areRefused }
     }
 
     var shortcutsAreOn: Bool {
-        get { settings?.shortcutsAreOn ?? true }
-        set { change { $0.shortcutsAreOn = newValue } }
+        get { settings?.shortcutsAreOn ?? false }
+        set { choose { $0.shortcutsAreOn = newValue } }
     }
 
     var widgetIsOn: Bool {
-        get { settings?.widgetIsOn ?? true }
-        set { change { $0.widgetIsOn = newValue } }
+        get { settings?.widgetIsOn ?? false }
+        set { choose { $0.widgetIsOn = newValue } }
     }
 
-    private func change(_ change: (inout ExtrasSettings) -> Void) {
+    func readSettings() {
+        guard settings == nil else { return }
+        do { settings = try file.read() } catch {
+            Self.log.error("Could not read the settings: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// A switch that can't be saved goes back to what the next launch will find.
+    private func choose(_ change: (inout ExtrasSettings) -> Void) {
         guard var changed = settings else { return }
         change(&changed)
+        if changed != settings, save(changed) { settings = changed }
+    }
+
+    /// Counts whether or not it can be saved. Forgotten, the same alert would come again and again.
+    private func remember(_ change: (inout AlertPlan) -> Void) {
+        guard var changed = settings else { return }
+        change(&changed.alerts)
         guard changed != settings else { return }
-        do { try file.write(changed) } catch {
-            // The switch goes back to what the next launch will find.
-            return Self.log.error("Could not save the settings: \(error.localizedDescription, privacy: .public)")
-        }
         settings = changed
+        _ = save(changed)
+    }
+
+    private func save(_ settings: ExtrasSettings) -> Bool {
+        do {
+            try file.write(settings)
+            return true
+        } catch {
+            Self.log.error("Could not save the settings: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
     }
 
     // MARK: - Following the app
@@ -103,46 +146,78 @@ final class Extras {
     /// this doesn't hang on a view.
     private func follow() {
         let facts = withObservationTracking {
-            _ = settings
+            _ = (settings, alertsAreRefused)
             return Facts(model: model, server: server, isLockOn: lock.isOn)
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
-        if settings == nil {
-            do { settings = try file.read() } catch {
-                Self.log.error("Could not read the settings: \(error.localizedDescription, privacy: .public)")
-            }
-            // Setting it comes back here. Without it, the next change does.
-            return
+        readSettings()
+        remember {
+            let news = AlertNews(
+                pendant: facts.pendant, lastSync: facts.lastSync, hasPendant: facts.hasPendant,
+                backup: facts.backup, server: facts.server
+            )
+            $0.hear(news, at: .now)
         }
-        tellNotifications(facts)
+        tellAlerts()
         tellWidget(facts)
     }
 
-    private func tellNotifications(_ facts: Facts) {
-        var steps: [AlertPlan.Step] = []
-        let news = AlertNews(
-            pendant: facts.pendant, lastSync: facts.lastSync, hasPendant: facts.hasPendant,
-            backup: facts.backup, hasServer: facts.hasServer
-        )
-        change { steps = $0.alerts.follow(news, isLocked: facts.isLockOn, at: .now, waits: Self.waits) }
-        notifications.perform(steps)
+    /// One at a time: iOS takes a moment to answer, and what there is to tell can change meanwhile.
+    private func tellAlerts() {
+        hasMoreToTell = true
+        guard !isTellingAlerts else { return }
+        isTellingAlerts = true
+        Task {
+            while hasMoreToTell {
+                hasMoreToTell = false
+                await compareAlerts()
+                for alert in AppAlert.allCases { await tell(alert) }
+            }
+            isTellingAlerts = false
+        }
+    }
+
+    /// Once in every launch, before anything new is told.
+    private func compareAlerts() async {
+        guard !hasComparedAlerts else { return }
+        var held = await notifications.held()
+        if lock.isOn {
+            // This doesn't wait for choices that can't be read yet.
+            notifications.remove(held.filter { $0.value.words != .locked }.map(\.key))
+            held = held.filter { $0.value.words == .locked }
+        }
+        guard settings != nil else { return }
+        hasComparedAlerts = true
+        remember { $0.compare(with: held, at: .now) }
+    }
+
+    private func tell(_ alert: AppAlert) async {
+        guard let change = settings?.alerts.change(to: alert, isLocked: lock.isOn, at: .now, waits: Self.waits) else { return }
+        if change.removes { notifications.remove([alert]) }
+        var isTaken = true
+        if let due = change.schedules {
+            isTaken = if alertsAreRefused { false } else { await notifications.schedule(alert, due) }
+            // Once it is allowed again, that starts another round.
+            if !isTaken { await lookWhetherAlertsAreAllowed() }
+        }
+        remember { $0.made(change, to: alert, isTaken: isTaken) }
     }
 
     private func tellWidget(_ facts: Facts) {
-        guard var widget, let settings else { return }
-        let news: WidgetNews
-        if facts.isLockOn {
-            news = .locked
-        } else if !settings.widgetIsOn {
-            news = .off
-        } else {
-            guard facts.hasReadRecordings else { return }
-            news = widget.news(
-                pendant: facts.pendant, hasPendant: facts.hasPendant, lastSync: facts.lastSync,
-                backup: facts.backup, hasServer: facts.hasServer, at: .now
-            )
-        }
+        // Whatever the choices are, and also while they can't be read.
+        if facts.isLockOn { return tellWidget(.locked) }
+        guard let settings else { return }
+        guard settings.widgetIsOn else { return tellWidget(.off) }
+        guard facts.hasReadRecordings, let widget else { return }
+        tellWidget(widget.news(
+            pendant: facts.pendant, hasPendant: facts.hasPendant, lastSync: settings.alerts.lastSync,
+            backup: facts.backup, hasServer: hasServer
+        ))
+    }
+
+    private func tellWidget(_ news: WidgetNews) {
+        guard var widget else { return }
         do {
             if try widget.write(news) { WidgetCenter.shared.reloadAllTimelines() }
         } catch {
@@ -158,7 +233,7 @@ final class Extras {
         let hasPendant: Bool
         let lastSync: Date?
         let backup: BackupStatus?
-        let hasServer: Bool
+        let server: ServerConnection.State
         let hasReadRecordings: Bool
         let isLockOn: Bool
 
@@ -167,11 +242,11 @@ final class Extras {
             // Only a real iPhone has a list of the pendants set up on it.
             hasPendant = model.setup?.hasPendant ?? true
             let finished = model.syncs.first { if case .finished = $0.ending { true } else { false } }
-            lastSync = pendant.lastSyncedAt ?? finished?.endedAt
+            lastSync = [pendant.lastSyncedAt, finished?.endedAt].compactMap(\.self).max()
             hasReadRecordings = model.hasReadRecordings
             // Before the recordings are read, none of them would count as waiting.
             backup = hasReadRecordings ? model.backup?.status(of: model.recordings) : nil
-            hasServer = server.state != .notPaired
+            self.server = server.state
             self.isLockOn = isLockOn
         }
     }

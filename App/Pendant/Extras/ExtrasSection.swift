@@ -8,7 +8,7 @@ struct ExtrasSection: View {
     var body: some View {
         @Bindable var extras = extras
         Section {
-            LockSwitch(lock: extras.lock)
+            LockSwitch()
             NavigationLink(value: SettingsPage.alerts) {
                 IconColumn {
                     HStack {
@@ -20,7 +20,6 @@ struct ExtrasSection: View {
                     Image(systemName: "bell")
                 }
             }
-            .looksWhetherAlertsAreAllowed()
             Toggle(isOn: $extras.shortcutsAreOn) {
                 IconColumn { Text("Siri and shortcuts") } icon: { Image(systemName: "mic") }
             }
@@ -37,10 +36,10 @@ struct ExtrasSection: View {
 
 /// Changes only once the owner has shown who they are, so it can go back by itself.
 private struct LockSwitch: View {
-    let lock: AppLock
+    @Environment(Extras.self) private var extras
 
     var body: some View {
-        Toggle(isOn: Binding { lock.isOn } set: { on in Task { await lock.turn(on: on) } }) {
+        Toggle(isOn: Binding { extras.lock.isOn } set: { on in Task { await extras.turnLock(on: on) } }) {
             IconColumn {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Lock with \(OwnerChecks.method.name)")
@@ -50,11 +49,11 @@ private struct LockSwitch: View {
                 Image(systemName: OwnerChecks.method.symbolName)
             }
         }
-        .disabled(lock.isAsking)
+        .disabled(extras.lock.isAsking)
     }
 
     private var problem: String? {
-        switch lock.problem {
+        switch extras.lock.problem {
         case nil: nil
         case .notRecognized: "That didn't work. Try again."
         case .noPasscode: "Set a passcode in the iPhone's Settings first."
@@ -96,21 +95,6 @@ struct AlertsView: View {
         }
         .navigationTitle("Alerts")
         .navigationBarTitleDisplayMode(.inline)
-        .looksWhetherAlertsAreAllowed()
-    }
-}
-
-private extension View {
-    func looksWhetherAlertsAreAllowed() -> some View { modifier(AlertPermission()) }
-}
-
-/// The person can go to iOS's Settings and back.
-private struct AlertPermission: ViewModifier {
-    @Environment(Extras.self) private var extras
-    @Environment(\.scenePhase) private var scenePhase
-
-    func body(content: Content) -> some View {
-        content.task(id: scenePhase) { await extras.lookWhetherAlertsAreAllowed() }
     }
 }
 

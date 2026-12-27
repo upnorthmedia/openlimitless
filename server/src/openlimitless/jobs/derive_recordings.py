@@ -6,6 +6,8 @@ Payload: pendant_id and storage_instance, as decimal strings.
 import logging
 from dataclasses import replace
 
+from psycopg.types.json import Jsonb
+
 from openlimitless.db import Connection
 from openlimitless.queue import Job, enqueue
 from openlimitless.recordings.grouping import PageCopy, Recording, group
@@ -31,7 +33,7 @@ def run(conn: Connection, job: Job) -> None:
             for row in conn.execute(
                 """
                 SELECT recording.id::text, first_page, recording.content_sha256, audio_path, started_at,
-                    transcript.status AS transcript_status
+                    clock IS NULL AS clock_unread, transcript.status AS transcript_status
                 FROM recording LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
                     AND transcript.recording_id = recording.id
                     AND transcript.content_sha256 = recording.content_sha256
@@ -64,10 +66,14 @@ def run(conn: Connection, job: Job) -> None:
             _transcribe(conn, source, recording_id, recording if audio_path else None)
             continue
         # The date can change while the pages do not: it can depend on the page after them.
-        if (row["audio_path"], row["started_at"]) != (audio_path, recording.started_at):
+        same = (row["audio_path"], row["started_at"]) == (audio_path, recording.started_at)
+        if not same or row["clock_unread"]:
             conn.execute(
-                "UPDATE recording SET audio_path = %s, started_at = %s WHERE owner_id = %s AND id = %s",
-                [audio_path, recording.started_at, source.owner_id, row["id"]],
+                """
+                UPDATE recording SET audio_path = %s, started_at = %s, clock = %s
+                WHERE owner_id = %s AND id = %s
+                """,
+                [audio_path, recording.started_at, Jsonb(recording.clock), source.owner_id, row["id"]],
             )
         if row["transcript_status"] == "failed" and looked_into & set(recording.pages):
             # The same pages came again because their stored bytes were damaged. That may be
@@ -99,13 +105,15 @@ def _save(conn: Connection, source: Source, recording: Recording, audio_path: st
     return conn.execute(
         """
         INSERT INTO recording (owner_id, pendant_id, storage_instance, first_page, last_page, started_at,
-            duration_ms, has_encrypted_audio, content_sha256, audio_path)
+            duration_ms, has_encrypted_audio, content_sha256, audio_path, clock)
         VALUES (%(owner_id)s, %(pendant_id)s, %(storage_instance)s, %(first_page)s, %(last_page)s,
-            %(started_at)s, %(duration_ms)s, %(has_encrypted_audio)s, %(content_sha256)s, %(audio_path)s)
+            %(started_at)s, %(duration_ms)s, %(has_encrypted_audio)s, %(content_sha256)s, %(audio_path)s,
+            %(clock)s)
         ON CONFLICT (owner_id, pendant_id, storage_instance, first_page) DO UPDATE
         SET last_page = excluded.last_page, started_at = excluded.started_at,
             duration_ms = excluded.duration_ms, has_encrypted_audio = excluded.has_encrypted_audio,
-            content_sha256 = excluded.content_sha256, audio_path = excluded.audio_path
+            content_sha256 = excluded.content_sha256, audio_path = excluded.audio_path,
+            clock = excluded.clock
         RETURNING id::text
         """,
         vars(source)
@@ -117,6 +125,7 @@ def _save(conn: Connection, source: Source, recording: Recording, audio_path: st
             "has_encrypted_audio": recording.has_encrypted_audio,
             "content_sha256": recording.content_sha256,
             "audio_path": audio_path,
+            "clock": Jsonb(recording.clock),
         },
     ).fetchone()["id"]
 

@@ -24,6 +24,8 @@
       {
         "start_ms": 0,
         "end_ms": 4680,
+        "said_at": "2026-12-24T15:04:05Z",
+        "said_until": "2026-12-24T15:04:09Z",
         "speaker": 1,
         "text": "Hello from the simulated pendant, this is a made up recording, used to test the app",
         "words": [
@@ -128,6 +130,8 @@
       {
         "start_ms": 4680,
         "end_ms": 9800,
+        "said_at": "2026-12-24T15:04:09Z",
+        "said_until": "2026-12-24T15:04:14Z",
         "speaker": 1,
         "text": "when no real device is connected, remember to buy coffee, call the dentist, and send",
         "words": [
@@ -226,6 +230,8 @@
       {
         "start_ms": 9800,
         "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z",
         "speaker": 1,
         "text": "the project notes on Friday.",
         "words": [
@@ -278,17 +284,23 @@
       {
         "text": "Buy coffee",
         "start_ms": 7320,
-        "end_ms": 7960
+        "end_ms": 7960,
+        "said_at": "2026-12-24T15:04:12Z",
+        "said_until": "2026-12-24T15:04:12Z"
       },
       {
         "text": "Call the dentist",
         "start_ms": 8280,
-        "end_ms": 8980
+        "end_ms": 8980,
+        "said_at": "2026-12-24T15:04:13Z",
+        "said_until": "2026-12-24T15:04:13Z"
       },
       {
         "text": "Send the project notes on Friday",
         "start_ms": 9600,
-        "end_ms": 11240
+        "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z"
       }
     ],
     "provider": "local",

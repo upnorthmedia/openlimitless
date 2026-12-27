@@ -24,6 +24,8 @@
       {
         "start_ms": 0,
         "end_ms": 3940,
+        "said_at": "2026-12-24T15:04:05Z",
+        "said_until": "2026-12-24T15:04:08Z",
         "speaker": 1,
         "text": "Good morning. Did you sleep well after the long drive back from the lake?",
         "words": [
@@ -116,6 +118,8 @@
       {
         "start_ms": 4440,
         "end_ms": 8040,
+        "said_at": "2026-12-24T15:04:09Z",
+        "said_until": "2026-12-24T15:04:13Z",
         "speaker": 2,
         "text": "I did thank you. The new bed is much better than the old one we had.",
         "words": [
@@ -220,6 +224,8 @@
       {
         "start_ms": 8580,
         "end_ms": 12160,
+        "said_at": "2026-12-24T15:04:13Z",
+        "said_until": "2026-12-24T15:04:17Z",
         "speaker": 1,
         "text": "That is good to hear. I am making coffee now and there is bread on the table.",
         "words": [
@@ -330,6 +336,8 @@
       {
         "start_ms": 12600,
         "end_ms": 17460,
+        "said_at": "2026-12-24T15:04:17Z",
+        "said_until": "2026-12-24T15:04:22Z",
         "speaker": 2,
         "text": "Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.",
         "words": [
@@ -440,6 +448,8 @@
       {
         "start_ms": 18040,
         "end_ms": 21900,
+        "said_at": "2026-12-24T15:04:23Z",
+        "said_until": "2026-12-24T15:04:26Z",
         "speaker": 1,
         "text": "Ask him about the garden tap as well. It has been dripping since last week.",
         "words": [
@@ -538,6 +548,8 @@
       {
         "start_ms": 22440,
         "end_ms": 25820,
+        "said_at": "2026-12-24T15:04:27Z",
+        "said_until": "2026-12-24T15:04:30Z",
         "speaker": 2,
         "text": "Good idea. I will write both of them down so that I do not forget.",
         "words": [

@@ -22,6 +22,8 @@
           "match": {
             "start_ms": 8280,
             "end_ms": 8980,
+            "said_at": "2026-12-24T15:04:13Z",
+            "said_until": "2026-12-24T15:04:13Z",
             "text": "when no real device is connected, remember to buy coffee, call the dentist, and send"
           }
         }

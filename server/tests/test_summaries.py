@@ -461,8 +461,20 @@ def test_each_day_gets_a_recap_of_its_recordings_where_the_person_lives(
     eve = answer["recaps"][1]
     assert [recording["first_page"] for recording in eve["recordings"]] == [100, 200]
     assert eve["action_items"] == [
-        {"recording_id": recording["id"], "text": "Call the dentist", "start_ms": 0, "end_ms": 1400}
-        for recording in eve["recordings"]
+        {
+            "recording_id": recording["id"],
+            "text": "Call the dentist",
+            "start_ms": 0,
+            "end_ms": 1400,
+            "said_at": said_at,
+            "said_until": said_until,
+        }
+        for recording, said_at, said_until in zip(
+            eve["recordings"],
+            ["2026-12-24T15:04:05Z", "2026-12-25T05:04:05Z"],
+            ["2026-12-24T15:04:06Z", "2026-12-25T05:04:06Z"],
+            strict=True,
+        )
     ]
     [asked] = [text for text in model.texts if "23:04" in text]
     assert asked.splitlines()[0] == "09:04, Reminders: Three reminders. To do: Call the dentist."

@@ -7,7 +7,7 @@ from openlimitless.auth import SignedIn
 from openlimitless.db import Connection
 from openlimitless.deps import Database
 from openlimitless.recordings.embedding import load_embedder
-from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording
+from openlimitless.recordings.wire import RECORDING, restore_id, wire_recording, with_times
 
 router = APIRouter()
 
@@ -103,13 +103,13 @@ def find(
         f"{RECORDING} WHERE recording.owner_id = %s AND transcript.id = ANY(%s)",
         [owner_id, [row["transcript_id"] for row in best]],
     ).fetchall()
-    recording_of = {row["transcript_id"]: wire_recording(row) for row in recordings}
+    recording_of = {row["transcript_id"]: row for row in recordings}
     matches = _matches(conn, asked, best)
     return [
-        (recording_of[row["transcript_id"]], matches[row["transcript_id"]])
+        (wire_recording(recording), [with_times(recording, match) for match in matches[row["transcript_id"]]])
         for row in best
         # A transcript can be replaced between these queries, when its recording grows.
-        if row["transcript_id"] in recording_of and matches[row["transcript_id"]]
+        if (recording := recording_of.get(row["transcript_id"])) and matches[row["transcript_id"]]
     ]
 
 
@@ -208,7 +208,14 @@ def _wire_matches(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "snippet": _snippet(first["text"], [word["w"] for word in first["words"]], first["place"] or 0),
         "matches": [
-            {"start_ms": row["start_ms"], "end_ms": row["end_ms"], "text": row["match"]} for row in rows
+            {
+                "start_ms": row["start_ms"],
+                "end_ms": row["end_ms"],
+                "said_at": row["said_at"],
+                "said_until": row["said_until"],
+                "text": row["match"],
+            }
+            for row in rows
         ],
     }
 

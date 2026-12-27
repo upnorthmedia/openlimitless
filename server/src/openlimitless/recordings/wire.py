@@ -3,13 +3,14 @@
 from typing import Any
 
 from openlimitless.db import Connection
+from openlimitless.recordings.grouping import times_of
 from openlimitless.wire import wire_time
 
 RECORDING = """
     SELECT recording.id::text, recording.pendant_id::text, recording.storage_instance::text,
         recording.first_page, recording.last_page, recording.started_at, recording.duration_ms,
         recording.has_encrypted_audio, coalesce(transcript.status, 'none') AS transcript_status,
-        transcript.id AS transcript_id, summary.title
+        transcript.id AS transcript_id, summary.title, recording.clock
     FROM recording LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
         AND transcript.recording_id = recording.id AND transcript.content_sha256 = recording.content_sha256
     LEFT JOIN summary ON summary.owner_id = transcript.owner_id AND summary.transcript_id = transcript.id
@@ -17,8 +18,14 @@ RECORDING = """
 
 
 def wire_recording(row: dict[str, Any]) -> dict[str, Any]:
-    fields = {name: value for name, value in row.items() if name != "transcript_id"}
+    fields = {name: value for name, value in row.items() if name not in ("transcript_id", "clock")}
     return fields | {"started_at": wire_time(row["started_at"])}
+
+
+def with_times(row: dict[str, Any], said: dict[str, Any]) -> dict[str, Any]:
+    """Something said in the recording of this row, with the times that stand for its start_ms and end_ms."""
+    began, ended = times_of(row["clock"] or [], said["start_ms"], said["end_ms"])
+    return said | {"said_at": wire_time(began), "said_until": wire_time(ended)}
 
 
 def restore_id(conn: Connection) -> str:

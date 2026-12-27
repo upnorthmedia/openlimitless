@@ -2022,7 +2022,7 @@ components:
         w: { type: string, description: The word. }
         s: { type: integer, minimum: 0, description: Where it starts. }
         e: { type: integer, minimum: 0, description: Where it ends. }
-        p: { type: number, minimum: 0, maximum: 1, description: How sure the engine is. }
+        p: { type: number, minimum: 0, maximum: 1, description: "How sure the engine is. Always 1 from Cohere Transcribe, which does not say." }
 
     SearchResult:
       type: object

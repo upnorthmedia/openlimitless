@@ -1,0 +1,17 @@
+# Lets Cohere Transcribe use an NVIDIA GPU, through Vulkan. Needs Docker with the NVIDIA Container
+# Toolkit, on Linux x64:
+#
+#   docker compose --file compose.yaml --file compose.vulkan.yaml up --detach --wait
+
+services:
+  worker:
+    environment:
+      OPENLIMITLESS_TRANSCRIBE_DEVICE: vulkan
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              # NVIDIA's part of Vulkan comes with graphics, and nvidia-smi with utility.
+              capabilities: [gpu, graphics, utility]

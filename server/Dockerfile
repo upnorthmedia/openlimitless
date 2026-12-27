@@ -16,6 +16,8 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates postgresql-common \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && apt-get install --yes --no-install-recommends postgresql-client-18 \
+    # What finds a graphics card for Cohere Transcribe, and what NVIDIA's part of it asks for.
+    && apt-get install --yes --no-install-recommends libvulkan1 libxext6 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /usr/local/bin/uv

@@ -31,6 +31,7 @@ struct RecordingView: View {
                     }
                     .padding()
                     .frame(maxHeight: .infinity)
+                    .offersTranscribingAgain(nil)
                 } else {
                     PlayerWithTranscript(recording: recording, player: player, matches: matches) {
                         PlayerControls(player: player)

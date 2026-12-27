@@ -24,6 +24,9 @@ final class FilledButtonUITests: XCTestCase {
         try assertLabelCanBeRead(on: app.buttons["Connect pendant"])
         app.forgetServer()
         try assertLabelCanBeRead(on: app.buttons["Scan QR code"])
+        app.goBack()
+        app.buttons["Word list"].tap()
+        try assertLabelCanBeRead(on: app.buttons["Connect to server"])
         app.show("Search")
         try assertLabelCanBeRead(on: app.buttons["Open Settings"])
     }

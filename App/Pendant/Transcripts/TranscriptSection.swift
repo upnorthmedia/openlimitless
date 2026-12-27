@@ -48,6 +48,17 @@ struct PlayerWithTranscript<Player: View>: View {
             if recording.hasEncryptedAudio {
                 Label("Part of this recording is encrypted and left out.", systemImage: "lock").font(.subheadline)
             }
+            switch readyTranscript?.again {
+            case .queued, .running:
+                TranscriptNote("Your server is making a new transcript. This one stays until it's ready.", systemImage: "clock")
+            case .failed:
+                TranscriptNote(
+                    "Your server couldn't make a new transcript, so this one stays. You can try again from the More menu.",
+                    systemImage: "exclamationmark.triangle", style: .primary
+                )
+            case nil:
+                EmptyView()
+            }
             SummarySection(summary: transcript?.summary, recording: recording, player: player)
             switch transcript?.state {
             case nil, .loading:
@@ -65,17 +76,18 @@ struct PlayerWithTranscript<Player: View>: View {
                     description: Text("It appears here when your server finishes it. You can play the recording now.")
                 )
             case .failed:
-                ContentUnavailableView(
-                    "Could not transcribe", systemImage: "exclamationmark.triangle",
-                    description: Text("Your server couldn't turn this recording into text. You can still play it.")
-                )
+                ContentUnavailableView {
+                    Label("Could not transcribe", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("Your server couldn't turn this recording into text. You can still play it.")
+                } actions: {
+                    if let transcript { TryTranscribingAgain(transcript: transcript) }
+                }
             case .unavailable(let error):
                 ServerProblem(error: error, title: "Can't get the transcript")
             }
             if transcript?.isMissingTheEnd == true {
-                Label("The rest isn't transcribed yet. It appears here when your server finishes it.", systemImage: "clock")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                TranscriptNote("The rest isn't transcribed yet. It appears here when your server finishes it.", systemImage: "clock")
                     .padding(.top, 8)
             }
         } controls: {
@@ -83,20 +95,54 @@ struct PlayerWithTranscript<Player: View>: View {
         }
         .onChange(of: transcript?.state) { old, new in
             // Said only to someone who was waiting for it.
-            if old == .notReady, case .ready = new { AccessibilityNotification.Announcement("Transcript ready").post() }
+            guard case .ready(let words) = new else { return }
+            if old == .notReady {
+                AccessibilityNotification.Announcement("Transcript ready").post()
+            } else if case .ready(let replaced) = old, replaced.isBeingReplaced, !words.isBeingReplaced {
+                AccessibilityNotification.Announcement(words.again == nil ? "New transcript ready" : "Could not make a new transcript").post()
+            }
         }
+        .offersTranscribingAgain(transcript)
         .onChange(of: server.serverID) { hasLeftSearchedServer = true }
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
                 of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: .app
             )
             self.transcript = transcript
-            await transcript.follow()
+        }
+        .task(id: transcript.map(Followed.init)) { await transcript?.follow() }
+    }
+
+    /// What ends one wait for the server and starts the next.
+    private struct Followed: Equatable {
+        let transcript: ObjectIdentifier
+        let timesAskedAgain: Int
+
+        @MainActor init(_ transcript: RecordingTranscript) {
+            self.transcript = ObjectIdentifier(transcript)
+            timesAskedAgain = transcript.timesAskedAgain
         }
     }
 
     private var readyTranscript: Transcript? {
         if case .ready(let words) = transcript?.state { words } else { nil }
+    }
+}
+
+/// What is true of the words on this page, above or below them.
+private struct TranscriptNote: View {
+    let text: String
+    let systemImage: String
+    let style: HierarchicalShapeStyle
+
+    init(_ text: String, systemImage: String, style: HierarchicalShapeStyle = .secondary) {
+        self.text = text
+        self.systemImage = systemImage
+        self.style = style
+    }
+
+    var body: some View {
+        Label(text, systemImage: systemImage).font(.footnote).foregroundStyle(style)
     }
 }
 

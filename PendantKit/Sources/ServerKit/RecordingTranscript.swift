@@ -19,6 +19,10 @@ public final class RecordingTranscript {
     public private(set) var isMissingTheEnd = false
     /// What was written about the transcript in `state`. Nil until then, and while nobody has chosen a model.
     public private(set) var summary: Summary?
+    /// How often the server took a request to transcribe the recording again. After each there is a
+    /// new transcript to `follow()`.
+    public private(set) var timesAskedAgain = 0
+    public private(set) var isAskingAgain = false
 
     private let key: RecordingKey
     private let lastPage: Int
@@ -44,12 +48,30 @@ public final class RecordingTranscript {
 
     /// Returns once there is nothing more to wait for, or when the task is cancelled.
     public func follow() async {
-        if let serverID = connection.serverID, let entry = await cache.entry(for: key, from: serverID),
+        if state == .loading, let serverID = connection.serverID, let entry = await cache.entry(for: key, from: serverID),
            connection.serverID == serverID { show(entry) }
         while !Task.isCancelled {
             guard let delay = await fetch() else { return }
             try? await Task.sleep(for: delay)
         }
+    }
+
+    /// Asks the server for a new transcript. The one it has stays until the new one is ready.
+    public func askAgain() async throws {
+        guard !isAskingAgain else { return }
+        isAskingAgain = true
+        defer { isAskingAgain = false }
+        let key = key, serverID = connection.serverID
+        let answer = try await connection.perform { client in
+            // Looked up each time, because the server's id for a recording changes when its first page does.
+            let recording = try await client.transcript(
+                pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: key.firstPage
+            ).recording
+            return try await client.transcribeAgain(recordingID: recording.id)
+        }
+        guard connection.serverID == serverID else { return }
+        _ = await take(answer, from: serverID)
+        timesAskedAgain += 1
     }
 
     /// - Returns: when to ask again, or nil when that would change nothing.
@@ -67,28 +89,7 @@ public final class RecordingTranscript {
         // server's words must not be shown or kept as another's.
         guard connection.serverID == serverID else { return retryDelay }
         do {
-            let answer = try result.get()
-            switch answer.transcript.status {
-            case .ready:
-                guard let serverID else { return nil }
-                let isBeingWritten = [.queued, .running].contains(answer.summary?.status)
-                let entry = TranscriptCache.Entry(
-                    serverID: serverID, lastPage: answer.recording.lastPage, transcript: answer.transcript,
-                    // Until a new one is written, the one before it still tells what the recording is about.
-                    summary: isBeingWritten && summary?.status == .ready ? summary : answer.summary
-                )
-                show(entry)
-                // Without a saved copy the transcript is only missing the next time the server is away.
-                try? await cache.save(entry, for: key)
-                if isMissingTheEnd { return retryDelay }
-                return isBeingWritten ? summaryDelay : nil
-            case .failed:
-                showUnlessReady(.failed)
-                return nil
-            case .none, .queued, .running:
-                showUnlessReady(.notReady)
-                return retryDelay
-            }
+            return await take(try result.get(), from: serverID)
         } catch ServerError.notFound {
             showUnlessReady(.notReady)
             return retryDelay
@@ -101,6 +102,31 @@ public final class RecordingTranscript {
             return error == .deviceRefused ? nil : retryDelay
         } catch {
             return nil
+        }
+    }
+
+    /// - Returns: when to ask again, or nil when that would change nothing.
+    private func take(_ answer: TranscriptAnswer, from serverID: String?) async -> Duration? {
+        switch answer.transcript.status {
+        case .ready:
+            guard let serverID else { return nil }
+            let isBeingWritten = [.queued, .running].contains(answer.summary?.status)
+            let entry = TranscriptCache.Entry(
+                serverID: serverID, lastPage: answer.recording.lastPage, transcript: answer.transcript,
+                // Until a new one is written, the one before it still tells what the recording is about.
+                summary: isBeingWritten && summary?.status == .ready ? summary : answer.summary
+            )
+            show(entry)
+            // Without a saved copy the transcript is only missing the next time the server is away.
+            try? await cache.save(entry, for: key)
+            if isMissingTheEnd || answer.transcript.isBeingReplaced { return retryDelay }
+            return isBeingWritten ? summaryDelay : nil
+        case .failed:
+            showUnlessReady(.failed)
+            return nil
+        case .none, .queued, .running:
+            showUnlessReady(.notReady)
+            return retryDelay
         }
     }
 

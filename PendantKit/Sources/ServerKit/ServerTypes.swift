@@ -257,13 +257,25 @@ public struct Transcript: Codable, Hashable, Sendable {
         }
     }
 
+    /// What became of asking the server to transcribe the recording once more.
+    public enum Again: String, Codable, Sendable {
+        /// A new transcript is on its way, and this one stays until then.
+        case queued, running
+        /// There is no new one, so this one stays.
+        case failed
+    }
+
     public let status: TranscriptStatus
     // Nil until the transcript is ready.
     public let language: String?
     public let engine: String?
     public let model: String?
     public let text: String?
+    /// Nil when nobody asked, when this is the new one, and from a server older than that.
+    public let again: Again?
     public let segments: [Segment]
+
+    public var isBeingReplaced: Bool { again == .queued || again == .running }
 }
 
 public struct TranscriptAnswer: Decodable, Sendable {
@@ -321,6 +333,10 @@ public struct RecapsAnswer: Decodable, Sendable {
     public let recaps: [Recap]
     /// Pass this as `before` for older days. Nil at the end.
     public let nextBefore: String?
+}
+
+public struct VocabularyAnswer: Decodable, Sendable {
+    public let words: [String]
 }
 
 public struct SearchAnswer: Decodable, Sendable {

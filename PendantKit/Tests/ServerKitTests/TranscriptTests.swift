@@ -154,6 +154,57 @@ final class RecordingTranscriptTests {
         #expect(!transcript.isMissingTheEnd)
     }
 
+    /// The route in docs/api for the recording of the examples.
+    private static let again = "POST /v1/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4/transcript"
+
+    /// The intent of this and the next two is that a person can ask for a recording's transcript
+    /// again, and that the old one stays until the new one is ready.
+    @Test func keepsTheOldTranscriptUntilTheNewOneIsReady() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        try server.answer(Self.again, 202, example: "transcript-again")
+        try await transcript.askAgain()
+        #expect(server.requests.last?.line == Self.again)
+        #expect(transcript.timesAskedAgain == 1)
+
+        try server.answer("GET /v1/transcript", example: "transcript-again")
+        let following = Task { await transcript.follow() }
+        let asked = server.requests.count
+        try await wait { server.requests.count > asked + 1 }
+        #expect(text(transcript)?.contains("call the dentist") == true)
+        guard case .ready(let old) = transcript.state else { throw ServerError.notFound }
+        #expect(old.isBeingReplaced)
+
+        let new = String(decoding: try example("transcript"), as: UTF8.self).replacing("call the dentist", with: "call Dr. Tavrin")
+        server.answer("GET /v1/transcript", .json(200, Data(new.utf8)))
+        await following.value
+        #expect(text(transcript)?.contains("call Dr. Tavrin") == true)
+    }
+
+    @Test func keepsTheOldTranscriptWhenThereIsNoNewOne() async throws {
+        let connection = try await pairedConnection(to: server)
+        let failed = String(decoding: try example("transcript-again"), as: UTF8.self)
+            .replacing(#""again": "queued""#, with: #""again": "failed""#)
+        server.answer("GET /v1/transcript", .json(200, Data(failed.utf8)))
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        guard case .ready(let old) = transcript.state else { throw ServerError.notFound }
+        #expect(old.again == .failed)
+        #expect(old.text?.contains("call the dentist") == true)
+    }
+
+    @Test func waitsAgainForOneTheServerHadGivenUpOn() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript-failed")
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        try server.answer("POST /v1/recordings/019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77/transcript", 202, example: "transcript-queued")
+        try await transcript.askAgain()
+        #expect(transcript.state == .notReady)
+    }
+
     @Test func showsNothingSavedFromAnotherServer() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript")

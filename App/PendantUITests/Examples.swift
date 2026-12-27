@@ -2,6 +2,9 @@ import Foundation
 
 /// The API description's own examples, made to fit the simulated pendant's recordings.
 enum Examples {
+    /// What the server calls the recording in the examples, with words and without.
+    static let recordingID = "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4", wordlessID = "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77"
+
     /// How often the speech is repeated in the long recording before its pause of 4 minutes, and that
     /// in milliseconds. The pause is not in the audio.
     private static let beforeThePause = 5 * 11740
@@ -13,7 +16,12 @@ enum Examples {
     /// chosen a model.
     @Sendable static func transcript(for query: [String: String]) -> Data? { transcript(for: query, summary: .none) }
 
-    static func transcript(for query: [String: String], summary: Summary) -> Data? {
+    /// - Parameters:
+    ///   - again: what became of asking for it once more.
+    ///   - word: what a new transcript has where the example has `old`.
+    static func transcript(
+        for query: [String: String], summary: Summary = .none, again: String? = nil, hearing word: String = "", insteadOf old: String = ""
+    ) -> Data? {
         var answer = example("transcript")
         switch summary {
         case .ready: break
@@ -26,7 +34,15 @@ enum Examples {
         }
         answer["recording"] = recording(answer["recording"], for: query)
         var transcript = answer["transcript"] as! [String: Any]
-        let segments = transcript["segments"] as! [[String: Any]]
+        transcript["again"] = again ?? NSNull()
+        let segments = (transcript["segments"] as! [[String: Any]]).map { segment in
+            var segment = segment
+            segment["text"] = (segment["text"] as! String).replacingOccurrences(of: old, with: word)
+            segment["words"] = (segment["words"] as! [[String: Any]]).map { heard in
+                heard["w"] as? String == old ? heard.merging(["w": word]) { $1 } : heard
+            }
+            return segment
+        }
         transcript["segments"] = (0..<15).flatMap { round in
             segments.map { segment in
                 var segment = moved(segment, by: round * 11740, ["start_ms", "end_ms"])
@@ -35,6 +51,14 @@ enum Examples {
             }
         }
         answer["transcript"] = transcript
+        return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
+    /// One the server gave up on, or hasn't made yet.
+    /// - Parameter status: `failed` or `queued`.
+    static func withoutWords(_ status: String, for query: [String: String]) -> Data? {
+        var answer = example("transcript-\(status)")
+        answer["recording"] = recording(answer["recording"], for: query)
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
@@ -92,7 +116,7 @@ enum Examples {
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
-    private static func query(of request: String) -> [String: String] {
+    static func query(of request: String) -> [String: String] {
         let items = URLComponents(string: String(request.split(separator: " ")[1]))?.queryItems ?? []
         return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
     }

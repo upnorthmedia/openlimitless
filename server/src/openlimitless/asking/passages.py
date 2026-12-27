@@ -7,6 +7,7 @@ from typing import Any
 
 from openlimitless.asking.scope import Scope
 from openlimitless.db import Connection
+from openlimitless.recordings.shown import HIDDEN_SEGMENTS, SHOWN_RECORDING
 from openlimitless.recordings.store import find_recording
 from openlimitless.routes.search import ASKED, nearest
 
@@ -23,13 +24,13 @@ _END = 2**63 - 1
 
 # Where a question may look: in current transcripts, on its days. "meant" are the lines it asks for, and
 # the others are only there to be read around them.
-_PLACES = """
+_PLACES = f"""
     SELECT segment.id, transcript_id, idx, start_ms, end_ms, segment.text, words, person.name AS speaker,
         recording_id, started_at,
         %(people)s::uuid[] IS NULL OR person_id IS NOT NULL AND person_id = ANY (%(people)s::uuid[]) AS meant
     FROM segment
     JOIN transcript ON transcript.owner_id = segment.owner_id AND transcript.id = transcript_id
-    JOIN recording ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
+    JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
         AND recording.content_sha256 = transcript.content_sha256
     LEFT JOIN person ON person.owner_id = segment.owner_id AND person.id = person_id
     LEFT JOIN unnest(%(recordings)s::uuid[], %(from_ms)s::bigint[], %(to_ms)s::bigint[])
@@ -79,6 +80,7 @@ def find_passages(
         f"""
         WITH {ASKED}, said AS (
             SELECT segment.id, query FROM asked JOIN segment ON tsv @@ query AND segment.owner_id = %(owner)s
+            WHERE segment.id NOT IN ({HIDDEN_SEGMENTS})
         ), telling AS (
             -- A word that is said all the time, such as "the", says little about where to look, and
             -- one that nobody said shows how much of the question the others leave out. Squared, as in

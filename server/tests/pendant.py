@@ -8,7 +8,7 @@ from typing import Any
 from conftest import ROOT
 
 from openlimitless.db import Connection
-from openlimitless.queue import enqueue
+from openlimitless.derive_queue import queue_derive
 
 PACKAGE = ROOT / "PendantKit"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -96,8 +96,7 @@ def store(
                 """,
                 [owner, pendant, storage, index, hashlib.sha256(body).digest(), body],
             )
-        payload = {"pendant_id": pendant, "storage_instance": storage}
-        enqueue(conn, owner, "derive_recordings", payload, dedup_key=f"{pendant} {storage}")
+        queue_derive(conn, owner, pendant, storage)
 
 
 def _field(number: int, content: bytes) -> bytes:

@@ -8,8 +8,9 @@ from psycopg.types.json import Jsonb
 from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import Job
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.summaries import store
-from openlimitless.summaries.writing import summarize
+from openlimitless.summaries.writing import Gone, WhileThere, summarize
 
 slow = 2
 
@@ -18,10 +19,14 @@ def run(conn: Connection, job: Job) -> None:
     mine = {"owner_id": job.owner_id, "transcript_id": job.payload["transcript_id"]}
     with conn.transaction():
         row = conn.execute(
-            """
+            f"""
             UPDATE summary SET status = 'running', error = NULL
-            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s AND status <> 'ready'
-            RETURNING id
+            FROM transcript JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
+                AND recording.id = recording_id
+            WHERE summary.owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
+                AND transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
+                AND summary.status <> 'ready'
+            RETURNING summary.id
             """,
             mine,
         ).fetchone()
@@ -37,6 +42,15 @@ def run(conn: Connection, job: Job) -> None:
     mine["id"] = row["id"]
     try:
         _summarize(conn, mine, segments)
+    except Gone:
+        # Undoing the deletion goes on from this. If it was not deleted, a new summary has a job of its own.
+        conn.execute(
+            """
+            UPDATE summary SET status = 'queued'
+            WHERE owner_id = %(owner_id)s AND id = %(id)s AND status = 'running'
+            """,
+            mine,
+        )
     except BaseException as error:
         conn.rollback()
         reason = str(error) if isinstance(error, llm.ModelError) else None
@@ -77,6 +91,21 @@ def retried(conn: Connection, job: Job) -> None:
     )
 
 
+def _is_there(conn: Connection, mine: dict) -> bool:
+    with conn.transaction():
+        found = conn.execute(
+            f"""
+            SELECT FROM summary
+            JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
+            JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
+                AND recording.id = recording_id
+            WHERE summary.owner_id = %(owner_id)s AND summary.id = %(id)s
+            """,
+            mine,
+        )
+        return bool(found.rowcount)
+
+
 def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
     model = llm.load_model()
     if not model:
@@ -85,7 +114,7 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
         return
     written = None
     if any(segment["text"].strip() for segment in segments):
-        written = summarize(model, segments)
+        written = summarize(WhileThere(model, lambda: _is_there(conn, mine)), segments)
     # Matches nothing if the transcript has changed meanwhile. Its new summary has a job of its own.
     conn.execute(
         """

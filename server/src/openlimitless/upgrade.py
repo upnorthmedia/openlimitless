@@ -7,6 +7,7 @@ this process or the computer stops at any point, the live database is as it was.
 """
 
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -15,7 +16,7 @@ from threading import Event
 import psycopg
 from psycopg import errors, sql
 
-from openlimitless import backup
+from openlimitless import backup, erasing
 from openlimitless.backup import BackupError, Busy
 from openlimitless.db import Connection, connect, conninfo
 from openlimitless.migrate import LOCK, applied, is_ready, last_image, migrate, start, this_image
@@ -74,18 +75,19 @@ def _said(error: Exception) -> str:
 def upgrade(folder: Path, keep: int) -> None:
     """Upgrades the live database, or raises and leaves it as it was."""
     with backup.only_one() as conn, connect() as live:
+        backup.drop_scratch(conn)
         backup.settle_upgrade(conn, folder)
         live.execute("SET LOCAL lock_timeout = '1min'")
         live.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
         backup.lock_out_writers(live)
         if is_ready(live):
             return
-        before = last_image(live)
+        before, had = last_image(live), sorted(applied(live))
         started_at = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
         log.info("an older version ran this database. Backing it up before the upgrade")
         ending = backup.upgrade_ending(conn)
         try:
-            file, rows = backup.dump(folder, started_at, ending, ending)
+            file, rows = backup.dump(folder, nullcontext(started_at), ending, ending)
         except BackupError:
             # pg_dump only has words for a lost connection. This one is lost with it, and says so itself.
             live.execute("SELECT")
@@ -106,8 +108,8 @@ def upgrade(folder: Path, keep: int) -> None:
             live.execute(
                 """
                 INSERT INTO backup_run (started_at, finished_at, file, bytes, status, restore_check_status,
-                    restore_checked_at, detail, made_by, upgraded_to, go_back_to)
-                VALUES (%s, %s, %s, %s, 'ok', 'passed', %s, %s, %s, %s, %s)
+                    restore_checked_at, detail, made_by, upgraded_from, upgraded_to, go_back_to)
+                VALUES (%s, %s, %s, %s, 'ok', 'passed', %s, %s, %s, %s, %s, %s)
                 """,
                 [
                     started_at,
@@ -117,6 +119,7 @@ def upgrade(folder: Path, keep: int) -> None:
                     checked_at,
                     backup.restored_rows(rows),
                     this_image(),
+                    had,
                     newest,
                     before,
                 ],
@@ -143,6 +146,8 @@ class WayBack:
     made_at: datetime
     image: str | None
     """The version that ran the database until then, unless it noted no name."""
+    had: list[int]
+    """The migrations that database had had. None when the upgrade did not note them."""
     kept: bool
     """Whether that backup is still in the folder."""
 
@@ -153,7 +158,8 @@ def way_back(conn: Connection, folder: Path) -> WayBack | None:
     # one applied, which can be a lower number than others it has had: numbers can arrive in any order.
     last = conn.execute(
         """
-        SELECT file, started_at AS made_at, go_back_to AS image FROM backup_run
+        SELECT file, started_at AS made_at, go_back_to AS image, coalesce(upgraded_from, '{}') AS had
+        FROM backup_run
         WHERE upgraded_to = ANY(%s) ORDER BY started_at DESC LIMIT 1
         """,
         [list(applied(conn))],
@@ -189,11 +195,16 @@ def go_back(folder: Path, way: WayBack) -> Added:
     """
     added = Added()
 
+    def may_go_back(live: Connection) -> None:
+        # Asked before too, but only now can nothing more be deleted.
+        if refusal := erasing.keeps_from_going_back(live, way.had):
+            raise BackupError(f"Nothing was changed. {refusal}")
+
     def finish(restored: Connection, live: Connection) -> None:
         added.pages, added.damaged = _add_new_pages(restored, live)
         backup.carry_over(restored, live)
 
-    backup.replace_live(folder, way.file, finish)
+    backup.replace_live(folder, way.file, finish, may_go_back)
     return added
 
 

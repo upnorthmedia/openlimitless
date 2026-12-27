@@ -1,0 +1,40 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "backups": "ok",
+  "deletions": [
+    {
+      "id": "7d1f2c36-90a1-4f0b-8c1d-5f6f3a2b9e44",
+      "pendant_id": "17293822569102707538",
+      "storage_instance": "1733774400123",
+      "first_page": 3,
+      "last_page": 3,
+      "scope": "all",
+      "reason": "person",
+      "status": "erased",
+      "asked_at": "2026-12-20T07:31:00Z",
+      "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+      "erase_after": "2026-12-20T07:31:45Z",
+      "erased_at": "2026-12-20T07:31:47Z",
+      "undone_at": null,
+      "in_backups_until": "2026-12-27T09:00:00Z"
+    },
+    {
+      "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+      "pendant_id": "17293822569102707538",
+      "storage_instance": "1733774400123",
+      "first_page": 100,
+      "last_page": 108,
+      "scope": "all",
+      "reason": "person",
+      "status": "waiting",
+      "asked_at": "2026-12-25T18:00:00Z",
+      "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+      "erase_after": "2027-01-24T18:00:00Z",
+      "erased_at": null,
+      "undone_at": null,
+      "in_backups_until": "2027-01-31T18:00:00Z"
+    }
+  ],
+  "next_after": "4",
+  "more": false
+}

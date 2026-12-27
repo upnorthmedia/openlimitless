@@ -18,6 +18,7 @@ import json
 import os
 import socket
 import time
+from collections.abc import Callable
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
@@ -28,6 +29,13 @@ _ANSWER_SECONDS = 15 * 60
 _LOCAL_SECONDS = 120
 _LOCAL_TOKENS = 600
 _LONGEST_ANSWER = 4 * 1024 * 1024
+# The only words of a service's that are passed on. What it says beside them can quote what it was sent, and
+# errors are logged and kept, also when the recording they are about is deleted meanwhile.
+_REASONS = {
+    "billing_hard_limit_reached", "content_filter", "content_policy_violation", "context_length_exceeded",
+    "insufficient_quota", "invalid_request_error", "invalid_value", "model_not_found",
+    "unknown_parameter", "unsupported_parameter", "unsupported_value",
+}  # fmt: skip
 
 # What only this computer, its own network or its VPN can reach. 100.64.0.0/10 is Tailscale's.
 _PRIVATE = [
@@ -60,9 +68,11 @@ class Model(Protocol):
     """How much it reads and writes at once. Ollama drops what does not fit and says nothing."""
 
     def write[Answer: Shape](
-        self, instructions: str, text: str, answer: type[Answer], within: float = _ANSWER_SECONDS
-    ) -> Answer:
-        """Gives up after so many seconds."""
+        self, instructions: str, text: str, answer: type[Answer], within: float = _ANSWER_SECONDS,
+        before_each: Callable[[], None] = lambda: None,
+    ) -> Answer:  # fmt: skip
+        """Gives up after so many seconds. One answer can take two requests, and what before_each raises
+        keeps the next one from being sent."""
         ...
 
 
@@ -117,8 +127,9 @@ class _ChatModel:
             raise ModelError("OPENLIMITLESS_AI_URL has to start with http:// or https:// and name a server.")
 
     def write[Answer: Shape](
-        self, instructions: str, text: str, answer: type[Answer], within: float = _ANSWER_SECONDS
-    ) -> Answer:
+        self, instructions: str, text: str, answer: type[Answer], within: float = _ANSWER_SECONDS,
+        before_each: Callable[[], None] = lambda: None,
+    ) -> Answer:  # fmt: skip
         body = {
             "model": self.name,
             "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": text}],
@@ -127,7 +138,7 @@ class _ChatModel:
                 "json_schema": {"name": "answer", "strict": True, "schema": answer.model_json_schema()},
             },
         }
-        choice = self._choice(body, within)
+        choice = self._choice(body, within, before_each)
         if choice.get("finish_reason") == "length":
             raise ModelError(
                 f"{self.name} ran out of room before it finished. Give it a longer context, and put its"
@@ -145,7 +156,8 @@ class _ChatModel:
         except ValidationError:
             raise ModelError(f"{self.name} did not answer in the form it was asked for.") from None
 
-    def _choice(self, body: dict[str, Any], within: float) -> dict[str, Any]:
+    def _choice(self, body: dict[str, Any], within: float, before_each: Callable[[], None]) -> dict[str, Any]:
+        before_each()
         status, reply = self._post(json.dumps(body).encode(), within)
         if status != 200:
             raise self._refusal(status, reply)
@@ -180,7 +192,8 @@ class _ChatModel:
             except TimeoutError:
                 raise ModelError(f"{self.name} did not answer within {within / 60:.2g} minutes.") from None
             except (OSError, http.client.HTTPException) as error:
-                raise ModelAway(f"{self._host} stopped answering: {error!r}") from None
+                # By its name only: http.client puts an answer that it does not understand in the error.
+                raise ModelAway(f"{self._host} stopped answering: {type(error).__name__}") from None
         finally:
             connection.close()
 
@@ -195,10 +208,14 @@ class _ChatModel:
                 f"{self._host} has no model called {self.name} at the address in OPENLIMITLESS_AI_URL."
             )
         try:
-            reason = str(json.loads(reply)["error"]["message"])[:300]
-        except (ValueError, LookupError, TypeError):
-            reason = "it did not say why"
-        return ModelError(f"{self._host} refused the request (status {status}): {reason}")
+            said = json.loads(reply)["error"]
+            reason = next(said[key] for key in ("code", "type") if said.get(key) in _REASONS)
+        except (ValueError, LookupError, TypeError, AttributeError, StopIteration):
+            return ModelError(
+                f"{self._host} refused the request (status {status}). What it said is left out, because that"
+                " can quote a recording."
+            )
+        return ModelError(f"{self._host} refused the request (status {status}): {reason}.")
 
 
 class LocalModel(_ChatModel):
@@ -219,7 +236,7 @@ class LocalModel(_ChatModel):
         kind = _PrivateTlsConnection if self._url.scheme == "https" else _PrivateConnection
         return kind(self._host, self._url.port, timeout=_CONNECT_SECONDS)
 
-    def _choice(self, body: dict[str, Any], within: float) -> dict[str, Any]:
+    def _choice(self, body: dict[str, Any], within: float, before_each: Callable[[], None]) -> dict[str, Any]:
         within = min(within, _LOCAL_SECONDS)
         if within <= 0:
             raise ModelError(f"{self.name} did not answer in time.")
@@ -227,7 +244,7 @@ class LocalModel(_ChatModel):
         # The cap still works when a model has finished its JSON but keeps generating blank lines.
         # A model that thinks first can take ten times as long, and its thoughts use up the context.
         body = body | {"max_tokens": _LOCAL_TOKENS, "reasoning_effort": "none"}
-        choice = super()._choice(body, within)
+        choice = super()._choice(body, within, before_each)
         if choice.get("finish_reason") != "length":
             return choice
 
@@ -238,7 +255,7 @@ class LocalModel(_ChatModel):
                 "messages": [system | {"content": system["content"] + brief}, user],
                 "frequency_penalty": 0.5,
             }
-            choice = super()._choice(retry, left)
+            choice = super()._choice(retry, left, before_each)
             if choice.get("finish_reason") != "length":
                 return choice
         raise ModelError(f"{self.name} hit the {_LOCAL_TOKENS}-token local reply limit before it finished.")

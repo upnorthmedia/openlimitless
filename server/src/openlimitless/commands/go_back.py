@@ -5,9 +5,9 @@ import sys
 from datetime import UTC
 from pathlib import Path
 
-from openlimitless import backup, upgrade
+from openlimitless import backup, erasing, upgrade
 from openlimitless.db import connect
-from openlimitless.migrate import last_image, start
+from openlimitless.migrate import is_ready, last_image
 
 
 def arguments(parser: argparse.ArgumentParser) -> None:
@@ -22,13 +22,15 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 def run(args: argparse.Namespace) -> None:
     try:
         with connect() as conn:
-            if not start(conn):
+            # start() would write that this version runs the database, also when it is refused below.
+            if not is_ready(conn):
                 before = _how_to_run(last_image(conn))
                 sys.exit(f"The database has not been upgraded, so there is nothing to undo.\n{before}")
             way = upgrade.way_back(conn, args.folder)
             same = upgrade.images_since(conn, way)
-        if not way or not way.kept or not args.replace_live_database:
-            _explain(way, same)
+            refusal = erasing.keeps_from_going_back(conn, way.had) if way else None
+        if not way or not way.kept or refusal or not args.replace_live_database:
+            _explain(way, same, refusal)
             sys.exit("Nothing was changed.")
         added = upgrade.go_back(args.folder, way)
     except backup.BackupError as error:
@@ -40,7 +42,7 @@ def run(args: argparse.Namespace) -> None:
     print(_how_to_run(way.image))
 
 
-def _explain(way: upgrade.WayBack | None, same: list[str]) -> None:
+def _explain(way: upgrade.WayBack | None, same: list[str], refusal: str | None) -> None:
     if same:
         print("These versions ran the database as it is now, so they need only their name in .env:")
         print("\n".join(f"  OPENLIMITLESS_IMAGE={image}" for image in same))
@@ -52,6 +54,9 @@ def _explain(way: upgrade.WayBack | None, same: list[str]) -> None:
             "The last upgrade cannot be undone any more: "
             f"{way.file}, the backup made before it, is no longer in the backups folder."
         )
+        return
+    if refusal:
+        print(f"The last upgrade cannot be undone now. {refusal}")
         return
     print(
         f"The last upgrade was on {way.made_at.astimezone(UTC):%Y-%m-%d at %H:%M} UTC, from "

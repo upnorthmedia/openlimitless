@@ -1,5 +1,6 @@
 """What the model is asked for, in pieces that fit what it can read at once."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,6 +52,30 @@ class _Combined(Shape):
 
 class _Text(Shape):
     text: str
+
+
+class Gone(Exception):
+    """What the model was writing about is not there to be seen any more."""
+
+
+class WhileThere:
+    """A model that is asked only as long as what it writes about is there.
+
+    A long text takes many requests, for hours on a small computer, and one answer can take two. Someone can
+    delete the recording meanwhile, and nothing more of it may be sent then, although the caller has all of
+    it in memory.
+    """
+
+    def __init__(self, model: Model, is_there: Callable[[], bool]) -> None:
+        self.provider, self.name, self.context_tokens = model.provider, model.name, model.context_tokens
+        self._model, self._is_there = model, is_there
+
+    def write(self, *asked: Any, **more: Any) -> Any:
+        return self._model.write(*asked, **more, before_each=self._look)
+
+    def _look(self) -> None:
+        if not self._is_there():
+            raise Gone
 
 
 @dataclass(frozen=True)

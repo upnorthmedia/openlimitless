@@ -4,6 +4,7 @@ import argparse
 import logging
 import time
 
+from openlimitless import erasing
 from openlimitless.db import connect, open_pool
 from openlimitless.jobs import embed_segments
 from openlimitless.migrate import start
@@ -20,6 +21,7 @@ def run(args: argparse.Namespace) -> None:
     config = settings()
     _wait_for_upgrade(config)
     with connect() as conn:
+        erasing.catch_up(conn)
         catch_up(conn)
         embed_segments.catch_up(conn)
     with open_pool(max_size=4) as pool:

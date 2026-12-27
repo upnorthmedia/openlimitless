@@ -4,6 +4,8 @@ ROADMAP.md, "optional S3-compatible audio storage". The store is a real S3 gatew
 which checks each request's signature as a hosted one does.
 """
 
+import io
+import json
 import os
 import secrets
 import shutil
@@ -16,19 +18,25 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import boto3
 import pytest
+import urllib3
+from botocore.awsrequest import AWSResponse
 from botocore.exceptions import BotoCoreError, ClientError
 from conftest import docker
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
+from test_deletions import MIDDLE
+from test_erasing import erase, status_of, try_again
 from test_transcripts import only_recording, packets_in, transcript_of
 
 from openlimitless.app import create_app
 from openlimitless.db import Connection
 from openlimitless.recordings import audio_storage
 from openlimitless.recordings.audio_storage import LocalStorage
+from openlimitless.routes import recordings as routes
 
 S3_IMAGE = "versity/versitygw:v1.12.0"
 
@@ -56,6 +64,15 @@ class Bucket:
             for item in listed
         }
 
+    def past(self) -> set[str]:
+        """The names of old versions, and of the marks for deleted files."""
+        listed = self.client.list_object_versions(Bucket=self.name)
+        old = [item for item in listed.get("Versions", []) if not item["IsLatest"]]
+        return {item["Key"] for item in [*old, *listed.get("DeleteMarkers", [])]}
+
+    def keep_versions(self, status: str = "Enabled") -> None:
+        self.client.put_bucket_versioning(Bucket=self.name, VersioningConfiguration={"Status": status})
+
     def make_old(self, key: str) -> None:
         """As if it had been written two hours ago."""
         docker("exec", self.gateway.container, "touch", "-d", "@" + str(int(time.time()) - 7200),
@@ -68,8 +85,9 @@ def gateway() -> Iterator[Gateway]:
     name = f"openlimitless-test-{secrets.token_hex(6)}"
     key, secret = secrets.token_hex(10), secrets.token_hex(20)
     docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::7070", "--env",
-           f"ROOT_ACCESS_KEY={key}", "--env", f"ROOT_SECRET_KEY={secret}", "--tmpfs", "/data", S3_IMAGE,
-           "--port", ":7070", "posix", "/data")  # fmt: skip
+           f"ROOT_ACCESS_KEY={key}", "--env", f"ROOT_SECRET_KEY={secret}", "--tmpfs", "/data",
+           "--tmpfs", "/versions", "--tmpfs", "/iam", S3_IMAGE, "--port", ":7070", "--iam-dir", "/iam",
+           "posix", "--versioning-dir", "/versions", "/data")  # fmt: skip
     try:
         port = docker("port", name, "7070/tcp").strip().rpartition(":")[2]
         yield Gateway(name, f"http://127.0.0.1:{port}", key, secret)
@@ -390,6 +408,42 @@ def test_a_bucket_that_stops_answering_holds_no_database_connection(
     assert answers == [503] * 10
 
 
+def test_a_bucket_that_stops_taking_files_leaves_the_rest_of_the_server_working(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Making a missing file holds a database connection, because erasing its recording waits for that."""
+    store(conn, owner, audio_pages(speech()))
+    work("derive_recordings")
+    url = audio_of(api)
+    [audio] = bucket.objects()
+    bucket.client.delete_object(Bucket=bucket.name, Key=audio)
+    monkeypatch.setattr(routes, "_LONGEST_TURN", 1)
+    stalled, goes_on = [], threading.Event()
+
+    def stall(**_: Any) -> None:
+        stalled.append(threading.current_thread())
+        goes_on.wait(60)
+
+    audio_storage._bucket()._client.meta.events.register("before-send.s3.PutObject", stall)
+    answers: list[int] = []
+    asking = [threading.Thread(target=lambda: answers.append(api.get(url).status_code)) for _ in range(10)]
+    try:
+        for thread in asking:
+            thread.start()
+        deadline = time.monotonic() + 30
+        while len(answers) + len(stalled) < len(asking):
+            assert time.monotonic() < deadline, "some neither wait on the bucket nor were answered"
+            time.sleep(0.02)
+        assert api.get("/v1/recordings").status_code == 200
+        assert set(answers) == {503}
+    finally:
+        goes_on.set()
+        for thread in asking:
+            thread.join()
+    assert answers.count(200) == len(stalled) > 0
+    assert set(bucket.objects()) == {audio}
+
+
 def test_a_damaged_page_does_not_have_finished_audio_written_again(
     api: TestClient, conn: Connection, owner: str, work: Work, data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -446,6 +500,169 @@ def test_a_file_no_recording_uses_is_removed_after_an_hour(
     store(conn, owner, {})
     work()
     assert names() == {longer}
+
+
+@pytest.mark.parametrize("old_versions", [False, True], ids=["plain", "keeps old versions"])
+def test_erased_audio_leaves_the_bucket_and_the_data_folder(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work,
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, old_versions: bool,
+) -> None:  # fmt: skip
+    """The plan for deleting: what is erased goes from every stored copy, and can be read by nobody."""
+    if old_versions:
+        bucket.keep_versions()
+    # First kept in the data folder, then in the bucket, so both hold every file.
+    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "local")
+    store(conn, owner, audio_pages(speech()))
+    store(conn, owner, audio_pages(speech(), MIDDLE[0], STARTED + 3_600_000))
+    work()
+    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "s3")
+    store(conn, owner, {})
+    work()
+    paths = {row["first_page"]: row["audio_path"] for row in conn.execute("SELECT * FROM recording")}
+    assert set(bucket.objects()) == set(paths.values()) and len(files_in(data_dir)) == 2
+    if old_versions:
+        # Deleted by hand and made again, so there is an old version and a mark besides the file.
+        bucket.client.delete_object(Bucket=bucket.name, Key=paths[MIDDLE[0]])
+        store(conn, owner, {})
+        work()
+        assert bucket.past() == {paths[MIDDLE[0]]}
+    kept = bucket.objects()[paths[100]]
+
+    id = erase(api, *MIDDLE)
+    work()
+    assert status_of(api, id) == "erased"
+    assert bucket.objects() == {paths[100]: kept}
+    assert bucket.past() == set()
+    assert files_in(data_dir) == [data_dir / paths[100]]
+
+
+def test_a_recording_is_not_called_erased_until_the_bucket_can_be_reached(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However long the bucket is away: the job is tried 5 times and then asked for again."""
+    store(conn, owner, audio_pages(speech(), MIDDLE[0]))
+    work("derive_recordings")
+    [audio] = bucket.objects()
+    id = erase(api, *MIDDLE)
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    for tries in range(1, 8):
+        work("erase_deleted")
+        assert status_of(api, id) == "erasing"
+        waiting = conn.execute(
+            "UPDATE job SET run_at = now() WHERE kind = 'erase_deleted' AND status = 'queued'"
+        )
+        assert waiting.rowcount == 1, f"nothing tries again after {tries}"
+    assert set(bucket.objects()) == {audio}
+    # Nothing in the database is left to play it, though.
+    assert conn.execute("SELECT FROM recording").rowcount == conn.execute("SELECT FROM page").rowcount == 0
+
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", bucket.gateway.url)
+    work("erase_deleted")
+    assert status_of(api, id) == "erased"
+    assert bucket.objects() == {}
+
+
+def tried_again(conn: Connection, work: Work) -> None:
+    try_again(conn)
+    work("erase_deleted")
+
+
+def test_a_recording_is_not_called_erased_while_the_key_may_not_see_old_versions(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bucket that keeps old versions still has the audio, and the server cannot tell. The rights are
+    those that docs/scaling.md names."""
+    key, secret = secrets.token_hex(10), secrets.token_hex(20)
+    docker("exec", bucket.gateway.container, "versitygw", "admin", "--access", bucket.gateway.key,
+           "--secret", bucket.gateway.secret, "--endpoint-url", "http://127.0.0.1:7070",
+           "create-user", "--access", key, "--secret", secret, "--role", "user")  # fmt: skip
+
+    def may(*more: str) -> None:
+        rights = [f"s3:{name}" for name in ("ListBucket", "GetObject", "PutObject", "DeleteObject", *more)]
+        everywhere = [f"arn:aws:s3:::{bucket.name}", f"arn:aws:s3:::{bucket.name}/*"]
+        rule = {"Effect": "Allow", "Principal": {"AWS": [key]}, "Action": rights, "Resource": everywhere}
+        policy = {"Version": "2012-10-17", "Statement": [rule]}
+        bucket.client.put_bucket_policy(Bucket=bucket.name, Policy=json.dumps(policy))
+
+    bucket.keep_versions()
+    may()
+    choose(monkeypatch, bucket.gateway.url, bucket.name, key, secret)
+    store(conn, owner, audio_pages(speech(), MIDDLE[0]))
+    work("derive_recordings")
+    [audio] = bucket.objects()
+    id = erase(api, *MIDDLE)
+    work("erase_deleted")
+    assert (bucket.objects(), bucket.past()) == ({}, {audio})
+    assert status_of(api, id) == "erasing"
+
+    may("GetBucketVersioning", "ListBucketVersions", "DeleteObjectVersion")
+    tried_again(conn, work)
+    assert bucket.past() == set()
+    assert status_of(api, id) == "erased"
+
+
+def has_no_such_call(call: str) -> None:
+    """Makes the store in use one that lacks a call, as Cloudflare R2 lacks those about old versions."""
+    said = f"<Error><Code>NotImplemented</Code><Message>{call} not implemented</Message></Error>".encode()
+
+    def answer(request: Any, **_: Any) -> AWSResponse:
+        body = urllib3.HTTPResponse(io.BytesIO(said), preload_content=False)
+        return AWSResponse(request.url, 501, {"content-type": "application/xml"}, body)
+
+    audio_storage._bucket()._client.meta.events.register_first(f"before-send.s3.{call}", answer)
+
+
+def stands_in_for(monkeypatch: pytest.MonkeyPatch, bucket: Bucket, host: str) -> None:
+    """Has the server's settings name another store, whose requests come to this one, signed for that host."""
+    choose(monkeypatch, f"https://{host}", bucket.name, bucket.gateway.key, bucket.gateway.secret)
+
+    def lead_here(request: Any, **_: Any) -> None:
+        there = urlsplit(request.url)
+        assert there.hostname == host
+        request.headers["Host"] = host
+        request.url = f"{bucket.gateway.url}{there.path}?{there.query}"
+
+    audio_storage._bucket()._client.meta.events.register("before-send.s3", lead_here)
+
+
+@pytest.mark.parametrize("kept", ["Enabled", "Suspended", None])
+@pytest.mark.parametrize("says", [True, False])
+def test_a_store_that_cannot_list_old_versions_is_believed_only_when_it_says_it_keeps_none(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, says: bool, kept: str | None
+) -> None:
+    """The plan for deleting: the server checks that no audio is left. A gateway that knows nothing of old
+    versions can be in front of a bucket that has them, so not knowing the calls says nothing."""
+    has_no_such_call("ListObjectVersions")
+    if not says:
+        has_no_such_call("GetBucketVersioning")
+    if kept:
+        bucket.keep_versions()
+    store(conn, owner, audio_pages(speech(), MIDDLE[0]))
+    work("derive_recordings")
+    [audio] = bucket.objects()
+    if kept == "Suspended":
+        bucket.keep_versions(kept)
+    id = erase(api, *MIDDLE)
+    work("erase_deleted")
+    assert bucket.objects() == {}
+    assert bucket.past() == ({audio} if kept else set())
+    assert status_of(api, id) == ("erased" if says and not kept else "erasing")
+
+
+def test_cloudflare_r2_needs_no_listing_of_old_versions(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its documentation says that no bucket can keep any."""
+    stands_in_for(monkeypatch, bucket, "0123456789abcdef.r2.cloudflarestorage.com")
+    for call in ("ListObjectVersions", "GetBucketVersioning"):
+        has_no_such_call(call)
+    store(conn, owner, audio_pages(speech(), MIDDLE[0]))
+    work("derive_recordings")
+    assert len(bucket.objects()) == 1
+    id = erase(api, *MIDDLE)
+    work("erase_deleted")
+    assert bucket.objects() == {}
+    assert status_of(api, id) == "erased"
 
 
 @pytest.mark.parametrize(

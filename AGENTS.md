@@ -65,6 +65,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
 | `docs/speakers.md`, `server/src/openlimitless/people.py` | Who speaks, and whose voice is whose | Speaker labels |
 | `scripts/move-recordings` | Moving an iPhone's recordings from one app to another | Phone move |
+| `server/src/openlimitless/deletions.py`, `server/src/openlimitless/erasing.py` | The list of deletions, and erasing what is on it | Deleting on the server |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
 | `docs/summaries.md` | Choosing a model for summaries and answers | Summaries and recap |
@@ -92,6 +93,7 @@ Several parts are built at once, each in its own worktree.
 - Routes, jobs and commands are found by module name, so adding one edits no list. Each package's `__init__.py` says what a module needs.
 - A new migration gets its number when its part starts, one that no open change holds, and keeps it whatever merges first. Never edit a merged migration: databases that have run it will not run it again. A migration keeps every page and its bytes, or the upgrade refuses it.
 - Repeat a new or edited test ten times once, on the final code. After a rebase, run the server suite once. Repeat the ten rounds or the journey only when what came in changes something they test.
+- A new table with an `owner_id` is named in `server/tests/test_erasing.py`, which says whether erasing a recording removes it, makes it again or keeps it. Queries for recordings join `SHOWN_RECORDING`, so what was deleted stays hidden.
 - Tests start Docker under a random name and let Docker pick the port. No test uses a fixed host port or the plain project name, so several worktrees can run the gate at once.
 - `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes, and `scripts/api-reference` rebuilds `docs/api/reference.md` from it. The server's tests refuse a route it does not describe and an example that does not fit it.
 - `docs/privacy.md` changes in the same pull request as anything that changes what is recorded, kept, sent or deleted. It is the privacy policy, and states facts that the code bears out. Settings opens it, so its address and its heading "Recording other people" stay.

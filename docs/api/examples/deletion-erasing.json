@@ -1,0 +1,19 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "deletion": {
+    "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "scope": "all",
+    "reason": "person",
+    "status": "erasing",
+    "asked_at": "2026-12-25T18:00:00Z",
+    "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
+    "erase_after": "2026-12-26T08:12:30Z",
+    "erased_at": null,
+    "undone_at": null,
+    "in_backups_until": "2027-01-02T08:12:30Z"
+  }
+}

@@ -104,6 +104,30 @@ private func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageSer
 
     func edit(_ sql: String) throws { try SQLiteFile(pagesFile, readOnly: false).run(sql) }
 
+    func rows(of pages: [SimulatedPendant.Page]) throws -> IndexSet {
+        var rows = IndexSet()
+        for page in pages {
+            try SQLiteFile(pagesFile, readOnly: true).run("SELECT rowid FROM page WHERE page_index = \(page.index)") {
+                rows.insert($0.integer(0))
+                return true
+            }
+        }
+        return rows
+    }
+
+    /// iOS hands over what the server answered to an upload it was given for these pages a while ago.
+    func getLateAnswer(_ status: PagesUploadAnswer.Status, to pages: [SimulatedPendant.Page]) async throws {
+        guard case .paired(let pairing) = connection.state else { return }
+        let answer: [String: Any] = [
+            "restore_id": pairing.server.restoreId, "results": pages.map { _ in ["status": status.rawValue] },
+        ]
+        let response = HTTPURLResponse(url: try server.http.address.url, statusCode: 200, httpVersion: nil, headerFields: nil)
+        await backup.receive(.answered(
+            .init(rows: try rows(of: pages), deviceId: pairing.device.id, file: ""),
+            try JSONSerialization.data(withJSONObject: answer), try #require(response)
+        ))
+    }
+
     var status: BackupStatus? { backup.status(of: recordings) }
 
     /// Brings the app to the front and leaves nothing running.
@@ -302,6 +326,115 @@ struct BackupTests {
         phone.backup.start()
         await phone.statuses(until: isBackedUp)
         #expect(server.pages == onServer(pages))
+    }
+
+    // MARK: Recordings deleted elsewhere
+
+    /// The rules for deleting say that the phone never counts a deleted page as backed up. One that has
+    /// it sends it once, or asks about it when the server was restored since. Undoing brings it back.
+    @Test(arguments: [false, true])
+    func aDeletedRecordingIsNeverBackedUpNorSentAgainUntilThatIsUndone(wasBackedUp: Bool) async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        let range = try #require(phone.recordings.dropFirst().first?.pages)
+        let (deleted, others) = (
+            threeConversations.dropLast().filter { range.contains($0.index) },
+            threeConversations.dropLast().filter { !range.contains($0.index) }
+        )
+        if wasBackedUp { await phone.finishBackup() }
+        server.delete(deleted.map(onServer))
+        if wasBackedUp { server.restore(losing: []) }
+        // A phone that sends them again and again would go on until the memory is full.
+        server.fail { upload, _ in upload > 20 ? .serverError : nil }
+        phone.backup.isInForeground = true
+        phone.backup.start()
+        await phone.backup.run?.value
+
+        // Each page went up once: a deleted one is no reason to send the ones beside it again.
+        try #require(server.uploads.joined().map(\.index).sorted() == threeConversations.dropLast().map(\.index))
+        #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .waiting, .backedUp])
+        #expect(!isBackedUp(phone.status))
+        #expect(server.pages == onServer(others))
+        #expect(phone.backup.retry == nil)
+
+        // Each time the app is opened it only asks, and what is new goes up as always.
+        let (uploads, checks) = (server.uploads.count, server.checks.count)
+        let new = idlePages(1000..<1001)
+        try await phone.save(new)
+        for backup in [phone.backup, phone.relaunched()] {
+            backup.isInForeground = true
+            await backup.start().value
+        }
+        #expect(Array(server.uploads.dropFirst(uploads)) == [new.map(onServer)])
+        #expect(Array(server.checks.dropFirst(checks)) == [deleted, deleted].map { $0.map(onServer) })
+
+        server.undo(deleted.map(onServer))
+        phone.backup.start()
+        await phone.statuses(until: isBackedUp)
+        #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .backedUp, .backedUp])
+        #expect(server.pages == onServer(threeConversations.dropLast() + new))
+    }
+
+    /// The same rule, when the answer to an upload in the background reaches the app after the app has
+    /// been told otherwise. Either can be the newer one, so the server is asked and nothing is sent again.
+    @Test(arguments: [PagesUploadAnswer.Status.stored, .deleted])
+    func aLateAnswerThatDisagreesMakesThePhoneAskAgain(late: PagesUploadAnswer.Status) async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        let range = try #require(phone.recordings.dropFirst().first?.pages)
+        let deleted = threeConversations.dropLast().filter { range.contains($0.index) }
+        if late == .deleted { await phone.finishBackup() }
+        server.delete(deleted.map(onServer))
+        phone.backup.isInForeground = true
+        await phone.backup.run?.value
+
+        let (uploads, checks) = (server.uploads.count, server.checks.count)
+        try await phone.getLateAnswer(late, to: deleted)
+        await phone.backup.run?.value
+        #expect(phone.recordings.map(phone.backup.state) == [.backedUp, .waiting, .backedUp])
+        #expect(!isBackedUp(phone.status))
+        #expect(Array(server.checks.dropFirst(checks)) == [deleted.map(onServer)])
+        #expect(server.uploads.count == uploads)
+
+        server.undo(deleted.map(onServer))
+        phone.backup.start()
+        await phone.statuses(until: isBackedUp)
+        #expect(server.pages == onServer(threeConversations.dropLast()))
+
+        // The server holds them now, so an answer from before that costs one question and no upload.
+        let (sent, asked) = (server.uploads.count, server.checks.count)
+        try await phone.getLateAnswer(.deleted, to: deleted)
+        await phone.backup.run?.value
+        #expect(isBackedUp(phone.status))
+        #expect(Array(server.checks.dropFirst(asked)) == [deleted.map(onServer)])
+        #expect(server.uploads.count == sent)
+    }
+
+    /// The same rule, when the late answer arrives while the server is being asked. The check left
+    /// first, so what it says may be from before the deletion.
+    @Test func aCheckThatALateAnswerOvertookIsMadeAgain() async throws {
+        let phone = try await Phone(idlePages(0..<3), pairedWith: server)
+        let store = BackupStore(pages: phone.pagesFile, ledger: phone.folder.appending(path: "another.sqlite"))
+        let holder = BackupLedger.Holder(serverId: "server-1", ownerId: "owner-1", restoreId: "restore-1")
+        func answer(_ status: PagesUploadAnswer.Status) -> PagesUploadAnswer {
+            .init(restoreId: "restore-1", results: [.init(status: .stored), .init(status: status), .init(status: .stored)])
+        }
+        try await store.adopt(holder)
+        for status in [PagesUploadAnswer.Status.stored, .deleted] {
+            try await store.record(answer(status), to: IndexSet(1...3), from: holder)
+        }
+        let asked = try #require(try await store.nextQuestion())
+        #expect(asked.rows == [2])
+
+        try await store.record(answer(.deleted), to: IndexSet(1...3), from: holder)
+        try await store.record(PagesCheckAnswer(restoreId: "restore-1", missing: [], deleted: []), to: asked, from: holder)
+        #expect(try await store.snapshot().pendingRows == 1)
+        let again = try #require(try await store.nextQuestion())
+        #expect(again.rows == [2])
+
+        try await store.record(PagesCheckAnswer(restoreId: "restore-1", missing: [], deleted: [0]), to: again, from: holder)
+        #expect(try await store.snapshot().pendingRows == 1)
+        #expect(try await store.nextQuestion() == nil)
+        #expect(try await store.nextBatch() == nil)
+        #expect(try await store.deletedPages().map(\.rows) == [[2]])
     }
 
     // MARK: A server that lost pages

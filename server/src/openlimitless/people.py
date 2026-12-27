@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
+from psycopg.types.json import Jsonb
 
 from openlimitless.db import Connection
 from openlimitless.queue import enqueue
@@ -66,6 +67,10 @@ def name_speaker(
     In this recording the name stays on what the speaker says, however it grows.
     """
     lock(conn, owner_id)
+    # Held, so that it is still there to say which pages the voice is from.
+    recording = conn.execute(
+        "SELECT * FROM recording WHERE owner_id = %s AND id = %s FOR KEY SHARE", [owner_id, recording_id]
+    ).fetchone()
     here = {"owner": owner_id, "transcript": transcript_id, "speaker": speaker, "name": name}
     now = conn.execute(
         """
@@ -87,12 +92,14 @@ def name_speaker(
     if now["person_id"] and not now["name"]:
         unnamed = now["person_id"]
         if known:
-            learn(conn, owner_id, known["id"], unnamed)
+            learn(conn, owner_id, known["id"], unnamed, recording)
             _merge(conn, owner_id, [unnamed], known["id"])
         else:
             conn.execute(
-                "UPDATE person SET name = %s, heard_in = NULL WHERE owner_id = %s AND id = %s",
-                [name, owner_id, unnamed],
+                """
+                UPDATE person SET name = %s, heard_in = NULL, voice_from = %s WHERE owner_id = %s AND id = %s
+                """,
+                [name, Jsonb([_pages(recording)]), owner_id, unnamed],
             )
         person_id = known["id"] if known else unnamed
         _note(conn, here, recording_id, person_id)
@@ -163,11 +170,73 @@ def said_by(conn: Connection, owner_id: str, recording_id: str) -> dict[str, lis
     return {row["person_id"]: [(span.lower, span.upper) for span in row["spans"]] for row in rows}
 
 
+def carry_names(
+    conn: Connection, owner_id: str, new_id: str, old_id: str, new_ms: int, old_ms: int, duration_ms: int
+) -> bool:
+    """Gives a stretch of a recording the names that the same audio has in another, in place of its own.
+
+    It starts at new_ms in the one and at old_ms in the other. The caller has the owner locked. Returns
+    whether any name changed.
+    """
+    before = said_by(conn, owner_id, new_id)
+    carried = {
+        "owner": owner_id, "new": new_id, "old": old_id, "shift": new_ms - old_ms,
+        "start": new_ms, "end": new_ms + duration_ms,
+    }  # fmt: skip
+    conn.execute(
+        """
+        DELETE FROM said_by WHERE owner_id = %(owner)s AND recording_id = %(new)s
+            AND spans <@ int8range(%(start)s, %(end)s)
+        """,
+        carried,
+    )
+    conn.execute(
+        """
+        UPDATE said_by SET spans = spans - int8multirange(int8range(%(start)s, %(end)s))
+        WHERE owner_id = %(owner)s AND recording_id = %(new)s
+        """,
+        carried,
+    )
+    conn.execute(
+        """
+        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
+        SELECT owner_id, %(new)s, person_id, range_agg(span * int8range(%(start)s, %(end)s))
+        FROM (
+            SELECT owner_id, person_id, int8range(lower(old) + %(shift)s, upper(old) + %(shift)s) AS span
+            FROM said_by, unnest(spans) AS old WHERE owner_id = %(owner)s AND recording_id = %(old)s
+        ) AS moved
+        WHERE span && int8range(%(start)s, %(end)s) GROUP BY owner_id, person_id
+        ON CONFLICT (owner_id, recording_id, person_id) DO UPDATE SET spans = said_by.spans + excluded.spans
+        """,
+        carried,
+    )
+    return said_by(conn, owner_id, new_id) != before
+
+
+def label_again(conn: Connection, owner_id: str, recording_id: str) -> None:
+    """Has a worker put the names on a transcript's lines that said_by has now."""
+    ready = conn.execute(
+        """
+        UPDATE transcript SET speakers = 'queued'
+        WHERE owner_id = %s AND recording_id = %s AND status = 'ready' RETURNING id::text
+        """,
+        [owner_id, recording_id],
+    ).fetchone()
+    if ready:
+        enqueue(conn, owner_id, "label_speakers", {"transcript_id": ready["id"]}, dedup_key=ready["id"])
+
+
 def remove(conn: Connection, owner_id: str, person_id: UUID) -> bool:
-    """Forgets a person and their voice. Their words stay. False without such a person."""
+    """Forgets a person and their voice for good. Their words stay. False without such a person."""
     lock(conn, owner_id)
     removed = conn.execute(
-        "DELETE FROM person WHERE owner_id = %s AND id = %s AND name IS NOT NULL", [owner_id, person_id]
+        """
+        WITH gone AS (
+            DELETE FROM person WHERE owner_id = %s AND id = %s AND name IS NOT NULL RETURNING *)
+        INSERT INTO removed_person (owner_id, person_id) SELECT owner_id, id FROM gone
+        ON CONFLICT (owner_id, person_id) DO UPDATE SET removed_at = now()
+        """,
+        [owner_id, person_id],
     )
     if not removed.rowcount:
         return False
@@ -176,28 +245,47 @@ def remove(conn: Connection, owner_id: str, person_id: UUID) -> bool:
     return True
 
 
-def learn(conn: Connection, owner_id: str, person_id: str, unnamed_id: str) -> None:
-    """Adds an unnamed voice to what a person sounds like."""
+def learn(
+    conn: Connection, owner_id: str, person_id: str, unnamed_id: str, recording: dict[str, Any]
+) -> None:
+    """Adds an unnamed voice from a recording to what a person sounds like."""
     row = conn.execute(
         "SELECT voice::text, voice_model FROM person WHERE owner_id = %s AND id = %s", [owner_id, unnamed_id]
     ).fetchone()
-    add_voice(conn, owner_id, person_id, row["voice"], row["voice_model"])
+    add_voice(conn, owner_id, person_id, row["voice"], row["voice_model"], recording)
 
 
-def add_voice(conn: Connection, owner_id: str, person_id: str, voice: np.ndarray | str, model: str) -> None:
-    """Adds a voice to what a person sounds like. One from another model is replaced."""
+def add_voice(
+    conn: Connection,
+    owner_id: str,
+    person_id: str,
+    voice: np.ndarray | str,
+    model: str,
+    recording: dict[str, Any],
+) -> None:
+    """Adds a voice heard in a recording to what a person sounds like. One from another model is replaced."""
     conn.execute(
         """
         UPDATE person SET voice_model = %(model)s,
             voice = CASE WHEN voice_model = %(model)s THEN voice + %(voice)s::vector
-                ELSE %(voice)s::vector END
+                ELSE %(voice)s::vector END,
+            -- When it is not known where the rest is from, it stays that way.
+            voice_from = CASE WHEN voice_model = %(model)s THEN voice_from || %(pages)s ELSE %(pages)s END
         WHERE owner_id = %(owner)s AND id = %(person)s
         """,
-        {"owner": owner_id, "person": person_id, "model": model, "voice": _sql(voice)},
+        {
+            "owner": owner_id,
+            "person": person_id,
+            "model": model,
+            "voice": _sql(voice),
+            "pages": Jsonb([_pages(recording)]),
+        },
     )
 
 
-def learn_first(conn: Connection, owner_id: str, person_id: str, voice: np.ndarray, model: str) -> None:
+def learn_first(
+    conn: Connection, owner_id: str, person_id: str, voice: np.ndarray, model: str, recording: dict[str, Any]
+) -> None:
     """Learns what a person sounds like if that is not known yet, or only from another model.
 
     The recording can grow before learn_voice has listened, and that job then finds nobody to listen to.
@@ -207,8 +295,18 @@ def learn_first(conn: Connection, owner_id: str, person_id: str, voice: np.ndarr
         [owner_id, person_id, model],
     )
     if unknown.fetchone() is not None:
-        add_voice(conn, owner_id, person_id, voice, model)
+        add_voice(conn, owner_id, person_id, voice, model, recording)
         spread(conn, owner_id, person_id)
+
+
+def _pages(recording: dict[str, Any]) -> dict[str, Any]:
+    """One entry of person.voice_from."""
+    return {
+        "pendant_id": str(recording["pendant_id"]),
+        "storage_instance": str(recording["storage_instance"]),
+        "first_page": recording["first_page"],
+        "last_page": recording["last_page"],
+    }
 
 
 def spread(conn: Connection, owner_id: str, person_id: str) -> None:

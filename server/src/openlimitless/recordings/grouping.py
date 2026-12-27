@@ -104,6 +104,25 @@ class Recording:
     def duration_ms(self) -> int:
         return sum(page.packet_count for page in self.pages) * PACKET_MS
 
+    def audio_in(self, other: "Recording") -> list[tuple[int, int, int]]:
+        """The audio of the pages that another recording has too: where it starts here, where it starts there
+        and how long it is, in milliseconds. Pages that follow each other in both are given as one.
+
+        A page that came later can lie between the other's pages and hold something else, so page numbers
+        alone do not say what they share.
+        """
+        there = dict(zip(other.pages, [0, *other._packets_until], strict=False))
+        shared: list[tuple[int, int, int]] = []
+        for page, start in zip(self.pages, [0, *self._packets_until], strict=False):
+            if page not in there:
+                continue
+            here, elsewhere, packets = shared[-1] if shared else (start, there[page], 0)
+            if (here + packets, elsewhere + packets) == (start, there[page]):
+                shared[-1:] = [(here, elsewhere, packets + page.packet_count)]
+            else:
+                shared.append((start, there[page], page.packet_count))
+        return [tuple(packets * PACKET_MS for packets in run) for run in shared]
+
     def audio_before(self, moment_ms: int) -> int:
         """How many milliseconds of its audio were recorded before a moment.
 
@@ -175,14 +194,30 @@ def fullest(copies: Iterable[PageCopy]) -> list[PageCopy]:
     return [best[index] for index in sorted(best)]
 
 
-def group(copies: Iterable[PageCopy]) -> list[Recording]:
-    """The recordings in the pages of one pendant and storage instance, in page order."""
+def group(copies: Iterable[PageCopy], deleted: Iterable[tuple[int, int]] = ()) -> list[Recording]:
+    """The recordings in the pages of one pendant and storage instance, in page order.
+
+    Pages in a deleted range, given as its first and last page, are left out. The recording before one
+    ends there, also when its pages are gone or never came, so erasing them changes nothing.
+    """
+    ranges = sorted(deleted)
+    firsts = [first for first, _ in ranges]
+    lasts = list(accumulate((last for _, last in ranges), max))
     groups: list[list[PageCopy]] = []
+    ranges_before = 0
     for page in fullest(copies):
-        if groups and abs(page.audio_starts_at_ms - groups[-1][-1].audio_ends_at_ms) <= _MAXIMUM_PAUSE_MS:
+        begun = bisect_right(firsts, page.index)
+        if begun and lasts[begun - 1] >= page.index:
+            continue
+        if (
+            groups
+            and begun == ranges_before
+            and abs(page.audio_starts_at_ms - groups[-1][-1].audio_ends_at_ms) <= _MAXIMUM_PAUSE_MS
+        ):
             groups[-1].append(page)
         else:
             groups.append([page])
+        ranges_before = begun
     return [
         Recording(tuple(pages), unset_clock=_has_unset_clock(pages[0], following))
         for pages, following in zip_longest(groups, groups[1:])

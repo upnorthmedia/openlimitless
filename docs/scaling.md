@@ -27,7 +27,7 @@ Only these files move. Pages, transcripts and everything else stay in Postgres, 
 
 **The server does not encrypt what it puts in the bucket.** Whoever can read the bucket can hear your recordings. Keep it private, and use `https` unless the store is on the server's computer or your own network.
 
-1. Make a bucket, and a key that may list, read, write and delete in it.
+1. Make a bucket, and a key that may list, read, write and delete in it. It also needs the rights to see and delete old versions, or no recording you delete can be called erased: at Amazon S3 these are `s3:GetBucketVersioning`, `s3:ListBucketVersions` and `s3:DeleteObjectVersion`.
 2. Add these lines to `.env`:
 
    ```sh
@@ -60,6 +60,8 @@ Phones never talk to the store. They ask the server for audio as before, and it 
 
 Nothing is copied. A recording's file is made again in the new place when somebody plays it, or when more pages arrive from that pendant. The old files stay where they were, and you can delete them.
 
+When you [delete a recording](backups.md#recordings-you-deleted), its file is erased from both places, as long as the bucket's settings are still in `.env`. If you take them out, delete what is in the bucket yourself.
+
 To go back to the server's disk, remove `OPENLIMITLESS_AUDIO_STORAGE` from `.env` and start it again. It works the same way.
 
 `docker compose down --volumes` deletes the server's data but not what is in the bucket. Delete that there too if you are removing the server.
@@ -67,3 +69,7 @@ To go back to the server's disk, remove `OPENLIMITLESS_AUDIO_STORAGE` from `.env
 ### When the bucket cannot be reached
 
 Recordings still appear, with their transcripts and search, because those come from the pages. Playing one fails until the bucket is back. `docker compose logs api worker` says why, such as `The bucket refused GetObject: AccessDenied`.
+
+A recording you deleted is not called erased until its file is gone from the bucket. The server tries again, every hour in the end, for as long as that takes.
+
+A bucket can be set to keep old versions of its files. The server erases those of a deleted recording too, and looks afterwards that none is left. If the store refuses to say, the recording stays at `erasing`, and `docker compose logs worker` says `The bucket refused ListObjectVersions: AccessDenied`. Give the key the rights above, and the next try finishes it. Cloudflare R2 has no old versions, so there it needs nothing. If another store has no way at all to say whether a bucket keeps them, it can't be told that they are gone, and what you delete stays at `erasing`.

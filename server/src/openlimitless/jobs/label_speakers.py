@@ -174,7 +174,7 @@ def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -
     )
     # Before anyone is recognized below, because it can give a name to the voices kept until now.
     for voice, person in heard.people.items():
-        people.learn_first(conn, owner_id, person, heard.voices[voice], model)
+        people.learn_first(conn, owner_id, person, heard.voices[voice], model, row)
     speakers: dict[int, tuple[int, str]] = {}
     for part in parts:
         voice = part["voice"]

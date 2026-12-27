@@ -10,6 +10,7 @@ from openlimitless.changes import Change, note
 from openlimitless.deps import Database
 from openlimitless.discovery import modules
 from openlimitless.errors import ApiError
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.wire import restore_id
 from openlimitless.wire import wire_time
 
@@ -24,7 +25,12 @@ def list_jobs(caller: SignedIn, conn: Database) -> dict[str, Any]:
         """
         SELECT kind, count(*) FILTER (WHERE status = 'queued') AS waiting,
             count(*) FILTER (WHERE status = 'running') AS running
-        FROM job WHERE owner_id = %s AND status IN ('queued', 'running') GROUP BY kind ORDER BY kind
+        FROM job WHERE owner_id = %s AND status IN ('queued', 'running')
+            -- A deletion that was undone, or erased along with another, leaves a job with nothing to do.
+            AND NOT EXISTS (SELECT FROM deletion WHERE deletion.owner_id = job.owner_id
+                AND deletion.id::text = job.payload ->> 'deletion_id'
+                AND (undone_at IS NOT NULL OR erased_at IS NOT NULL))
+        GROUP BY kind ORDER BY kind
         """,
         [caller.owner_id],
     ).fetchall()
@@ -36,7 +42,7 @@ def list_jobs(caller: SignedIn, conn: Database) -> dict[str, Any]:
         FROM job
         LEFT JOIN transcript ON transcript.owner_id = job.owner_id
             AND transcript.id = (job.payload ->> 'transcript_id')::uuid
-        LEFT JOIN recording ON recording.owner_id = job.owner_id
+        LEFT JOIN {SHOWN_RECORDING} ON recording.owner_id = job.owner_id
             AND recording.id = coalesce((job.payload ->> 'recording_id')::uuid, transcript.recording_id)
         WHERE job.owner_id = %s AND {queue.STILL_FAILED}
             -- Recordings are joined and split as pages arrive. Work for one that is gone has nothing to do.

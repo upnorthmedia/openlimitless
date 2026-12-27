@@ -21,6 +21,7 @@ from typing import Any
 
 from openlimitless.db import Connection
 from openlimitless.recordings.ogg import ogg_opus
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import DamagedCopies, find_recording, read_packets
 from openlimitless.recordings.wire import RECORDING, local_clock_times
 from openlimitless.routes.recordings import transcript_answer
@@ -91,7 +92,7 @@ def find(
     A recording from before the pendant knew the time belongs to no day.
     """
     rows = conn.execute(
-        """
+        f"""
         SELECT * FROM (
             SELECT id::text, first_page, started_at, started_at AT TIME ZONE %(zone)s AS started,
                 -- Counted over all of them, so a name does not depend on what else is exported.
@@ -100,7 +101,7 @@ def find(
                         CASE WHEN started_at IS NULL THEN first_page END
                     ORDER BY started_at, pendant_id, storage_instance, first_page
                 ) AS nth
-            FROM recording WHERE owner_id = %(owner_id)s
+            FROM {SHOWN_RECORDING} WHERE owner_id = %(owner_id)s
         ) AS named
         WHERE (%(id)s::text IS NULL OR id = %(id)s)
             AND (%(first)s::date IS NULL OR started::date >= %(first)s)
@@ -123,7 +124,7 @@ def _name(row: dict[str, Any]) -> str:
 def _files(conn: Connection, owner_id: str, zone: str, listed: Listed, report: Report) -> dict[str, bytes]:
     """One recording's files, by name."""
     row = conn.execute(
-        "SELECT * FROM recording WHERE owner_id = %s AND id = %s", [owner_id, listed.id]
+        f"SELECT * FROM {SHOWN_RECORDING} WHERE owner_id = %s AND id = %s", [owner_id, listed.id]
     ).fetchone()
     if not row:
         # New pages can join two recordings, and then the other one has this one's audio too.

@@ -91,8 +91,18 @@ struct ServerClientTests {
         try server.answer("POST /v1/pages/check", example: "pages-check-response")
         let answer = try await client().checkPages(keys)
         #expect(answer.missing == [1])
+        #expect(answer.deleted == [])
         #expect(answer.restoreId == "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10")
         #expect(try server.requests.first?.json == json("pages-check-request"))
+    }
+
+    /// A server from before recordings could be deleted names none, and phones get the app's update first.
+    @Test func readsWhichPagesAreMissingFromAnOlderServer() async throws {
+        let answered = #"{"restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10", "missing": [1]}"#
+        server.answer("POST /v1/pages/check", .json(200, Data(answered.utf8)))
+        let answer = try await client().checkPages(keys)
+        #expect(answer.missing == [1])
+        #expect(answer.deleted == nil)
     }
 
     @Test func uploadsPagesByteForByte() async throws {
@@ -102,7 +112,7 @@ struct ServerClientTests {
             Data([0x08, 0xA8, 0xE2, 0xD8, 0xC4, 0xAA, 0x34, 0x10, 0x01, 0x1A, 0x04, 0x32, 0x02, 0x28, 0x52]),
         ]
         let answer = try await client().uploadPages(zip(keys, bodies).map { PageUpload(key: $0, body: $1, session: 1, run: 1) })
-        #expect(answer.results.map(\.status) == [.stored, .hashMismatch, .invalid])
+        #expect(answer.results.map(\.status) == [.stored, .hashMismatch, .invalid, .deleted])
         #expect(try server.requests.first?.json == json("pages-request"))
     }
 

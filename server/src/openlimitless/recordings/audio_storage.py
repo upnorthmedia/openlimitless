@@ -10,12 +10,13 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Container, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config
@@ -27,6 +28,7 @@ from openlimitless.settings import settings
 
 _MEDIA_TYPE = "audio/ogg"
 _CHUNK = 64 * 1024
+_ENDING = ".opus"
 
 
 class Unavailable(Exception):
@@ -47,6 +49,13 @@ class AudioStorage(Protocol):
         """
         ...
 
+    def everything(self, folder: str) -> set[str]:
+        """The names of the files in a folder, and of those that a bucket keeps old versions of.
+
+        Raises Unavailable when the bucket does not say, because then some could be left.
+        """
+        ...
+
     def write(self, name: str, data: bytes) -> None:
         """The whole file or none of it, so nobody is ever sent half of one."""
         ...
@@ -55,6 +64,11 @@ class AudioStorage(Protocol):
 
     def read(self, name: str, start: int = 0, end: int | None = None) -> Iterator[bytes]:
         """The bytes of a file that is there, from start up to end."""
+        ...
+
+    def erase(self, folder: str, keep: Container[str]) -> None:
+        """Removes every file in a folder but those to keep, with what stopped writes left there and the
+        old versions a bucket keeps of deleted files. Raises Unavailable as everything() does."""
         ...
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
@@ -69,11 +83,35 @@ def audio_storage() -> AudioStorage:
         return LocalStorage(settings().data_dir)
     if kind != "s3":
         raise ValueError(f"OPENLIMITLESS_AUDIO_STORAGE can be local or s3, not {kind!r}")
+    return _bucket()
+
+
+def others(names: Iterable[str], keep: Container[str]) -> list[str]:
+    """The files that are not to be kept, nor being written to become one that is."""
+    return [name for name in names if "".join(name.partition(_ENDING)[:2]) not in keep]
+
+
+def every_storage() -> list[AudioStorage]:
+    """The storage in use, and the other one if this server can reach it.
+
+    Changing from one to the other leaves the old files where they were.
+    """
+    storages: list[AudioStorage] = [LocalStorage(settings().data_dir)]
+    if all(_bucket_settings().values()):
+        storages.append(_bucket())
+    return storages
+
+
+def _bucket_settings() -> dict[str, str | None]:
+    needed = ("BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY")
+    return {f"OPENLIMITLESS_S3_{name}": os.environ.get(f"OPENLIMITLESS_S3_{name}") for name in needed}
+
+
+def _bucket() -> "S3Storage":
     # Keys are taken from these and nowhere else. Left to itself, boto3 would also look in
     # files in the home folder and ask the machine it runs on.
-    needed = ("BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY")
-    values = {name: os.environ.get(f"OPENLIMITLESS_S3_{name}") for name in needed}
-    if missing := [f"OPENLIMITLESS_S3_{name}" for name, value in values.items() if not value]:
+    values = _bucket_settings()
+    if missing := [name for name, value in values.items() if not value]:
         raise ValueError(f"OPENLIMITLESS_AUDIO_STORAGE is s3, which also needs {', '.join(missing)}")
     return _s3_storage(
         *values.values(),
@@ -114,10 +152,14 @@ class LocalStorage:
                     refuse(error)
         return found
 
+    def everything(self, folder: str) -> set[str]:
+        return set(self.files(folder))
+
     def write(self, name: str, data: bytes) -> None:
         target = self._root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as file:
+        # If this stops half way, the name still says which recording the piece belongs to.
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=f"{target.name}.", delete=False) as file:
             file.write(data)
             file.flush()
             # Without this a power cut can leave an empty file under the final name.
@@ -134,6 +176,10 @@ class LocalStorage:
             while left > 0 and (chunk := file.read(min(left, _CHUNK))):
                 left -= len(chunk)
                 yield chunk
+
+    def erase(self, folder: str, keep: Container[str]) -> None:
+        for name in others(self.files(folder), keep):
+            self.delete(name)
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
         # FileResponse reads the range from the request itself.
@@ -162,6 +208,11 @@ def size_in_time(storage: AudioStorage, folder: str) -> int:
         # Ends only one that still waits for a thread.
         adding_up.cancel()
         raise Unavailable(f"The audio could not be added up within {_TO_ADD_UP} seconds") from None
+
+
+# Cloudflare R2. Its documentation lists both reading and changing whether a bucket keeps old versions as
+# not implemented, so none of its buckets can.
+_KEEPS_NO_VERSIONS = ".r2.cloudflarestorage.com"
 
 
 @cache
@@ -215,6 +266,10 @@ class S3Storage:
             for page in pages:
                 yield page.get("Contents", [])
 
+    def everything(self, folder: str) -> set[str]:
+        with _reaching():
+            return {*self.files(folder), *(name for name, _ in self._versions(folder))}
+
     def write(self, name: str, data: bytes) -> None:
         with _reaching():
             self._client.put_object(Bucket=self._bucket, Key=name, Body=data, ContentType=_MEDIA_TYPE)
@@ -228,6 +283,46 @@ class S3Storage:
         wanted = f"bytes={start}-{'' if end is None else end - 1}"
         with _reaching():
             return _chunks(self._client.get_object(Bucket=self._bucket, Key=name, Range=wanted)["Body"])
+
+    def erase(self, folder: str, keep: Container[str]) -> None:
+        for name in others(self.files(folder), keep):
+            self.delete(name)
+        with _reaching():
+            for name, version in self._versions(folder):
+                if name not in keep:
+                    self._client.delete_object(Bucket=self._bucket, Key=name, VersionId=version)
+
+    def _versions(self, folder: str) -> list[tuple[str, str]]:
+        """Every version of every file in a folder, and the marks that a bucket keeps of deleted ones.
+
+        Raises when nobody can say what there is: a key without the right to ask, a store that is away, or
+        one that cannot list them and does not say either that it has none.
+        """
+        pages = self._client.get_paginator("list_object_versions").paginate(
+            Bucket=self._bucket, Prefix=f"{folder}/"
+        )
+        try:
+            return [
+                (item["Key"], item["VersionId"])
+                for page in pages
+                for item in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]
+            ]
+        except ClientError as error:
+            if _has_no_such_call(error) and self._never_kept_versions():
+                return []
+            raise
+
+    def _never_kept_versions(self) -> bool:
+        """Whether that is certain. A bucket that no longer keeps old versions still has those it kept."""
+        try:
+            return "Status" not in self._client.get_bucket_versioning(Bucket=self._bucket)
+        except ClientError as error:
+            if not _has_no_such_call(error):
+                raise
+            # That says something of the store and not of the bucket: a gateway without either call can be
+            # in front of one that keeps old versions.
+            store = urlsplit(self._client.meta.endpoint_url)
+            return store.scheme == "https" and (store.hostname or "").endswith(_KEEPS_NO_VERSIONS)
 
     def response(self, name: str, asked: Mapping[str, str]) -> Response | None:
         # A name changes with its content, so it serves to tell one version from another.
@@ -267,6 +362,11 @@ class S3Storage:
                 if error.response["Error"]["Code"] == "404":
                     return None
                 raise
+
+
+def _has_no_such_call(error: ClientError) -> bool:
+    """Whether a store says that it does not have what was asked for at all."""
+    return error.response["ResponseMetadata"].get("HTTPStatusCode") == 501
 
 
 def _chunks(body: Any) -> Iterator[bytes]:

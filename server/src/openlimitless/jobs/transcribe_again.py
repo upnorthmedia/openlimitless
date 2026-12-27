@@ -6,6 +6,7 @@ Payload: recording_id. The transcript there is stays until the new one is done, 
 from openlimitless.db import Connection
 from openlimitless.jobs.transcribe import transcribe
 from openlimitless.queue import Job
+from openlimitless.recordings.shown import SHOWN_RECORDING
 
 # After everything else. These have words already, and somebody can ask for hundreds at once.
 slow = 4
@@ -14,9 +15,9 @@ slow = 4
 def run(conn: Connection, job: Job) -> bool:
     with conn.transaction():
         row = conn.execute(
-            """
+            f"""
             UPDATE transcript SET again = 'running', error = NULL
-            FROM recording
+            FROM {SHOWN_RECORDING}
             WHERE recording.id = %s AND recording.owner_id = %s
                 AND transcript.recording_id = recording.id AND transcript.owner_id = recording.owner_id
                 AND transcript.content_sha256 = recording.content_sha256

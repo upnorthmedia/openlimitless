@@ -176,10 +176,21 @@ Afterwards:
 - A phone that was connected after the backup was made has to be connected again. A phone you revoked stays revoked.
 - A tool's token made after the backup has to be made again. A token you revoked stays revoked.
 - The worker makes any missing audio files again, which takes a while.
+- [What you deleted](#recordings-you-deleted) since the backup was made does not come back.
 
 Keep `revoked-tokens.json` with the backups if the server has made it. It records the IDs and revocation times of phones and tools, even if their rows are gone. It holds no credentials or recordings. Use a version that keeps this record when restoring a backup after going back; older restore commands do not read it.
 
-If the live database was itself damaged, so that its fresh backup fails the check, the command keeps the old database and says what it is called.
+If the live database was itself damaged, so that its fresh backup fails the check, the command keeps the old database and says what it is called. That one can still hold recordings you deleted, so drop it once you don't need it.
+
+## Recordings you deleted
+
+A deleted recording is hidden at once: from lists, search, transcripts, summaries and playback. You have 30 days to undo that. Then the server erases it, or sooner if you ask it to: its pages in every copy, its audio, its transcript and all that was made from them. A recap that used it is written again without it.
+
+**Backups made before then still hold it, until newer ones replace them.** With the settings above, that is 7 days after it was erased, so 37 days after you deleted it. If backups stop working, the old ones stay longer. `GET /v1/deletions` gives the date for each deletion, and says how backups are doing.
+
+Putting a backup back does not bring back what you deleted since. The server keeps a list of deletions, and applies it to the backup before anything can connect to it. The same goes for a person you removed, and their voice. [A new computer](#move-to-another-computer) has only the list in the backup itself. Going back to the version before an update [keeps to the list too](#go-back-to-the-version-before).
+
+The server knows nothing of copies made outside it, such as [an export](export.md), backups in a folder you used before, one you copied or a snapshot of the disk. Delete those yourself.
 
 ## What an update does first
 
@@ -223,6 +234,8 @@ It stays on that version until you remove the line and update again. If that ver
 
 The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A tool's token made since has to be made again too. A phone or a token you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
 
+What you deleted stays deleted, and a person you removed stays removed. But a version from before deleting was possible has no list of what you deleted. It would show those recordings again, or take them back from a phone. So while anything is on that list, the command refuses to go back to such a version. It says so in step 1, with how many recordings there are, and changes nothing. Undo each of those deletions first, or stay on the version you have. Once the 30 days of one are over it cannot be undone, and then there is no way back to such a version.
+
 A version from before there were recovery keys makes backups that are not locked, and leaves the locked ones alone.
 
 The first versions did not note their name, and neither does one you build yourself. The command says so. Docker keeps the image of such a version until you remove it. Find it by its date, give it a name, and put `OPENLIMITLESS_IMAGE=openlimitless:before` in `.env`:
@@ -247,4 +260,4 @@ docker tag <id> openlimitless:before
 3. Start the server with `docker compose up --detach --wait`, then [put the backup back](#put-a-backup-back). If you made a new key, it asks for the old computer's.
 4. Give it a [private address](private-access.md). If it isn't the old one, connect each phone again.
 
-If the old backups folder has a `revoked-tokens.json` file, copy it with the backup before restoring. If the backup predates a revocation that the new server has no record of, revoke that phone or tool again using `docker compose exec api openlimitless devices revoke <id>` or `docker compose exec api openlimitless tokens revoke <id>`.
+If the old backups folder has a `revoked-tokens.json` file, copy it with the backup before restoring. If the backup predates a revocation that the new server has no record of, revoke that phone or tool again using `docker compose exec api openlimitless devices revoke <id>` or `docker compose exec api openlimitless tokens revoke <id>`. A recording you deleted after that backup was made is there again on the new computer, and so is a person you removed, so do the same there.

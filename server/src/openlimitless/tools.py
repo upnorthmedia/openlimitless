@@ -258,8 +258,9 @@ def _reading(context: Context) -> Iterator[tuple[Reader, Connection, str]]:
     """Whose recordings to read, a connection that cannot write, and the address links begin with."""
     request = context.request_context.request
     with request.app.state.pool.connection() as conn:
-        # Not the tools' own promise: Postgres refuses every write from here to the end.
-        conn.execute("SET TRANSACTION READ ONLY")
+        # Not the tools' own promise: Postgres refuses every write from here to the end. And as for
+        # deps.Snapshot, an answer is of one moment.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         try:
             yield request.state.reader, conn, configured_address() or address_used(request)
         except ApiError as error:

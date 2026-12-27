@@ -6,6 +6,7 @@ from datetime import date
 from openlimitless.commands import ready_connection
 from openlimitless.pairing import server_owner
 from openlimitless.recordings.again import transcribe_again
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.summaries.store import time_zone
 
 
@@ -19,8 +20,8 @@ def run(args: argparse.Namespace) -> None:
     with ready_connection() as conn:
         owner_id = server_owner(conn)
         recordings = conn.execute(
-            """
-            SELECT id::text FROM recording WHERE owner_id = %(owner)s AND (
+            f"""
+            SELECT id::text FROM {SHOWN_RECORDING} WHERE owner_id = %(owner)s AND (
                 %(since)s::date IS NULL OR (started_at AT TIME ZONE %(zone)s)::date >= %(since)s)
             """,
             {"owner": owner_id, "since": args.since, "zone": time_zone(conn)},

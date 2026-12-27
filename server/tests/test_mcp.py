@@ -20,6 +20,7 @@ import httpx2
 import pytest
 import uvicorn
 from conftest import ADDRESS, Command
+from deleting import delete
 from description import SPEC, described
 from fastapi.testclient import TestClient
 from mcp import Client
@@ -28,6 +29,7 @@ from mcp.types import CallToolResult, ListToolsResult
 from pendant import audio_pages, speech, store
 from stand_in_model import StandInModel
 from test_api import METHODS
+from test_deletions import delete_for_good, in_the_middle
 from test_search_by_meaning import CAR, GARDEN, add
 from test_speakers import ScriptEngine, store_kitchen
 from test_speakers import name as name_speaker
@@ -348,3 +350,29 @@ def test_a_web_page_is_refused_and_the_log_has_no_words_or_tokens(
     assert "get_transcript" in caplog.text
     assert "mechanic" not in caplog.text
     assert token not in caplog.text
+
+
+def test_a_tool_finds_nothing_of_a_deleted_recording(
+    served: str, api: TestClient, conn: Connection, owner: str, dentist: str
+) -> None:
+    """ROADMAP.md, "Export, delete and retention rules": a deleted recording is gone from every reader."""
+    claude = Tool(served, make_token(conn, owner, "Claude")[0])
+    assert [one["id"] for one in claude.ask("list_recordings")["recordings"]] == [dentist]
+    delete(api, 100, 108)
+    assert claude.ask("list_recordings")["recordings"] == []
+    assert claude.ask("search_recordings", query="dentist")["results"] == []
+    for tool in ("get_transcript", "get_summary"):
+        assert claude.call(tool, recording_id=dentist).is_error
+
+
+def test_a_tool_gets_all_of_a_recording_that_is_erased_while_it_asks_or_nothing(
+    served: str, api: TestClient, conn: Connection, owner: str, dentist: str, work: Work,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The same rule: half of it would say that the recording has no summary."""
+    claude = Tool(served, make_token(conn, owner, "Claude")[0])
+    before = claude.ask("get_summary", recording_id=dentist)
+    assert before["summary_status"] == "ready"
+    in_the_middle(monkeypatch, "AS transcript_id", lambda: delete_for_good(api, work, 100, 108))
+    assert claude.ask("get_summary", recording_id=dentist) == before
+    assert claude.call("get_summary", recording_id=dentist).is_error

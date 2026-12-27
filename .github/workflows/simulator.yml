@@ -1,0 +1,82 @@
+name: Simulator
+
+# The app's simulator tests on a Mac at Avrea. Started by hand and never by a pull request, because each
+# minute costs $0.08. AGENTS.md says how to start one.
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Test classes or tests with a space between, such as ServerUITests. Empty runs them all.
+        type: string
+      rounds:
+        description: How often to run each test
+        type: number
+        default: 1
+      runner:
+        description: GitHub's own macos-26 is free, and several times slower
+        type: choice
+        options: [avrea-macos-26-8-vcpu, macos-26]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tests }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App on ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ startsWith(inputs.runner, 'avrea') && 30 || 120 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Without a sound output a recording never plays, and Avrea's Macs have none. This one is silent.
+      - name: Give the Mac a sound output
+        run: |
+          output() { system_profiler SPAudioDataType | grep 'Default Output Device: Yes'; }
+          output && exit
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/BlackHole.pkg" \
+            https://existential.audio/downloads/BlackHole2ch-0.7.1.pkg
+          echo "57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf  $RUNNER_TEMP/BlackHole.pkg" | shasum --algorithm 256 --check
+          sudo installer -pkg "$RUNNER_TEMP/BlackHole.pkg" -target /
+          sudo killall coreaudiod
+          for _ in {1..15}; do output && exit; sleep 1; done
+          exit 1
+      # iOS 26.5 shows dark mode, which one test needs, only after a restart in it.
+      - name: Start the iPhone
+        run: |
+          id=$(xcrun simctl list --json devices available | jq --raw-output '
+            [.devices | to_entries[] | .key as $system | .value[] | select(.name == "iPhone 17 Pro") | [$system, .udid]]
+            | sort | last | .[1]')
+          echo "IPHONE=$id" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl ui "$id" appearance dark
+          xcrun simctl shutdown "$id"
+          xcrun simctl bootstatus "$id" -b
+      - name: Build
+        run: >
+          xcodebuild build-for-testing -quiet -project Pendant.xcodeproj -scheme Pendant
+          -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/build"
+      - name: Test
+        env:
+          TESTS: ${{ inputs.tests }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          options=()
+          # xcodebuild refuses a single iteration.
+          if [ "$ROUNDS" -gt 1 ]; then options+=(-test-iterations "$ROUNDS"); fi
+          for test in $TESTS; do options+=("-only-testing:PendantUITests/$test"); done
+          # Three iPhones side by side need the 8 processors that GitHub's own Mac does not have.
+          if [ "$(sysctl -n hw.ncpu)" -ge 8 ]; then
+            options+=(-parallel-testing-enabled YES -parallel-testing-worker-count 3)
+          fi
+          xcodebuild test-without-building -project Pendant.xcodeproj -scheme Pendant \
+            -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/build" \
+            -collect-test-diagnostics never -resultBundlePath "$RUNNER_TEMP/App.xcresult" "${options[@]}"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: App.xcresult
+          path: ${{ runner.temp }}/App.xcresult
+          retention-days: 7

@@ -63,6 +63,7 @@ Nobody, until you choose one of these. The app's Settings, under Who gets your w
 | A [tool such as Claude](mcp.md), and the company that runs its model | The transcripts, speakers' names and summaries it asks for. Never audio or voices. | While it has a token you made for it |
 | Whoever runs a [bucket](scaling.md#keep-audio-in-an-s3-compatible-bucket) for the playable audio | That audio, not encrypted by the server | Once the server's settings name it |
 | Whoever you [share or export](export.md) a recording to | The audio and its transcript, not encrypted | When you share it |
+| Apple | An action item you add to Reminders, in the words you leave there, with when it was said and a link that holds the pendant's number and the place in the recording. Never audio. | When you add it, if your Reminders sync with iCloud. The app says so before the first one. |
 | Apple | What is in your iCloud backup. With TestFlight, crash reports and the feedback you send. | Your iPhone's settings decide |
 
 With a [language model on your own computers](summaries.md#a-model-on-your-own-computer), the words stay there.

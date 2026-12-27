@@ -32,7 +32,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 - **Transcripts.** Tap a word to hear it. You choose between [two engines](docs/transcription.md), which both run on your server, and can list the names they should know.
 - **Speakers.** The server works out [who said what](docs/speakers.md). You name people in the browser. The iPhone app doesn't show speakers yet.
 - **Search** by words and by meaning.
-- **Titles, summaries, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said.
+- **Titles, summaries, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said. The iPhone app can add an action item to Apple's Reminders, with a link back to that second.
 - **A web app** for Safari, Chrome and Firefox. Its Server page manages devices, tools and backups, shows what takes up storage, and tries failed work again.
 - **Claude and other tools** can [search and read](docs/mcp.md) your recordings if you let them. They can change nothing.
 - **Export** of [everything, or of some days](docs/export.md).
@@ -45,7 +45,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 
 ## Where your recordings go
 
-Neither the app nor the server needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions, or let a tool such as Claude read them, and their audio only if you choose to keep it in a bucket somewhere else.
+Neither the app nor the server needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions, or let a tool such as Claude read them, and their audio only if you choose to keep it in a bucket somewhere else. An action item you add to Reminders goes to Apple if your Reminders sync with iCloud.
 
 The pendant records everyone near it, not only you. The app says so before you connect one, and asks before your first question goes to a hosted model. [Privacy](docs/privacy.md) has all of it.
 

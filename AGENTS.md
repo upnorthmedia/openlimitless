@@ -77,6 +77,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/privacy.md`, `App/Pendant/Privacy/` | What is recorded, stored and sent, and where the app says so | Privacy in the app |
 | `docs/export.md`, `server/src/openlimitless/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |
+| `App/Pendant/Summaries/AddToReminders.swift`, `PendantKit/Sources/ServerKit/Sharing/MomentLink.swift` | Action items in Reminders, and the link back | Reminders |
 | `web/`, `server/tests/test_web_app.py` | The web app, and its browser tests | Web app |
 | `web/src/server-page/`, `server/src/openlimitless/changes.py`, `server/tests/test_admin*.py` | The page about the server itself, and who changed what | Admin page |
 | `server/src/openlimitless/routes/session.py`, `web.py` | A browser's sign-in, and serving the web app | Web app |
@@ -139,6 +140,7 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - The bundle identifier is `com.upnorthmedia.wordfob`, and `.uitests` after it for the UI tests. It never changes: iOS takes another one for another app, with none of the recordings.
 - The app group is `group.com.upnorthmedia.wordfob`. Nothing uses it yet. The first part that shares data with an extension, such as a widget, adds it.
 - The pairing link starts with `wordfob://`, in the app, the server and the API description together.
+- `wordfob://recording/...` opens a moment (`MomentLink.swift`). People keep these in their reminders, so its form never changes.
 - The build number rises with every upload. Xcode sees to it when it uploads to App Store Connect, unless `manageAppVersionAndBuildNumber` is turned off in the export options. Raise `MARKETING_VERSION` for each release.
 - `App/Pendant/PrivacyInfo.xcprivacy` declares the interfaces that Apple wants a reason for. The app and the package use one, UserDefaults. Add any other there in the change that starts using it.
 

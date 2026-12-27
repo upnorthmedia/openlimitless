@@ -4,6 +4,8 @@ A language model you choose can read each transcript once it is ready and write 
 
 The iPhone app and the web app show a recording's title in the list, its summary and action items above the transcript, and each day's recap under the day.
 
+In the iPhone app, the button beside an action item offers it to Apple's Reminders. You can change the words there before you add them. The reminder has a link that opens the recording at the second it was said. If your Reminders sync with iCloud, its words go to Apple.
+
 This is off until you choose a model. **A local model keeps the words of your transcripts on your own computers. A hosted model is sent them.** Audio is never sent to either kind.
 
 A model can be wrong. Use the link on an action item or an answer to hear what was said.

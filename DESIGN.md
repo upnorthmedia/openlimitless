@@ -335,6 +335,7 @@ What happened on a day and what's left to do, between the day's name and its rec
 - The text is in the open, in the body style. What's left to do is folded under its count, "3 action items", because a full day can have dozens and the recordings come after it. On iPhone that's a `DisclosureGroup`. On the web a small chevron says it folds, because the browser's own triangle looks like a play button.
 - They run from the newest recording to the oldest, as the list below does, and in spoken order within a recording.
 - Pressing one opens its recording and plays the moment it was said. The time beside it is when it was said. One whose recording isn't on this iPhone can't be pressed.
+- On iPhone each has the same Reminders button as in a summary, unless its recording isn't on this iPhone.
 - A recap stands with the recordings it's about, even when the server's days end at another hour than yours.
 - A day without a recap has nothing in its place.
 
@@ -353,6 +354,9 @@ The recording's title, a few sentences and "Action items", above the transcript.
 
 - The sentences are in the body style, because the larger reading style means words somebody said.
 - An action item looks and works like a line of the transcript: pressing its time or its words plays the moment it was said.
+- On iPhone, a button at its end offers it to Reminders. At the largest text sizes it's under the words. The system's share sheet opens, without people to send it to, and Reminders shows the words to change before anything is added. The app never asks for access to reminders. iOS only gives it to all of them.
+- The first press says that the words go to Apple if Reminders sync with iCloud. After "Continue" it isn't said again.
+- The reminder's link opens the recording at the second it was said and doesn't play, because a link can be pressed anywhere. If the recording isn't on this iPhone, an alert says so.
 - With no summary there's no heading and no message, because most people haven't chosen a model and nothing is missing. When the model gave up, one line says so and what to check.
 - Someone who has scrolled down to read keeps their place when a summary arrives above it.
 - On iPhone, titles, summaries and recaps are kept like transcripts, so they can be read while the server is away, and leave with them.

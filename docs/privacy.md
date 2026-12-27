@@ -1,6 +1,6 @@
 # What is recorded, where it is kept and who gets it
 
-OpenLimitless is an app on your iPhone, called Wordfob, and a server that you run yourself if you want one. The people who make it run neither, and get none of your recordings, words or statistics.
+Wordfob is an app on your iPhone, and a server that you run yourself if you want one. The people who make it run neither, and get none of your recordings, words or statistics.
 
 This page says what the software does. It is not a privacy policy, which has yet to be written, and it is not legal advice.
 
@@ -27,6 +27,8 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | When each sync ran and what it copied | The same |
 | Transcripts you opened with their summaries and action items, and the title of every recording and recap of every day, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
 | The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
+
+If you [move your recordings to another app](setup.md#move-your-recordings-from-pendant-to-wordfob), the folder on your Mac holds a copy that isn't encrypted, until you delete it.
 
 The app sends recordings to nothing but a server you connect it to. Connecting tells that server the iPhone's name, that it is an iPhone and the app's version.
 
@@ -67,7 +69,7 @@ The server downloads its speech and speaker models from Hugging Face the first t
 
 ## Deleting
 
-- **From the iPhone:** deleting the app deletes its recordings, and those that aren't on a server are then gone. iCloud and other backups of the iPhone keep theirs until they expire.
+- **From the iPhone:** deleting the app deletes its recordings, and those that aren't on a server are then gone. iCloud and other backups of the iPhone keep theirs until they expire. The connection to your server stays in the Keychain, so disconnect in Settings first.
 - **From the server:** `docker compose down --volumes` [deletes everything it keeps](setup.md#stop-or-remove-it), except what is in a bucket or a backup folder you chose.
 - **One person:** removing a speaker's name deletes their voice too. Their words stay.
 - **One recording:** this can't be done yet.

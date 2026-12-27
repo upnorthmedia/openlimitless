@@ -65,9 +65,44 @@ extension Harness {
     }
 }
 
+/// A thread that is none of Swift's own, for a task that keeps its thread waiting.
+private final class OwnThread: TaskExecutor {
+    private let queue = DispatchQueue(label: "pendant.tests.busy-store")
+    private let mark = DispatchSpecificKey<Void>()
+
+    init() { queue.setSpecific(key: mark, value: ()) }
+
+    var isCurrent: Bool { DispatchQueue.getSpecific(key: mark) != nil }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+}
+
 extension PageStore {
-    /// Everyone else has to wait for the store, as they do for a slow drive.
-    fileprivate func keepBusy(until isFree: DispatchSemaphore) { isFree.wait() }
+    /// Everyone else has to wait for the store, as they do for a slow drive, from when this returns
+    /// until the semaphore it gives is signalled. The store waits on a thread of its own: Swift has
+    /// only one for each core, and with all of them waiting, no test can get as far as signalling.
+    fileprivate nonisolated func keepBusy() async -> DispatchSemaphore {
+        let isFree = DispatchSemaphore(value: 0), thread = OwnThread()
+        await withCheckedContinuation { isBusy in
+            _ = Task(executorPreference: thread) {
+                // A store that is already at work can take this on the thread it has, so ask again.
+                while await !self.hold(on: thread, until: isFree, isBusy: isBusy) {
+                    try? await Task.sleep(for: .milliseconds(1))
+                }
+            }
+        }
+        return isFree
+    }
+
+    private func hold(on thread: OwnThread, until isFree: DispatchSemaphore, isBusy: CheckedContinuation<Void, Never>) -> Bool {
+        guard thread.isCurrent else { return false }
+        isBusy.resume()
+        isFree.wait()
+        return true
+    }
 }
 
 extension PendantSession {
@@ -555,8 +590,7 @@ extension PendantSession {
         try await harness.downloadBegins(after: asked)
         faults.unansweredRequests = [.info, .status]
         harness.pendant.setFaults(faults)
-        let isFree = DispatchSemaphore(value: 0)
-        Task { await store.keepBusy(until: isFree) }
+        let isFree = await store.keepBusy()
         // The sync gives up after two silences of 0.3 seconds, and then needs the store. On a slower
         // computer the page comes before that, which has to end the same way.
         try? await Task.sleep(for: .seconds(1.5))
@@ -789,8 +823,7 @@ extension PendantSession {
         for (number, action) in refused.enumerated() {
             #expect(database.execute("CREATE TRIGGER full_\(number) BEFORE \(action) BEGIN SELECT RAISE(ABORT, 'full'); END"))
         }
-        let isFree = DispatchSemaphore(value: 0)
-        Task { await store.keepBusy(until: isFree) }
+        let isFree = await store.keepBusy()
         // As in `aPageThatComesWhileItsSyncIsNotedResetsTheCount`: by then the sync needs the store.
         try? await Task.sleep(for: .seconds(1.5))
         harness.pendant.sendStoppedPage()
@@ -825,8 +858,7 @@ extension PendantSession {
             let questions = harness.questions
             while harness.questions == questions { try await Task.sleep(for: .milliseconds(5)) }
         }
-        let isFree = DispatchSemaphore(value: 0)
-        Task { await store.keepBusy(until: isFree) }
+        let isFree = await store.keepBusy()
         try? await Task.sleep(for: .seconds(1))
         let answer = Task { try await store.heldUpAudioForSkip(offered: 3..<4, from: source) }
         try? await Task.sleep(for: .milliseconds(100))

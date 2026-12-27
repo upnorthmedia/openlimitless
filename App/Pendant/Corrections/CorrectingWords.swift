@@ -96,10 +96,10 @@ struct RecordingTitle: View {
         if let correcting {
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(title)
-                    .opensField { correcting.opened = .title(title) }
+                    .opensField(correcting.openTitle)
                     .accessibilityAddTraits([.isHeader, .isButton])
                     .accessibilityHint("Corrects the title")
-                    .accessibilityAction { correcting.opened = .title(title) }
+                    .accessibilityAction { correcting.openTitle() }
                 if let written = correcting.writtenTitle {
                     Note("Your server wrote “\(written)”", verb: "Undo", spoken: "Undo the title", correcting: correcting) {
                         await correcting.entitle(nil)

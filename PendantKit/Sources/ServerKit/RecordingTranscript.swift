@@ -77,8 +77,9 @@ public final class RecordingTranscript {
     }
 
     /// - Parameter title: nil for the one the server's model wrote.
-    func entitle(_ title: String?) async throws {
-        _ = try await change { try await $0.entitle($1, title) }
+    /// - Parameter was: the title that somebody gave it before. Nil if nobody did.
+    func entitle(_ title: String?, was: String?) async throws {
+        _ = try await change { try await $0.entitle($1, title, was: was) }
     }
 
     func remove(_ correction: Corrections.Unplaced) async throws {

@@ -2,10 +2,8 @@ import Foundation
 import Testing
 @testable import ServerKit
 
-// The intent is OPEN-162: "The owner corrects a wrong transcript line or a recording's title, in the web app and
-// on the iPhone, and the correction is kept. [...] Fix one line, or every line with the same wrong word. Offer
-// undo. [...] list any that no longer fits, never dropping one silently." The answers are the API's examples.
-// What the server does with a correction is tested in server/tests/test_corrections.py.
+// A correction is kept until its owner takes it back, and none is lost or written over unseen. The answers are the
+// API's examples. What the server does with a correction is tested in server/tests/test_corrections.py.
 
 @MainActor
 final class CorrectingTests {
@@ -134,6 +132,49 @@ final class CorrectingTests {
         #expect(try firstLine(transcript).text == right)
     }
 
+    /// Whoever is typing sees what is there now, and only then can put their words in its place.
+    @Test func replacesALineFromAnotherDeviceOnlyOnceItWasSeen() async throws {
+        let transcript = try await read(misheard())
+        let correcting = Correcting(transcript)
+        correcting.open(try firstLine(transcript), at: 3)
+        try server.answer(lines, 409, example: "error-transcript-changed")
+        try server.answer("GET /v1/transcript", example: "transcript-corrected")
+        #expect(await !correcting.save("Hello"))
+        #expect(try sent() == [CorrectedLine(startMs: 0, was: heard, text: "Hello")])
+        #expect(correcting.changedTo == right)
+
+        try server.answer(lines, example: "transcript-corrected")
+        #expect(await correcting.save("Hello"))
+        #expect(try sent() == [CorrectedLine(startMs: 0, was: right, text: "Hello")])
+        #expect(correcting.changedTo == nil)
+    }
+
+    @Test func replacesOrUndoesATitleFromAnotherDeviceOnlyOnceItWasSeen() async throws {
+        let transcript = try await read(entitled("Monday"))
+        let correcting = Correcting(transcript)
+        func sent() -> [String: String?]? { server.requests.last { $0.line == title }?.json as? [String: String?] }
+        correcting.openTitle()
+        try server.answer(title, 409, example: "error-title-changed")
+        try server.answer("GET /v1/transcript", entitled("Tuesday"))
+        // The page can know it before whoever is typing does.
+        let following = Task { await transcript.follow() }
+        try await wait { transcript.summary?.title == "Tuesday" }
+        following.cancel()
+        await following.value
+        #expect(await !correcting.save("Breakfast"))
+        #expect(sent() == ["was": "Monday", "title": "Breakfast"])
+        #expect(correcting.changedTo == "Tuesday")
+        #expect(await !correcting.save("Breakfast"))
+        #expect(sent() == ["was": "Tuesday", "title": "Breakfast"])
+        correcting.opened = nil
+
+        try server.answer("GET /v1/transcript", entitled("Wednesday"))
+        #expect(await !correcting.entitle(nil))
+        #expect(sent() == ["was": "Tuesday", "title": nil])
+        #expect(correcting.problem(with: .title)?.saysItChanged == true)
+        #expect(transcript.summary?.title == "Wednesday")
+    }
+
     /// The server's id for a recording changes when its first page does.
     @Test func findsTheRecordingAgainUnderItsNewID() async throws {
         let transcript = try await read(misheard())
@@ -149,19 +190,21 @@ final class CorrectingTests {
         #expect(await correcting.correct(line, to: "Hello"))
     }
 
-    /// "A corrected title is never overwritten by the model", also not on the screen while it writes again.
+    /// - Parameter summary: what is different in it, besides its title.
+    private func entitled(_ title: String, summary: [String: Any] = [:]) throws -> StandInServer.Answer {
+        try answer("transcript-corrected") { answer in
+            answer["recording"] = (answer["recording"] as! [String: Any]).merging(["title": title]) { $1 }
+            answer["summary"] = (answer["summary"] as! [String: Any]).merging(summary.merging(["title": title]) { $1 }) { $1 }
+        }
+    }
+
+    /// Also on the screen while the model writes again, and after it was turned off.
     @Test func keepsTheTitleSomebodyGave() async throws {
         let transcript = try await read(answer("transcript-corrected") { $0["corrections"] = ["written_title": NSNull(), "unplaced": []] })
         let correcting = Correcting(transcript)
-        func entitled(_ title: String, summary: [String: Any]) throws -> StandInServer.Answer {
-            try answer("transcript-corrected") { answer in
-                answer["recording"] = (answer["recording"] as! [String: Any]).merging(["title": title]) { $1 }
-                answer["summary"] = (answer["summary"] as! [String: Any]).merging(summary.merging(["title": title]) { $1 }) { $1 }
-            }
-        }
-        try server.answer(title, entitled("Reminders for Friday", summary: [:]))
+        try server.answer(title, entitled("Reminders for Friday"))
         #expect(await correcting.entitle(" Reminders for  Friday "))
-        #expect(server.requests.last { $0.line == title }?.json == ["title": "Reminders for Friday"])
+        #expect(server.requests.last { $0.line == title }?.json == ["was": NSNull(), "title": "Reminders for Friday"])
         #expect(transcript.summary?.title == "Reminders for Friday")
         #expect(transcript.corrections?.writtenTitle == "Recording test with three reminders")
 
@@ -185,7 +228,7 @@ final class CorrectingTests {
         #expect(transcript.summary?.summary == nil)
 
         #expect(await correcting.entitle(nil))
-        #expect(server.requests.last { $0.line == title }?.json == ["title": NSNull()])
+        #expect(server.requests.last { $0.line == title }?.json == ["was": "Reminders for Friday", "title": NSNull()])
     }
 
     /// An answer that was on its way during the change is from before it.
@@ -241,7 +284,7 @@ final class CorrectingTests {
 struct TypingCorrectionTests {
     private func typed(_ new: String, after old: String, title: Bool = false) throws -> (text: String, isDone: Bool) {
         let line = Transcript.Segment(startMs: 0, endMs: 1, text: old, words: [], heard: nil)
-        return Correcting.typed(new, after: old, in: title ? .title(old) : .line(line, word: nil))
+        return Correcting.typed(new, after: old, in: title ? .title(old, was: nil) : .line(line, word: nil))
     }
 
     @Test(arguments: ["Call Anna\n", "Call\n", "\nCall Anna", "Call \nna"])

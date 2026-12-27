@@ -37,8 +37,17 @@ public final class RecordingSearch {
         String(text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.prefix(500))
     }
 
-    /// Searches for `query`, and keeps trying while the server can't be reached. Cancel it when
-    /// the query changes.
+    /// Where the words are in one recording now. Nil while nothing says so.
+    public func matches(in key: RecordingKey) -> [SearchAnswer.Match]? {
+        switch state {
+        case .found(let results): results.first { $0.recording.key == key }?.matches ?? []
+        case .nothing: []
+        case .searching, .failed: nil
+        }
+    }
+
+    /// Searches for `query`, and keeps trying while the server can't be reached. Cancel it, and start it again, when
+    /// the query changes or somebody corrects what was said.
     /// - Parameter recordings: the ones on this iPhone that could have a transcript, asked for once
     ///   they are needed, because a sync can add some meanwhile.
     public func run(on connection: ServerConnection, recordings: () -> Set<RecordingKey>) async {

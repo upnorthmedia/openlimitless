@@ -358,6 +358,20 @@ struct RecordingSearchTests {
         #expect(search.isUpToDate)
     }
 
+    /// Somebody corrected the word while the recording was open, so nothing in it is marked any more, until they undo it.
+    @Test func saysWhereTheWordsAreNow() async throws {
+        let connection = try await pairedConnection(to: server)
+        search.text = "dentist"
+        #expect(search.matches(in: key) == nil)
+        try server.answer("GET /v1/search", example: "search")
+        await search.run(on: connection, recordings: { [key] })
+        #expect(search.matches(in: key)?.map(\.startMs) == [8680])
+
+        server.answer("GET /v1/search", .json(200, Data(#"{"restore_id":"r","query":"dentist","results":[]}"#.utf8)))
+        await search.run(on: connection, recordings: { [key] })
+        #expect(search.matches(in: key)?.isEmpty == true)
+    }
+
     /// The ask: when one word of several doesn't match, show the recordings with the others, and say
     /// which word wasn't found.
     @Test func showsWhatLacksOneWordAndSaysWhich() async throws {

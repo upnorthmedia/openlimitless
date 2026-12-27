@@ -1,8 +1,8 @@
 import XCTest
 
-/// The intent is the owner's yes to "Correct a wrong transcript line or title and keep it": fix one line or
-/// every line with the same wrong word, read what was heard, undo it, still play from a word, and never lose
-/// a correction unsaid. The simulated pendant really says "simulated" where the stand-in heard "stimulated".
+/// Somebody corrects one line or every line with the same wrong word, reads what was heard, undoes it, still plays
+/// from a word, and never loses a correction unsaid. The simulated pendant really says "simulated" where the stand-in
+/// heard "stimulated".
 @MainActor
 final class CorrectingUITests: XCTestCase {
     private let app = XCUIApplication()
@@ -128,6 +128,56 @@ final class CorrectingUITests: XCTestCase {
         XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
     }
 
+    func testShowsWhatAnotherDeviceSavedBeforeItIsReplaced() async throws {
+        let server = try await StandInServer(), kept = StandInCorrections(on: server)
+        try open(on: server)
+        app.buttons["Correct words"].tap()
+        try app.coordinate(ofWord: "stimulated").tap()
+        XCTAssertTrue(app.buttons["Save words"].waitForExistence(timeout: 5))
+        kept.correctElsewhere(at: 0, to: "Hello from another device")
+        app.typeText("simulated")
+
+        // What is typed while the server saves would go with the sheet.
+        server.hold("PUT /v1/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4/lines")
+        app.buttons["Save words"].tap()
+        await fulfillment(of: [expectation(for: NSPredicate { _, _ in server.isHolding }, evaluatedWith: nil)], timeout: 5)
+        app.typeText(" twice")
+        XCTAssertFalse(app.buttons["Cancel"].isEnabled)
+        server.release()
+
+        let now = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'It now says “Hello from another device”'")).firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Changed on another device")
+        app.buttons["Save words"].tap()
+        XCTAssertTrue(app.buttons["Save words"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[simulated].waitForExistence(timeout: 5))
+    }
+
+    func testAnOpenSearchLooksAgainAfterACorrection() async throws {
+        let server = try await StandInServer(), kept = StandInCorrections(on: server)
+        try open(on: server)
+        let opened = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+        server.answer("GET /v1/search") { Examples.search($0, found: opened, for: kept.isUnchanged ? "dentist" : "doctor") }
+        app.goBack()
+        app.show("Search")
+        let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("dentist")
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
+        let wrong = line("when no real device")
+        XCTAssertTrue(wrong.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Found word, marked")
+        app.buttons["Correct words"].tap()
+        try app.coordinate(ofWord: "dentist", in: wrong).tap()
+        app.type("doctor", saving: "Save words")
+        app.attachScreenshot(to: self, named: "Corrected word, not marked any more")
+        app.goBack()
+        XCTAssertTrue(app.staticTexts["No results for “dentist”"].waitForExistence(timeout: 5))
+    }
+
     // MARK: - Steps
 
     private let simulated = "Hello from the simulated pendant, this is a made up recording, used to test the app"
@@ -136,10 +186,14 @@ final class CorrectingUITests: XCTestCase {
     private func openTranscript(lost: (heard: String, corrected: String)? = nil) async throws -> StandInServer {
         let server = try await StandInServer()
         _ = StandInCorrections(on: server, lost: lost)
+        try open(on: server)
+        return server
+    }
+
+    private func open(on server: StandInServer) throws {
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(line("Hello from the stimulated pendant").waitForExistence(timeout: 5))
-        return server
     }
 
     private var lost: XCUIElement { app.buttons["“product” was corrected to “budget”"] }

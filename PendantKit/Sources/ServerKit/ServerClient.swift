@@ -108,9 +108,11 @@ public struct ServerClient: Sendable {
         try await send("PUT", "v1/recordings/\(recordingID)/lines", body: JSONEncoder.server.encode(["lines": lines]))
     }
 
+    /// Refused when somebody gave it another title since it was read.
     /// - Parameter title: nil for the one the server's model wrote.
-    public func entitle(_ recordingID: ServerRecording.ID, _ title: String?) async throws -> CorrectionAnswer {
-        try await send("PUT", "v1/recordings/\(recordingID)/title", body: JSONEncoder.server.encode(["title": title]))
+    /// - Parameter was: the title that somebody gave it before. Nil if nobody did.
+    public func entitle(_ recordingID: ServerRecording.ID, _ title: String?, was: String?) async throws -> CorrectionAnswer {
+        try await send("PUT", "v1/recordings/\(recordingID)/title", body: JSONEncoder.server.encode(["was": was, "title": title]))
     }
 
     /// Forgets a correction that has no place in the transcript.

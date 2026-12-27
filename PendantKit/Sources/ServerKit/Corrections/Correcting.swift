@@ -15,7 +15,8 @@ public final class Correcting {
 
     /// Words that are open to be written again.
     public enum Opened: Identifiable, Sendable {
-        case title(String)
+        /// - Parameter was: the same if somebody gave it. Nil for the model's, which can become another at any time.
+        case title(String, was: String?)
         /// - Parameter word: the one that was pressed.
         case line(Transcript.Segment, word: Int?)
 
@@ -48,6 +49,8 @@ public final class Correcting {
     /// What is being changed on the server now.
     public private(set) var changing: Place?
     private var failure: (place: Place, error: ServerError)?
+    /// What `opened` says by now, after another device changed it. The next save takes the place of that.
+    public private(set) var changedTo: String?
 
     private let transcript: RecordingTranscript
 
@@ -61,19 +64,37 @@ public final class Correcting {
         if word != nil || opened == nil { opened = .line(line, word: word) }
     }
 
+    public func openTitle() {
+        if let title = transcript.summary?.title { opened = .title(title, was: givenTitle) }
+    }
+
+    private var givenTitle: String? { writtenTitle == nil ? nil : transcript.summary?.title }
+
     /// Why the last change was not made, if it was about this.
     public func problem(with place: Place) -> ServerError? { failure?.place == place ? failure?.error : nil }
 
-    public func forgetProblem() { failure = nil }
+    public func forgetProblem() {
+        failure = nil
+        changedTo = nil
+    }
 
     /// Nothing is open or offered any more.
     public func stop() {
         opened = nil
         offer = nil
-        failure = nil
+        forgetProblem()
     }
 
     // Each of these returns whether the server did it, and the transcript shows it by then.
+
+    /// Writes this in place of what is open.
+    public func save(_ text: String) async -> Bool {
+        switch opened {
+        case .title: await entitle(text)
+        case .line(let line, _): await correct(line, to: text)
+        case nil: true
+        }
+    }
 
     /// - Parameter text: what the line should say. The words it has already need no request.
     public func correct(_ line: Transcript.Segment, to text: String) async -> Bool {
@@ -112,9 +133,11 @@ public final class Correcting {
     @discardableResult
     public func entitle(_ title: String?) async -> Bool {
         let title = title.map(Self.tidied)
-        guard title == nil || title != transcript.summary?.title else { return true }
-        return await change(.title) { [transcript, offer] in
-            try await transcript.entitle(title)
+        var now = transcript.summary?.title, was = givenTitle
+        if case .title(let title, let given) = opened { (now, was) = (title, given) }
+        guard title == nil || title != now else { return true }
+        return await change(.title) { [transcript, offer, was] in
+            try await transcript.entitle(title, was: was)
             return offer
         }
     }
@@ -148,14 +171,30 @@ public final class Correcting {
     private func change(_ place: Place, _ work: () async throws -> Offer?) async -> Bool {
         guard changing == nil else { return false }
         changing = place
-        failure = nil
+        forgetProblem()
         defer { changing = nil }
         do {
             offer = try await work()
             return true
         } catch let error as ServerError {
             failure = (place, error)
+            if error.saysItChanged, opened?.id == place { openAgain() }
         } catch {} // Cancelled.
         return false
+    }
+
+    /// The transcript has what is on the server now, and whoever is typing has to see that before they replace it.
+    private func openAgain() {
+        switch opened {
+        case .title(let title, _):
+            openTitle()
+            if let now = transcript.summary?.title, now != title { changedTo = now }
+        case .line(let line, _):
+            guard case .ready(let words) = transcript.state,
+                  let now = words.segments.first(where: { $0.startMs == line.startMs }), now.text != line.text else { return }
+            opened = .line(now, word: nil)
+            changedTo = now.text
+        case nil: break
+        }
     }
 }

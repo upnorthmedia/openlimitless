@@ -9,6 +9,8 @@ struct CorrectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
     @State private var selection: TextSelection?
+    /// What is on its way to the server. Words typed after it would be lost when the sheet closes.
+    @State private var saving: String?
     @FocusState private var isTyping: Bool
 
     init(opened: Correcting.Opened, correcting: Correcting) {
@@ -18,7 +20,7 @@ struct CorrectionSheet: View {
     }
 
     var body: some View {
-        let isSaving = correcting.changing != nil
+        let isSaving = saving != nil || correcting.changing != nil
         NavigationStack {
             List {
                 Section {
@@ -28,11 +30,19 @@ struct CorrectionSheet: View {
                         .autocorrectionDisabled()
                         .submitLabel(.done)
                         .onChange(of: text) { old, new in
+                            if let saving {
+                                if new != saving { text = saving }
+                                return
+                            }
                             let typed = Correcting.typed(new, after: old, in: opened)
                             if typed.text != new { text = typed.text }
                             if typed.isDone { save() }
                         }
-                    WhyNot(error: correcting.problem(with: opened.id))
+                    if let now = correcting.changedTo {
+                        ProblemLabel(text: "This has changed on your server. It now says “\(now)”. Save to replace that, or cancel to keep it.")
+                    } else {
+                        WhyNot(error: correcting.problem(with: opened.id))
+                    }
                     Button(action: save) {
                         HStack {
                             Text(opened.verb).fontWeight(.semibold)
@@ -61,26 +71,25 @@ struct CorrectionSheet: View {
         // A swipe would lose what was typed.
         .interactiveDismissDisabled(isSaving || text != opened.text)
         .onAppear { isTyping = true }
-        .onChange(of: isTyping) { if isTyping, let word = opened.word { selection = TextSelection(range: word) } }
+        .onChange(of: isTyping) {
+            if isTyping, text == opened.text, let word = opened.word { selection = TextSelection(range: word) }
+        }
         .onDisappear(perform: correcting.forgetProblem)
     }
 
     /// The whole of what was there first. The page behind names only the words that were wrong.
     private var before: String? {
-        switch opened {
+        switch correcting.opened ?? opened {
         case .title: correcting.writtenTitle.map { "Your server wrote “\($0)”" }
         case .line(let line, _): line.heard.map { "Your server heard “\($0)”" }
         }
     }
 
     private func save() {
-        guard !Correcting.tidied(text).isEmpty else { return }
+        guard saving == nil, !Correcting.tidied(text).isEmpty else { return }
+        saving = text
         Task {
-            let isSaved = switch opened {
-            case .title: await correcting.entitle(text)
-            case .line(let line, _): await correcting.correct(line, to: text)
-            }
-            if isSaved { dismiss() }
+            if await correcting.save(text) { dismiss() } else { saving = nil }
         }
     }
 }
@@ -88,7 +97,7 @@ struct CorrectionSheet: View {
 private extension Correcting.Opened {
     var text: String {
         switch self {
-        case .title(let title): title
+        case .title(let title, _): title
         case .line(let line, _): line.text
         }
     }
@@ -96,7 +105,7 @@ private extension Correcting.Opened {
     /// What was pressed, to type over.
     var word: Range<String.Index>? {
         switch self {
-        case .title(let title): title.startIndex..<title.endIndex
+        case .title(let title, _): title.startIndex..<title.endIndex
         case .line(let line, let word): word.flatMap(line.spelling(ofWord:))
         }
     }

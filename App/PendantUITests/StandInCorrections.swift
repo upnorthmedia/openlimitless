@@ -28,6 +28,9 @@ final class StandInCorrections: Sendable {
         }
         server.answer("PUT \(Self.recording)/lines") { [self] in correct($0.json["lines"] as! [[String: Any]]) }
         server.answer("PUT \(Self.recording)/title") { [self] request in
+            guard state.withLock({ $0.title }) == request.json["was"] as? String else {
+                return .json("409 Conflict", Examples.data("error-title-changed"))
+            }
             state.withLock { $0.title = request.json["title"] as? String }
             return answer()
         }
@@ -36,6 +39,11 @@ final class StandInCorrections: Sendable {
             return answer()
         }
     }
+
+    var isUnchanged: Bool { state.withLock { $0.lines.isEmpty } }
+
+    /// Corrects the line that starts then on another device.
+    func correctElsewhere(at startMs: Int, to text: String) { state.withLock { $0.lines[startMs] = text } }
 
     private func correct(_ lines: [[String: Any]]) -> StandInServer.Answer {
         let before = texts

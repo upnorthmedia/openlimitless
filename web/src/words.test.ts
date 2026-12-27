@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Segment, Transcript } from "./server.ts";
-import { isPartOf, misheard, pieces, snippetPieces, spokenAt, withLines } from "./words.ts";
+import { isPartOf, misheard, pieces, placesOf, snippetPieces, spokenAt, withLines } from "./words.ts";
 
 // What a large model heard in the simulated pendant's speech.
 const example = new URL("../../docs/api/examples/transcript.json", import.meta.url);
@@ -112,22 +112,23 @@ test("a line that somebody corrects stays until the field closes, beside what th
   });
   const said = ({ segments }: Transcript) => segments.map(({ start_ms, text }) => [start_ms, text]);
   const older = transcript([1000, "Call Onna"], [1000, "Onna knows"], [3000, "Bye"]);
-  const first = { key: "1000 1/2", text: "Call Onna" };
+  const places = placesOf(older.segments);
+  const [first, last] = [places.slice(0, 1), places.slice(2)];
 
   const kept = transcript([1000, "Call Onna"], [1000, "Anna knows"], [3000, "Bye"]);
-  assert.equal(withLines(older, kept, [first]), kept);
+  assert.equal(withLines(older, kept, first), kept);
   const moved = transcript([1020, "Call Onna"], [1020, "Onna knows"], [3000, "Goodbye"]);
-  assert.deepEqual(said(withLines(older, moved, [first])), [
+  assert.deepEqual(said(withLines(older, moved, first)), [
     [1000, "Call Onna"],
     [1000, "Onna knows"],
     [3000, "Goodbye"],
   ]);
   // It is not the one that begins where it did.
   const fewer = transcript([1000, "Onna knows"], [3000, "Bye"]);
-  assert.deepEqual(said(withLines(older, fewer, [first])), said(older));
+  assert.deepEqual(said(withLines(older, fewer, first)), said(older));
   const swapped = transcript([1000, "Onna knows"], [1000, "Call Onna"], [3000, "Bye"]);
-  assert.deepEqual(said(withLines(older, swapped, [first])), said(older));
+  assert.deepEqual(said(withLines(older, swapped, first)), said(older));
   // A line that begins alone is the same one, whatever it says now.
-  assert.equal(withLines(older, moved, [{ key: "3000 1/1", text: "Bye" }]), moved);
+  assert.equal(withLines(older, moved, last), moved);
   assert.equal(withLines(older, moved, []), moved);
 });

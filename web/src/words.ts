@@ -24,22 +24,25 @@ export function pieces(segment: Segment): Piece[] {
   return found;
 }
 
-/** Tells every line from the others: by when it begins, and by which it is of those that begin then. */
-export function keysOf(segments: Segment[]): string[] {
+/** A line of the transcript on the page. */
+export interface Place {
+  /** Tells it from the others: when it begins, which it is of those that begin then, and of how many. */
+  key: string;
+  /** Which it is of the lines that begin then, from 1. */
+  number: number;
+  segment: Segment;
+}
+
+export function placesOf(segments: Segment[]): Place[] {
   const all = new Map<number, number>();
   for (const { start_ms } of segments) all.set(start_ms, (all.get(start_ms) ?? 0) + 1);
   const passed = new Map<number, number>();
-  return segments.map(({ start_ms }) => {
+  return segments.map((segment) => {
+    const { start_ms } = segment;
     const number = (passed.get(start_ms) ?? 0) + 1;
     passed.set(start_ms, number);
-    return `${start_ms} ${number}/${all.get(start_ms)}`;
+    return { key: `${start_ms} ${number}/${all.get(start_ms)}`, number, segment };
   });
-}
-
-/** A line of the transcript on the page. */
-export interface Place {
-  key: string;
-  text: string;
 }
 
 /**
@@ -47,17 +50,15 @@ export interface Place {
  * say now. Of several lines that begin at once, only the one that says the same is known to be it.
  */
 export function withLines(older: Transcript, newer: Transcript, lines: Place[]): Transcript {
-  const keys = keysOf(newer.segments);
-  const now = new Map(newer.segments.map((segment, index) => [keys[index], segment]));
-  const find = ({ key, text }: Place) => {
-    const segment = now.get(key);
-    return segment && (key.endsWith(" 1/1") || segment.text === text) ? segment : null;
+  const now = new Map(placesOf(newer.segments).map(({ key, segment }) => [key, segment]));
+  const find = ({ key, segment }: Place) => {
+    const same = now.get(key);
+    return same && (key.endsWith(" 1/1") || same.text === segment.text) ? same : null;
   };
   if (lines.every(find)) return newer;
-  const before = keysOf(older.segments);
-  const segments = older.segments.map((segment, index) => {
-    const same = find({ key: before[index] ?? "", text: segment.text });
-    return same ? { ...same, speaker: segment.speaker } : segment;
+  const segments = placesOf(older.segments).map((place) => {
+    const same = find(place);
+    return same ? { ...same, speaker: place.segment.speaker } : place.segment;
   });
   return { ...older, segments };
 }

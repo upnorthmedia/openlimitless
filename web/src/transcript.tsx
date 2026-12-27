@@ -2,11 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "preact
 import { CorrectableLine, useIsCorrecting } from "./correcting.tsx";
 import type { Player } from "./player.ts";
 import { onScroll, show } from "./scroll.ts";
-import type { Match, Segment, Speaker, Transcript } from "./server.ts";
+import type { Match, Speaker, Transcript } from "./server.ts";
 import { SpeakerName } from "./speaker.tsx";
 import { useStore } from "./store.ts";
 import { momentOf } from "./text.ts";
-import { isPartOf, keysOf, pieces, spokenAt } from "./words.ts";
+import { isPartOf, type Place, pieces, placesOf, spokenAt } from "./words.ts";
 
 /** For a list whose times and words each say in `data-from` where they are. */
 export function playPressed(event: MouseEvent, player: Player): void {
@@ -17,9 +17,7 @@ export function playPressed(event: MouseEvent, player: Player): void {
 }
 
 interface LineProperties {
-  segment: Segment;
-  /** Which of the transcript's lines it is. */
-  place: string;
+  place: Place;
   /** Who begins to speak with this line. Null when nobody can tell, and undefined when it goes on. */
   speaker: Speaker | null | undefined;
   lengthMs: number;
@@ -29,8 +27,9 @@ interface LineProperties {
   spoken: number | null;
 }
 
-function Line({ segment, place, speaker, lengthMs, language, matches, spoken }: LineProperties) {
+function Line({ place, speaker, lengthMs, language, matches, spoken }: LineProperties) {
   const isCorrecting = useIsCorrecting();
+  const { segment } = place;
   const at = momentOf(segment, lengthMs);
   const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
   // A search by meaning finds a whole line and not a word of it.
@@ -59,7 +58,7 @@ function Line({ segment, place, speaker, lengthMs, language, matches, spoken }: 
         {at}
       </button>
       <div class="said" lang={language}>
-        {isCorrecting ? <CorrectableLine segment={segment} place={place} words={said} /> : <p>{said}</p>}
+        {isCorrecting ? <CorrectableLine place={place} words={said} /> : <p>{said}</p>}
       </div>
     </li>
   );
@@ -109,12 +108,10 @@ export function Lines({
       if (speakers.length === 0 || goesOn) return undefined;
       return number === null ? null : byNumber.get(number);
     };
-    const keys = keysOf(segments);
-    return segments.map((segment, index) => (
+    return placesOf(segments).map((place, index) => (
       <Line
-        key={keys[index]}
-        segment={segment}
-        place={keys[index] ?? ""}
+        key={place.key}
+        place={place}
         speaker={beginning(index)}
         lengthMs={lengthMs}
         language={language ?? undefined}

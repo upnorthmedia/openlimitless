@@ -125,9 +125,11 @@ export interface Opened {
   corrections: Corrections;
 }
 
-/** Other words for the line that begins at a time and says something until now. */
+/** Other words for a line that says something until now. */
 export interface CorrectedLine {
   start_ms: number;
+  /** Which it is of the lines that begin then, from 1. */
+  number: number;
   was: string;
   text: string;
 }

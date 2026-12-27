@@ -114,17 +114,32 @@ def put(api: TestClient, path: str, body: dict[str, Any], expect: int = 200) -> 
     return described(answered)
 
 
+def reworded(line: dict[str, Any], text: str, number: int = 1) -> dict[str, Any]:
+    """Other words for a line, which is the only one or the first that begins then."""
+    return {"start_ms": line["start_ms"], "number": number, "was": line["text"], "text": text}
+
+
+def rewrite(api: TestClient, at: int, text: str) -> dict[str, Any]:
+    """Gives the line at this place in the transcript other words."""
+    lines = lines_of(api)
+    starts = [line["start_ms"] for line in lines[: at + 1]]
+    return put(api, "lines", {"lines": [reworded(lines[at], text, starts.count(starts[at]))]})
+
+
 def correct(api: TestClient, wrong: str, right: str) -> dict[str, Any]:
     """Corrects the one line that has the wrong words."""
-    line = line_with(api, wrong)
-    text = line["text"].replace(wrong, right)
-    return put(api, "lines", {"lines": [{"start_ms": line["start_ms"], "was": line["text"], "text": text}]})
+    [(at, text)] = [(at, line["text"]) for at, line in enumerate(lines_of(api)) if wrong in line["text"]]
+    return rewrite(api, at, text.replace(wrong, right))
 
 
 def later(conn: Connection, work: Work, *kinds: str) -> None:
     """Runs what is due, and what waits for its minute."""
     conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
     work(*kinds)
+
+
+def texts(answer: dict[str, Any]) -> list[str]:
+    return [line["text"] for line in answer["transcript"]["segments"]]
 
 
 def made_again(api: TestClient, work: Work) -> list[dict[str, Any]]:
@@ -225,11 +240,7 @@ def test_the_same_wrong_word_is_offered_everywhere_and_undone_exactly(
     assert second["same_words"] == {"words": [{"heard": "Coughing", "corrected": "Coffee"}], "lines": []}
 
     corrected = lines_of(api)
-    back = [
-        {"start_ms": was["start_ms"], "was": now["text"], "text": was["text"]}
-        for was, now in zip(before, corrected, strict=True)
-        if was != now
-    ]
+    back = [reworded(now, was["text"]) for was, now in zip(before, corrected, strict=True) if was != now]
     assert len(back) == 2
     assert put(api, "lines", {"lines": back})["transcript"]["segments"] == before
     # What was undone does not come back.
@@ -262,8 +273,8 @@ def test_a_line_that_changed_meanwhile_is_not_corrected_and_no_other_is(
     correct(api, "making coughing now", "making coffee now")
     now = lines_of(api)
     asked = [
-        {"start_ms": other["start_ms"], "was": other["text"], "text": GREAT},
-        {"start_ms": line["start_ms"], "was": line["text"], "text": "I am making tea now."},
+        reworded(other, GREAT),
+        reworded(line, "I am making tea now."),
     ]
     assert put(api, "lines", {"lines": asked}, expect=409)["error"]["code"] == "transcript_changed"
     assert lines_of(api) == now
@@ -296,17 +307,45 @@ def said(conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPat
     return said
 
 
-def test_nothing_is_corrected_when_nobody_can_tell_which_line_is_meant(
+def test_of_lines_that_begin_together_the_one_that_is_meant_is_corrected_and_undone(
+    api: TestClient, work: Work, said: Callable[..., None]
+) -> None:
+    """Two people who talk at once can say the same, also only once one of them is corrected."""
+    said((1000, "Onna"), (1000, "Anna"), (1000, "Onna"), (3000, "Tom knows Onna"))
+    before = lines_of(api)
+    first = rewrite(api, 0, "Anna")
+    assert texts(first) == ["Anna", "Anna", "Onna", "Tom knows Onna"]
+    offered = first["same_words"]["lines"]
+    assert [(line["start_ms"], line["number"], line["text"]) for line in offered] == [
+        (1000, 3, "Anna"),
+        (3000, 1, "Tom knows Anna"),
+    ]
+    now = put(api, "lines", {"lines": offered})["transcript"]["segments"]
+    assert [line["text"] for line in now] == ["Anna", "Anna", "Anna", "Tom knows Anna"]
+
+    # Each of them back, one alone and the others together.
+    alone = rewrite(api, 0, "Onna")
+    assert texts(alone) == ["Onna", "Anna", "Anna", "Tom knows Anna"]
+    assert [line["text"] for line in made_again(api, work)] == texts(alone)
+    back = [line | {"was": line["text"], "text": line["was"]} for line in offered]
+    assert put(api, "lines", {"lines": back})["transcript"]["segments"] == before
+    assert made_again(api, work) == before
+    assert unplaced(api) == []
+
+
+def test_nothing_is_corrected_when_one_of_the_lines_is_not_as_it_was_read(
     api: TestClient, said: Callable[..., None]
 ) -> None:
-    said((1000, "Onna"), (1000, "Onna"), (2000, "Tom knows."))
+    said((1000, "Onna"), (1000, "Yes, Onna"), (3000, "Tom knows."))
     before = lines_of(api)
-    onna = {"start_ms": 1000, "was": "Onna", "text": "Anna"}
-    tom = {"start_ms": 2000, "was": "Tom knows.", "text": "Tim knows."}
-    refused = put(api, "lines", {"lines": [tom, onna]}, expect=409)
-    assert refused["error"]["code"] == "transcript_changed"
+    onna, _, tom = before
+    for number in (2, 3):
+        asked = [reworded(tom, "Tim knows."), reworded(onna, "Anna", number)]
+        refused = put(api, "lines", {"lines": asked}, expect=409)
+        assert refused["error"]["code"] == "transcript_changed"
     # Two wishes for one line, of which only one could come true.
-    put(api, "lines", {"lines": [tom, tom | {"text": "Tam knows."}]}, expect=422)
+    twice = [reworded(tom, "Tim knows."), reworded(tom, "Tam knows.")]
+    put(api, "lines", {"lines": twice}, expect=422)
     assert lines_of(api) == before
 
 
@@ -331,8 +370,8 @@ def test_correcting_a_line_leaves_the_corrections_of_the_one_before(
     api: TestClient, work: Work, said: Callable[..., None], lines: list[tuple[int, str]], corrected: list[str]
 ) -> None:
     said(*lines)
-    for (start, was), text in zip(lines, corrected, strict=True):
-        put(api, "lines", {"lines": [{"start_ms": start, "was": was, "text": text}]})
+    for at, text in enumerate(corrected):
+        rewrite(api, at, text)
     correct(api, "knows", "has")
     corrected[1] = corrected[1].replace("knows", "has")
     assert [line["text"] for line in lines_of(api)] == corrected
@@ -392,6 +431,21 @@ def test_what_is_heard_beside_the_moment_by_now_stays(
     [line] = [line for line in made_again(api, work) if "bread" in line["text"]]
     assert "making coffee later now, and" in line["text"]
     assert unplaced(api) == []
+
+
+@pytest.mark.parametrize(
+    ("right", "listed"),
+    [("Al", []), pytest.param("Bob", [("Alan", "Bob")], id="nobody can tell where it goes")],
+)
+def test_a_word_said_after_the_moment_is_not_taken_for_a_part_of_it(
+    api: TestClient, work: Work, said: Callable[..., None], right: str, listed: list[tuple[str, str]]
+) -> None:
+    """ "Al" and "an" together say the "Alan" that was heard first."""
+    said((1000, "Call Alan later"))
+    correct(api, "Alan", right)
+    said((1000, "Call Al an hour later"))
+    assert [line["text"] for line in made_again(api, work)] == ["Call Al an hour later"]
+    assert [(one["heard"], one["corrected"]) for one in unplaced(api)] == listed
 
 
 def test_a_correction_that_no_longer_fits_is_listed_until_it_does_or_is_removed(
@@ -892,7 +946,7 @@ def test_nobody_corrects_or_gets_another_owners_words(
 
     own = api.headers["Authorization"]
     api.headers["Authorization"] = "Bearer another owner's token"
-    lines = [{"start_ms": line["start_ms"], "was": line["text"], "text": "Something else."}]
+    lines = [reworded(line, "Something else.")]
     path = f"/v1/recordings/{mine['id']}"
     for refused in (
         api.put(f"{path}/lines", json={"lines": lines}),

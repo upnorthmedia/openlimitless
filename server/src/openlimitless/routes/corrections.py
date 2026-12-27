@@ -29,6 +29,7 @@ class LineAsked(BaseModel):
     model_config = ConfigDict(strict=True)
 
     start_ms: Annotated[int, Field(ge=0, lt=2**63)]
+    number: Annotated[int, Field(ge=1)]
     was: Annotated[str, StringConstraints(max_length=100_000)]
     text: Annotated[str, _Words, StringConstraints(max_length=10_000)]
 
@@ -41,7 +42,7 @@ class LinesAsked(BaseModel):
     @field_validator("lines")
     @classmethod
     def each_once(cls, lines: list[LineAsked]) -> list[LineAsked]:
-        if len({(line.start_ms, line.was) for line in lines}) < len(lines):
+        if len({(line.start_ms, line.number) for line in lines}) < len(lines):
             raise ValueError("a line is there twice")
         return lines
 
@@ -64,7 +65,7 @@ def put_lines(
 ) -> dict[str, Any]:
     recording = current_transcript(conn, caller.owner_id, id)
     transcript_id = str(recording["transcript_id"])
-    lines = [Reworded(line.start_ms, line.was, line.text) for line in asked.lines]
+    lines = [Reworded(line.start_ms, line.number, line.was, line.text) for line in asked.lines]
     try:
         wrong, corrected = correct_lines(conn, caller.owner_id, recording["id"], transcript_id, lines)
     except Changed:

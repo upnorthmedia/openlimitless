@@ -6,7 +6,7 @@ again, and the correction table is what stays.
 """
 
 from bisect import bisect_left, bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import groupby
@@ -51,9 +51,11 @@ class NoTitle(Exception):
 
 @dataclass(frozen=True)
 class Reworded:
-    """What the owner makes of a line, which is known by where it begins and what it said until now."""
+    """What the owner makes of a line that says something until now."""
 
     start_ms: int
+    number: int
+    """Which it is of the lines that begin then, from 1. Two of them can say the same."""
     was: str
     text: str
 
@@ -112,12 +114,12 @@ def correct_lines(
         "SELECT FROM transcript WHERE owner_id = %s AND id = %s FOR UPDATE", [owner_id, transcript_id]
     )
     lines = _lines(conn, owner_id, transcript_id)
-    numbers: dict[tuple[int, str], list[int]] = {}
-    for number, line in enumerate(lines):
-        numbers.setdefault((line.start_ms, line.text), []).append(number)
+    numbers = {place: number for number, place in enumerate(_places(lines))}
+    chosen = [numbers.get((line.start_ms, line.number)) for line in asked]
     found = find_recording(conn, row) if row else None
-    # Two lines can begin at once and say the same. Nobody can tell which of them is meant then.
-    if not found or any(len(numbers.get((line.start_ms, line.was), ())) != 1 for line in asked):
+    if not found or any(
+        number is None or lines[number].text != line.was for number, line in zip(chosen, asked, strict=True)
+    ):
         raise Changed
     pages = _Pages(found[1])
     said = stream(line.heard_words for line in lines)
@@ -125,8 +127,8 @@ def correct_lines(
 
     wrong: dict[tuple[str, str], None] = {}
     made: dict[int, list[Change]] = {}
-    for line in asked:
-        [number], text = numbers[line.start_ms, line.was], " ".join(line.text.split())
+    for number, line in zip(chosen, asked, strict=True):
+        text = " ".join(line.text.split())
         old = lines[number]
         if text == old.text:
             continue
@@ -150,7 +152,7 @@ def correct_lines(
         _write(conn, owner_id, transcript_id, lines, made)
         queue_embedding(conn, owner_id)
         queue_summary(conn, owner_id, transcript_id, keep=True)
-    return list(wrong), {numbers[line.start_ms, line.was][0] for line in asked}
+    return list(wrong), set(chosen)
 
 
 def with_same_words(
@@ -165,11 +167,12 @@ def with_same_words(
     Without the lines with the numbers in `besides`. Those are as the owner just wrote them.
     """
     found = []
-    for number, line in enumerate(_lines(conn, owner_id, transcript_id) if wrong else []):
+    lines = _lines(conn, owner_id, transcript_id) if wrong else []
+    for number, (line, place) in enumerate(zip(lines, _places(lines), strict=True)):
         text = replace_words(line.text, wrong)
         if number not in besides and text != line.text:
             # As it will be saved, so that undoing it finds the line.
-            found.append(Reworded(line.start_ms, line.text, " ".join(text.split())))
+            found.append(Reworded(*place, line.text, " ".join(text.split())))
     return found
 
 
@@ -323,6 +326,16 @@ def _lines(conn: Connection, owner_id: str, transcript_id: str) -> list[_Line]:
             row["words"] = timed(row["text"], whole)
             row["heard_words"] = timed(row["heard_text"], whole)
     return [_Line(**row) for row in rows]
+
+
+def _places(lines: Sequence[_Line]) -> list[tuple[int, int]]:
+    """When each line begins, and which it is of those that begin then, from 1."""
+    passed = Counter[int]()
+    places = []
+    for line in lines:
+        passed[line.start_ms] += 1
+        places.append((line.start_ms, passed[line.start_ms]))
+    return places
 
 
 def _place(

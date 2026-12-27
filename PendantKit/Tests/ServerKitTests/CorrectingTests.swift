@@ -43,9 +43,13 @@ final class CorrectingTests {
         )
     }
 
-    private func firstLine(_ transcript: RecordingTranscript) throws -> Transcript.Segment {
+    private func words(of transcript: RecordingTranscript) throws -> Transcript {
         guard case .ready(let words) = transcript.state else { throw ServerError.notFound }
-        return try #require(words.segments.first)
+        return words
+    }
+
+    private func firstLine(_ transcript: RecordingTranscript) throws -> Transcript.Segment {
+        try #require(words(of: transcript).segments.first)
     }
 
     private let first = Transcript.LineID(startMs: 0, number: 1, count: 1)
@@ -73,7 +77,7 @@ final class CorrectingTests {
         let line = try firstLine(transcript)
         try server.answer(lines, example: "transcript-corrected")
         #expect(await correcting.correct(line, id: first, to: "  \(right)\n"))
-        #expect(try sent() == [CorrectedLine(startMs: 0, was: heard, text: right)])
+        #expect(try sent() == [CorrectedLine(startMs: 0, number: 1, was: heard, text: right)])
         #expect(try firstLine(transcript).text == right)
         #expect(try firstLine(transcript).heard == heard)
 
@@ -95,11 +99,11 @@ final class CorrectingTests {
     @Test func offersTheOtherLinesOnceAndGivesThemBack() async throws {
         let transcript = try await read(misheard())
         let correcting = Correcting(transcript)
-        let other = CorrectedLine(startMs: 9800, was: "the project notes on Friday.", text: "the project nodes on Friday.")
+        let other = CorrectedLine(startMs: 9800, number: 2, was: "the project notes on Friday.", text: "the project nodes on Friday.")
         let offering = try answer("transcript-corrected") { answer in
             answer["same_words"] = [
                 "words": [["heard": "notes", "corrected": "nodes"]],
-                "lines": [["start_ms": other.startMs, "was": other.was, "text": other.text]],
+                "lines": [["start_ms": other.startMs, "number": other.number, "was": other.was, "text": other.text]],
             ]
         }
         server.answer(lines, offering)
@@ -112,13 +116,13 @@ final class CorrectingTests {
         #expect(try sent() == [other])
         #expect(correcting.offer?.isTaken == true)
         #expect(await correcting.takeOffer())
-        #expect(try sent() == [CorrectedLine(startMs: other.startMs, was: other.text, text: other.was)])
+        #expect(try sent() == [CorrectedLine(startMs: other.startMs, number: other.number, was: other.text, text: other.was)])
         #expect(correcting.offer?.isTaken == false)
 
         // Undoing the first line leaves nothing to offer: its words are the wrong ones again.
         server.answer(lines, offering)
         #expect(try await correcting.undo(firstLine(transcript), id: first))
-        #expect(try sent() == [CorrectedLine(startMs: 0, was: right, text: heard)])
+        #expect(try sent() == [CorrectedLine(startMs: 0, number: 1, was: right, text: heard)])
         #expect(correcting.offer == nil)
     }
 
@@ -142,12 +146,12 @@ final class CorrectingTests {
         try server.answer(lines, 409, example: "error-transcript-changed")
         try server.answer("GET /v1/transcript", example: "transcript-corrected")
         #expect(await !correcting.save("Hello"))
-        #expect(try sent() == [CorrectedLine(startMs: 0, was: heard, text: "Hello")])
+        #expect(try sent() == [CorrectedLine(startMs: 0, number: 1, was: heard, text: "Hello")])
         #expect(correcting.changedTo == right)
 
         try server.answer(lines, example: "transcript-corrected")
         #expect(await correcting.save("Hello"))
-        #expect(try sent() == [CorrectedLine(startMs: 0, was: right, text: "Hello")])
+        #expect(try sent() == [CorrectedLine(startMs: 0, number: 1, was: right, text: "Hello")])
         #expect(correcting.changedTo == nil)
     }
 
@@ -165,9 +169,11 @@ final class CorrectingTests {
     /// Two people who talk at once can start together, and only one of the lines is what somebody is correcting.
     @Test func neverTakesALineForTheOtherThatStartsWithIt() async throws {
         let transcript = try await read(twice("Yes, notes"))
-        guard case .ready(let words) = transcript.state else { return }
-        let ids = words.lineIDs
+        let words = try words(of: transcript), ids = words.lineIDs
         #expect(Set(ids).count == words.segments.count)
+        let together = [Transcript.LineID(startMs: 0, number: 1, count: 2), Transcript.LineID(startMs: 0, number: 2, count: 2)]
+        try #require(Array(ids.prefix(2)) == together)
+        try #require(words.segments[1].text == "Yes, notes")
         let correcting = Correcting(transcript)
         correcting.open(words.segments[1], id: ids[1], at: 1)
         try server.answer(lines, 409, example: "error-transcript-changed")
@@ -178,10 +184,10 @@ final class CorrectingTests {
         // What is open is still what was typed over, so saving again changes nothing either.
         #expect(correcting.changedTo == nil)
         #expect(await !correcting.save("Yes, knots"))
-        #expect(try sent() == [CorrectedLine(startMs: 0, was: "Yes, notes", text: "Yes, knots")])
+        #expect(try sent() == [CorrectedLine(startMs: 0, number: 2, was: "Yes, notes", text: "Yes, knots")])
 
         try server.answer(lines, answer("transcript-corrected") {
-            $0["same_words"] = ["words": [], "lines": [["start_ms": 9800, "was": "notes", "text": "nodes"]]]
+            $0["same_words"] = ["words": [], "lines": [["start_ms": 9800, "number": 1, "was": "notes", "text": "nodes"]]]
         })
         #expect(await correcting.save("Yes, knots"))
         #expect(correcting.offer?.line == ids[1])
@@ -192,7 +198,7 @@ final class CorrectingTests {
         let transcript = try await read(entitled("Monday"))
         #expect(transcript.lastChange == nil)
         let arrives = DispatchSemaphore(value: 0)
-        guard case .json(let status, let tuesday) = try entitled("Tuesday") else { return }
+        guard case .json(let status, let tuesday) = try entitled("Tuesday") else { throw ServerError.notFound }
         try server.answer(title, 409, example: "error-title-changed")
         server.answer("GET /v1/transcript", .held(arrives, status, tuesday))
         let saving = Task { await Correcting(transcript).entitle("Breakfast") }
@@ -311,7 +317,7 @@ final class CorrectingTests {
         let transcript = try await read(misheard())
         let line = try firstLine(transcript)
         let arrives = DispatchSemaphore(value: 0)
-        guard case .json(let status, let old) = try misheard() else { return }
+        guard case .json(let status, let old) = try misheard() else { throw ServerError.notFound }
         server.answer("GET /v1/transcript", .held(arrives, status, old))
         let asked = server.requests.count
         let following = Task { await transcript.follow() }

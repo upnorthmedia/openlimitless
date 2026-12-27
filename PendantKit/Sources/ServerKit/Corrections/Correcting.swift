@@ -100,7 +100,8 @@ public final class Correcting {
         let text = Self.tidied(text)
         guard text != line.text else { return true }
         return await change(.line(id)) { [transcript] in
-            let same = try await transcript.correct([CorrectedLine(startMs: line.startMs, was: line.text, text: text)])
+            let asked = CorrectedLine(startMs: line.startMs, number: id.number, was: line.text, text: text)
+            let same = try await transcript.correct([asked])
             guard let same, !same.lines.isEmpty, text != line.heard else { return nil }
             return Offer(line: id, same: same)
         }
@@ -118,7 +119,7 @@ public final class Correcting {
     public func takeOffer() async -> Bool {
         guard var offer else { return true }
         let lines = offer.isTaken
-            ? offer.same.lines.map { CorrectedLine(startMs: $0.startMs, was: $0.text, text: $0.was) }
+            ? offer.same.lines.map { CorrectedLine(startMs: $0.startMs, number: $0.number, was: $0.text, text: $0.was) }
             : offer.same.lines
         offer.isTaken.toggle()
         return await change(.sameWords) { [transcript, offer] in

@@ -3902,6 +3902,7 @@ Sent as `application/json`.
   "lines": [
     {
       "start_ms": 0,
+      "number": 1,
       "was": "Hello from the stimulated pendant, this is a made up recording, used to test the app",
       "text": "Hello from the simulated pendant, this is a made up recording, used to test the app"
     }
@@ -4346,8 +4347,8 @@ Body: [Error](#error).
 
 #### Answer 409
 
-`transcript_changed`. No segment begins at that time and says `was`, or more than one
-does. Nothing was corrected. Read the transcript again first.
+`transcript_changed`. The transcript has no such segment, or it doesn't say `was` by now.
+Nothing was corrected. Read the transcript again first.
 
 Sent as `application/json`.
 
@@ -9455,6 +9456,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `start_ms` | integer | yes | The segment's `start_ms`. At least 0. |
+| `number` | integer | yes | Which it is of the segments that begin then, from 1. When two people talk at once, two segments can begin together and say the same. At least 1. |
 | `was` | string | yes | The segment's `text` until now. If it has changed since, nothing is corrected. |
 | `text` | string | yes | What was said. At least 1 character, at most 10000 characters. |
 

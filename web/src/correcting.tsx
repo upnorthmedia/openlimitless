@@ -426,20 +426,13 @@ function Editable({
 }
 
 /** One line of the transcript while its words can be corrected. `words` are its words as they are drawn. */
-export function CorrectableLine({
-  segment,
-  place,
-  words,
-}: {
-  segment: Segment;
-  place: string;
-  words: ComponentChildren;
-}) {
+export function CorrectableLine({ place, words }: { place: Place; words: ComponentChildren }) {
   const { correct, next } = useCorrectingContext();
+  const { key, number, segment } = place;
   const { start_ms, text, heard } = segment;
   return (
     <Editable
-      line={{ key: place, text }}
+      line={place}
       text={text}
       words={words}
       selectedIn={(event) => placeOf(event, segment)}
@@ -447,12 +440,12 @@ export function CorrectableLine({
       verb="Save words"
       maxLength={10_000}
       onSave={async (typed) => {
-        const same = await correct([{ start_ms, was: text, text: typed ?? heard ?? text }]);
-        next.set(typed !== null && same.lines.length > 0 ? { place, same, isDone: false } : null);
+        const same = await correct([{ start_ms, number, was: text, text: typed ?? heard ?? text }]);
+        next.set(typed !== null && same.lines.length > 0 ? { place: key, same, isDone: false } : null);
       }}
       before={heard !== null && `Your server heard "${misheard(heard, text)}"`}
     >
-      <SameWordsNext place={place} />
+      <SameWordsNext place={key} />
     </Editable>
   );
 }
@@ -468,7 +461,7 @@ function SameWordsNext({ place }: { place: string }) {
   const act = () =>
     send(async () => {
       if (now.isDone) {
-        await correct(lines.map(({ start_ms, was, text }) => ({ start_ms, was: text, text: was })));
+        await correct(lines.map((line) => ({ ...line, was: line.text, text: line.was })));
         next.set({ ...now, isDone: false });
       } else {
         await correct(lines);

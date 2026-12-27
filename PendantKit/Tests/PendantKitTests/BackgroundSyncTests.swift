@@ -125,7 +125,7 @@ private final class App {
 @Suite(.timeLimit(.minutes(1))) struct BackgroundSyncTests {
     /// The approved plan's "no sync for a day" would be a false alarm about a pendant that lies next to the
     /// iPhone with nothing new on it.
-    @Test func aLookThatFindsNothingNewCountsAsASyncAndAFailedSyncDoesNot() async throws {
+    @Test func aLookThatFindsNothingNewCountsAsASync() async throws {
         let app = try App(twoConversations())
         await app.session.connect()
         _ = try await app.endedSync()
@@ -138,13 +138,58 @@ private final class App {
             try await app.shows { last = $0.lastSyncedAt; return last ?? before > before }
         }
         #expect(app.history.records.count == 1)
-        let before = last
+    }
+
+    /// The same alert, and the widget's last sync: the pages a failed sync left behind are only on the pendant.
+    /// - Parameter withStorage: whether the report says by itself that nothing is newer, or the app has to ask.
+    @Test(arguments: [true, false]) func afterAFailedSyncALookThatFindsNothingNewerDoesNotCount(withStorage: Bool) async throws {
+        let app = try App(twoConversations())
+        await app.session.connect()
+        _ = try await app.endedSync()
+        var last: Date?
+        try await app.shows { last = $0.lastSyncedAt; return last != nil }
+        let synced = last
+
+        // Page 23 is finished, and the pendant goes quiet before the oldest page it still has.
+        app.pendant.append(idlePages(24..<25))
         var faults = SimulatedPendant.Faults()
-        faults.unansweredRequests = [.info]
+        faults.stallBeforePage = 15
         app.pendant.setFaults(faults)
         await app.session.sync(.manual)
-        try await app.shows { last = $0.lastSyncedAt; if case .failed = $0.sync { return true } else { return false } }
-        #expect(last == before)
+        try await app.shows { if case .failed = $0.sync { true } else { false } }
+
+        app.pendant.setFaults(.init())
+        let heard = app.pendant.receivedCommands.count
+        app.pendant.reportStatus(withStorage: withStorage)
+        if !withStorage { try await app.pendantHears(heard + 2) }
+        // The app hears of the lost link last, after all that the pendant said.
+        app.pendant.dropLink()
+        try await app.shows { last = $0.lastSyncedAt; return $0.link == .searching }
+        #expect(last == synced)
+        #expect(app.downloads == 2)
+    }
+
+    /// The approved plan's "sync now" for Siri, which answers how the sync went that it was asked for. The one
+    /// before may have failed, and how it did is still there to read.
+    @Test func aSyncIsOverOnlyOnceItHasEndedItself() async throws {
+        var faults = SimulatedPendant.Faults()
+        faults.stallBeforePage = 0
+        let app = try App(twoConversations(), faults: faults)
+        await app.session.connect()
+        try await app.shows { if case .failed = $0.sync { true } else { false } }
+
+        app.pendant.setFaults(.init())
+        let failed = try #require(await app.session.sync(.manual))
+        var ending: PendantSnapshot.Sync?
+        try await app.shows { ending = $0.sync; return $0.syncsEnded > failed }
+        #expect(ending == .finished(SyncSummary(newPages: 23, missingPages: 0)))
+
+        // Nobody waits forever for one that the person ends by disconnecting.
+        app.pendant.setFaults(faults)
+        let finished = try #require(await app.session.sync(.manual))
+        await app.session.disconnect()
+        try await app.shows { $0.syncsEnded > finished }
+        #expect(await app.session.sync(.manual) == nil)
     }
 
     @Test func aPendantUpdateCopiesNewPagesInTheBackground() async throws {

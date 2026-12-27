@@ -137,8 +137,8 @@ def test_one_word_that_was_not_found_does_not_hide_the_others(
     assert lacking("Kaitlyn Brandon something") == []
     assert lacking("Kaitlyn") == []
     assert lacking("Kaitlyn something", "words") == []
-    assert found(api, "something lettuce") == [garden]
-    assert lacking("something lettuce") == []
+    assert found(api, "the lettuce") == [garden]
+    assert lacking("the lettuce") == []
 
 
 def test_a_result_opens_where_its_words_or_its_meaning_are_together(

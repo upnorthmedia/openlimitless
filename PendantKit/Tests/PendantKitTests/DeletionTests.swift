@@ -84,7 +84,8 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         try await made.save(twoConversations().map(stored), from: source, finishedBefore: 23)
         let recordings = try await made.recordings()
         let missed = try await made.noteMisses(of: DownloadReport(
-            offered: 0..<26, arrived: [25], stoppedAt: nil, isConclusive: true, lostArrivals: [], connection: 1, endedAt: start
+            offered: 0..<26, arrived: [25], stoppedAt: nil, isConclusive: true, lostArrivals: [], arrivals: 0,
+            connection: 1, endedAt: start
         ), from: source)
         #expect(missed?.pages == 2)
         let older = OlderVersion.version2(folder.database, savedBy: newer)

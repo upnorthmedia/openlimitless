@@ -1,4 +1,5 @@
 import Foundation
+import PendantKit
 import Testing
 @testable import ServerKit
 
@@ -81,7 +82,7 @@ final class SpeakersTests {
 
     private func transcript(of key: RecordingKey = key, on connection: ServerConnection) -> RecordingTranscript {
         RecordingTranscript(
-            of: key, lastPage: 100, connection: connection, cache: cache,
+            of: key, lastPage: 100, connection: connection, cache: cache, hidden: { DeletedPages() },
             retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }

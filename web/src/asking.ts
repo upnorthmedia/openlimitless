@@ -1,10 +1,13 @@
 /** Questions for the server's language model, and what became of them. */
 
-import { type AskAnswer, ask, NoAnswer, Refused, session } from "./server.ts";
+import { companyOf, isAllowed } from "./permission.ts";
+import { type AskAnswer, ask, NoAnswer, Refused, refreshMe, session } from "./server.ts";
 import { Store } from "./store.ts";
 
 export type Asked =
   | { state: "asking" }
+  /** It would go to the company at this host, which nobody here has allowed. Nothing was sent. */
+  | { state: "needs-permission"; host: string }
   | { state: "answered"; answer: AskAnswer }
   /** The server says why there is no answer. */
   | { state: "refused"; error: Refused }
@@ -20,9 +23,14 @@ export const questions = new Store<ReadonlyMap<string, Asked>>(new Map());
 /** The server gives the model 4 minutes, and then says why there is no answer. */
 const TO_ANSWER = 5 * 60_000;
 
+const TOO_OLD = "Your server is too old to say who gets your words. Upgrade it, then try again.";
+
 let leaving = new AbortController();
 
-/** Only for somebody who pressed something that says so. */
+/**
+ * Only for somebody who pressed something that says so. It first finds out who would get the question,
+ * because the server's settings can name another company since the page was loaded.
+ */
 export async function askModel(question: string): Promise<void> {
   if (questions.value.get(question)?.state === "asking") return;
   const { signal } = leaving;
@@ -31,6 +39,9 @@ export async function askModel(question: string): Promise<void> {
   };
   now({ state: "asking" });
   try {
+    const company = companyOf(await refreshMe(signal));
+    if (company === undefined) throw new Refused(424, "too_old", TOO_OLD);
+    if (company !== null && !isAllowed(company)) return now({ state: "needs-permission", host: company });
     const body = { question };
     const answer = await ask<AskAnswer>("/v1/ask", { method: "POST", body, signal, toBegin: TO_ANSWER });
     now({ state: "answered", answer });

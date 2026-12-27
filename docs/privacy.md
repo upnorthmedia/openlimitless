@@ -49,6 +49,8 @@ A server you connect gets every recording, always over https. It turns them into
 
 It does not keep what you search for, your questions or the answers.
 
+A browser you sign in with keeps two things until you sign out: its sign-in, and which company you allowed to get your questions.
+
 **The server does not encrypt what it keeps, except its backups once you make a [recovery key](backups.md#lock-backups-with-a-recovery-key).** Everything else, and a backup made before that, is as private as [the disk it is on](encryption.md).
 
 ## Who else can get your words or audio
@@ -57,7 +59,7 @@ Nobody, until you choose one of these. The app's Settings, under Who gets your w
 
 | Who | What they get | When |
 | --- | --- | --- |
-| The company that runs a [hosted language model](summaries.md#a-hosted-model-with-your-own-key) | The words of every transcript, also of recordings from before you chose it. Your questions, with the lines that may answer them, their day and time and the names you gave their speakers. Never audio. | Once the server's settings name it. Transcripts then go by themselves. The iPhone app sends a question only after you said yes to that company, and asks again when the server names another. The web app sends one when you press Ask, and a program of your own that uses [the server's API](api/README.md) when it asks. Neither asks you about the company first. |
+| The company that runs a [hosted language model](summaries.md#a-hosted-model-with-your-own-key) | The words of every transcript, also of recordings from before you chose it. Your questions, with the lines that may answer them, their day and time and the names you gave their speakers. Never audio. | Once the server's settings name it. Transcripts then go by themselves. The iPhone app and the web app send a question only after you said yes to that company there, and ask again when the server names another. A program of your own that uses [the server's API](api/README.md) sends one when it asks, and nothing asks you about the company first. |
 | A [tool such as Claude](mcp.md), and the company that runs its model | The transcripts, speakers' names and summaries it asks for. Never audio or voices. | While it has a token you made for it |
 | Whoever runs a [bucket](scaling.md#keep-audio-in-an-s3-compatible-bucket) for the playable audio | That audio, not encrypted by the server | Once the server's settings name it |
 | Whoever you [share or export](export.md) a recording to | The audio and its transcript, not encrypted | When you share it |

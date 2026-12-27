@@ -925,6 +925,34 @@ mark {
   color: var(--color-text-secondary);
 }
 
+/* Who gets the questions, under the offer to ask and in line with it. */
+.company {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding-inline: var(--space-2);
+}
+
+/* A long name moves to the next line before it breaks. */
+.host {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Safari takes the whole name for the least width of what it stands in, although the name can break. */
+.message h2,
+.company > span {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keeps clear of the offer when the button has gone to a line of its own. */
+.company > span {
+  padding-block: var(--space-2);
+}
+
 /* What happened */
 
 .message {
@@ -953,6 +981,11 @@ mark {
 
 .message .button {
   margin-top: var(--space-2);
+}
+
+/* Before a yes, all of it is there to be read. */
+.permission p {
+  color: var(--color-text);
 }
 
 /* Under a pointer. A touch screen would leave these on the last thing that was tapped. */

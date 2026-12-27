@@ -6,6 +6,8 @@ import { Store, useStore } from "./store.ts";
 export interface Me {
   device: { id: string; name: string };
   server: { id: string; name: string };
+  /** Who is sent the words. Missing once the server went back to a version that doesn't say. */
+  language_model?: { provider: "none" | "local" } | { provider: "hosted"; host: string };
 }
 
 export interface Recording {
@@ -223,6 +225,13 @@ function signedOut(refused: boolean): void {
 function signedIn(me: Me): void {
   localStorage.setItem(REMEMBERED, "yes");
   session.set({ state: "in", me });
+}
+
+/** Asks again who is signed in and what the server's settings say now. */
+export async function refreshMe(signal: AbortSignal): Promise<Me> {
+  const me = await ask<Me>("/v1/me", { signal });
+  session.set({ state: "in", me });
+  return me;
 }
 
 let opening: Promise<void> | null = null;

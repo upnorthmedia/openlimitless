@@ -7,6 +7,7 @@ across recordings", or a rule in DESIGN.md.
 web/scripts/test builds the app and runs these. server/scripts/test leaves them out.
 """
 
+import http.client
 import json
 import re
 import socket
@@ -38,6 +39,7 @@ from stand_in_model import Reply, StandInModel
 from test_asking import AskedModel, says
 from test_speakers import ScriptEngine, StandInListener
 
+from openlimitless import llm
 from openlimitless.app import create_app
 from openlimitless.commands import devices
 from openlimitless.db import Connection
@@ -254,6 +256,23 @@ def asked(
         choose(provider="local", url=model.url, model="stand-in")
         refresh(app)
         yield model
+
+
+@pytest.fixture
+def hosted(
+    asked: AskedModel, choose: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> Callable[[str], None]:
+    """Has the server's owner choose a company's model. Its requests go to the stand-in and no further."""
+    stand_in = asked.server.server_address
+    monkeypatch.setattr(
+        llm.HostedModel, "_connection", lambda model: http.client.HTTPConnection(*stand_in, timeout=10)
+    )
+    asked.reply = says(DENTIST, "call the dentist")
+
+    def hosted(host: str) -> None:
+        choose(provider="hosted", url=f"https://{host}/v1", model="large", key="sk-abcdefwxyz")
+
+    return hosted
 
 
 @pytest.fixture
@@ -814,6 +833,95 @@ def test_no_answer_and_the_servers_notice_are_both_said(app: Page, asked: AskedM
     ask(app, "Who is called about the teeth?")
     expect(app.get_by_text(DENTIST)).to_be_visible()
     expect(notice).to_have_count(0)
+
+
+def asks_for(tab: Page, host: str) -> Locator:
+    """The page that asks whether this company may have the questions."""
+    expect(tab.get_by_role("heading", level=2, name=f"Send your questions to {host}?")).to_be_visible()
+    return tab.get_by_role("main")
+
+
+def test_a_question_goes_to_a_company_only_after_a_yes_to_that_company(
+    app: Page, asked: AskedModel, hosted: Callable[[str], None]
+) -> None:
+    """The brief: it "names the company and asks before the first question goes to a hosted language model",
+    "without a yes it sends no question" and "a yes counts for that company only"."""
+    questions: list[str] = []
+    app.on("request", lambda request: request.url.endswith("/v1/ask") and questions.append(request.url))
+    hosted("api.openai.com")
+    ask(app, TEETH)
+    page = asks_for(app, "api.openai.com")
+    expect(page).to_contain_text("It already gets the words of every transcript")
+    page.get_by_role("button", name="Don't send").click()
+    ask_link = app.get_by_role("link", name=f'Ask "{TEETH}"')
+    expect(ask_link).to_be_focused()
+    expect(app.get_by_role("button", name="Stop sending")).to_have_count(0)
+    ask_link.click()
+    page = asks_for(app, "api.openai.com")
+    assert (questions, asked.requests) == ([], [])
+
+    page.get_by_role("button", name="Send question").click()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    assert (len(questions), len(asked.texts)) == (1, 1)
+
+    # The yes is still there when the page is loaded again.
+    app.reload()
+    ask(app, "Who is called about the teeth?")
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    assert len(asked.texts) == 2
+
+    # The page is still open when the server's owner chooses another company.
+    hosted("models.example.com")
+    ask(app, TEETH)
+    asks_for(app, "models.example.com")
+    expect(app.get_by_role("button", name="Stop sending")).to_have_count(0)
+    assert (len(questions), len(asked.texts)) == (2, 2)
+
+
+def test_a_yes_can_be_taken_back_and_ends_with_the_session(
+    app: Page, asked: AskedModel, hosted: Callable[[str], None], conn: Connection, owner: str
+) -> None:
+    """The brief: "it can be taken back", in every tab. Whoever signs in next is asked again."""
+    hosted("api.openai.com")
+    ask(app, TEETH)
+    asks_for(app, "api.openai.com").get_by_role("button", name="Send question").click()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    other = app.context.new_page()
+    other.goto(app.url)
+    expect(other.get_by_text("Your questions go to api.openai.com")).to_be_visible()
+
+    app.get_by_role("button", name="Stop sending").click()
+    expect(app.get_by_role("link", name=f'Ask "{TEETH}"')).to_be_focused()
+    for tab in (app, other):
+        expect(tab.get_by_text("Your questions go to")).to_have_count(0)
+    ask(other, "Who is called about the teeth?")
+    asks_for(other, "api.openai.com")
+    assert len(asked.texts) == 1
+
+    other.get_by_role("button", name="Send question").click()
+    expect(other.get_by_text(DENTIST)).to_be_visible()
+    app.get_by_role("button", name="Sign out").click()
+    expect(app.get_by_label("Code")).to_be_visible()
+    sign_in(app, make_code(conn, owner))
+    ask(app, TEETH)
+    asks_for(app, "api.openai.com")
+    assert len(asked.texts) == 2
+
+
+def test_a_server_that_does_not_say_who_gets_the_words_is_sent_no_question(
+    app: Page, asked: AskedModel
+) -> None:
+    """A server can go back to a version from before `language_model` while the page is open."""
+
+    def older(route: Route) -> None:
+        me = route.fetch().json()
+        del me["language_model"]
+        route.fulfill(json=me)
+
+    app.route("**/v1/me", older)
+    ask(app, TEETH)
+    expect(app.get_by_role("alert")).to_contain_text("too old to say who gets your words")
+    assert asked.requests == []
 
 
 @pytest.mark.parametrize("trouble", ["off", "busy", "refuses"])
@@ -1794,4 +1902,23 @@ def test_an_answer_does_not_scroll_sideways(app: Page, asked: AskedModel, width:
     assert app.evaluate("document.documentElement.scrollWidth") == width
     app.get_by_role("button", name="Results").click()
     expect(app.get_by_role("link", name=re.compile("^Ask"))).to_be_visible()
+    assert app.evaluate("document.documentElement.scrollWidth") == width
+
+
+@pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])
+def test_the_question_about_a_company_does_not_scroll_sideways(
+    app: Page, hosted: Callable[[str], None], width: int, text: str
+) -> None:
+    """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
+    host = f"language-models.{'department' * 3}.example.com"
+    hosted(host)
+    app.set_viewport_size({"width": width, "height": 844})
+    app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
+    ask(app, TEETH)
+    page = asks_for(app, host)
+    assert app.evaluate("document.documentElement.scrollWidth") == width
+    page.get_by_role("button", name="Send question").click()
+    expect(app.get_by_text(DENTIST)).to_be_visible()
+    app.get_by_role("button", name="Results").click()
+    expect(app.get_by_role("button", name="Stop sending")).to_be_visible()
     assert app.evaluate("document.documentElement.scrollWidth") == width

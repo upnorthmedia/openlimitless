@@ -7,8 +7,9 @@ import XCTest
 final class DeletingUITests: XCTestCase {
     private let app = XCUIApplication()
     private let store = UUID()
-    /// The simulated pendant's three recordings, newest first.
-    private let long = "2 min, 56 sec", short = "35 sec", oldest = "1 min, 46 sec"
+    private var long: String { SimulatedRecording.long.length(in: app) }
+    private var short: String { SimulatedRecording.short.length(in: app) }
+    private var oldest: String { SimulatedRecording.oldest.length(in: app) }
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -24,7 +25,9 @@ final class DeletingUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "An open recording")
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Delete this recording?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["For 30 days you can put it back, under Recently deleted in Settings. Then it's erased from this iPhone."].exists)
+        XCTAssertTrue(app.staticTexts[
+            "It's erased from this iPhone after 30 days. Until then you can put it back, under Recently deleted in Settings."
+        ].exists)
         app.attachScreenshot(to: self, named: "Asking")
         confirm("Delete")
 
@@ -51,12 +54,136 @@ final class DeletingUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Nothing to put back")
         app.show("Recordings")
         XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 5))
+        app.staticTexts[long].tap()
+        expectToHearIt()
+    }
+
+    /// Hidden at once everywhere: titles, recaps, search and answers too. The server goes on answering as if it
+    /// had heard of nothing, as one that is behind does.
+    func testADeletedRecordingLeavesTitlesRecapsSearchAndAnswers() async throws {
+        openWithoutServer()
+        let server = try await StandInServer()
+        let pages = StandInPages(on: server), deletions = StandInDeletions(on: server)
+        server.answer("GET /v1/transcript", Examples.transcript)
+        connect(to: server)
+        app.show("Recordings")
+        app.staticTexts[oldest].tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        let otherTitle = app.pageTitle
+        app.goBack()
+        app.staticTexts[long].tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        let title = app.pageTitle
+        app.goBack()
+        let two = Examples.AboutTwo(
+            request: try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") }),
+            first: SimulatedRecording.long.pages, second: SimulatedRecording.oldest.pages
+        )
+        let question = "What did I want to do about my teeth?"
+        server.answer("GET /v1/recordings") { (_: [String: String]) in two.recordings() }
+        server.answer("GET /v1/recaps") { (_: [String: String]) in two.recaps() }
+        server.answer("GET /v1/search") { two.search($0, for: question) }
+        server.answer("POST /v1/ask") { _ in .json("200 OK", two.answer()) }
+
+        func expectEverything(_ isThere: Bool, _ when: String) {
+            app.show("Recordings")
+            XCTAssertTrue(app.staticTexts[Examples.AboutTwo.titles[1]].waitForExistence(timeout: 10), when)
+            for element in [recap, app.staticTexts[Examples.AboutTwo.titles[0]], app.staticTexts[long]] {
+                XCTAssertTrue(isThere ? element.waitForExistence(timeout: 10) : !element.exists, "\(element) \(when)")
+            }
+            XCTAssertTrue(app.staticTexts[oldest].exists, when)
+            app.attachScreenshot(to: self, named: "Recordings \(when)")
+        }
+        func expectResults(_ isThere: Bool, _ when: String) {
+            XCTAssertTrue(app.staticTexts[isThere ? "2 recordings" : "1 recording"].waitForExistence(timeout: 10), when)
+            XCTAssertEqual(result(from: title).exists, isThere, when)
+            XCTAssertTrue(result(from: otherTitle).exists, when)
+            app.attachScreenshot(to: self, named: "Search \(when)")
+        }
+        func expectClaims(_ isThere: Bool, _ when: String) {
+            XCTAssertTrue(app.staticTexts[Examples.AboutTwo.claims[1]].waitForExistence(timeout: 10), when)
+            XCTAssertEqual(app.staticTexts[Examples.AboutTwo.claims[0]].exists, isThere, when)
+            app.attachScreenshot(to: self, named: "Answer \(when)")
+        }
+        let ask = app.buttons["Ask “\(question)”"]
+
+        // The app asks for titles and recaps again when it comes to the front.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        expectEverything(true, "before")
+        search(for: question)
+        expectResults(true, "before")
+        ask.tap()
+        expectClaims(true, "before")
+
+        // The answer stays open meanwhile.
+        app.show("Recordings")
+        app.staticTexts[long].tap()
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        confirm("Delete")
+        XCTAssertTrue(app.staticTexts[oldest].waitForExistence(timeout: 5))
+        expectEverything(false, "after")
+        app.show("Search")
+        expectClaims(false, "after")
+        app.goBack()
+        expectResults(false, "after")
+
+        app.terminate()
+        app.launch()
+        expectEverything(false, "after a restart")
+        search(for: question)
+        expectResults(false, "after a restart")
+        ask.tap()
+        expectClaims(false, "after a restart")
+
+        openRecentlyDeleted()
+        button("Put back").tap()
+        XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 10))
+        expectEverything(true, "put back")
+        app.show("Search")
+        expectClaims(true, "put back")
+        app.show("Recordings")
+        app.staticTexts[long].tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        expectToHearIt()
+        wait(for: "the server to hear that it was put back") { deletions.statuses == ["undone"] }
+        XCTAssertGreaterThan(pages.stored.count, 0)
+    }
+
+    /// The approved 30 days end while the list is open.
+    func testARecordingWhoseTimeIsOverLeavesTheOpenList() throws {
+        openWithoutServer()
+        delete([short, oldest])
+        openRecentlyDeleted()
+        for length in [short, oldest] { XCTAssertTrue(row(of: length).waitForExistence(timeout: 5), length) }
+
+        // The list still offers it, as in the moment before it notices.
+        try change("UPDATE deletion SET erase_after_ms = 0 WHERE first_page = \(SimulatedRecording.short.pages.lowerBound)")
+        button("Put back").tap()
+        let alert = app.alerts["Too late to put it back"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Too late")
+        alert.buttons["Close"].tap()
+        XCTAssertTrue(row(of: short).waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row(of: oldest).exists)
+
+        app.goBack()
+        let end = Int(Date.now.timeIntervalSince1970 * 1000) + 10_000
+        try change("UPDATE deletion SET erase_after_ms = \(end) WHERE first_page = \(SimulatedRecording.oldest.pages.lowerBound)")
+        app.buttons["Recently deleted"].tap()
+        XCTAssertTrue(row(of: oldest).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 20))
+        XCTAssertFalse(row(of: oldest).exists)
+        app.show("Recordings")
+        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 5))
+        for length in [short, oldest] { XCTAssertFalse(app.staticTexts[length].exists, length) }
     }
 
     /// Its pages stay, hidden, until the pendant has shown that it holds none of them.
     func testDeletesSeveralAndErasesOneOfThemNow() throws {
         openWithoutServer()
-        let before = try savedPages()
+        XCTAssertEqual(try savedPages(), Array(SimulatedRecording.pages))
         app.buttons["Select recordings"].tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Delete"].isEnabled)
@@ -83,17 +210,15 @@ final class DeletingUITests: XCTestCase {
         XCTAssertTrue(row(of: short).waitForNonExistence(timeout: 5))
         XCTAssertTrue(row(of: oldest).exists)
         XCTAssertTrue(waitingLine("Waiting for your pendant").exists)
-        XCTAssertEqual(try savedPages(), before)
+        XCTAssertEqual(try savedPages(), Array(SimulatedRecording.pages))
         app.attachScreenshot(to: self, named: "Waiting for the pendant")
 
         // The next sync hears that the copy is gone.
         app.goBack()
         app.buttons["Sync now"].tap()
         let deadline = Date.now + 20
-        while try savedPages() == before, .now < deadline { usleep(100_000) }
-        let erased = try range(ofDeletionWhere: "erase_now = 1")
-        XCTAssertEqual(try savedPages(), before.filter { !erased.contains($0) })
-        XCTAssertLessThan(try savedPages().count, before.count)
+        while try savedPages().count == SimulatedRecording.pages.count, .now < deadline { usleep(100_000) }
+        XCTAssertEqual(try savedPages(), SimulatedRecording.pages.filter { !SimulatedRecording.short.pages.contains($0) })
         app.buttons["Recently deleted"].tap()
         XCTAssertTrue(row(of: oldest).waitForExistence(timeout: 5))
         XCTAssertFalse(waitingLine("Waiting for your pendant").exists)
@@ -112,7 +237,9 @@ final class DeletingUITests: XCTestCase {
         app.staticTexts[short].tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         app.buttons["Delete"].tap()
-        XCTAssertTrue(app.staticTexts["For 30 days you can put it back, under Recently deleted in Settings. Then it's erased from this iPhone and your server."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[
+            "It's erased from this iPhone and your server after 30 days. Until then you can put it back, under Recently deleted in Settings."
+        ].waitForExistence(timeout: 5))
         confirm("Delete")
         openRecentlyDeleted()
         XCTAssertTrue(waitingLine("Waiting for your server").waitForExistence(timeout: 5))
@@ -152,14 +279,34 @@ final class DeletingUITests: XCTestCase {
         XCTAssertEqual(try numbers("PRAGMA user_version"), [99])
     }
 
-    func testRecentlyDeletedReadsWellAtTheLargestText() {
+    func testReadsWellAtTheLargestText() {
         openWithoutServer()
-        app.staticTexts[short].tap()
-        app.buttons["Delete"].tap()
-        confirm("Delete")
         app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
+        app.bringIntoView(app.staticTexts[short])
+        app.staticTexts[short].tap()
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        // iOS's own question cuts its words off at this size, so a page asks, and its button is below them.
+        let asked = app.scrollViews.containing(.staticText, identifier: "Delete this recording?").firstMatch
+        let words = asked.staticTexts[
+            "It's erased from this iPhone after 30 days. Until then you can put it back, under Recently deleted in Settings."
+        ]
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Asking, largest text")
+        let delete = asked.buttons["Delete"]
+        XCTAssertGreaterThanOrEqual(delete.frame.minY, words.frame.maxY)
+        app.bringIntoView(delete)
+        XCTAssertTrue(delete.isHittable)
+        app.attachScreenshot(to: self, named: "Asking, largest text, its end")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        app.bringIntoView(delete)
+        delete.tap()
+        XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
         app.show("Settings")
         app.bringIntoView(app.buttons["Recently deleted"])
         app.buttons["Recently deleted"].tap()
@@ -191,6 +338,48 @@ final class DeletingUITests: XCTestCase {
         app.connect(toServerAt: server.address, code: StandInServer.code)
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
         app.goBack()
+    }
+
+    /// Selects these on the list, and deletes them.
+    private func delete(_ lengths: [String]) {
+        app.buttons["Select recordings"].tap()
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+        for length in lengths { app.staticTexts[length].tap() }
+        app.buttons["Delete"].tap()
+        confirm("Delete")
+        XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
+    }
+
+    private func search(for question: String) {
+        app.show("Search")
+        let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(question)
+    }
+
+    /// Plays the open recording for a moment.
+    private func expectToHearIt() {
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
+        app.buttons["Play"].tap()
+        let elapsed = app.staticTexts["elapsed"]
+        let moved = expectation(for: NSPredicate(format: "label >= '0:02'"), evaluatedWith: elapsed)
+        wait(for: [moved], timeout: 15)
+        app.buttons["Pause"].tap()
+    }
+
+    /// The first words of every recording.
+    private var words: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hello from the simulated pendant'")).firstMatch
+    }
+
+    private var recap: XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You made one short test recording'")).firstMatch
+    }
+
+    /// What search found in the recording whose page has this title, which is its time.
+    private func result(from title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'dentist'", title)).firstMatch
     }
 
     private func openRecentlyDeleted() {
@@ -229,11 +418,6 @@ final class DeletingUITests: XCTestCase {
     // MARK: What the iPhone holds
 
     private func savedPages() throws -> [Int] { try numbers("SELECT page_index FROM page ORDER BY page_index") }
-
-    private func range(ofDeletionWhere condition: String) throws -> ClosedRange<Int> {
-        let ends = try numbers("SELECT first_page FROM deletion WHERE \(condition) UNION SELECT last_page FROM deletion WHERE \(condition)")
-        return try XCTUnwrap(ends.min())...XCTUnwrap(ends.max())
-    }
 
     private func linkToTheDeletedRecording() throws -> URL {
         let key = try ["device_id", "storage_instance", "first_page"].map { column in

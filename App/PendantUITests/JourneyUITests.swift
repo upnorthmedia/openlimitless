@@ -100,15 +100,16 @@ final class JourneyUITests: XCTestCase {
         try assertClock(elapsed.label, isAtAWordSaid: 9.0)
         app.goBack()
 
-        // The owner's answer on deleting: Delete now erases a recording everywhere.
+        // Delete now erases a recording everywhere. Which pages those are is typed in scripts/journey.
+        let deleted = SimulatedRecording.short.length(in: app)
         app.show("Recordings")
-        app.staticTexts["35 sec"].firstMatch.tap()
+        app.staticTexts[deleted].firstMatch.tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.sheets.buttons["Delete"].waitForExistence(timeout: 5))
         app.sheets.buttons["Delete"].tap()
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["35 sec"].exists)
+        XCTAssertFalse(app.staticTexts[deleted].exists)
         app.show("Settings")
         let recentlyDeleted = app.buttons["Recently deleted"]
         app.bringIntoView(recentlyDeleted)

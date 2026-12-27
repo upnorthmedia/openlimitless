@@ -29,6 +29,18 @@ final class StandInDeletions: Sendable {
         }
     }
 
+    /// As after another phone or the web app deleted these pages.
+    /// - Parameter request: the app's request for a transcript, which names the pendant's storage.
+    func delete(_ pages: ClosedRange<Int>, knownFrom request: String) {
+        let source = Examples.query(of: request), id = UUID().uuidString.lowercased()
+        state.withLock { state in
+            state.pages[id] = pages
+            state.deletions.append([
+                "id": id, "pendant_id": source["pendant_id"] ?? "", "storage_instance": source["storage_instance"] ?? "", "status": "waiting",
+            ])
+        }
+    }
+
     // Everything is new to the app each time, so it also has to cope with what it knows already.
     private func list(_ request: Request, _ restoreId: String) -> StandInServer.Answer {
         state.withLock { state in

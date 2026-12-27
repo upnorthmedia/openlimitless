@@ -65,6 +65,56 @@ enum Examples {
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
+    /// What a server has written about two recordings, or found in them: the example, and the same again for the
+    /// other one, each with its own pages.
+    struct AboutTwo: Sendable {
+        /// The app's request for a transcript, which names the pendant's storage.
+        let request: String
+        let first: ClosedRange<Int>, second: ClosedRange<Int>
+        static let titles = ["Test recording and three reminders", "The same three reminders"]
+        static let claims = ["You wanted to call the dentist.", "You also wanted to buy coffee."]
+
+        func recordings() -> Data? {
+            var answer = example("recordings")
+            answer["recordings"] = both((answer["recordings"] as! [Any])[0])
+            return try? JSONSerialization.data(withJSONObject: answer)
+        }
+
+        /// A recap of the first one's day.
+        func recaps() -> Data? {
+            var answer = example("recaps")
+            var recap = (answer["recaps"] as! [[String: Any]])[0]
+            recap["recordings"] = [both((recap["recordings"] as! [Any])[0])[0]]
+            answer["recaps"] = [recap]
+            return try? JSONSerialization.data(withJSONObject: answer)
+        }
+
+        func search(_ query: [String: String], for words: String) -> Data? {
+            var answer = example("search-by-meaning")
+            let result = (answer["results"] as! [[String: Any]])[0]
+            answer["results"] = query["q"] == words ? both(result["recording"]).map { result.merging(["recording": $0]) { $1 } } : []
+            return try? JSONSerialization.data(withJSONObject: answer)
+        }
+
+        func answer() -> Data {
+            var answer = example("ask")
+            let claim = (answer["claims"] as! [[String: Any]])[0]
+            let citation = (claim["citations"] as! [[String: Any]])[0]
+            answer["claims"] = zip(Self.claims, both(citation["recording"])).map { text, recording in
+                ["text": text, "citations": [citation.merging(["recording": recording]) { $1 }]]
+            }
+            return try! JSONSerialization.data(withJSONObject: answer)
+        }
+
+        private func both(_ example: Any?) -> [[String: Any]] {
+            zip([first, second], zip([recordingID, wordlessID], Self.titles)).map { pages, named in
+                recording(example, for: query(of: request)).merging([
+                    "id": named.0, "first_page": pages.lowerBound, "last_page": pages.upperBound, "title": named.1,
+                ]) { $1 }
+            }
+        }
+    }
+
     /// One the server gave up on, or hasn't made yet.
     /// - Parameter status: `failed` or `queued`.
     static func withoutWords(_ status: String, for query: [String: String]) -> Data? {

@@ -47,6 +47,12 @@ services:
 
 type Page = tuple[int, int, int, str]
 
+# The pages the simulated pendant has finished writing, and those of the recording that the journey deletes, both
+# from how SimulatedPendant.demo makes them. The app is not asked, because phone and server follow the same
+# deletion, and one that reached too far would look the same on both.
+SAVED = range(100, 382)
+DELETED = range(194, 219)
+
 
 def run(*command: str, shown: bool = False, **more: str) -> str:
     done = subprocess.run(
@@ -92,8 +98,8 @@ def main() -> None:
                 # xcodebuild hands these to the test without the prefix.
                 TEST_RUNNER_JOURNEY_ADDRESS=address, TEST_RUNNER_JOURNEY_CODE=code,
             )  # fmt: skip
-            erased = erased_on(phone)
-            compare(pages_on(phone), without(erased, compose), erased)
+            check_erased(phone)
+            compare(pages_on(phone), without(DELETED, compose))
         finally:
             if phone:
                 subprocess.run(["xcrun", "simctl", "shutdown", phone], check=False)
@@ -141,12 +147,11 @@ def saved_on(phone: str, query: str) -> list[tuple]:
         return database.execute(query).fetchall()
 
 
-def erased_on(phone: str) -> range:
-    """The pages of the one recording that was deleted, once the app has checked that it erased them."""
-    rows = saved_on(phone, "SELECT first_page, last_page FROM deletion WHERE erased_at_ms IS NOT NULL")
-    if len(rows) != 1:
-        sys.exit(f"The phone erased {len(rows)} recordings and not 1")
-    return range(rows[0][0], rows[0][1] + 1)
+def check_erased(phone: str) -> None:
+    """Fails unless the app says that it erased the chosen recording and checked it, and nothing else."""
+    rows = saved_on(phone, "SELECT first_page, last_page, erased_at_ms IS NOT NULL FROM deletion")
+    if rows != [(DELETED[0], DELETED[-1], True)]:
+        sys.exit(f"The phone's deletions (first page, last page, erased) are {rows}, not pages {DELETED[0]} to {DELETED[-1]}")
 
 
 def without(erased: range, compose: list[str]) -> list[Page]:
@@ -177,12 +182,15 @@ def pages_in(compose: list[str]) -> list[Page]:
     return sorted((int(pendant), int(storage), int(index), sha256) for pendant, storage, index, sha256 in fields)
 
 
-def compare(phone: list[Page], server: list[Page], erased: range) -> None:
-    if not phone:
-        sys.exit("The phone has no pages")
+def compare(phone: list[Page], server: list[Page]) -> None:
+    kept = [index for index in SAVED if index not in DELETED]
     for name, pages in (("phone", phone), ("server", server)):
-        if left := [page[2] for page in pages if page[2] in erased]:
+        here = [page[2] for page in pages]
+        if left := [index for index in here if index in DELETED]:
             sys.exit(f"The {name} still has {len(left)} pages of the deleted recording: {left[:5]}")
+        if here != kept:
+            lost, added = sorted(set(kept) - set(here)), sorted(set(here) - set(kept))
+            sys.exit(f"The {name} has {len(here)} pages, not {len(kept)}. Lost: {lost[:5]}. Not expected: {added[:5]}")
     if phone != server:
         only_phone, only_server = set(phone) - set(server), set(server) - set(phone)
         sys.exit(
@@ -191,7 +199,7 @@ def compare(phone: list[Page], server: list[Page], erased: range) -> None:
         )
     print(
         f"The phone and the server hold the same {len(phone)} pages, by hash, "
-        f"and none of the {len(erased)} of the deleted recording."
+        f"and none of the {len(DELETED)} of the deleted recording."
     )
 
 

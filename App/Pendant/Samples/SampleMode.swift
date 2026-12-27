@@ -96,6 +96,7 @@ private struct SampleScreens: View {
             SampleBanner()
             MainTabs()
         }
+        .followsSummaries(in: samples.recordings.transcripts)
         .environment(samples.model)
         .environment(samples.recordings.server)
         .environment(\.transcripts, samples.recordings.transcripts)

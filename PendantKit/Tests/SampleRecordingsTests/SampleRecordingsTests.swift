@@ -114,6 +114,27 @@ final class SampleRecordingsTests {
         #expect(try fields(answers.get("/v1/recaps")) == fields(example("recaps")))
     }
 
+    @Test(.timeLimit(.minutes(1))) func everySampleHasATitleAndItsDayARecap() async throws {
+        let samples = try await open()
+        let keys = try await sync(samples).map {
+            RecordingKey(pendantId: $0.source.deviceID, storageInstance: $0.source.storageInstance, firstPage: $0.pages.lowerBound)
+        }
+        let summaries = RecordingSummaries(cache: samples.transcripts)
+        let following = Task { await summaries.follow(samples.server) }
+        defer { following.cancel() }
+        while summaries.title(of: keys[0]) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(keys.map { summaries.title(of: $0) } == ["Three reminders", "Engine light, and a time at the garage", "Kitchen sink and garden tap"])
+
+        // It stands with yesterday's newest, and today's has none yet.
+        let recaps = summaries.recaps(for: keys)
+        #expect(Array(recaps.keys) == [keys[1]])
+        let recap = try #require(recaps[keys[1]]?.first)
+        #expect(recap.text?.hasPrefix("You had breakfast after the drive back from the lake") == true)
+        #expect(recap.newestFirst.map { $0.item.text } == [
+            "Bring the car in tomorrow at nine", "Call the plumber about the kitchen sink", "Ask about the garden tap too",
+        ])
+    }
+
     @Test func noPageCanBeUploaded() async throws {
         let samples = try await open()
         let page = PageKey(pendantId: 81, storageInstance: 2026, pageIndex: 100, sha256: String(repeating: "0", count: 64))

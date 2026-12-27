@@ -323,6 +323,8 @@ public struct SearchAnswer: Decodable, Sendable {
         public let recording: ServerRecording
         public let snippet: String
         public let matches: [Match]
+        /// The one word that isn't in the transcript, in a partial result. Nil in any other.
+        public let missingWord: String?
     }
 
     public struct Match: Decodable, Hashable, Sendable {
@@ -337,6 +339,8 @@ public struct SearchAnswer: Decodable, Sendable {
     /// Whether the server can answer questions. Nil from a server older than that.
     public let canAsk: Bool?
     public let results: [Result]
+    /// Recordings that lack one of the words, when `results` is empty. Nil from a server older than that.
+    public let partialResults: [Result]?
 }
 
 public struct AskAnswer: Decodable, Sendable {

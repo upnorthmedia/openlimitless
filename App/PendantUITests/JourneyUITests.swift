@@ -37,7 +37,8 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(app.searchFields["Search recordings"].waitForExistence(timeout: 5))
         app.searchFields["Search recordings"].tap()
         app.searchFields["Search recordings"].typeText("dentist")
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist' AND label CONTAINS 'At '")).firstMatch
+        // All three recordings say it, and only the one read above has the pause. A transcript can write "Dentist".
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'dentist' AND label CONTAINS %@", "\(title), At ")).firstMatch
         // The server loads the model that compares meanings for its first search.
         XCTAssertTrue(result.waitForExistence(timeout: 60))
         app.attachScreenshot(to: self, named: "4 Search results")
@@ -57,6 +58,24 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         try assertClock(elapsed.label, isAtAWordSaid: 4.1)
         app.attachScreenshot(to: self, named: "5 Playing from a word")
+        app.buttons["Pause"].tap()
+        app.goBack()
+
+        // The ask: a word that wasn't found doesn't hide where the other one was said, and is named.
+        // On iOS 26 the menu has only a button for Search until it is pressed again.
+        app.show("Search")
+        let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.buttons["Clear text"].tap()
+        field.tap()
+        field.typeText("Kaitlyn real")
+        let partial = app.buttons.matching(NSPredicate(format: "label CONTAINS '“Kaitlyn” wasn\\'t found here.'")).firstMatch
+        XCTAssertTrue(partial.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'partial match'")).firstMatch.exists)
+        app.attachScreenshot(to: self, named: "6 Partial match")
+        partial.tap()
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
+        try assertClock(elapsed.label, isAtAWordSaid: 5.0)
 
         // The pages are compared next, and none may arrive meanwhile.
         app.terminate()

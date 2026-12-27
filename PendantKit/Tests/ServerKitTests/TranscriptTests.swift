@@ -245,7 +245,7 @@ struct TranscriptWordsTests {
     func marksTheWordsThatWereFound(snippet: String, match: String, expected: [String]) throws {
         let example = try JSONDecoder.server.decode(SearchAnswer.self, from: example("search")).results[0]
         let found = SearchAnswer.Match(startMs: 0, endMs: 300, saidAt: nil, text: match)
-        let answer = SearchAnswer.Result(recording: example.recording, snippet: snippet, matches: [found])
+        let answer = SearchAnswer.Result(recording: example.recording, snippet: snippet, matches: [found], missingWord: nil)
         #expect(answer.snippetMatches.map { String(snippet[$0]) } == expected)
     }
 
@@ -289,6 +289,18 @@ struct RecordingSearchTests {
         #expect(results.map(\.recording.key) == [key])
         #expect(results.first?.matches.first?.startMs == 8680)
         #expect(search.isUpToDate)
+    }
+
+    /// The ask: when one word of several doesn't match, show the recordings with the others, and say
+    /// which word wasn't found.
+    @Test func showsWhatLacksOneWordAndSaysWhich() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/search", example: "search-partial")
+        search.text = "Kaitlyn real"
+        await search.run(on: connection, recordings: { [key] })
+        guard case .found(let results) = search.state else { throw ServerError.notFound }
+        #expect(results.map(\.recording.key) == [key])
+        #expect(results.map(\.missingWord) == ["Kaitlyn"])
     }
 
     /// The API takes 500 code points. This "é" is two of them.

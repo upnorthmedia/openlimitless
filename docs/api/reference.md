@@ -5046,9 +5046,12 @@ Find recordings by their words and by what they mean.
 
 Needs a device token or a browser's session.
 
-Recordings that contain every word of `q` come first, in any order and anywhere in them.
+In `results`, recordings that contain every word of `q` come first, in any order and anywhere in them.
 Capitals and punctuation make no difference. Only whole words match. Then come
 recordings where something was said that means about the same as `q`.
+
+When `combined` finds nothing and `q` has several words, `partial_results` has the
+recordings that lack exactly one of them, such as a name the transcript spells another way.
 
 A new recording is found by its words as soon as it has a transcript, and by its
 meaning shortly after.
@@ -5058,7 +5061,7 @@ meaning shortly after.
 | Name | In | Type | Required | Meaning |
 | --- | --- | --- | --- | --- |
 | `q` | query | string | yes | At least 1 character, at most 500 characters. |
-| `mode` | query | one of `combined`, `words`, `meaning` | no | `words` finds only recordings that contain every word. `meaning` goes by meaning alone. `combined` does both and gives one list. `combined` unless given. |
+| `mode` | query | one of `combined`, `words`, `meaning` | no | `words` finds only recordings that contain every word. `meaning` goes by meaning alone. `combined` puts what both find in one list, `results`. Only when that is empty can it give `partial_results`, which each lack one word. `combined` unless given. |
 | `limit` | query | integer | no | At least 1, at most 100, `50` unless given. |
 
 #### Answer 200
@@ -5074,6 +5077,7 @@ Sent as `application/json`.
 | `can_ask` | boolean | yes | Whether a language model is set up, so that `/v1/ask` can answer. |
 | `untranscribed` | integer | yes | How many recordings with audio have no transcript, so nothing in them can be found. At least 0. |
 | `results` | array of [SearchResult](#searchresult) | yes |  |
+| `partial_results` | array of [PartialResult](#partialresult) | yes | Recordings with every word of `q` but one, best first. Empty unless `results` is. Say which word is missing wherever you show them. |
 
 <details>
 <summary>Example: dentist</summary>
@@ -5109,7 +5113,8 @@ Sent as `application/json`.
         }
       ]
     }
-  ]
+  ],
+  "partial_results": []
 }
 ```
 
@@ -5148,6 +5153,49 @@ Sent as `application/json`.
           "text": "when no real device is connected, remember to buy coffee, call the dentist, and send"
         }
       ]
+    }
+  ],
+  "partial_results": []
+}
+```
+
+</details>
+
+<details>
+<summary>Example: partial</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "query": "Kaitlyn real",
+  "can_ask": true,
+  "untranscribed": 2,
+  "results": [],
+  "partial_results": [
+    {
+      "recording": {
+        "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+        "pendant_id": "17293822569102707538",
+        "storage_instance": "1733774400123",
+        "first_page": 100,
+        "last_page": 108,
+        "started_at": "2026-12-24T15:04:05Z",
+        "duration_ms": 11740,
+        "has_encrypted_audio": false,
+        "transcript_status": "ready",
+        "title": "Test recording and three reminders"
+      },
+      "snippet": "when no real device is connected, remember to buy coffee, call the dentist, and send",
+      "matches": [
+        {
+          "start_ms": 5020,
+          "end_ms": 5240,
+          "said_at": "2026-12-24T15:04:10Z",
+          "said_until": "2026-12-24T15:04:10Z",
+          "text": "real"
+        }
+      ],
+      "missing_word": "Kaitlyn"
     }
   ]
 }
@@ -7424,6 +7472,15 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `recording` | [Recording](#recording) | yes |  |
 | `snippet` | string | yes | Plain text around the first match. |
 | `matches` | array of [Match](#match) | yes | The best place comes first: open the recording there. Then every other word of `q` that was said in it, earliest first. At most 100 in all. A place found by its meaning is a whole segment of the transcript. |
+
+### PartialResult
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `recording` | [Recording](#recording) | yes |  |
+| `snippet` | string | yes | Plain text around the first match. |
+| `matches` | array of [Match](#match) | yes | The best place comes first: open the recording there. Then every other word of `q` that was said in it, earliest first. At most 100 in all. A place found by its meaning is a whole segment of the transcript. |
+| `missing_word` | string | yes | The word of `q` that is not in its transcript. |
 
 ### Match
 

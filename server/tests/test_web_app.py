@@ -737,6 +737,40 @@ def test_a_search_by_meaning_opens_and_marks_the_whole_line(
     expect(app.locator("mark .spoken")).to_have_text("dentist,")
 
 
+def test_a_partial_match_says_which_word_was_not_found(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """DESIGN.md, Search: "A partial match must never look like an exact one." """
+    record(conn, owner)
+    work()
+    refresh(app)
+    app.get_by_role("searchbox", name="Search recordings").fill("Kaitlyn real")
+    expect(app.get_by_role("status")).to_have_text("1 partial match")
+    result = app.get_by_role("link", name=re.compile("Yesterday, 9:04 AM"))
+    expect(result).to_contain_text('"Kaitlyn" wasn\'t found here.')
+    result.click()
+    expect(app.get_by_role("main").locator("mark")).to_have_text("real")
+    expect(app.get_by_role("main").locator("mark")).to_have_class("word spoken")
+
+
+def test_an_open_page_can_search_a_server_that_went_back(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """A page stays open while its server goes back to a version that sends no partial results."""
+    record(conn, owner)
+    work()
+    refresh(app)
+
+    def older(route: Route) -> None:
+        answer = route.fetch().json()
+        del answer["partial_results"]
+        route.fulfill(json=answer)
+
+    app.route("**/v1/search?*", older)
+    app.get_by_role("searchbox", name="Search recordings").fill("unicorn")
+    expect(app.get_by_role("heading", name='No results for "unicorn"')).to_be_visible()
+
+
 def test_a_search_without_results_says_what_it_could_not_look_through(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:

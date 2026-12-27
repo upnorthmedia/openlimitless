@@ -38,6 +38,13 @@ def occurrences(questions: list[Case], expected: str) -> Times:
     return times
 
 
+def listed(answer: dict[str, Any]) -> list[tuple[int, int]]:
+    """What the apps list for an answer: its results or, without any, its partial results. Each is a recording
+    and where it opens."""
+    rows = answer["results"] or answer["partial_results"]
+    return [(row["recording"]["first_page"], row["matches"][0]["start_ms"]) for row in rows]
+
+
 def judge(case: Case, hits: Iterable[tuple[int, int]], times: Times) -> dict[str, bool]:
     # Only the first tap on each distinct recording counts. Later matches within it cannot rescue a bad jump.
     first = {}

@@ -113,6 +113,39 @@ def test_an_exact_word_ranks_before_a_nearer_meaning(
     assert found(api, "tooth pain") == [in_passing, about_it]
 
 
+def test_one_word_that_was_not_found_does_not_hide_the_others(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    """The ask: a search of several words that finds nothing because of one of them, such as a name spelled
+    another way, shows the matches for the others and says which word was not found."""
+    car, garden = (add(conn, owner, first_page, said) for first_page, said in enumerate((CAR, GARDEN)))
+    embed_segments.queue_embedding(conn, owner)
+    work()
+
+    def lacking(query: str, mode: str = "combined") -> list[tuple[str, str, int]]:
+        answer = ask(api, "/v1/search", q=query, mode=mode)
+        assert not (answer["results"] and answer["partial_results"])
+        return [
+            (result["recording"]["id"], result["missing_word"], result["matches"][0]["start_ms"])
+            for result in answer["partial_results"]
+        ]
+
+    # "something's" is the third word of the second line there, and "way" the tenth.
+    assert lacking("Kaitlyn, something") == [(garden, "Kaitlyn", 2200)]
+    # Each word can have been said, but in different recordings.
+    assert set(lacking("something way")) == {(garden, "way", 2200), (car, "something", 2900)}
+    assert lacking("Kaitlyn Brandon something") == []
+    # Punctuation makes no difference to how many words there are, except inside a number.
+    for between in ",;:/&(":
+        assert lacking(f"Kaitlyn{between}Brandon something") == []
+        assert lacking(f"something{between}Kaitlyn") == [(garden, "Kaitlyn", 2200)]
+    assert lacking("something 3,000") == [(garden, "3,000", 2200)]
+    assert lacking("Kaitlyn") == []
+    assert lacking("Kaitlyn something", "words") == []
+    assert found(api, "the lettuce") == [garden]
+    assert lacking("the lettuce") == []
+
+
 def test_a_result_opens_where_its_words_or_its_meaning_are_together(
     api: TestClient, conn: Connection, owner: str, work: Work
 ) -> None:

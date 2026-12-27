@@ -123,7 +123,7 @@ def search_recordings(
         return {
             "results": [
                 _found(address, recording, matches)
-                for recording, matches in search.find(conn, reader.owner_id, query, "combined", limit)
+                for recording, matches, _ in search.find(conn, reader.owner_id, query, "combined", limit)
             ],
             "time_zone": time_zone(conn),
         }

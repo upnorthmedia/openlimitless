@@ -99,7 +99,7 @@ struct SearchResults: View {
                     SearchResultRow(result: result, recording: recordings[result.recording.key])
                 }
             } header: {
-                SectionTitle(search.isUpToDate ? Self.count(results.count) : "Searching")
+                SectionTitle(search.isUpToDate ? Self.count(results) : "Searching")
             }
         case .nothing(let query, let untranscribed):
             ContentUnavailableView(
@@ -111,11 +111,12 @@ struct SearchResults: View {
         }
     }
 
-    private static func count(_ count: Int) -> String {
-        switch count {
-        case 1: "1 recording"
-        case RecordingSearch.limit...: "The \(count) best matches"
-        default: "\(count) recordings"
+    private static func count(_ results: [SearchAnswer.Result]) -> String {
+        let isPartial = results.contains { $0.missingWord != nil }
+        return switch results.count {
+        case 1: isPartial ? "1 partial match" : "1 recording"
+        case RecordingSearch.limit...: "The \(results.count) best \(isPartial ? "partial " : "")matches"
+        default: "\(results.count) \(isPartial ? "partial matches" : "recordings")"
         }
     }
 
@@ -165,6 +166,9 @@ private struct SearchResultRow: View {
                     Text(time).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).accessibilityLabel("At \(time)")
                 }
                 Text(snippet)
+            }
+            if let word = result.missingWord {
+                Text("“\(word)” wasn't found here.").font(.subheadline).foregroundStyle(.secondary)
             }
             if recording == nil {
                 Text("This recording isn't on this iPhone.").font(.subheadline).foregroundStyle(.secondary)

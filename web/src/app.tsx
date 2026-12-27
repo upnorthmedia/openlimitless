@@ -10,7 +10,7 @@ import { type Recaps, useRecaps } from "./recaps.tsx";
 import { RecordingPage } from "./recording.tsx";
 import { Recordings, type Timeline, useTimeline } from "./recordings.tsx";
 import { scrollPage } from "./scroll.ts";
-import { Results, SearchField, useSearch } from "./search.tsx";
+import { listed, Results, SearchField, useSearch } from "./search.tsx";
 import { away, type Match, type Me, openSession, Refused, session, signOut } from "./server.ts";
 import { ServerPage } from "./server-page/page.tsx";
 import { SignIn } from "./sign-in.tsx";
@@ -72,7 +72,8 @@ function Home({ me }: { me: Me }) {
   }, [asked, shown, here.at]);
   const matches = useMemo(() => cited && [cited.match], [cited]);
   const found = search[0].state === "ready" && search[0].value.query === here.query ? search[0].value : null;
-  const result = here.query ? found?.results.find(({ recording }) => recording.id === shown) : undefined;
+  const result =
+    here.query && found ? listed(found).find(({ recording }) => recording.id === shown) : undefined;
   const known = timeline.recordings?.find(({ id }) => id === shown) ?? result?.recording ?? cited?.recording;
   useArrival(here, shown !== null);
 

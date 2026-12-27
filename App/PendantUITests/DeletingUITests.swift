@@ -392,6 +392,8 @@ final class DeletingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[sample].waitForExistence(timeout: 20))
         openRecentlyDeleted()
         XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 5))
+        // The menu keeps each screen where it was left, and this page is opened from the start again below.
+        app.goBack()
         app.show("Recordings")
         app.staticTexts[sample].tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 20))

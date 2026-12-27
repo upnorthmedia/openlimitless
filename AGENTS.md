@@ -55,6 +55,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `.github/workflows/image.yml` | Publishes the server's image | End-to-end proof |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
 | `docs/speakers.md`, `server/src/openlimitless/people.py` | Who speaks, and whose voice is whose | Speaker labels |
+| `scripts/move-recordings` | Moving an iPhone's recordings from one app to another | Phone move |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
 | `docs/summaries.md` | Choosing a model for summaries and answers | Summaries and recap |

@@ -1,0 +1,278 @@
+#!/usr/bin/env -S uv run --no-project --python 3.13 python
+"""Moves the recordings on an iPhone from one app to another, through a folder on this Mac.
+
+    scripts/move-recordings save FOLDER    copies them from the old app, Pendant, and checks every page
+    scripts/move-recordings load FOLDER    puts them into the new app, Wordfob, and compares every page
+
+It moves the saved pages and the sync history. The connection to a server is in the iPhone's Keychain
+and stays with the old app. It stops at the first thing that doesn't match, and never changes the old app.
+
+Install both apps from Xcode: iOS lets nobody read or write the files of an app from the App Store.
+A Wordfob from TestFlight worked too. docs/setup.md says what to do on the iPhone first. Needs Xcode and uv.
+"""
+
+import argparse
+import filecmp
+import hashlib
+import json
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing
+from pathlib import Path
+from typing import Any, NamedTuple
+
+LIBRARY = "Library"
+SUPPORT = "Application Support"
+PAGES, JOURNAL, HISTORY = "pages.sqlite", "pages.sqlite-wal", "sync-history.json"
+# In the saved folder: the files that were saved, each with its hash.
+SAVED = "saved.json"
+
+
+class Recordings(NamedTuple):
+    """What an app holds: every page as its row without the audio, and every sync."""
+
+    pages: set[tuple[Any, ...]]
+    syncs: list[dict[str, Any]]
+
+
+class Stop(Exception):
+    """Something doesn't match, or can't be done. Its text is all the person gets to see."""
+
+
+class App:
+    """An app on an iPhone that is connected to this Mac."""
+
+    def __init__(self, identifier: str, device: str) -> None:
+        self.identifier, self.device = identifier, device
+        found = self._ask("info", "apps", "--bundle-id", identifier)["apps"]
+        if not found:
+            raise Stop(f"{identifier} is not on this iPhone. If yours has another identifier, add --app.")
+        self.name: str = found[0]["name"]
+        self.url: str = found[0]["url"]
+        if not found[0]["containerAccessible"]:
+            raise Stop(f"{self.name} wasn't installed from Xcode, so iOS keeps its files closed.")
+
+    def _ask(self, *command: str) -> Any:
+        return devicectl("device", *command, "--device", self.device)
+
+    def _processes(self) -> list[int]:
+        running = self._ask("info", "processes")["runningProcesses"]
+        # For a simulator, devicectl lists only process numbers. An open app would pass for a closed one.
+        if not all("executable" in one for one in running):
+            raise Stop(
+                f"{self.name} may be open, and its files can then change. devicectl doesn't say which apps "
+                "are running on this device. It does for an iPhone, but not for a simulator."
+            )
+        return [one["processIdentifier"] for one in running if one["executable"].startswith(self.url)]
+
+    def close(self) -> None:
+        """An open app could write to its files while they are copied."""
+        for process in self._processes():
+            self._ask("process", "terminate", "--pid", str(process))
+        until = time.monotonic() + 10
+        while self._processes():
+            if time.monotonic() > until:
+                raise Stop(f"{self.name} doesn't close.")
+            time.sleep(0.2)
+
+    def check_closed(self) -> None:
+        if self._processes():
+            raise Stop(
+                f"{self.name} was opened, or iOS started it again for the pendant, so its files can change. "
+                "Disconnect the pendant from it, then run this again."
+            )
+
+    def files(self, folder: str = f"{LIBRARY}/{SUPPORT}") -> dict[str, dict[str, Any]]:
+        """What is in a folder of the app, with each one's size and when it last changed."""
+        found = self._ask("info", "files", *self._container(), "--subdirectory", folder, "--no-recurse")
+        return {each["relativePath"]: each["metadata"] for each in found["files"]}
+
+    def take(self, folder: Path) -> list[str]:
+        """Copies the recordings and the sync history, and stops if the copy may not be whole."""
+        self.close()
+        before = self.files()
+        names = [name for name in (PAGES, JOURNAL, HISTORY) if name in before]
+        self.fetch(names, folder)
+        with tempfile.TemporaryDirectory() as second:
+            self.fetch(names, Path(second))
+            self.check_closed()
+            # SQLite leaves out the pages at a journal's end when it was cut short or damaged, and says
+            # nothing. Only the size and a second copy show that.
+            if self.files() != before or not all(
+                (folder / name).stat().st_size == before[name]["size"]
+                and filecmp.cmp(folder / name, Path(second, name), shallow=False)
+                for name in names
+            ):
+                raise Stop(f"{self.name}'s files changed while they were copied. Run this again.")
+        return names
+
+    def fetch(self, names: list[str], folder: Path) -> None:
+        for name in names:
+            self._ask(
+                "copy", "from", *self._container(),
+                "--source", f"{LIBRARY}/{SUPPORT}/{name}", "--destination", str(folder / name),
+            )  # fmt: skip
+
+    def send(self, file: Path, name: str) -> None:
+        self._ask(
+            "copy", "to", *self._container(),
+            "--source", str(file), "--destination", f"{LIBRARY}/{SUPPORT}/{name}",
+        )  # fmt: skip
+
+    def _container(self) -> list[str]:
+        return ["--domain-type", "appDataContainer", "--domain-identifier", self.identifier]
+
+
+def devicectl(*command: str) -> Any:
+    with tempfile.NamedTemporaryFile(suffix=".json") as answer:
+        done = subprocess.run(
+            ["xcrun", "devicectl", *command, "--quiet", "--json-output", answer.name],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        if done.returncode:
+            raise Stop(f"'devicectl {' '.join(command[:3])}' failed:\n{done.stderr.strip()}")
+        return json.loads(Path(answer.name).read_text())["result"]
+
+
+def connected_iphone() -> str:
+    phones = [
+        each
+        for each in devicectl("list", "devices")["devices"]
+        if each["properties"]["hardware"]["reality"] == "physical"
+        and each["properties"]["hardware"]["deviceType"] == "iPhone"
+        and each["properties"]["connection"]["state"] == "connected"
+    ]
+    if len(phones) != 1:
+        names = ", ".join(each["properties"]["state"]["name"] for each in phones) or "none"
+        raise Stop(f"Connect one iPhone, or name one with --device. Connected: {names}")
+    return phones[0]["identifier"]
+
+
+def read(folder: Path, whose: str) -> Recordings:
+    """What is in a copy of an app's files, once every page's bytes match the hash saved with them."""
+    pages, damaged, syncs = set(), 0, []
+    try:
+        if (folder / PAGES).exists():
+            with closing(sqlite3.connect(f"{(folder / PAGES).as_uri()}?mode=ro", uri=True)) as database:
+                if database.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise Stop(f"The recordings {whose} are damaged.")
+                # An app that was opened and closed right away can have a database with nothing in it.
+                if database.execute("SELECT 1 FROM sqlite_schema WHERE name = 'page'").fetchone():
+                    for body, sha256, *rest in database.execute(
+                        "SELECT body, sha256, device_id, storage_instance, page_index, session, run, "
+                        "started_at_ms, packet_count, encrypted_count, evidence FROM page"
+                    ):
+                        damaged += hashlib.sha256(body).digest() != sha256
+                        pages.add((sha256, *rest))
+        if (folder / HISTORY).exists():
+            syncs = json.loads((folder / HISTORY).read_text())
+    except (sqlite3.DatabaseError, ValueError) as error:
+        raise Stop(f"The recordings {whose} can't be read: {error}") from error
+    if damaged:
+        raise Stop(f"{damaged:,} of the {len(pages):,} pages {whose} don't match their hash.")
+    # A sync that was running when the app closed has no ending, and the next start of an app gives it this.
+    return Recordings(pages, [{"ending": {"interrupted": {}}} | sync for sync in syncs])
+
+
+def digest(file: Path) -> str:
+    with file.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def save(app: App, folder: Path) -> None:
+    if folder.exists():
+        raise Stop(f"{folder} exists already. Name a new folder.")
+    if any((parent / ".git").exists() for parent in folder.parents):
+        raise Stop("That folder is in a Git checkout, where recordings could be committed. Name another one.")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    # Nobody else on this Mac may read it, and it gets its name only once everything in it was checked.
+    copy = Path(tempfile.mkdtemp(prefix=f".{folder.name}-", dir=folder.parent))
+    try:
+        print(f"Copying from {app.name}.", flush=True)
+        names = app.take(copy)
+        (copy / SAVED).write_text(json.dumps({name: digest(copy / name) for name in names}))
+        pages = read(copy, f"in {app.name}").pages
+        if not pages:
+            raise Stop(f"{app.name} has no saved recordings.")
+        copy.rename(folder)
+    except BaseException:
+        shutil.rmtree(copy)
+        raise
+    print(f"Saved {len(pages):,} pages in {folder}, and each matches its hash.")
+
+
+def load(app: App, folder: Path) -> None:
+    if not (folder / SAVED).is_file():
+        raise Stop(f"{folder} holds no saved recordings.")
+    # On a real iPhone, devicectl makes a folder that is missing as root, and the app can't write to it.
+    if SUPPORT not in app.files(LIBRARY):
+        raise Stop(f"Open {app.name} once, without connecting the pendant, then run this again.")
+    with tempfile.TemporaryDirectory() as temporary:
+        ready, there, back = (Path(temporary, name) for name in ("ready", "there", "back"))
+        for each in (ready, there, back):
+            each.mkdir()
+        for name, expected in json.loads((folder / SAVED).read_text()).items():
+            if (folder / name).is_file():
+                shutil.copy(folder / name, ready)
+            if not (ready / name).is_file() or digest(ready / name) != expected:
+                raise Stop(f"{name} in {folder} is missing or was changed. Save to a new folder.")
+        # The app's own database left a journal, which SQLite would put into this one. An empty one replaces
+        # it when the old app had none.
+        (ready / JOURNAL).touch()
+        saved = read(ready, f"in {folder}")
+        if not saved.pages:
+            raise Stop(f"{folder} holds no saved recordings.")
+        app.take(there)
+        present = read(there, f"in {app.name}")
+        holds = f"{app.name} holds all {len(saved.pages):,} pages, and each matches its hash."
+        if present == saved:
+            print(holds)
+            return
+        if present.pages or present.syncs:
+            raise Stop(
+                f"{app.name} already has recordings or syncs, and they are not just the saved ones. Nothing "
+                "was changed. Deleting it deletes them, and they may be nowhere else. Only if an earlier "
+                f"load stopped after it said 'Copying to {app.name}', and no pendant was connected since, "
+                "are they all in the saved folder. docs/setup.md then says how to start again."
+            )
+        # The guide and the message above go by this line: until it is printed, nothing was written.
+        print(f"Copying to {app.name}.", flush=True)
+        sent = [name for name in (PAGES, JOURNAL, HISTORY) if (ready / name).exists()]
+        for name in sent:
+            app.send(ready / name, name)
+        app.fetch(sent, back)
+        app.check_closed()
+        if not all(filecmp.cmp(ready / name, back / name, shallow=False) for name in sent):
+            raise Stop(
+                f"What arrived in {app.name} is not what was sent. {app.name} had no other recordings, so "
+                "it can be deleted. docs/setup.md says how to start again, and to look for a server first."
+            )
+    print(f"{holds} Open it on the iPhone.")
+
+
+def main() -> None:
+    form = argparse.RawDescriptionHelpFormatter
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=form)
+    commands = parser.add_subparsers(required=True, metavar="save | load")
+    for name, move, identifier in (
+        ("save", save, "dev.cody.pendant"),
+        ("load", load, "com.upnorthmedia.wordfob"),
+    ):
+        command = commands.add_parser(name)
+        command.add_argument("folder", type=Path)
+        command.add_argument("--app", default=identifier, help="its bundle identifier (default: %(default)s)")
+        command.add_argument("--device", help="the iPhone's name, if more than one is connected")
+        command.set_defaults(move=move)
+    args = parser.parse_args()
+    try:
+        args.move(App(args.app, args.device or connected_iphone()), args.folder.expanduser().resolve())
+    except Stop as stop:
+        sys.exit(f"Stopped: {stop}")
+
+
+if __name__ == "__main__":
+    main()

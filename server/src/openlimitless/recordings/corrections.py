@@ -310,13 +310,13 @@ def _by_line(
         if line.text != line.heard_text:
             changes = compare(line.heard_text, line.heard_words, line.text)
             for kept in _kept_of(pages, said, number, line, changes):
-                made[_saved(kept)].append(number)
+                made[tuple(kept[name] for name in _KEPT)].append(number)
     own: dict[str, int] = {}
     for one in corrections:
-        if one["state"] == "applied" and (same := made[_saved(one)]):
+        if one["state"] == "applied" and (same := made[tuple(one[name] for name in _KEPT)]):
             own[one["id"]] = same.pop(0)
     # Two corrections side by side look like one change, which is like neither of them. Nor is a change like
-    # its correction where this transcript heard another word than was corrected.
+    # its correction where this transcript heard something else than was corrected.
     left = {number for numbers in made.values() for number in numbers}
     starts = np.array([line.start_ms for line in lines])
     ends = np.array([line.end_ms for line in lines])
@@ -384,10 +384,7 @@ def _places(lines: Sequence[_Line]) -> list[tuple[int, int, int]]:
     return places
 
 
-def _saved(one: dict[str, Any]) -> tuple[Any, ...]:
-    """What is saved of a correction. The same word can be spelled in another way in each transcript."""
-    names = ("page_index", "page_ms", "duration_ms", "corrected", "heard_before", "heard_after")
-    return letters(one["heard"]), *(one[name] for name in names)
+_KEPT = ("page_index", "page_ms", "duration_ms", "heard", "corrected", "heard_before", "heard_after")
 
 
 def _kept_of(

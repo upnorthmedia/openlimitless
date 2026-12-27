@@ -437,14 +437,17 @@ def test_a_correction_stays_when_the_word_before_it_says_the_same_and_comes_clos
         assert listed(api) == []
 
 
-def test_what_is_said_while_somebody_else_talks_on_stays_corrected(
-    api: TestClient, work: Work, said: Callable[..., None]
+def test_a_correction_that_is_heard_right_goes_when_the_owner_writes_another_word_there(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    said((1000, "Tom knows that Anna is here by now"), (2150, "Onna"))
-    rewrite(api, 1, "Anna")
-    for _ in range(2):
-        assert [line["text"] for line in made_again(api, work)][1] == "Anna"
-        assert listed(api) == []
+    said((1000, "Call Onna now"))
+    rewrite(api, 0, "Call Anna now")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Call Anna now")))
+    made_again(api, work)
+    rewrite(api, 0, "Call Hanna now")
+    assert listed(api) == []
+    assert [line["text"] for line in made_again(api, work)] == ["Call Hanna now"]
+    assert listed(api) == []
 
 
 def test_writing_over_what_was_heard_right_keeps_the_correction_of_the_line_said_with_it(
@@ -527,16 +530,18 @@ def test_a_correction_that_is_heard_right_is_not_forgotten_with_the_line_said_wi
     assert listed(api) == [("Anna", "Hanna")]
 
 
+@pytest.mark.parametrize("written", [["Anna no"], ["Anna Lind yes", "Anna no"]])
 def test_what_is_written_around_a_word_that_was_heard_right_does_not_put_its_correction_on_the_list(
-    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
-) -> None:
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch,
+    written: list[str],
+) -> None:  # fmt: skip
     said((600, "Tom"), (1000, "Onna"), (1000, "Ona yes"))
     rewrite(api, 1, "Anna")
     rewrite(api, 2, "Anna yes")
     right = [(600, "Tom"), (1000, "Anna"), (1000, "Anna yes")]
     monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*right))
     made_again(api, work)
-    for text in ("Anna Lind yes", "Anna no"):
+    for text in written:
         rewrite(api, 2, text)
         assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna", text]
         assert listed(api) == []

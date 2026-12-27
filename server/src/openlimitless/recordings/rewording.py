@@ -5,7 +5,7 @@ stand in its text.
 """
 
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -265,12 +265,9 @@ def find_moment(
     none of it. What they say or what is beside them confirms it: they say what was heard or corrected then,
     or they are between the same two words as then. Where that speaks for other words too, nobody can tell.
     """
-    # All of them are looked at: a line can begin while another one is still being said.
-    near = [
-        at
-        for at, word in enumerate(said)
-        if word.start_ms <= end_ms + _ROOM_MS and word.end_ms >= start_ms - _ROOM_MS
-    ]
+    # From the word that is being said when it begins.
+    first = max(bisect_left(said, start_ms - _ROOM_MS, key=_start) - 1, 0)
+    near = range(first, bisect_right(said, end_ms + _ROOM_MS, key=_start))
     before, after = letters(before), letters(after)
 
     def shared(at: int) -> int:
@@ -369,3 +366,7 @@ def _run(said: Sequence[Heard], first: int, text: str) -> range:
         if not text:
             return range(first, last + 1)
     return range(0)
+
+
+def _start(word: Heard) -> int:
+    return word.start_ms

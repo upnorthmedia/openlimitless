@@ -1,3 +1,4 @@
+import LinkPresentation
 import PendantKit
 import ServerKit
 import SwiftUI
@@ -83,8 +84,7 @@ private struct ReminderSheet: UIViewControllerRepresentable {
 
     private var activityItems: [Any] {
         let said = said.map { "Said \($0.formatted(date: .abbreviated, time: .shortened))" }
-        let note = [said, moment.url.absoluteString].compactMap(\.self).joined(separator: "\n")
-        return [ReminderText(title: text, note: note)]
+        return [ReminderText(words: text, note: [said, moment.url.absoluteString].compactMap(\.self))]
     }
 
     /// Shows the sheet once it is on screen itself, because nothing can be shown over it before.
@@ -118,19 +118,25 @@ private struct ReminderSheet: UIViewControllerRepresentable {
     }
 }
 
-/// The words as the reminder's title, and the rest as its note.
+/// Reminders makes one reminder of one text, takes no title or note apart from it, and makes the link in it
+/// one to press.
 private final class ReminderText: NSObject, UIActivityItemSource {
-    private let title: String
-    private let note: String
+    private let words: String
+    private let whole: String
 
-    init(title: String, note: String) {
-        self.title = title
-        self.note = note
+    init(words: String, note: [String]) {
+        self.words = words
+        whole = ([words] + note).joined(separator: "\n")
     }
 
-    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { note }
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { whole }
 
-    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { note }
+    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { whole }
 
-    func activityViewController(_ controller: UIActivityViewController, subjectForActivityType type: UIActivity.ActivityType?) -> String { title }
+    /// What the top of the sheet shows, which is empty otherwise.
+    func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = words
+        return metadata
+    }
 }

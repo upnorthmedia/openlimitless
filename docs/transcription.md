@@ -9,7 +9,7 @@ The server turns speech into text itself, with one of three engines. You choose 
 | Line in `.env` | `OPENLIMITLESS_TRANSCRIBE_ENGINE=cohere` | `OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper` | `OPENLIMITLESS_TRANSCRIBE_ENGINE=parakeet` |
 | Model | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), or [the large one](#nano-or-large) | `small`, or the one `OPENLIMITLESS_TRANSCRIBE_MODEL` names | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), always |
 | Languages | [14](#languages) | About 100 | [25 European ones](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
-| Runs on | The CPU, or [an NVIDIA GPU through Vulkan](gpu.md#cohere-transcribe) | The CPU, or [an NVIDIA GPU through CUDA](gpu.md#whisper) | The CPU, also on a server with a GPU |
+| Runs on | The CPU, or [an NVIDIA GPU through Vulkan](gpu.md#cohere-transcribe), not tried in Docker yet | The CPU, or [an NVIDIA GPU through CUDA](gpu.md#whisper) | The CPU, also on a server with a GPU |
 | Download | About 530 MB | About 500 MB for `small` | About 670 MB |
 | Words wrong in 100, on speech that is hard on purpose | 22 to 24 | 31 with `small` | 25 to 28 |
 | Processor time for a minute of speech | 6 s, and 12 s with a [vocabulary](#tell-it-names) | 15 s with `small` | 3 s, and 7 s with a vocabulary |

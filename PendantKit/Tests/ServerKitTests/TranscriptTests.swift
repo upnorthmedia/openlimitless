@@ -59,10 +59,14 @@ final class RecordingTranscriptTests {
         #expect(!later.isMissingTheEnd)
     }
 
-    /// The transcript example, with something else as its summary.
+    /// The transcript example, with something else as its summary, which is where the recording's title is from.
     private func transcript(with summary: String) throws -> StandInServer.Answer {
         var answer = try #require(JSONSerialization.jsonObject(with: example("transcript")) as? [String: Any])
-        answer["summary"] = try JSONSerialization.jsonObject(with: Data(summary.utf8), options: .fragmentsAllowed)
+        var recording = try #require(answer["recording"] as? [String: Any])
+        let summary = try JSONSerialization.jsonObject(with: Data(summary.utf8), options: .fragmentsAllowed)
+        recording["title"] = (summary as? [String: Any])?["title"] ?? NSNull()
+        answer["recording"] = recording
+        answer["summary"] = summary
         return try .json(200, JSONSerialization.data(withJSONObject: answer))
     }
 

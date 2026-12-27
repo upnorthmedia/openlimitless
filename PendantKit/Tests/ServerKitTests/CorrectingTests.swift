@@ -173,6 +173,16 @@ final class CorrectingTests {
         #expect(transcript.summary?.title == "Reminders for Friday")
         #expect(transcript.summary?.summary?.hasPrefix("A made-up recording") == true)
         following.cancel()
+        await following.value
+
+        // The model is turned off and the transcript made again, so nothing is written about it any more.
+        try server.answer("GET /v1/transcript", answer("transcript-corrected") { answer in
+            answer["recording"] = (answer["recording"] as! [String: Any]).merging(["title": "Reminders for Friday"]) { $1 }
+            answer["summary"] = NSNull()
+        })
+        await transcript.follow()
+        #expect(transcript.summary?.title == "Reminders for Friday")
+        #expect(transcript.summary?.summary == nil)
 
         #expect(await correcting.entitle(nil))
         #expect(server.requests.last { $0.line == title }?.json == ["title": NSNull()])
@@ -192,7 +202,8 @@ final class CorrectingTests {
 
         try server.answer(lines, example: "transcript-corrected")
         #expect(await Correcting(transcript).correct(line, to: right))
-        try server.answer("GET /v1/transcript", example: "transcript-corrected")
+        // Nothing newer comes after the old answer, or it would put the words right again before anybody looks.
+        server.answer("GET /v1/transcript", .nothing)
         let corrected = server.requests.count
         arrives.signal()
         try await wait { server.requests.count > corrected }

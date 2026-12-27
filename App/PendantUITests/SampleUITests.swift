@@ -21,8 +21,11 @@ final class SampleUITests: XCTestCase {
 
         // The pendant connects and syncs by itself.
         XCTAssertTrue(app.staticTexts["19 sec"].waitForExistence(timeout: patience))
-        for time in ["8:12", "2:40"] {
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", time)).firstMatch.exists, time)
+        for (hour, minute) in [(8, 12), (14, 40)] {
+            // As this iPhone's clock writes it: "2:40 PM" or "14:40".
+            let day = try XCTUnwrap(Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: .now))
+            let time = day.formatted(date: .omitted, time: .shortened)
+            XCTAssertTrue(app.staticTexts[time].exists, time)
         }
         assertSaysTheyAreSamples()
         for title in ["Three reminders", "Engine light, and a time at the garage", "Kitchen sink and garden tap"] {

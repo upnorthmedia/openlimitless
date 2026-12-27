@@ -43,8 +43,9 @@ def cut_off(heard: transcribe_cpp.Result) -> transcribe_cpp.Result:
 
 
 def in_circles(heard: transcribe_cpp.Result) -> transcribe_cpp.Result:
-    words = [replace(heard.words[0], text=text) for text in ["I", "think", "so."] * 8]
-    return replace(heard, text="I think so. " * 8, words=tuple(words))
+    # What the model wrote for half a minute of a public recording of quiet, with the language named.
+    said = "I'm gonna go ahead and do this. " * 23
+    return replace(heard, text=said, words=tuple(replace(heard.words[0], text=w) for w in said.split()))
 
 
 class GoesWrong:

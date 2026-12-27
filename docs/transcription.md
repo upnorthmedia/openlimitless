@@ -116,7 +116,7 @@ Every engine gets only the parts with speech, and the rest is skipped. Finding t
 | The same speech with 4 minutes of quiet in between | 38.9 s | 15.1 s |
 | 1 minute of quiet | 53 s | 2.6 s |
 
-A recording of only quiet is the worst case without skipping, because Whisper tries again and again to hear something. The words were the same either way. The quiet was computer-made: a room with a fan or a television in it saves less. Cohere Transcribe needs the skipping even more: without it, it wrote about 3,400 words an hour where nobody spoke, and with it none.
+A recording of only quiet is the worst case without skipping, because Whisper tries again and again to hear something. The words were the same either way. The quiet was computer-made: a room with a fan or a television in it saves less. Cohere Transcribe needs the skipping too. Without it, and with the language named, it wrote "I'm gonna go ahead and do this." over and over in 18 of 41 half minutes of quiet. With it, it wrote nothing.
 
 ## Add another engine
 
@@ -130,7 +130,7 @@ A cloud engine fits the same way, but there is none. It would send your recordin
 
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) runs an 8-bit copy of Cohere's model, [Nano](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) or [large](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), both Apache 2.0 and each fixed to one version.
 
-- **It hears a piece of up to 30 seconds at a time.** If the text of one breaks off, or repeats the same words 8 times in a row, the server cuts the piece where it is quietest near the middle and lets it hear both halves again, up to three times over. In 6 hours of public speech none broke off, and one repeated itself, because somebody really said "no" that often.
+- **It hears a piece of up to 30 seconds at a time.** If the text of one breaks off, or repeats the same words 8 times in a row, the server cuts the piece where it is quietest near the middle and lets it hear both halves again, up to three times over. In 6 hours of public speech none broke off, and one repeated itself: where people talked at once, it wrote "no" 14 times, and in the halves it heard "No, a new topic."
 - **Chinese and Japanese are heard twice**, unless `.env` names the language. Only with the language given does the model say when each character was spoken.
 
 ### Parakeet

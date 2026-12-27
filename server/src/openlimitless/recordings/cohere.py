@@ -42,8 +42,8 @@ _LONGEST_PIECE_S = 30
 # A piece that went wrong is cut in two this many times over, and never when it is this short.
 _CUTS = 3
 _SHORTEST_CUT_S = 2
-# As many copies of up to six words in a row are the model going round in circles, not speech.
-_COPIES, _LONGEST_COPY = 8, 6
+# As many copies of the same words in a row are the model going round in circles, not speech.
+_COPIES = 8
 # What a sentence ends with. The last three are what Chinese and Japanese use.
 _ENDS = (".", "?", "!", "\u3002", "\uff1f", "\uff01")
 
@@ -68,8 +68,9 @@ class Cohere:
         self._session = model.session(n_threads=threads)
 
     def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
-        # Where nobody speaks, the model writes thousands of words an hour. The detector Whisper's
-        # silence skipping uses, whose model comes with faster-whisper, keeps that from it.
+        # Told the language, the model writes the same sentence over and over where nobody speaks. The
+        # detector Whisper's silence skipping uses, whose model comes with faster-whisper, keeps that
+        # from it.
         from faster_whisper.vad import get_speech_timestamps
 
         found: list[Segment] = []
@@ -118,7 +119,7 @@ def _circles(text: str) -> bool:
     words = list(text) if _unspaced(text) else text.lower().split()
     return any(
         words[first : first + length] * _COPIES == words[first : first + length * _COPIES]
-        for length in range(1, _LONGEST_COPY + 1)
+        for length in range(1, len(words) // _COPIES + 1)
         for first in range(len(words) - length * _COPIES + 1)
     )
 

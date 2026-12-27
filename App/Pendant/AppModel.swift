@@ -212,7 +212,11 @@ final class AppModel {
     }
 
     func audioFile(for recording: Recording) async throws -> URL {
-        try await Self.writeAudio(opusPackets(in: recording), in: samples?.folder ?? .temporaryDirectory)
+        #if targetEnvironment(simulator)
+        // `-AudioTakes 8` makes this take 8 seconds longer, so a UI test can leave the app meanwhile.
+        try await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "AudioTakes")))
+        #endif
+        return try await Self.writeAudio(opusPackets(in: recording), in: samples?.folder ?? .temporaryDirectory)
     }
 
     @concurrent private static func writeAudio(_ packets: [Data], in folder: URL) async throws -> URL {

@@ -22,6 +22,7 @@ final class SampleServer: Sendable {
     private let content: SampleContent
     private let entries: [SampleTimeline.Entry]
     private let calendar: Calendar
+    private let people = Mutex(SamplePeople())
 
     init(_ content: SampleContent, _ timeline: SampleTimeline, calendar: Calendar) {
         self.content = content
@@ -63,11 +64,19 @@ final class SampleServer: Sendable {
             answer = ask((try? JSONDecoder().decode([String: String].self, from: request.body))?["question"] ?? "")
         case ("GET", "/v1/recaps"):
             answer = recaps(before: request.query["before"])
+        case ("PUT", let path) where path.hasPrefix("/v1/recordings/"):
+            answer = nameSpeaker(path, request.body)
+        case (_, let path) where path.hasPrefix("/v1/people"):
+            do throws(SamplePeople.Refusal) {
+                answer = try people(request)
+            } catch {
+                guard error == .nameTaken else { break }
+                return (409, Self.error("name_taken", "Someone else already has that name."))
+            }
+            if answer?.isEmpty == true { return (204, Data()) }
         default: break
         }
-        guard var answer else {
-            return (404, Self.json(["error": ["code": "not_found", "message": "The samples don't have that."]]))
-        }
+        guard var answer else { return (404, Self.error("not_found", "The samples don't have that.")) }
         // Every answer but the server's description of itself says which copy of the server it is from.
         if answer["server"] == nil { answer["restore_id"] = Self.id(0) }
         return (request.path == "/v1/pair" ? 201 : 200, Self.json(answer))
@@ -118,17 +127,60 @@ final class SampleServer: Sendable {
                     ].merging(times(line.startMs, line.endMs, in: index)) { $1 }
                 },
                 "speakers_status": "ready",
-                "speakers": Set(sample.lines.map(\.speaker)).sorted().map { ["number": $0, "person": NSNull()] as [String: Any] },
+                "speakers": Self.speakers(in: sample).map { number in
+                    let person = people.withLock { $0.person(.init(recording: index, number: number)) }
+                    return ["number": number, "person": person.map(Self.person) ?? NSNull()] as [String: Any]
+                },
             ] as [String: Any],
             "summary": [
                 "status": "ready", "title": sample.title, "summary": sample.summary,
-                "action_items": sample.actionItems.map { actionItem($0, in: index) }, "provider": "local", "model": "samples", "error": NSNull(),
+                "action_items": sample.actionItems.map { actionItem($0, in: index) },
+                // A server writes them only for recordings of 15 minutes and longer.
+                "chapters": [Any](), "provider": "local", "model": "samples", "error": NSNull(),
             ] as [String: Any],
         ]
     }
 
     private func actionItem(_ item: SampleContent.ActionItem, in index: Int) -> [String: Any] {
         ["text": item.text].merging(times(item.startMs, item.endMs, in: index)) { $1 }
+    }
+
+    private static func speakers(in sample: SampleContent.Recording) -> [Int] { Set(sample.lines.map(\.speaker)).sorted() }
+
+    private static func person(_ id: String, _ name: String) -> Any { ["id": id, "name": name] }
+
+    /// - Parameter path: `/v1/recordings/{id}/speakers/{number}`.
+    private func nameSpeaker(_ path: String, _ body: Data) -> [String: Any]? {
+        guard let name = Self.name(in: body), let index = entries.indices.first(where: { path.contains("/\(Self.id($0))/") }),
+              let number = Self.speakers(in: entries[index].recording).first(where: { path.hasSuffix("/speakers/\($0)") }) else { return nil }
+        people.withLock { $0.name(.init(recording: index, number: number), name) }
+        return transcript(index)
+    }
+
+    /// - Returns: nothing in it where a server answers without a body, and nil for what it doesn't know.
+    private func people(_ request: Request) throws(SamplePeople.Refusal) -> [String: Any]? {
+        let id = String(request.path.dropFirst("/v1/people/".count))
+        switch request.method {
+        case "GET":
+            let (all, selfID) = people.withLock { ($0.byName, $0.selfID) }
+            return ["people": all.map(Self.person), "self_id": selfID ?? NSNull()]
+        case "PUT":
+            guard let body = try? JSONDecoder().decode([String: String?].self, from: request.body), let marked = body["person_id"] else { return nil }
+            try people.withLock { people throws(SamplePeople.Refusal) in try people.markSelf(marked) }
+            return [:]
+        case "PATCH":
+            guard let name = Self.name(in: request.body) else { return nil }
+            try people.withLock { people throws(SamplePeople.Refusal) in try people.rename(id, name) }
+            return ["person": Self.person(id, name)]
+        case "DELETE":
+            try people.withLock { people throws(SamplePeople.Refusal) in try people.remove(id) }
+            return [:]
+        default: return nil
+        }
+    }
+
+    private static func name(in body: Data) -> String? {
+        (try? JSONDecoder().decode([String: String].self, from: body))?["name"]
     }
 
     /// The conversations that have every word, or the start of one: people read results while they type.
@@ -214,6 +266,10 @@ final class SampleServer: Sendable {
 
     private static func words(_ text: String) -> [String] {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    private static func error(_ code: String, _ message: String) -> Data {
+        json(["error": ["code": code, "message": message]])
     }
 
     private static func json(_ object: [String: Any]) -> Data {

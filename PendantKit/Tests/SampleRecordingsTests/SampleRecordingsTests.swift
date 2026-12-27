@@ -152,6 +152,41 @@ final class SampleRecordingsTests {
         ])
     }
 
+    @Test func aSpeakerCanBeNamedCorrectedAndForgotten() async throws {
+        let samples = try await open()
+        let recordings = try await sync(samples)
+        let (garage, kitchen) = (try await transcript(of: recordings[1], in: samples), try await transcript(of: recordings[2], in: samples))
+        func names(_ answer: TranscriptAnswer) -> [String?] { answer.transcript.speakers?.map { $0.person?.name } ?? [] }
+        #expect((names(garage), names(kitchen)) == ([nil, nil], [nil, nil]))
+
+        let named = try await samples.server.perform { try await $0.nameSpeaker(2, in: garage.recording.id, "Emma") }
+        #expect(names(named) == [nil, "Emma"])
+        // Choosing somebody who has a name already is naming them again, whatever the capitals.
+        let both = try await samples.server.perform { try await $0.nameSpeaker(1, in: kitchen.recording.id, "emma") }
+        #expect(names(both) == ["Emma", nil])
+        _ = try await samples.server.perform { try await $0.nameSpeaker(2, in: kitchen.recording.id, "Adam") }
+        let people = try await samples.server.perform { try await $0.people() }
+        #expect(people.people.map(\.name) == ["Adam", "Emma"])
+        #expect(people.selfId == nil)
+        let (adam, emma) = (people.people[0].id, people.people[1].id)
+
+        try await samples.server.perform { try await $0.markSelf(emma) }
+        #expect(try await samples.server.perform { try await $0.people() }.selfId == emma)
+        await #expect(throws: ServerError.refused(status: 409, code: "name_taken", message: "Someone else already has that name.")) {
+            try await samples.server.perform { try await $0.renamePerson(adam, "Emma") }
+        }
+        #expect(try await samples.server.perform { try await $0.renamePerson(adam, "Ben") }.name == "Ben")
+        #expect(names(try await transcript(of: recordings[2], in: samples)) == ["Emma", "Ben"])
+
+        try await samples.server.perform { try await $0.removePerson(emma) }
+        #expect(names(try await transcript(of: recordings[1], in: samples)) == [nil, nil])
+        #expect(names(try await transcript(of: recordings[2], in: samples)) == [nil, "Ben"])
+        let left = try await samples.server.perform { try await $0.people() }
+        #expect(left.people.map(\.name) == ["Ben"])
+        #expect(left.selfId == nil)
+        await #expect(throws: ServerError.notFound) { try await samples.server.perform { try await $0.nameSpeaker(3, in: garage.recording.id, "Carl") } }
+    }
+
     @Test func noPageCanBeUploaded() async throws {
         let samples = try await open()
         let page = PageKey(pendantId: 81, storageInstance: 2026, pageIndex: 100, sha256: String(repeating: "0", count: 64))

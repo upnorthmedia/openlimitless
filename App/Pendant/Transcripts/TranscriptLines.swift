@@ -191,6 +191,8 @@ struct TimedLine<Words: View>: View {
     let recording: Recording
     let player: RecordingPlayer
     var isBeingSpoken = false
+    /// What pressing the line does for VoiceOver instead of playing it.
+    var correct: (() -> Void)?
     /// Gets what plays from a time, in milliseconds.
     @ViewBuilder let words: (_ play: @escaping (Int) -> Void) -> Words
 
@@ -204,8 +206,7 @@ struct TimedLine<Words: View>: View {
         let start = recording.time(at: startMs)
         layout {
             Button { play(from: startMs) } label: {
-                TimeColumn(recording: recording)
-                    .overlay(alignment: .leading) { Text(start).font(.subheadline).monospacedDigit().underline().fixedSize() }
+                TimeColumn(time: start, recording: recording)
                     .frame(minHeight: 44)
                     .contentShape(.rect)
             }
@@ -215,14 +216,47 @@ struct TimedLine<Words: View>: View {
         // One stop for each line: a stop on every word would make an hour of talk unreadable.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
-        .accessibilityHint("Plays from \(start)")
+        .accessibilityHint(correct == nil ? "Plays from \(start)" : "Corrects the words")
         .accessibilityAddTraits(isBeingSpoken ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { play(from: startMs) }
+        .accessibilityAction { if let correct { correct() } else { play(from: startMs) } }
+        .accessibilityActions {
+            if correct != nil { Button("Play from \(start)") { play(from: startMs) } }
+        }
     }
 
     private func play(from milliseconds: Int) {
         followsPlayback.wrappedValue = true
         player.play(fromMilliseconds: milliseconds)
+    }
+}
+
+/// As wide as the widest time, so every line starts at the same place.
+private struct TimeColumn: View {
+    /// Nil keeps the place free.
+    var time: String?
+    let recording: Recording
+
+    var body: some View {
+        Text(recording.widestTime).hidden()
+            .overlay(alignment: .leading) { if let time { Text(time).underline().fixedSize() } }
+            .font(.subheadline)
+            .monospacedDigit()
+            .frame(minWidth: 44, alignment: .leading)
+    }
+}
+
+/// What is said about a line, under its words.
+struct UnderTimedLine<Content: View>: View {
+    let recording: Recording
+    @ViewBuilder let content: Content
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if !typeSize.isAccessibilitySize { TimeColumn(recording: recording).accessibilityHidden(true) }
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -232,16 +266,26 @@ private struct TranscriptLine: View {
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
 
+    @Environment(\.correcting) private var correcting
+
     var body: some View {
-        TimedLine(text: segment.text, startMs: segment.startMs, recording: recording, player: player, isBeingSpoken: isBeingSpoken) { play in
-            Text(words)
-                .lineSpacing(6)
-                .environment(\.openURL, OpenURLAction { link in
-                    if let index = Int(link.absoluteString.dropFirst(Self.scheme.count)), segment.words.indices.contains(index) {
-                        play(segment.words[index].startMs)
-                    }
-                    return .handled
-                })
+        let correct = correcting.map { correcting in { correcting.open(segment) } }
+        VStack(alignment: .leading, spacing: 8) {
+            TimedLine(
+                text: segment.text, startMs: segment.startMs, recording: recording, player: player,
+                isBeingSpoken: isBeingSpoken, correct: correct
+            ) { play in
+                Text(words)
+                    .lineSpacing(6)
+                    .opensField(correct)
+                    .environment(\.openURL, OpenURLAction { link in
+                        if let index = Int(link.absoluteString.dropFirst(Self.scheme.count)), segment.words.indices.contains(index) {
+                            if let correcting { correcting.open(segment, at: index) } else { play(segment.words[index].startMs) }
+                        }
+                        return .handled
+                    })
+            }
+            if let correcting { AboutLine(segment: segment, correcting: correcting, recording: recording) }
         }
     }
 

@@ -51,6 +51,7 @@ Use one word for each thing:
 | held up | recorded, but the pendant keeps leaving it out of its syncs | stuck, lost |
 | backup | the copy your server makes of everything it has | snapshot, dump |
 | device | a phone or a browser that your server lets in | client, session |
+| correct | put other words in place of what was heard | edit, fix, change |
 
 "Page" is how the pendant stores audio. It appears on screen only in Sync history, which counts the pages each sync copied and cleared, and on the web app's Server page, which says how much room they take.
 
@@ -416,6 +417,19 @@ A name above the first line of each turn, in the headline style, over the words 
 - On iPhone it's a sheet at half height, so the words above it can still be read, with the system's list in it. The name field is ready to type in only while there's nobody to choose, because the keyboard covers the names. "Remove Emma" asks in an alert, whose way back iOS always shows.
 - When a name can't be saved, the reason is under the field and what you typed is still in it.
 
+### Corrections
+
+"Correct words" stands at the end of the recording's heading, or of its bar on iPhone, so it's in view beside any line. Until "Done", pressing a word corrects it instead of playing from it. Times play as before.
+
+- **Every line and the title get the edges of a field**, so it shows what a press does now. The words don't move when the edges appear or go. The line being spoken is still marked.
+- Pressing a word opens its line with that word selected, so typing replaces it. On the web the field takes the line's place. On iPhone it's a sheet, because the keyboard would cover most lines. Return saves, and so does "Save words" or "Save title".
+- **What was heard stays readable.** Under a corrected line stands "Your server heard “stimulated”" with only the words that were wrong, and "Undo". Under a title it's "Your server wrote". Without "Correct words" the page shows only the right words, because that's what somebody reads.
+- After a line is saved, a second note under it offers the other lines of this recording with the same wrong word: "“stimulated” is in 14 more lines", "Correct 14 lines". Then it says what was done, with an "Undo" for all of them. It's offered once and never asked in a dialog.
+- "Done" on the web saves an open field first. The sheet on iPhone can't be swiped away over words that aren't saved.
+- When a correction can't be saved, the reason is where it was typed, and what was typed is still there.
+- **A correction that no longer fits is never dropped unsaid.** After a new transcript, "1 correction no longer fits" stands above the words and unfolds to what was heard, what it was corrected to and when, which plays, with "Remove".
+- With no words, or a server that can't keep corrections, there's no "Correct words".
+
 ### Search
 
 A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, with the field in the menu from iOS 26 on and in the navigation bar on iOS 18.
@@ -488,7 +502,7 @@ These are requirements, not goals.
 - At accessibility sizes, anything side by side stacks (`dynamicTypeSize.isAccessibilitySize`). No word may break in the middle.
 - Targets are at least 44 by 44 pt.
 - With Reduce Motion on, scrolling to the spoken word jumps instead of gliding.
-- A transcript line reads as one piece of text in VoiceOver, with an action to play from it. A stop on every word would make it unreadable.
+- A transcript line reads as one piece of text in VoiceOver, with an action to play from it. A stop on every word would make it unreadable. While words are being corrected, a double tap opens the line and playing is a second action.
 
 **Web**
 
@@ -497,7 +511,7 @@ These are requirements, not goals.
 - **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. In an answer: back, question, moments. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
 - Opening a recording moves focus to its title. Going back returns it to the row, the moment or the link you came from. On a narrow page, bring it into view if the saved scroll position leaves it offscreen.
-- Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words.
+- Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words. A line or a title that is being corrected does the same.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.
 - In forced-colors mode backgrounds disappear. Filled buttons and the card carry a transparent border, which that mode draws, so they keep their shape. The row of the open recording has a transparent outline for the same reason. The underline and heavier type still mark the spoken word and the match.

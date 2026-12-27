@@ -24,6 +24,12 @@ public final class RecordingSummaries {
 
     public func title(of key: RecordingKey) -> String? { overview.titles[key] }
 
+    /// Shows and keeps a title that was just corrected, instead of waiting for the next answer.
+    public func entitle(_ key: RecordingKey, _ title: String?) async {
+        overview.titles[key] = title
+        if let serverID { try? await cache.save(overview, from: serverID) }
+    }
+
     /// The recaps, each at the newest of its recordings that is among these. A day of the server can end
     /// at another hour than a day of this iPhone, and this way a recap is always beside what it is about.
     public func recaps(for keys: some Sequence<RecordingKey>) -> [RecordingKey: [Recap]] {

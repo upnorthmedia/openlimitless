@@ -6,7 +6,7 @@ A tool you let in can:
 
 - search all recordings, by words and by meaning
 - list them by date
-- read a transcript, from any moment on, with [who spoke](speakers.md)
+- read a transcript, from any moment on, with [who spoke](speakers.md) and what you [corrected](transcription.md#correct-what-was-heard)
 - read a summary and its action items, if you had them [written](summaries.md)
 
 It can change nothing.

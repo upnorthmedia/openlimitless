@@ -29,8 +29,8 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 **With your own server**
 
 - **Backup.** The app sends every saved page to the server, which checks each one. The server backs its database up once a day, tries every backup, and can [lock them with a key](docs/backups.md#lock-backups-with-a-recovery-key).
-- **Transcripts.** Tap a word to hear it. You choose between [three engines](docs/transcription.md), which all run on your server, and can list the names they should know.
-- **Speakers.** The server works out [who said what](docs/speakers.md). You name people on the iPhone or in the browser.
+- **Transcripts.** Tap a word to hear it, and [correct](docs/transcription.md#correct-what-was-heard) one that is wrong. You choose between [two engines](docs/transcription.md), which both run on your server, and can list the names they should know.
+- **Speakers.** The server works out [who said what](docs/speakers.md). You name people in the browser. The iPhone app doesn't show speakers yet.
 - **Search** by words and by meaning.
 - **Titles, summaries, chapters in long recordings, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said. The iPhone app can add an action item to Apple's Reminders, with a link back to that second.
 - **A web app** for Safari, Chrome and Firefox. Its Server page manages devices, tools and backups, shows what takes up storage, and tries failed work again.

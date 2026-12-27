@@ -31,17 +31,30 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch.waitForExistence(timeout: 300))
         app.attachScreenshot(to: self, named: "3 Transcript")
         let title = app.pageTitle
+
+        // The server keeps one of the lines corrected, and the search finds the others.
+        app.buttons["Correct words"].tap()
+        try app.correct("dentist", to: "orthodontist")
+        let corrected = app.buttons.matching(NSPredicate(format: "label CONTAINS 'orthodontist'")).firstMatch
+        XCTAssertTrue(corrected.waitForExistence(timeout: 5))
+        // A transcript can write "Dentist".
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Your server heard “dentist”'")).firstMatch.exists)
+        app.attachScreenshot(to: self, named: "4 Corrected a line")
+        app.goBack()
+        app.staticTexts["2 min, 56 sec"].firstMatch.tap()
+        XCTAssertTrue(corrected.waitForExistence(timeout: 10))
+        app.attachScreenshot(to: self, named: "5 Correction kept")
         app.goBack()
 
         app.show("Search")
         XCTAssertTrue(app.searchFields["Search recordings"].waitForExistence(timeout: 5))
         app.searchFields["Search recordings"].tap()
         app.searchFields["Search recordings"].typeText("dentist")
-        // All three recordings say it, and only the one read above has the pause. A transcript can write "Dentist".
+        // All three recordings say it, and only the one read above has the pause.
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'dentist' AND label CONTAINS %@", "\(title), At ")).firstMatch
         // The server loads the model that compares meanings for its first search.
         XCTAssertTrue(result.waitForExistence(timeout: 60))
-        app.attachScreenshot(to: self, named: "4 Search results")
+        app.attachScreenshot(to: self, named: "6 Search results")
         // Any repeat is right. The server's sentences for looped speech differ from run to run,
         // and search opens at the one nearest in meaning.
         let found = result.label
@@ -57,7 +70,7 @@ final class JourneyUITests: XCTestCase {
         try app.coordinate(ofWord: "test").tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         try assertClock(elapsed.label, isAtAWordSaid: 4.1)
-        app.attachScreenshot(to: self, named: "5 Playing from a word")
+        app.attachScreenshot(to: self, named: "7 Playing from a word")
         app.buttons["Pause"].tap()
         app.goBack()
 
@@ -74,7 +87,7 @@ final class JourneyUITests: XCTestCase {
         let partial = app.buttons.matching(NSPredicate(format: "label CONTAINS '“Kaitlyn” wasn\\'t found here.'")).firstMatch
         XCTAssertTrue(partial.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'partial match'")).firstMatch.exists)
-        app.attachScreenshot(to: self, named: "6 Partial match")
+        app.attachScreenshot(to: self, named: "8 Partial match")
         partial.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
         // The smallest model puts "and" from 8.7 to 9.7 seconds into a repeat.

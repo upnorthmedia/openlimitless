@@ -243,8 +243,8 @@ public struct Transcript: Codable, Hashable, Sendable {
         public let endMs: Int
         public let text: String
         public let words: [Word]
-        /// A `number` in `speakers`. Nil until they are known, and when too little was heard to tell.
-        public let speaker: Int?
+        /// What the server heard, once somebody corrected the line. Always nil from a server older than that.
+        public let heard: String?
     }
 
     public struct Word: Codable, Hashable, Sendable {
@@ -316,6 +316,8 @@ public struct TranscriptAnswer: Decodable, Sendable {
     public let transcript: Transcript
     /// Nil until the transcript is ready, and while nobody has chosen a model to write it.
     public let summary: Summary?
+    /// Nil from a server that is too old to correct anything.
+    public let corrections: Corrections?
 }
 
 /// What the model the server's owner chose wrote about a recording. It can be wrong.

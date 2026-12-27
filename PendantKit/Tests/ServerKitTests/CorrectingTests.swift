@@ -1,0 +1,285 @@
+import Foundation
+import Testing
+@testable import ServerKit
+
+// The intent is OPEN-162: "The owner corrects a wrong transcript line or a recording's title, in the web app and
+// on the iPhone, and the correction is kept. [...] Fix one line, or every line with the same wrong word. Offer
+// undo. [...] list any that no longer fits, never dropping one silently." The answers are the API's examples.
+// What the server does with a correction is tested in server/tests/test_corrections.py.
+
+@MainActor
+final class CorrectingTests {
+    private let server = StandInServer()
+    private var connection: ServerConnection?
+    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private static let recording = "/v1/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4"
+    private let lines = "PUT \(recording)/lines", title = "PUT \(recording)/title"
+    private let heard = "Hello from the stimulated pendant, this is a made up recording, used to test the app"
+    private let right = "Hello from the simulated pendant, this is a made up recording, used to test the app"
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    /// - Parameter change: what is different in the example.
+    private func answer(_ name: String, _ change: (inout [String: Any]) -> Void = { _ in }) throws -> StandInServer.Answer {
+        var answer = try #require(JSONSerialization.jsonObject(with: example(name)) as? [String: Any])
+        change(&answer)
+        return try .json(200, JSONSerialization.data(withJSONObject: answer))
+    }
+
+    /// The example as it was before somebody corrected its first line.
+    private func misheard() throws -> StandInServer.Answer {
+        try answer("transcript-corrected") { answer in
+            var transcript = answer["transcript"] as! [String: Any]
+            var segments = transcript["segments"] as! [[String: Any]]
+            segments[0]["text"] = heard
+            segments[0]["heard"] = NSNull()
+            transcript["segments"] = segments
+            answer["transcript"] = transcript
+        }
+    }
+
+    private func opened(on connection: ServerConnection) -> RecordingTranscript {
+        RecordingTranscript(
+            of: RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123, firstPage: 100), lastPage: 108,
+            connection: connection, cache: TranscriptCache(folder: folder), retryDelay: .milliseconds(10), summaryDelay: .milliseconds(10)
+        )
+    }
+
+    private func firstLine(_ transcript: RecordingTranscript) throws -> Transcript.Segment {
+        guard case .ready(let words) = transcript.state else { throw ServerError.notFound }
+        return try #require(words.segments.first)
+    }
+
+    /// Reads it once, with a summary that is as good as it gets.
+    private func read(_ answer: StandInServer.Answer) async throws -> RecordingTranscript {
+        let connection = try await pairedConnection(to: server)
+        self.connection = connection
+        server.answer("GET /v1/transcript", answer)
+        let transcript = opened(on: connection)
+        let following = Task { await transcript.follow() }
+        defer { following.cancel() }
+        try await wait { transcript.state != .loading }
+        return transcript
+    }
+
+    private func sent() throws -> [CorrectedLine] {
+        let body = try #require(server.requests.last { $0.line == lines }).body
+        return try JSONDecoder.server.decode([String: [CorrectedLine]].self, from: body)["lines"] ?? []
+    }
+
+    @Test func correctsALineAndReadsItWhileTheServerIsAway() async throws {
+        let transcript = try await read(misheard())
+        let correcting = Correcting(transcript)
+        let line = try firstLine(transcript)
+        try server.answer(lines, example: "transcript-corrected")
+        #expect(await correcting.correct(line, to: "  \(right)\n"))
+        #expect(try sent() == [CorrectedLine(startMs: 0, was: heard, text: right)])
+        #expect(try firstLine(transcript).text == right)
+        #expect(try firstLine(transcript).heard == heard)
+
+        server.answer("GET /v1/transcript", .failure(.cannotConnectToHost))
+        server.answer(lines, .failure(.cannotConnectToHost))
+        let later = try opened(on: #require(connection))
+        async let _ = later.follow()
+        try await wait { later.state != .loading }
+        #expect(try firstLine(later).text == right)
+        #expect(later.corrections?.unplaced.map(\.corrected) == ["budget"])
+
+        // What isn't saved isn't shown as if it were.
+        #expect(try await !correcting.undo(firstLine(transcript)))
+        #expect(correcting.problem(with: .line(startMs: 0)) == .notReachable)
+        #expect(correcting.problem(with: .title) == nil)
+        #expect(try firstLine(transcript).text == right)
+    }
+
+    @Test func offersTheOtherLinesOnceAndGivesThemBack() async throws {
+        let transcript = try await read(misheard())
+        let correcting = Correcting(transcript)
+        let other = CorrectedLine(startMs: 9800, was: "the project notes on Friday.", text: "the project nodes on Friday.")
+        let offering = try answer("transcript-corrected") { answer in
+            answer["same_words"] = [
+                "words": [["heard": "notes", "corrected": "nodes"]],
+                "lines": [["start_ms": other.startMs, "was": other.was, "text": other.text]],
+            ]
+        }
+        server.answer(lines, offering)
+        #expect(try await correcting.correct(firstLine(transcript), to: right))
+        #expect(correcting.offer?.startMs == 0)
+        #expect(correcting.offer?.same.lines == [other])
+
+        try server.answer(lines, example: "transcript-corrected")
+        #expect(await correcting.takeOffer())
+        #expect(try sent() == [other])
+        #expect(correcting.offer?.isTaken == true)
+        #expect(await correcting.takeOffer())
+        #expect(try sent() == [CorrectedLine(startMs: other.startMs, was: other.text, text: other.was)])
+        #expect(correcting.offer?.isTaken == false)
+
+        // Undoing the first line leaves nothing to offer: its words are the wrong ones again.
+        server.answer(lines, offering)
+        #expect(try await correcting.undo(firstLine(transcript)))
+        #expect(try sent() == [CorrectedLine(startMs: 0, was: right, text: heard)])
+        #expect(correcting.offer == nil)
+    }
+
+    /// Somebody can have corrected the line on another device, or had the recording transcribed again.
+    @Test func changesNothingInALineThatIsAnotherByNow() async throws {
+        let transcript = try await read(misheard())
+        let line = try firstLine(transcript)
+        try server.answer(lines, 409, example: "error-transcript-changed")
+        try server.answer("GET /v1/transcript", example: "transcript-corrected")
+        let correcting = Correcting(transcript)
+        #expect(await !correcting.correct(line, to: "Hello"))
+        #expect(correcting.problem(with: .line(startMs: 0))?.saysItChanged == true)
+        #expect(try firstLine(transcript).text == right)
+    }
+
+    /// The server's id for a recording changes when its first page does.
+    @Test func findsTheRecordingAgainUnderItsNewID() async throws {
+        let transcript = try await read(misheard())
+        let line = try firstLine(transcript)
+        let renamed = try answer("transcript-corrected") { answer in
+            answer["recording"] = (answer["recording"] as! [String: Any]).merging(["id": "another"]) { $1 }
+        }
+        server.answer("GET /v1/transcript", renamed)
+        try server.answer(lines, 404, example: "error-not-found")
+        let correcting = Correcting(transcript)
+        #expect(await !correcting.correct(line, to: "Hello"))
+        server.answer("PUT /v1/recordings/another/lines", renamed)
+        #expect(await correcting.correct(line, to: "Hello"))
+    }
+
+    /// "A corrected title is never overwritten by the model", also not on the screen while it writes again.
+    @Test func keepsTheTitleSomebodyGave() async throws {
+        let transcript = try await read(answer("transcript-corrected") { $0["corrections"] = ["written_title": NSNull(), "unplaced": []] })
+        let correcting = Correcting(transcript)
+        func entitled(_ title: String, summary: [String: Any]) throws -> StandInServer.Answer {
+            try answer("transcript-corrected") { answer in
+                answer["recording"] = (answer["recording"] as! [String: Any]).merging(["title": title]) { $1 }
+                answer["summary"] = (answer["summary"] as! [String: Any]).merging(summary.merging(["title": title]) { $1 }) { $1 }
+            }
+        }
+        try server.answer(title, entitled("Reminders for Friday", summary: [:]))
+        #expect(await correcting.entitle(" Reminders for  Friday "))
+        #expect(server.requests.last { $0.line == title }?.json == ["title": "Reminders for Friday"])
+        #expect(transcript.summary?.title == "Reminders for Friday")
+        #expect(transcript.corrections?.writtenTitle == "Recording test with three reminders")
+
+        // More pages arrived, so the text is taken away until the new one is written.
+        try server.answer("GET /v1/transcript", entitled("Reminders for Friday", summary: ["summary": NSNull(), "action_items": []]))
+        let asked = server.requests.count
+        let following = Task { await transcript.follow() }
+        try await wait { server.requests.count > asked + 1 }
+        #expect(transcript.summary?.title == "Reminders for Friday")
+        #expect(transcript.summary?.summary?.hasPrefix("A made-up recording") == true)
+        following.cancel()
+
+        #expect(await correcting.entitle(nil))
+        #expect(server.requests.last { $0.line == title }?.json == ["title": NSNull()])
+    }
+
+    /// An answer that was on its way during the change is from before it.
+    @Test func neverShowsTheOldWordsAgain() async throws {
+        let transcript = try await read(misheard())
+        let line = try firstLine(transcript)
+        let arrives = DispatchSemaphore(value: 0)
+        guard case .json(let status, let old) = try misheard() else { return }
+        server.answer("GET /v1/transcript", .held(arrives, status, old))
+        let asked = server.requests.count
+        let following = Task { await transcript.follow() }
+        defer { following.cancel() }
+        try await wait { server.requests.count > asked }
+
+        try server.answer(lines, example: "transcript-corrected")
+        #expect(await Correcting(transcript).correct(line, to: right))
+        try server.answer("GET /v1/transcript", example: "transcript-corrected")
+        let corrected = server.requests.count
+        arrives.signal()
+        try await wait { server.requests.count > corrected }
+        #expect(try firstLine(transcript).text == right)
+    }
+
+    @Test func removesACorrectionThatNoLongerFits() async throws {
+        let transcript = try await read(answer("transcript-corrected"))
+        let correction = try #require(transcript.corrections?.unplaced.first)
+        #expect((correction.heard, correction.corrected, correction.startMs) == ("product", "budget", 9940))
+        try server.answer("DELETE \(Self.recording)/corrections/\(correction.id)", answer("transcript-corrected") {
+            $0["same_words"] = nil
+            $0["corrections"] = ["written_title": NSNull(), "unplaced": []]
+        })
+        #expect(await Correcting(transcript).remove(correction))
+        #expect(transcript.corrections?.unplaced == [])
+    }
+
+    /// An older server says nothing about corrections, and an older app kept nothing about them.
+    @Test func readsWhatIsOlderThanCorrections() async throws {
+        let transcript = try await read(answer("transcript") { answer in
+            answer["corrections"] = nil
+            var transcript = answer["transcript"] as! [String: Any]
+            transcript["segments"] = (transcript["segments"] as! [[String: Any]]).map { $0.filter { $0.key != "heard" } }
+            answer["transcript"] = transcript
+        })
+        #expect(transcript.corrections == nil)
+        #expect(try firstLine(transcript).heard == nil)
+        let kept = #"{"serverID":"s","lastPage":1,"transcript":{"status":"ready","segments":[{"startMs":0,"endMs":1,"text":"a","words":[]}]}}"#
+        #expect(try JSONDecoder().decode(TranscriptCache.Entry.self, from: Data(kept.utf8)).corrections == nil)
+    }
+}
+
+/// DESIGN.md: "Return saves", and what the server would refuse can't be typed.
+struct TypingCorrectionTests {
+    private func typed(_ new: String, after old: String, title: Bool = false) throws -> (text: String, isDone: Bool) {
+        let line = Transcript.Segment(startMs: 0, endMs: 1, text: old, words: [], heard: nil)
+        return Correcting.typed(new, after: old, in: title ? .title(old) : .line(line, word: nil))
+    }
+
+    @Test(arguments: ["Call Anna\n", "Call\n", "\nCall Anna", "Call \nna"])
+    func returnSavesTheWordsThatWereThere(_ new: String) throws {
+        #expect(try typed(new, after: "Call Anna") == ("Call Anna", true))
+    }
+
+    @Test func linesFromElsewhereBecomeOneLine() throws {
+        #expect(try typed("Call Anna\nabout\nthe lease", after: "Call Anna") == ("Call Anna about the lease", false))
+        #expect(try typed("Call Bo\nand Anna", after: "Call Anna") == ("Call Bo and Anna", false))
+    }
+
+    /// The server counts code points, of which this flag has two.
+    @Test func aTitleEndsWhereTheServerWouldRefuseIt() throws {
+        let full = String(repeating: "a", count: 199)
+        #expect(try typed(full + "bc", after: full, title: true).text == full + "b")
+        #expect(try typed(full + "🇦🇹", after: full, title: true).text.unicodeScalars.count == 200)
+        #expect(try typed(full + "bc", after: full).text == full + "bc")
+    }
+}
+
+struct MisheardWordsTests {
+    private struct Case: Decodable {
+        let text: String
+        let heard: [[String]]
+    }
+
+    private func segment(_ text: String, heard: String? = nil, words: [String] = []) throws -> Transcript.Segment {
+        let line: [String: Any] = [
+            "start_ms": 0, "end_ms": 1, "text": text, "heard": heard ?? NSNull(),
+            "words": words.map { ["w": $0, "s": 0, "e": 1, "p": 1] as [String: Any] },
+        ]
+        return try JSONDecoder.server.decode(Transcript.Segment.self, from: JSONSerialization.data(withJSONObject: line))
+    }
+
+    /// The web app reads the same cases, so both name the same words.
+    @Test func namesOnlyTheWordsThatWereWrong() throws {
+        let file = URL(filePath: #filePath).appending(path: "../../../../contracts/misheard-cases.json").standardized
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: file))
+        #expect(!cases.isEmpty)
+        for one in cases {
+            for heard in one.heard { #expect(try segment(one.text, heard: heard[0]).misheard == heard[1]) }
+        }
+        #expect(try segment("Call Anna").misheard == nil)
+    }
+
+    /// The word that was pressed is typed over, and the comma after it stays.
+    @Test func findsAPressedWordWithoutTheSignsAroundIt() throws {
+        let line = try segment("He said “lease, twice” - for 5 €", words: ["He", "said", "“lease,", "twice”", "missing", "-"])
+        #expect((0..<7).map { line.spelling(ofWord: $0).map { String(line.text[$0]) } } == ["He", "said", "lease", "twice", nil, "-", nil])
+    }
+}

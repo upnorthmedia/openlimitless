@@ -41,6 +41,7 @@ A server you connect gets every recording, always over https. It turns them into
 
 - the audio as the pendant recorded it, and a playable copy
 - transcripts with the time of every word
+- what you corrected in transcripts and titles, beside the words it had heard or written
 - numbers that stand for the meaning of each line, for search
 - speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
 - titles, summaries, chapters, action items and recaps, if you chose [a language model](summaries.md)

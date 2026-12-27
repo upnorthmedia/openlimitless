@@ -148,6 +148,21 @@ extension XCUIApplication {
         return request.results?.compactMap { $0.topCandidates(1).first } ?? []
     }
 
+    /// Presses a word while words are being corrected, writes another in its place and saves the line.
+    func correct(_ word: String, to other: String) throws {
+        try coordinate(ofWord: word).tap()
+        type(other, saving: "Save words")
+    }
+
+    /// Types over what is selected in the sheet for a correction, and waits until the server has it.
+    func type(_ text: String, saving verb: String) {
+        let save = buttons[verb]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        typeText(text)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+    }
+
     /// The name of the page, which for a recording is the time it started.
     var pageTitle: String { navigationBars.firstMatch.identifier }
 

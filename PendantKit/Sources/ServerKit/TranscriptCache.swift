@@ -9,12 +9,16 @@ public actor TranscriptCache {
         public let lastPage: Int
         public let transcript: Transcript
         public let summary: Summary?
+        public let corrections: Corrections?
 
-        public init(serverID: String, lastPage: Int, transcript: Transcript, summary: Summary? = nil) {
+        public init(
+            serverID: String, lastPage: Int, transcript: Transcript, summary: Summary? = nil, corrections: Corrections? = nil
+        ) {
             self.serverID = serverID
             self.lastPage = lastPage
             self.transcript = transcript
             self.summary = summary
+            self.corrections = corrections
         }
     }
 

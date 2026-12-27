@@ -28,6 +28,8 @@ final class SpeakerUITests: XCTestCase {
         open(on: server)
         XCTAssertEqual(try firstNames(4), ["Speaker 1", "Speaker 2", "Speaker 1", "Unknown speaker"])
         XCTAssertFalse(app.buttons["Unknown speaker"].exists)
+        // DESIGN.md: "Targets are at least 44 by 44 pt."
+        XCTAssertGreaterThanOrEqual(name("Speaker 1").frame.height, 44)
         app.attachScreenshot(to: self, named: "Speakers")
 
         name("Speaker 1").tap()

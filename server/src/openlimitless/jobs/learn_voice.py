@@ -37,10 +37,13 @@ def run(conn: Connection, job: Job) -> None:
 
 
 def _lines(conn: Connection, asked: dict[str, Any]) -> list[dict[str, Any]]:
-    """What the speaker says, for as long as they are this person."""
+    """When the speaker says something, for as long as they are this person.
+
+    Without the lines' ids, which change when somebody corrects a word.
+    """
     return conn.execute(
         """
-        SELECT segment.id, start_ms, end_ms FROM segment
+        SELECT start_ms, end_ms FROM segment
             JOIN transcript ON transcript.owner_id = segment.owner_id AND transcript.id = transcript_id
         WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s
             AND speaker = %(speaker)s AND person_id = %(person_id)s

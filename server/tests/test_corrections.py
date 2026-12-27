@@ -23,12 +23,12 @@ from stand_in_model import StandInModel
 from test_asking import AskedModel, answer, model, says
 from test_export import Export, export
 from test_mcp import Tool, served
-from test_speakers import StandInEngine, StandInListener
+from test_speakers import StandInEngine, StandInListener, name
 from test_transcripts import ask, only_recording
 
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection
-from openlimitless.jobs import embed_segments, label_speakers, transcribe
+from openlimitless.jobs import embed_segments, label_speakers, learn_voice, transcribe
 from openlimitless.recordings.engine import Segment, Transcription, Word
 from openlimitless.recordings.speakers import Turn
 from openlimitless.tool_access import make_token
@@ -372,6 +372,29 @@ def test_a_line_cut_between_speakers_stays_corrected_and_can_go_back(
     assert [(line["text"], line["heard"]) for line in lines_of(api)] == [
         ("Call Onna about the lease.", None),
         ("Yes, I will.", None),
+    ]
+
+
+def test_a_voice_is_learned_although_a_word_is_corrected_meanwhile(
+    api: TestClient, conn: Connection, work: Work, heard: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Speakers stay with OPEN-74", so correcting takes nothing from them. A name is also for the voice in
+    other recordings, and the worker listens for a while before it knows that voice."""
+
+    class Listening(StandInListener):
+        def voice(self, parts: list[np.ndarray]) -> np.ndarray:
+            correct(api, "making coughing now", "making coffee now")
+            return super().voice(parts)
+
+    monkeypatch.setattr(label_speakers, "load_listener", lambda: StandInListener([Turn(0, 26_500, 0)]))
+    monkeypatch.setattr(learn_voice, "load_listener", lambda: Listening([]))
+    work("label_speakers")
+    name(api, 100, 1, "Bella")
+    name(api, 100, 1, "Emma")
+    work("learn_voice")
+    assert line_with(api, "making coffee now")["heard"]
+    assert conn.execute("SELECT voice_model FROM person WHERE name = 'Emma'").fetchall() == [
+        {"voice_model": "stand-in"}
     ]
 
 

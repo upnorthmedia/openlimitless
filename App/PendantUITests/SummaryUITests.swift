@@ -245,6 +245,9 @@ final class SummaryUITests: XCTestCase {
         }
     }
 
+    /// Without the narrow space before AM and PM, which the picture of the screen doesn't tell from another.
+    private func plain(_ time: String) -> String { time.replacing("\u{202F}", with: " ") }
+
     /// The first line that starts with these words.
     private func line(_ start: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch

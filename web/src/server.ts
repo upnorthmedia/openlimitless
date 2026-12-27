@@ -75,6 +75,13 @@ export interface ActionItem {
   said_at?: string | null;
 }
 
+/** Where a long recording turns to something else. */
+export interface Chapter {
+  title: string;
+  start_ms: number;
+  said_at?: string | null;
+}
+
 /** Written by the model that the server's owner chose. Without one, there is none. */
 export interface Summary {
   status: "queued" | "running" | "ready" | "failed";
@@ -82,6 +89,8 @@ export interface Summary {
   title: string | null;
   summary: string | null;
   action_items: ActionItem[];
+  /** In order. Empty for a short recording, and missing from a server older than this page. */
+  chapters?: Chapter[];
 }
 
 export interface Recap {

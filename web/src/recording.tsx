@@ -169,7 +169,7 @@ function Playable({
   const [calledIt, setCalledIt] = useState<string | null>(null);
   const [corrections, setCorrections] = useState<Corrections | null>(null);
   const [isWriting, setWriting] = useState(false);
-  const [answer, askAgain] = useAnswer<OpenedAnswer>(
+  const [answer, askAgain, forgetOld] = useAnswer<OpenedAnswer>(
     transcript_status === "ready" ? path : null,
     // The summary is written after the transcript, and the recording gets its title then.
     `${last_page} ${title}`,
@@ -210,9 +210,10 @@ function Playable({
     useCallback(
       (opened: OpenedAnswer) => {
         show(opened);
+        forgetOld();
         onChange();
       },
-      [show, onChange],
+      [show, forgetOld, onChange],
     ),
   );
   // A transcript that is being made again takes no corrections until it is done.

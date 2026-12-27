@@ -12,7 +12,7 @@ import re
 
 import pytest
 from pendant import store
-from playwright.sync_api import BrowserContext, Locator, Page, expect
+from playwright.sync_api import APIResponse, BrowserContext, Locator, Page, Route, expect
 from stand_in_model import StandInModel
 from test_corrections import GREAT, MAKING, Ears, Work, ears, kitchen, later
 from test_web_app import (
@@ -49,6 +49,7 @@ pytestmark = pytest.mark.browser
 MISHEARD = MAKING.replace("coffee", "coughing")
 # The ninth of 17 words that are said from 8.546 to 12.286 seconds.
 COFFEE_MS = 10_306
+TRANSCRIPT = "**/v1/recordings/*/transcript"
 
 
 @pytest.fixture
@@ -141,11 +142,12 @@ def test_a_corrected_word_plays_from_where_it_was_said(heard: Page) -> None:
     assert COFFEE_MS <= heard_at(heard) < COFFEE_MS + 1500
 
 
-def test_a_title_is_corrected_and_the_model_does_not_write_over_it(
+@pytest.fixture
+def entitled(
     app: Page, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:  # fmt: skip
-    """ "A corrected title is never overwritten by the model." """
+) -> Page:  # fmt: skip
+    """The app with the kitchen conversation, whose title was just corrected to "Monday morning"."""
     monkeypatch.setattr(transcribe, "load_engine", lambda: ears)
     titles = iter(["Coughing for breakfast", "Coffee and bread"])
     model.reply = lambda text: (
@@ -158,12 +160,23 @@ def test_a_title_is_corrected_and_the_model_does_not_write_over_it(
     refresh(app)
     start(app)
     app.get_by_role("button", name="Correct Coughing for breakfast").click()
-    field = app.get_by_role("textbox", name="Title")
-    expect(field).to_be_focused()
+    expect(app.get_by_role("textbox", name="Title")).to_be_focused()
     app.keyboard.type("Monday morning")
     app.keyboard.press("Enter")
-    main, row = app.get_by_role("main"), app.get_by_role("navigation").get_by_role("link", name="9:04 AM")
-    expect(main.get_by_role("heading", level=2, name="Monday morning")).to_be_visible()
+    expect(heading(app, "Monday morning")).to_be_visible()
+    return app
+
+
+def heading(tab: Page, title: str) -> Locator:
+    return tab.get_by_role("main").get_by_role("heading", level=2, name=title)
+
+
+def test_a_title_is_corrected_and_the_model_does_not_write_over_it(
+    entitled: Page, conn: Connection, work: Work
+) -> None:
+    """ "A corrected title is never overwritten by the model." """
+    app, main = entitled, entitled.get_by_role("main")
+    row = app.get_by_role("navigation").get_by_role("link", name="9:04 AM")
     expect(main.get_by_text('Your server wrote "Coughing for breakfast"')).to_be_visible()
     expect(row).to_contain_text("Monday morning")
 
@@ -175,14 +188,32 @@ def test_a_title_is_corrected_and_the_model_does_not_write_over_it(
     expect(main.get_by_text("Emma makes breakfast.")).to_be_visible()
     later(conn, work)
     app.reload()
-    expect(main.get_by_role("heading", level=2, name="Monday morning")).to_be_visible()
+    expect(heading(app, "Monday morning")).to_be_visible()
     expect(row).to_contain_text("Monday morning")
 
     start(app)
     expect(main.get_by_text('Your server wrote "Coffee and bread"')).to_be_visible()
     app.get_by_role("button", name="Undo the title").click()
-    expect(main.get_by_role("heading", level=2, name="Coffee and bread")).to_be_visible()
+    expect(heading(app, "Coffee and bread")).to_be_visible()
     expect(row).to_contain_text("Coffee and bread")
+
+
+def test_a_corrected_title_stays_without_a_model(
+    entitled: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "the correction is kept", also when the model was turned off and the transcript is made again."""
+    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    hear_again(conn, owner, work)
+    entitled.reload()
+    expect(line(entitled, MISHEARD)).to_be_visible()
+    expect(heading(entitled, "Monday morning")).to_be_visible()
+    expect(entitled.get_by_text("Emma makes breakfast.")).to_have_count(0)
+
+
+def hear_again(conn: Connection, owner: str, work: Work) -> None:
+    [recording] = conn.execute("SELECT id::text FROM recording").fetchall()
+    transcribe_again(conn, owner, [recording["id"]])
+    work("transcribe_again")
 
 
 def test_a_correction_that_no_longer_fits_is_listed_until_it_is_removed(
@@ -197,9 +228,7 @@ def test_a_correction_that_no_longer_fits_is_listed_until_it_is_removed(
     heard.get_by_role("button", name="Done").click()
 
     ears.instead = {"am making coffee now": "may king of he know"}
-    [recording] = conn.execute("SELECT id::text FROM recording").fetchall()
-    transcribe_again(conn, owner, [recording["id"]])
-    work("transcribe_again")
+    hear_again(conn, owner, work)
     heard.reload()
     unfold = heard.get_by_role("button", name="1 correction no longer fits")
     unfold.click()
@@ -254,6 +283,26 @@ def test_a_line_that_changed_on_another_device_is_shown_and_not_written_over(
     expect(other.get_by_role("alert").filter(has_text="Nothing was saved")).to_be_visible()
     other.get_by_role("button", name="Cancel").click()
     expect(line(other, MAKING)).to_be_visible()
+
+
+def test_a_correction_stays_when_an_answer_from_before_it_comes_late(heard: Page) -> None:
+    """ "the correction is kept". While the server works on a recording, the page asks for it again every so
+    often, and a day of talk takes a phone seconds to load."""
+    held: list[tuple[Route, APIResponse]] = []
+    start(heard)
+    field = press(heard, MISHEARD, "coughing")
+    field.fill(MAKING)
+    heard.route(TRANSCRIPT, lambda route: held.append((route, route.fetch())), times=1)
+    with heard.expect_request(TRANSCRIPT):
+        refresh(heard)
+    with heard.expect_request(TRANSCRIPT):
+        field.press("Enter")
+    expect(line(heard, MAKING)).to_be_visible()
+    route, before = held[0]
+    assert "coughing" in before.text()
+    route.fulfill(response=before)
+    expect(line(heard, MAKING)).to_be_visible()
+    expect(line(heard, MISHEARD)).to_have_count(0)
 
 
 def test_words_are_corrected_with_the_keyboard_alone(heard: Page) -> None:

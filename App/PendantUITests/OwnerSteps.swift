@@ -5,8 +5,8 @@ import XCTest
 @MainActor enum FaceID {
     private static let enrollmentChanged = "com.apple.BiometricKit.enrollmentChanged"
 
-    /// Held until the tests end. iOS drops the state of a message that no program is registered for, and on a slow Mac
-    /// the program that asks for the face may not have started yet.
+    /// Held until the tests end. iOS drops the state of a message once no program is registered for it. Only the Home
+    /// Screen is for this one, so the face would be gone whenever that ends and starts again.
     private static let enrollment: Int32 = {
         var token: Int32 = 0
         notify_register_check(enrollmentChanged, &token)

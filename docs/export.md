@@ -54,7 +54,7 @@ My recordings/
 | --- | --- |
 | `.opus` | The audio exactly as the pendant recorded it: Opus, in an Ogg file. VLC, Firefox and ffmpeg open it. |
 | `.txt` | The transcript to read, with a time and the [speaker](speakers.md) at each line. What you [corrected](transcription.md#correct-what-was-heard) is in your words. The title, the summary and what there is to do come first, if you had them [written](summaries.md). It is there once the server has made the transcript. |
-| `.json` | The same for programs, with a time for each word, and what was heard in each line you corrected. It is what [`GET /v1/recordings/{id}/transcript`](api/reference.md#get-v1recordingsidtranscript) answers. |
+| `.json` | The same for programs, with a time for each word, what was heard in each line and title you corrected, and corrections that no longer fit. It is what [`GET /v1/recordings/{id}/transcript`](api/reference.md#get-v1recordingsidtranscript) answers. |
 | `SHA256SUMS` | A fingerprint of each file. |
 
 If two recordings started in the same second, the second one's name ends in `-2`.

@@ -47,7 +47,7 @@ OPENLIMITLESS_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
 
 ## The day
 
@@ -88,4 +88,4 @@ An answer takes a few seconds with a fast model and can take minutes with a slow
 - **You chose another model.** Summaries that are already written stay as they are.
 - **A long recording has no chapters.** If its summary is from before there were chapters, the server adds them after an update, newest first, once nothing else is waiting. The model reads the transcript again for that, and a hosted one bills for it. The title, the summary and the action items stay as they are. There are also none when the talk stays with one thing.
 
-To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays.
+To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays. If you correct a recording's words meanwhile, its summary is written again once you choose a model.

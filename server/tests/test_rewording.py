@@ -284,6 +284,12 @@ AL = ("Al", 1300, 1700)
         ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("hour", 1900, 2300)], "Al"),
         ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("later", 1900, 2300)], "Al"),
         ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1700), ("later", 1700, 2300)], "Al"),
+        # As many words with the same letters as then, but not the same words.
+        ("a nice", "an", ("Take", "axe"),
+         [("Take", 1000, 1300), ("an", 1300, 1700), ("ice", 1700, 1700), ("axe", 1700, 2100)], None),
+        # Without spaces nobody knows where a word began then, so it is the same as long as the letters are.
+        ("新東京", "東京", ("は", "に"),
+         [("は", 1000, 1300), ("新東", 1300, 1700), ("京", 1700, 1700), ("に", 1700, 2100)], "新東 京"),
         # Both were said then, so the one word is heard as two now.
         ("Alan", "Al", ("Call", "later"),
          [CALL, ("Al", 1300, 1500), ("an", 1500, 1700), ("hour", 1700, 2000)], "Al an"),

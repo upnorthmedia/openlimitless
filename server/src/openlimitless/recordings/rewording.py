@@ -303,17 +303,22 @@ def find_moment(
         return run
 
     again, right = (
-        {run: _count(text) for at in near if (run := _run(said, at, letters(text)))}
+        {run: len(_words(text)) for at in near if (run := _run(said, at, letters(text)))}
         for text in (heard, corrected)
     )
     # An engine can hear one word as two, but the second can also be a word of its own that was said later.
     whole = {run for runs in (again, right) for run, count in runs.items() if len(run) <= count}
-    heard_again = {run for run in again if run in whole or min(map(shared, run)) > 0}
-    # The same was heard then and there, so it is that, whatever else was said.
-    exact = [run for run in heard_again if off_by(run) == (0, 0) and all(sides(run))]
+    same = right.keys() | {run for run in again if run in whole or min(map(shared, run)) > 0}
+
+    def is_same_words(run: range) -> bool:
+        return [word for at in run for word in _words(said[at].text)] == _words(heard)
+
+    # The same was heard then and there, so it is that, whatever else was said. A word that took no time where
+    # that ends shares none of it, so then each word has to be the same: "an ice" is not "a nice".
+    exact = [run for run in again if off_by(run) == (0, 0) and all(sides(run))]
+    exact = [run for run in exact if min(map(shared, run)) > 0 or is_same_words(run)]
     if len(exact) == 1:
         return said[exact[0].start : exact[0].stop]
-    same = right.keys() | heard_again
 
     def is_confirmed(run: range) -> bool:
         if min(map(shared, run)) <= 0:
@@ -339,7 +344,9 @@ def find_moment(
     then = [at for at in near if was_said_then(at)]
     # What is heard besides the owner's words is new and stays, unless they took a word away. Then it can be
     # that one, heard as another.
-    has_one_too_many = best in right and _count(corrected) < _count(heard) and not set(then) <= set(best)
+    has_one_too_many = (
+        best in right and len(_words(corrected)) < len(_words(heard)) and not set(then) <= set(best)
+    )
     if best is None or has_one_too_many:
         if not then or then != list(range(then[0], then[-1] + 1)):
             return None
@@ -360,9 +367,9 @@ def find_moment(
     return said[best.start : best.stop]
 
 
-def _count(text: str) -> int:
-    """How many words the text has, where each letter counts as one if there is no space between words."""
-    return sum(1 for token in _TOKEN.findall(text) if letters(token))
+def _words(text: str) -> list[str]:
+    """The letters of each word, where each letter counts as one if there is no space between words."""
+    return [found for token in _TOKEN.findall(text) if (found := letters(token))]
 
 
 def _is_part(run: range, whole: range) -> bool:

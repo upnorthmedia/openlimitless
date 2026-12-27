@@ -12,8 +12,7 @@ final class SampleUITests: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
     func testTriesEveryFeatureWithoutAPendantOrAServer() throws {
-        // The samples record nobody, so they open without the page that asks before a real pendant connects.
-        app.launchArguments = ["-NothingSaved", "-AgreedToRecord", "NO"]
+        app.launchArguments = ["-NothingSaved"]
         app.launch()
         app.forgetServer()
         app.goBack()

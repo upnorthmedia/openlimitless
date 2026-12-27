@@ -349,9 +349,9 @@ struct StorageTests {
 
     @Test func pagesSavedByTheFirstVersionStayPlayableAndUnproven() async throws {
         let folder = Folder()
-        try await PageStore(url: folder.database).save(twoConversations().map(stored), from: source, finishedBefore: 23)
-        // The first version's table, which could not tell a finished copy from an early one.
-        #expect(Database(folder.database).execute("ALTER TABLE page DROP COLUMN evidence; PRAGMA user_version = 1"))
+        let newer = folder.url.appending(path: "newer.sqlite")
+        try await PageStore(url: newer).save(twoConversations().map(stored), from: source, finishedBefore: 23)
+        #expect(OlderVersion.version1(folder.database, savedBy: newer).count("SELECT count(*) FROM page") == 24)
 
         for _ in 0..<2 {
             let store = try PageStore(url: folder.database)
@@ -382,9 +382,11 @@ struct StorageTests {
     @Test func pagesSavedBeforeTheirSoundWasNotedAreReadOnceAndStayAsTheyWere() async throws {
         let folder = Folder()
         let pages = Self.lateSpeech
-        try await PageStore(url: folder.database).save(pages, from: source, finishedBefore: pages.count)
-        let database = Database(folder.database)
-        #expect(database.execute("DROP TABLE page_sound; CREATE TABLE saved AS SELECT rowid AS row, * FROM page"))
+        let newer = folder.url.appending(path: "newer.sqlite")
+        try await PageStore(url: newer).save(pages, from: source, finishedBefore: pages.count)
+        let database = OlderVersion.version2(folder.database, savedBy: newer)
+        #expect(database.count("SELECT count(*) FROM page_sound") == 0)
+        #expect(database.execute("CREATE TABLE saved AS SELECT rowid AS row, * FROM page"))
 
         for _ in 0..<2 {
             let store = try PageStore(url: folder.database)
@@ -394,12 +396,12 @@ struct StorageTests {
             #expect(recording.startedAt == start)
             #expect(try await store.opusPackets(in: recording) == SimulatedPendant.speech)
             #expect(try await store.provenPageIndexes(from: source) == IndexSet(0..<pages.count))
-            #expect(database.count("SELECT count(*) FROM page_sound") == pages.count)
+            #expect(database.count("SELECT count(*) FROM page_times") == pages.count)
         }
         #expect(database.count("SELECT count(*) FROM (SELECT rowid, * FROM page INTERSECT SELECT * FROM saved)") == pages.count)
 
         // The second list came from the notes, not from reading every page again.
-        #expect(database.execute("UPDATE page_sound SET from_ms = from_ms + 5000, to_ms = to_ms + 5000"))
+        #expect(database.execute("UPDATE page_times SET from_ms = from_ms + 5000, to_ms = to_ms + 5000"))
         #expect(try await PageStore(url: folder.database).recordings().first?.startedAt == start.addingTimeInterval(5))
     }
 
@@ -408,9 +410,9 @@ struct StorageTests {
         let store = try PageStore(url: folder.database)
         try await store.save(Self.lateSpeech, from: source)
         let database = Database(folder.database)
-        #expect(database.execute("CREATE TRIGGER full BEFORE INSERT ON page_sound BEGIN SELECT RAISE(ABORT, 'full'); END"))
+        #expect(database.execute("CREATE TRIGGER full BEFORE INSERT ON page_times BEGIN SELECT RAISE(ABORT, 'full'); END"))
         for _ in 0..<2 { #expect(try await store.recordings().map(\.startedAt) == [start]) }
-        #expect(database.count("SELECT count(*) FROM page_sound") == 0)
+        #expect(database.count("SELECT count(*) FROM page_times") == 0)
         // Nor does it get in the way of saving the next pages.
         try await store.save(Self.lateSpeech, from: source, finishedBefore: 100)
         #expect(!(try await store.provenPageIndexes(from: source).isEmpty))

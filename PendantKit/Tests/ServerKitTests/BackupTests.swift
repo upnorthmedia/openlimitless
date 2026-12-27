@@ -510,6 +510,7 @@ struct BackupTests {
 
         // As after the phone was restored from a backup in which the two files don't match.
         try phone.edit("DELETE FROM page")
+        try phone.edit("UPDATE page_row SET last = 0, changes = 0")
         try await phone.save(Array(threeConversations[100..<140]))
         let relaunched = phone.relaunched()
         await relaunched.refresh()
@@ -518,6 +519,26 @@ struct BackupTests {
         await relaunched.run?.value
         #expect(isBackedUp(relaunched.status(of: phone.recordings)))
         #expect(server.pages == onServer(threeConversations.prefix(30) + threeConversations[100..<140]))
+    }
+
+    /// The backup knows pages by their row, and SQLite gives a new row the number of an erased one.
+    @Test func newPagesDoNotReadAsBackedUpAfterTheNewestRecordingIsErased() async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        await phone.finishBackup()
+        phone.backup.isInForeground = false
+        let newest = try #require(phone.recordings.first).pages
+        try phone.edit("DELETE FROM page WHERE page_index >= \(newest.lowerBound)")
+
+        let new = idlePages(1000..<1010)
+        try await phone.save(new)
+        for backup in [phone.backup, phone.relaunched()] {
+            await backup.refresh()
+            #expect(!isBackedUp(backup.status(of: phone.recordings)))
+        }
+        phone.backup.isInForeground = true
+        await phone.backup.run?.value
+        #expect(isBackedUp(phone.status))
+        #expect(server.pages == onServer(threeConversations.dropLast() + new))
     }
 
     @Test func aDamagedBackupFileIsStartedAgain() async throws {
@@ -716,6 +737,8 @@ struct BackupTests {
             tables.append(String(decoding: $0.blob(0), as: UTF8.self))
             return true
         }
-        #expect(tables == ["missed_page", "page", "page_sound", "unnoted_arrival"])
+        #expect(tables == [
+            "deletion", "deletion_server", "missed_page", "page", "page_row", "page_times", "pendant_storage", "unnoted_arrival",
+        ])
     }
 }

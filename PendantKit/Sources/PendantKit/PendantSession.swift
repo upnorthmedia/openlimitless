@@ -232,6 +232,8 @@ public actor PendantSession {
     private var freedThrough: Int?
     private var freeingPause: FreeingPause?
     private var request: Request?
+    /// Who last answered that it is there, and to which request.
+    private var lastInfo: (info: PendantInfo, request: UInt64)?
     /// The page the pendant was writing when a sync last heard what it holds, on this
     /// connection. A report that names a later page means pages have finished since.
     private var lastOpenPage: Int?
@@ -346,6 +348,7 @@ public actor PendantSession {
             // A pendant wiped since the last connection numbers its pages from the start
             // again, so the sync asks who it is before trusting any page number.
             snapshot.info = nil
+            lastInfo = nil
             snapshot.heldUp = nil
             if !hasLink { connection = linkWasRestored ? nil : Int(now().timeIntervalSince1970 * 1000) }
             hasLink = true
@@ -391,6 +394,7 @@ public actor PendantSession {
         switch message {
         case .info(let info):
             snapshot.info = info
+            if let response { lastInfo = (info, response.requestID) }
             request?.hear(info, answering: response)
             if let response, response.requestID == freeing?.infoRequest { freeing?.info = info }
             if let response, response.requestID == download?.stop?.infoRequest {
@@ -399,6 +403,8 @@ public actor PendantSession {
             }
             await beginDownloadIfPossible()
         case .status(let status):
+            await noteWhatIsGone(status, answering: response)
+            guard isStarted else { return }
             // Unprompted updates can leave parts out, so keep what is already known.
             snapshot.storage = status.storage ?? snapshot.storage
             if let battery = status.battery { note(battery) }
@@ -420,6 +426,22 @@ public actor PendantSession {
             await receive(page)
         case .other:
             break
+        }
+    }
+
+    /// Tells the store what the pendant holds, so that it can erase deleted pages which are gone from there.
+    ///
+    /// Who the pendant is and what it holds are always asked one right after the other. Only two answers
+    /// to such a pair belong together, so a pendant that was wiped or swapped in between is never taken
+    /// for the one whose pages are gone. A report that names no request counts for nothing here.
+    private func noteWhatIsGone(_ status: PendantStatus, answering response: PendantResponse?) async {
+        guard let response, !response.isRefusal, let storage = status.storage,
+              let lastInfo, response.requestID == lastInfo.request + 1 else { return }
+        do {
+            try await store.heard(storage, from: .init(deviceID: lastInfo.info.deviceID, storageInstance: lastInfo.info.storageInstance))
+        } catch {
+            // Deleted pages stay hidden until a later answer is noted.
+            Self.syncLog.error("Could not note what the pendant holds: \(error.localizedDescription, privacy: .public)")
         }
     }
 

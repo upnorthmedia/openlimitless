@@ -74,6 +74,8 @@ actor BackupStore {
     /// Saved pages up to `lastSeenRow` that aren't confirmed.
     private var unconfirmed: [Place] = []
     private var lastSeenRow = 0
+    /// The page database's count of deletions, undone ones and erased pages, as of `unconfirmed`.
+    private var seenChanges = 0
     /// Rows the server is being asked about, until an upload that has them is answered. A check answered
     /// after that may be the older of the two, so those are asked about again.
     private var awaited = IndexSet()
@@ -87,9 +89,10 @@ actor BackupStore {
 
     func snapshot() throws -> Snapshot {
         let pages = try open()
+        try followDeletions()
         for range in IndexSet(integersIn: lastSeenRow + 1..<Int.max).subtracting(ledger.confirmed).rangeView {
             try pages.run(
-                "SELECT rowid, device_id, storage_instance, page_index FROM page WHERE rowid BETWEEN ? AND ? ORDER BY rowid",
+                "SELECT row, device_id, storage_instance, page_index FROM shown_page WHERE row BETWEEN ? AND ? ORDER BY row",
                 [.integer(range.lowerBound), .integer(range.upperBound - 1)]
             ) {
                 unconfirmed.append(Place(row: $0.integer(0), source: Self.source($0), index: $0.integer(3)))
@@ -102,6 +105,42 @@ actor BackupStore {
             pending: unconfirmed.reduce(into: PageSet()) { $0.insert($1.index, from: $1.source) },
             pendingRows: unconfirmed.count, confirmedRows: ledger.confirmed.count
         )
+    }
+
+    /// Forgets what was confirmed of pages that were deleted or erased. One that is put back is sent
+    /// again, because the server may have erased it meanwhile.
+    private func followDeletions() throws {
+        guard let files else { return }
+        let changes = try Self.changes(in: files.pages)
+        guard changes != seenChanges else { return }
+        let shown = try Self.shown(IndexSet(integersIn: 1..<Int.max), in: files.pages)
+        try change { $0.keep(only: shown) }
+        unconfirmed = []
+        lastSeenRow = 0
+        seenChanges = changes
+    }
+
+    private static func changes(in pages: SQLiteFile) throws -> Int {
+        var changes = 0
+        try pages.run("SELECT changes FROM page_row") { changes = $0.integer(0); return false }
+        return changes
+    }
+
+    /// Those of the rows whose pages nobody has deleted or erased.
+    private static func shown(_ rows: IndexSet, in pages: SQLiteFile) throws -> IndexSet {
+        var shown = IndexSet()
+        for range in rows.rangeView {
+            try pages.run("SELECT row FROM shown_page WHERE row BETWEEN ? AND ?", [.integer(range.lowerBound), .integer(range.upperBound - 1)]) {
+                shown.insert($0.integer(0))
+                return true
+            }
+        }
+        return shown
+    }
+
+    /// Whether an upload of these rows holds a page that was deleted since.
+    func hasDeleted(_ rows: IndexSet) throws -> Bool {
+        try Self.shown(rows, in: try open()) != rows
     }
 
     /// The oldest pages to ask about before they count as confirmed again. Nil when there are none.
@@ -134,8 +173,8 @@ actor BackupStore {
         for range in asked.rangeView where keys.count < ServerClient.maximumPagesPerCheck {
             try pages.run(
                 """
-                SELECT rowid, device_id, storage_instance, page_index, sha256 FROM page
-                WHERE rowid BETWEEN ? AND ? ORDER BY rowid LIMIT ?
+                SELECT row, device_id, storage_instance, page_index, sha256 FROM shown_page
+                WHERE row BETWEEN ? AND ? ORDER BY row LIMIT ?
                 """,
                 [.integer(range.lowerBound), .integer(range.upperBound - 1), .integer(ServerClient.maximumPagesPerCheck - keys.count)]
             ) {
@@ -172,8 +211,8 @@ actor BackupStore {
         for range in candidates.rangeView where !isFull {
             try file.run(
                 """
-                SELECT rowid, device_id, storage_instance, page_index, sha256, body, session, run FROM page
-                WHERE rowid BETWEEN ? AND ? ORDER BY rowid
+                SELECT row, device_id, storage_instance, page_index, sha256, body, session, run FROM shown_page
+                WHERE row BETWEEN ? AND ? ORDER BY row
                 """,
                 [.integer(range.lowerBound), .integer(range.upperBound - 1)]
             ) {
@@ -203,8 +242,8 @@ actor BackupStore {
         let deleted = answer.deleted ?? []
         guard (answer.missing + deleted).allSatisfy(rows.indices.contains) else { throw ServerError.unexpectedAnswer(status: 200) }
         let notHeld = IndexSet((answer.missing + deleted).map { rows[$0] })
-        let settled = question.rows.intersection(awaited)
-        awaited.subtract(settled)
+        let settled = try Self.shown(question.rows.intersection(awaited), in: try open())
+        awaited.subtract(question.rows)
         try change {
             $0.stopDoubting(settled)
             $0.confirm(settled.subtracting(notHeld), at: .now)
@@ -218,12 +257,14 @@ actor BackupStore {
     func record(_ answer: PagesUploadAnswer, to rows: IndexSet, from sender: BackupLedger.Holder) throws -> Bool {
         try confirm(sender, restoreId: answer.restoreId)
         guard answer.results.count == rows.count else { throw ServerError.unexpectedAnswer(status: 200) }
+        // What was deleted here meanwhile is nothing to keep an answer for.
+        let shown = try Self.shown(rows, in: try open())
         let deleted = IndexSet(zip(rows, answer.results).filter { $1.status == .deleted }.map(\.0))
         let refused = IndexSet(zip(rows, answer.results).filter { $1.status != .stored }.map(\.0)).subtracting(deleted)
         awaited.subtract(rows)
         try change {
-            $0.setAside(deleted)
-            if refused.isEmpty { $0.confirm(rows.subtracting(deleted), at: .now) } else { $0.refuse(refused) }
+            $0.setAside(deleted.intersection(shown))
+            if refused.isEmpty { $0.confirm(shown.subtracting(deleted), at: .now) } else { $0.refuse(refused.intersection(shown)) }
         }
         return refused.isEmpty
     }

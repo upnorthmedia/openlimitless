@@ -79,6 +79,24 @@ final class SharingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
     }
 
+    /// A row that was opened before is picked like any other, and not opened again.
+    func testPicksRecordingsAfterOneWasOpened() {
+        openRecordings()
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        app.goBack()
+        app.buttons["Select recordings"].tap()
+        XCTAssertTrue(app.staticTexts["Select recordings"].waitForExistence(timeout: 5))
+        for (length, status) in [(long, "1 selected"), (short, "2 selected")] {
+            app.staticTexts[length].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 5), status)
+        }
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
+        app.staticTexts[short].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+    }
+
     func testSaysWhatIsLeftOutBeforeItShares() async throws {
         openRecordings()
         // It has the recordings and no transcript of them yet.

@@ -55,8 +55,7 @@ Next is a version of Wordfob that anyone can install:
 
 1. Sample recordings, so that you can try the app without a pendant or a server.
 2. The name Wordfob for the server, its commands and this project. Servers that already run will keep their recordings.
-3. A privacy policy, and guidance on asking the people you record.
-4. TestFlight for more people, then the App Store.
+3. TestFlight for more people, then the App Store.
 
 These are planned too:
 

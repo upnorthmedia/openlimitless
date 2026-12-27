@@ -2,7 +2,7 @@
 
 Wordfob is an app on your iPhone, and a server that you run yourself if you want one. The people who make it run neither, and get none of your recordings, words or statistics.
 
-This page says what the software does. It is not a privacy policy, which has yet to be written, and it is not legal advice.
+This page is Wordfob's privacy policy and says what the software does. It is not legal advice.
 
 - [What is recorded](#what-is-recorded)
 - [On your iPhone](#on-your-iphone)

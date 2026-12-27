@@ -1,10 +1,25 @@
 import CoreBluetooth
 import Foundation
 
+/// The part of `CBCentralManager` the transport uses, so that a test can say what iOS says.
+protocol BluetoothCentral: AnyObject {
+    var state: CBManagerState { get }
+    func retrieveConnectedPeripherals(withServices serviceUUIDs: [CBUUID]) -> [CBPeripheral]
+    func retrievePeripherals(withIdentifiers identifiers: [UUID]) -> [CBPeripheral]
+    func scanForPeripherals(withServices serviceUUIDs: [CBUUID]?, options: [String: Any]?)
+    func stopScan()
+    func connect(_ peripheral: CBPeripheral, options: [String: Any]?)
+    func cancelPeripheralConnection(_ peripheral: CBPeripheral)
+}
+
+extension CBCentralManager: BluetoothCentral {}
+
 /// Bluetooth link to a real pendant.
 ///
 /// All mutable state is confined to `queue`, which is also where CoreBluetooth calls back.
 public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Sendable {
+    typealias MakeCentral = @Sendable (any CBCentralManagerDelegate, DispatchQueue, [String: Any]) -> any BluetoothCentral
+
     public let events: AsyncStream<TransportEvent>
 
     static var serviceUUID: CBUUID { CBUUID(string: "632DE001-604C-446B-A80F-7963E950F3FB") }
@@ -21,13 +36,28 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     /// delayed past that is never asked for, and with no connect request waiting iOS has
     /// nothing to wake the app for, or to start it again for once it has ended it.
     private static let maximumReconnectDelay: TimeInterval = 5
+    /// How long iOS has to keep saying that Bluetooth is off before the person is told. Every new
+    /// manager hears "off" first, and a false "off" is over once a second manager was asked.
+    private static let offGrace: TimeInterval = 2
+    /// The first wait before asking a new manager. Each one after it is twice as long.
+    private static let renewalDelay: TimeInterval = 0.5
+    private static let maximumRenewalDelay: TimeInterval = 30
+    /// iOS takes a pendant for lost after 20 seconds and looks about every 10, so a link that
+    /// lasts this long is one iOS leaves alone.
+    private static let undisturbedLinkDuration: TimeInterval = 60
+    /// A new manager has said "on" within 31 ms of its first "off". Later than this, someone
+    /// turned Bluetooth on.
+    private static let renewedAnswerDelay: TimeInterval = 0.3
+    /// One false "off" can pass by itself.
+    private static let interruptionsWorthSaying = 2
 
     private let queue = DispatchQueue(label: "pendant.bluetooth")
     private let continuation: AsyncStream<TransportEvent>.Continuation
     private let restoreIdentifier: String?
     private let defaults: UserDefaults
+    private let makeCentral: MakeCentral
 
-    private var central: CBCentralManager?
+    private var central: (any BluetoothCentral)?
     private var peripheral: CBPeripheral?
     private var commandCharacteristic: CBCharacteristic?
     private var replyCharacteristic: CBCharacteristic?
@@ -38,12 +68,28 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     private var pairingAttempts = 0
     private var connectedAt: Date?
     private var consecutiveFaults = 0
+    /// Counts up each time iOS says "off", so that a wait begun for an earlier time does nothing.
+    /// Nil while Bluetooth is on.
+    private var offEpisode: Int?
+    private var offEpisodes = 0
+    /// How many managers were made since iOS said "off".
+    private var renewals = 0
+    private var renewedAt: Date?
+    /// How often a new manager was told "on" while the one before it still heard "off".
+    private var interruptions = 0
 
     /// - Parameter restoreIdentifier: Lets iOS hand a live connection back after it
     ///   relaunches the app. Requires the Bluetooth background mode.
-    public init(restoreIdentifier: String? = nil, defaults: UserDefaults = .standard) {
+    public convenience init(restoreIdentifier: String? = nil, defaults: UserDefaults = .standard) {
+        self.init(restoreIdentifier: restoreIdentifier, defaults: defaults) {
+            CBCentralManager(delegate: $0, queue: $1, options: $2)
+        }
+    }
+
+    init(restoreIdentifier: String? = nil, defaults: UserDefaults, makeCentral: @escaping MakeCentral) {
         self.restoreIdentifier = restoreIdentifier
         self.defaults = defaults
+        self.makeCentral = makeCentral
         (events, continuation) = AsyncStream.makeStream()
     }
 
@@ -65,13 +111,13 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
             isStarted = true
             pairingAttempts = 0
             consecutiveFaults = 0
+            renewals = 0
             guard let central else {
                 // Creating the manager is what shows the Bluetooth permission prompt.
-                let options = restoreIdentifier.map { [CBCentralManagerOptionRestoreIdentifierKey: $0] }
-                central = CBCentralManager(delegate: self, queue: queue, options: options)
+                openCentral()
                 return
             }
-            centralManagerDidUpdateState(central)
+            stateChanged(of: central)
         }
     }
 
@@ -83,6 +129,7 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
             if central?.state == .poweredOn { central?.stopScan() }
             dropPeripheral()
             central = nil
+            offEpisode = nil
         }
     }
 
@@ -95,6 +142,63 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
     }
 
     // MARK: - On queue
+
+    private func openCentral(asksForBluetooth: Bool = true) {
+        var options: [String: Any] = [:]
+        options[CBCentralManagerOptionRestoreIdentifierKey] = restoreIdentifier
+        if !asksForBluetooth { options[CBCentralManagerOptionShowPowerAlertKey] = false }
+        central = makeCentral(self, queue, options)
+    }
+
+    /// iOS can tell this app alone that Bluetooth is off, and never take it back. After Apple's
+    /// setup sheet turned Bluetooth on itself, iOS 27 was seen to leave the sheet's search running.
+    /// That search can't find a pendant that is connected, so iOS counted it as lost, ended the
+    /// link and told the app "off". A new manager is told the truth.
+    private func bluetoothWentOff() {
+        peripheral = nil
+        resetLink()
+        if offEpisode == nil {
+            offEpisodes += 1
+            offEpisode = offEpisodes
+            renewals = 0
+            continuation.yield(.disconnected)
+            let episode = offEpisodes
+            queue.asyncAfter(deadline: .now() + Self.offGrace) { [weak self] in
+                guard let self, isStarted, offEpisode == episode else { return }
+                continuation.yield(.problem(.bluetoothOff))
+            }
+        }
+        let episode = offEpisode
+        let renewal = renewals
+        let delay = min(Self.maximumRenewalDelay, Self.renewalDelay * pow(2, Double(renewal)))
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, isStarted, offEpisode == episode, renewals == renewal else { return }
+            renewals += 1
+            renewedAt = .now
+            // The old one goes first: two with the same restore identifier are not allowed.
+            central = nil
+            openCentral(asksForBluetooth: false)
+        }
+    }
+
+    private func bluetoothIsOn() {
+        if offEpisode != nil, let renewedAt, -renewedAt.timeIntervalSinceNow < Self.renewedAnswerDelay {
+            interruptions += 1
+            if interruptions == Self.interruptionsWorthSaying { continuation.yield(.interrupted(true)) }
+        }
+        offEpisode = nil
+        findPendant()
+    }
+
+    private func noteUndisturbedLink() {
+        guard interruptions > 0 else { return }
+        let since = connectedAt
+        queue.asyncAfter(deadline: .now() + Self.undisturbedLinkDuration) { [weak self] in
+            guard let self, let since, connectedAt == since else { return }
+            interruptions = 0
+            continuation.yield(.interrupted(false))
+        }
+    }
 
     private func findPendant() {
         guard isStarted, let central, central.state == .poweredOn else { return }
@@ -113,10 +217,10 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
             // Never times out, and completes in the background when the pendant is back in range.
             peripheral = known
             known.delegate = self
-            central.connect(known)
+            central.connect(known, options: nil)
         }
         // Also look for it afresh: a pendant that was reset can come back under a new identifier.
-        central.scanForPeripherals(withServices: [Self.serviceUUID])
+        central.scanForPeripherals(withServices: [Self.serviceUUID], options: nil)
     }
 
     private func connect(_ found: CBPeripheral) {
@@ -130,13 +234,14 @@ public final class BluetoothTransport: NSObject, PendantTransport, @unchecked Se
         found.delegate = self
         central.stopScan()
         continuation.yield(.connecting)
-        central.connect(found)
+        central.connect(found, options: nil)
     }
 
     private func didConnect(_ connected: CBPeripheral) {
         central?.stopScan()
         resetLink()
         connectedAt = .now
+        noteUndisturbedLink()
         continuation.yield(.connecting)
         connected.discoverServices([Self.serviceUUID])
     }
@@ -255,10 +360,15 @@ extension BluetoothTransport: CBCentralManagerDelegate {
     }
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        guard isStarted else { return }
+        stateChanged(of: central)
+    }
+
+    /// On queue.
+    func stateChanged(of central: any BluetoothCentral) {
+        guard isStarted, central === self.central else { return }
         switch central.state {
-        case .poweredOn: findPendant()
-        case .poweredOff: lostBluetooth(.bluetoothOff)
+        case .poweredOn: bluetoothIsOn()
+        case .poweredOff: bluetoothWentOff()
         case .unauthorized: lostBluetooth(.bluetoothNotAllowed)
         case .unsupported: lostBluetooth(.bluetoothUnsupported)
         case .resetting:
@@ -272,6 +382,7 @@ extension BluetoothTransport: CBCentralManagerDelegate {
 
     /// Stays started, so turning Bluetooth back on reconnects without another tap.
     private func lostBluetooth(_ problem: LinkProblem) {
+        offEpisode = nil
         peripheral = nil
         resetLink()
         continuation.yield(.problem(problem))

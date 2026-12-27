@@ -20,6 +20,12 @@ struct PendantCard: View {
                     syncState
                     if let storage = pendant.storage { StorageMeter(storage: storage) }
                 }
+                if showsInterruption {
+                    StatusLine(
+                        "Your iPhone keeps ending the connection to the pendant. To stop that, restart your iPhone.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                }
                 PendantAction()
                 PendantSetupNotice()
             }
@@ -27,6 +33,11 @@ struct PendantCard: View {
             Image(systemName: pendant.link.symbolName).foregroundStyle(pendant.link == .connected ? .green : .secondary)
         }
         .padding(.vertical, 4)
+    }
+
+    /// A problem with the link has its own sentence about what to do.
+    private var showsInterruption: Bool {
+        if case .problem = pendant.link { false } else { pendant.isInterrupted }
     }
 
     private var titleLine: some View {

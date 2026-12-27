@@ -103,6 +103,17 @@ final class LayoutUITests: XCTestCase {
         assertRecordingsSays("Your pendant didn't pair", offering: "Connect pendant", for: "pairingRefused")
     }
 
+    func testRecordingsSaysThatBluetoothIsOff() {
+        openSynced()
+        assertRecordingsSays("Bluetooth is off", offering: nil, for: "bluetoothOff")
+    }
+
+    func testSettingsSaysThatTheIPhoneKeepsEndingTheConnection() {
+        openSynced(with: "interrupted")
+        app.show("Settings")
+        XCTAssertTrue(app.staticTexts["Your iPhone keeps ending the connection to the pendant. To stop that, restart your iPhone."].exists)
+    }
+
     func testRecordingsSaysThatAudioIsMissing() {
         // A page that an earlier test saved wouldn't be missing.
         assertRecordingsSays("Some audio didn't arrive", offering: "Sync now", for: "audioMissing", and: "-NothingSaved")

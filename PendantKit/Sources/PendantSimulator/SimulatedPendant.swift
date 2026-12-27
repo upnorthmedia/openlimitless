@@ -59,6 +59,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var isRecordingOff = false
         /// Why there is never a link.
         public var linkProblem: LinkProblem?
+        /// iOS keeps ending the link.
+        public var isInterrupted = false
 
         public init() {}
     }
@@ -166,6 +168,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
                 continuation.yield(.problem(problem))
                 return
             }
+            if faults.isInterrupted { continuation.yield(.interrupted(true)) }
             if restoresLink {
                 restoresLink = false
                 continuation.yield(.restored)

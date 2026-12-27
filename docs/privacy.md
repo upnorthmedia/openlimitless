@@ -35,7 +35,7 @@ If you [move your recordings to another app](setup.md#move-your-recordings-from-
 
 Sample recordings are made up and come with the app. They stay on the iPhone, apart from yours, and are deleted when you leave them. They are sent to nobody.
 
-With the lock on, in the app's Settings, the app shows nothing until you unlock it with Face ID, Touch ID or your passcode. Alerts and the widget then say only that it is locked, and Siri doesn't say how a sync went. iOS checks your face, and the app learns only yes or no. The lock hides what the app shows. It doesn't encrypt the recordings, which are as private as the iPhone's own passcode makes them. A recording that plays goes on when you leave the app.
+With the lock on, in the app's Settings, the app shows nothing until you unlock it with Face ID, Touch ID or your passcode. An alert then says only that something needs you, the widget says only that the app is locked, and Siri doesn't say how a sync went. iOS checks your face, and the app learns only yes or no. The lock hides what the app shows. It doesn't encrypt the recordings, which are as private as the iPhone's own passcode makes them. A recording that plays goes on when you leave the app.
 
 Alerts are made on the iPhone and go through no server. They never say what was recorded. What you ask Siri goes to Apple by [Apple's own rules](https://www.apple.com/legal/privacy/data/en/ask-siri-dictation/).
 

@@ -15,6 +15,17 @@ final class Extras {
         case settings
         case search(String)
         case recording(Navigation.WantedRecording)
+
+        /// Nil when the link is for something else, such as pairing.
+        init?(_ link: URL) {
+            if let moment = MomentLink(link) {
+                self = .recording(.moment(moment))
+            } else if link == PendantNews.link {
+                self = .settings
+            } else {
+                return nil
+            }
+        }
     }
 
     let lock: AppLock
@@ -46,8 +57,10 @@ final class Extras {
 
     func isOn(_ alert: AppAlert) -> Bool { settings?.alerts.isOn(alert) ?? false }
 
-    /// Whether one is on that iOS lets through.
-    var canAlert: Bool { !alertsAreRefused && AppAlert.allCases.contains(where: isOn) }
+    var hasServer: Bool { server.state != .notPaired }
+
+    /// Whether one is on that can come.
+    var canAlert: Bool { !alertsAreRefused && AppAlert.allCases.contains { isOn($0) && ($0 != .backupFailing || hasServer) } }
 
     /// iOS asks the person the first time. Without a yes the alert stays off.
     func turn(_ alert: AppAlert, on: Bool) async {

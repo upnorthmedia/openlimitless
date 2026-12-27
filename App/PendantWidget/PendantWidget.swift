@@ -11,7 +11,7 @@ struct PendantWidgets: WidgetBundle {
 struct PendantWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "pendant", provider: Provider()) { entry in
-            WidgetFace(entry: entry).containerBackground(.background, for: .widget)
+            WidgetFace(entry: entry).containerBackground(.background, for: .widget).widgetURL(PendantNews.link)
         }
         .configurationDisplayName("Pendant")
         .description("Its battery, the last sync and your backup.")
@@ -54,7 +54,7 @@ struct WidgetFace: View {
             PendantFace(pendant: pendant, now: entry.date)
         case .pendant, nil: Notice("Open Wordfob to connect your pendant", systemImage: "waveform")
         case .locked: Notice("Wordfob is locked", systemImage: "lock")
-        case .off: Notice("Widget is off in Wordfob's Settings", systemImage: "widget.small")
+        case .off: Notice("Turned off in Wordfob's Settings", systemImage: "widget.small")
         }
     }
 }
@@ -82,8 +82,6 @@ private struct PendantFace: View {
     let pendant: PendantNews
     let now: Date
 
-    @Environment(\.widgetFamily) private var family
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -91,8 +89,8 @@ private struct PendantFace: View {
                 Spacer()
                 if let battery = pendant.battery(at: now) {
                     HStack(spacing: 4) {
-                        Text("\(battery.percent)%").monospacedDigit()
                         Image(systemName: battery.symbolName).foregroundStyle(battery.isLow ? .red : .secondary)
+                        Text("\(battery.percent)%").monospacedDigit()
                     }
                     .font(.subheadline)
                     .layoutPriority(1)
@@ -101,21 +99,40 @@ private struct PendantFace: View {
                 }
             }
             Spacer(minLength: 8)
-            if let lastSync = pendant.lastSync {
-                Text("Last sync").font(.footnote).foregroundStyle(.secondary)
-                Text(lastSync.dayAndTime(seenAt: now)).font(.subheadline.weight(.semibold))
-            }
-            if let backup = pendant.backup {
-                Spacer(minLength: 8)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: backup.symbolName).foregroundStyle(.secondary).accessibilityHidden(true)
-                    Text(backup.text)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .lastTextBaseline, spacing: 16) {
+                    lastSync
+                    Spacer(minLength: 0)
+                    backup
                 }
-                .font(.subheadline)
+                VStack(alignment: .leading, spacing: 0) {
+                    lastSync
+                    if pendant.backup != nil { Spacer(minLength: 8) }
+                    backup
+                }
             }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder private var lastSync: some View {
+        if let lastSync = pendant.lastSync {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Last sync").font(.footnote).foregroundStyle(.secondary)
+                Text(lastSync.dayAndTime(seenAt: now)).font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+
+    @ViewBuilder private var backup: some View {
+        if let backup = pendant.backup {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: backup.symbolName).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(backup.text)
+            }
+            .font(.subheadline)
+        }
     }
 }

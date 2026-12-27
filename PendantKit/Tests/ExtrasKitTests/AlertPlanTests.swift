@@ -112,7 +112,7 @@ struct AlertPlanTests {
         let bodies = plan.follow(all, isLocked: true, at: Self.nine).compactMap { step in
             if case .schedule(_, let words, _) = step { [words.title, words.body] } else { nil }
         }
-        #expect(bodies == Array(repeating: [nil, "Unlock the app to see this alert."], count: 3))
+        #expect(bodies == Array(repeating: [nil, "Something needs you. Unlock Wordfob to see it in Settings."], count: 3))
     }
 
     @Test mutating func turningTheLockOnRewordsWhatWaitsAndRemovesWhatWasShown() {
@@ -123,7 +123,7 @@ struct AlertPlanTests {
         #expect(steps.contains(.remove(.backupFailing)))
         #expect(steps.contains(.remove(.noSync)))
         #expect(steps.count { if case .schedule = $0 { true } else { false } } == 1)
-        #expect(told(steps) == ["Unlock the app to see this alert.": Self.hours(24)])
+        #expect(told(steps) == ["Something needs you. Unlock Wordfob to see it in Settings.": Self.hours(24)])
     }
 
     // MARK: - News

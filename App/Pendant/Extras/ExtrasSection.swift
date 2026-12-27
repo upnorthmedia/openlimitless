@@ -30,7 +30,7 @@ struct ExtrasSection: View {
         } header: {
             SectionTitle("This iPhone")
         } footer: {
-            if extras.lock.isOn { Text("While the lock is on, the widget and alerts don't say what is going on.") }
+            if extras.lock.isOn { Text("While the lock is on, the widget shows nothing, and alerts and Siri give no details.") }
         }
     }
 }
@@ -87,9 +87,12 @@ struct AlertsView: View {
             }
             Section {
                 AlertSwitch(.storageNearlyFull, "Pendant storage nearly full", "The pendant stops recording when it's full.")
-                AlertSwitch(.noSync, "No sync for a day", "What your pendant recorded since is only on the pendant.")
-                AlertSwitch(.backupFailing, "Backup failing", "After a day without one, or when your server stops accepting this iPhone.")
+                AlertSwitch(.noSync, "No sync for a day", "New recordings stay only on the pendant until it syncs.")
+                if extras.hasServer {
+                    AlertSwitch(.backupFailing, "Backup failing", "When nothing was backed up for a day, or your server refuses this iPhone.")
+                }
             }
+            .disabled(extras.alertsAreRefused)
         }
         .navigationTitle("Alerts")
         .navigationBarTitleDisplayMode(.inline)

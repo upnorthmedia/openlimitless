@@ -258,7 +258,7 @@ Settings turns it on, under This iPhone, and asks for Face ID, Touch ID or the p
 - **The cover is a window over everything the app shows**, sheets and dialogs included. It's up before iOS takes the picture for the app switcher, and again before the first screen is drawn. It says "Wordfob is locked" and nothing about what's under it, not even that there are recordings.
 - The question comes by itself, once each time the app comes to the front. After a no, "Unlock Wordfob" asks again.
 - A link, a tapped alert or a shortcut waits behind the cover, and goes on after the unlock.
-- **The lock covers what the app says elsewhere too.** An alert says only "Unlock the app to see this alert.", the widget says "Wordfob is locked", and Siri doesn't say how a sync went.
+- **The lock covers what the app says elsewhere too.** An alert says only "Something needs you. Unlock Wordfob to see it in Settings.", the widget says "Wordfob is locked", and Siri doesn't say how a sync went.
 - A recording that plays goes on when somebody leaves the app, as it does without the lock.
 
 ### Alerts
@@ -269,10 +269,11 @@ They are for what goes wrong while nobody looks: the pendant's storage is over 8
 - **One alert for each time something goes wrong**, not one a day. It goes away by itself once all is well.
 - A server that no longer accepts this iPhone is told at once, because waiting doesn't help.
 - Tapping one opens Settings.
+- An alert that can't come isn't offered: "Backup failing" is there only with a server, and while iOS keeps notifications off the switches can't be moved and a card says why.
 
 ### The widget and shortcuts
 
-- The widget says what the app knew last: the pendant's battery, the last sync and the backup's status word. Small and medium sizes hold the same three.
+- The widget says what the app knew last: the pendant's battery, the last sync and the backup's status word. Small and medium sizes hold the same three. Tapping it opens Settings.
 - It uses the app's words, symbols and system colors. A battery level older than a day isn't shown, because a pendant lasts only a few.
 - The shortcuts are "Sync now", "Search recordings" and "Play the latest". Siri answers in one sentence, in the app's own words.
 - Both are on from the start, because nothing happens until somebody adds the widget or runs a shortcut. Each has a switch.

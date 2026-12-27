@@ -145,5 +145,5 @@ public struct AlertWords: Codable, Equatable, Sendable {
         body: "New recordings stay only on this iPhone. Connect again with a new code."
     )
     /// All that a notification says while the app's lock is on. iOS puts the app's name above it.
-    static let locked = AlertWords(title: nil, body: "Unlock the app to see this alert.")
+    static let locked = AlertWords(title: nil, body: "Something needs you. Unlock Wordfob to see it in Settings.")
 }

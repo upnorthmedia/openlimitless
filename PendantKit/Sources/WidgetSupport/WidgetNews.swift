@@ -31,6 +31,9 @@ public struct PendantNews: Codable, Equatable, Sendable {
         public var spoken: String { "Battery \(percent) percent\(isCharging ? ", charging" : "")" }
     }
 
+    /// Opens the app's Settings, which say more about all of this.
+    public static let link = URL(string: "wordfob://settings")!
+
     public var battery: Battery?
     /// When the pendant last said so.
     public var batteryAsOf: Date?

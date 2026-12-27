@@ -19,7 +19,7 @@ private struct PairingLinkHandler: ViewModifier {
         content
             .onOpenURL { url in
                 // `PendantApp` takes those.
-                guard MomentLink(url) == nil else { return }
+                guard Extras.Wanted(url) == nil else { return }
                 let link = Result { try PairingLink(url.absoluteString) }
                 // A real server has no place among the samples, and they would cover the question.
                 samples.leave { opened = Opened(link: link) }

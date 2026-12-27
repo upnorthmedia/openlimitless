@@ -37,7 +37,7 @@ struct PendantApp: App {
                 // Out here, because a locked start has no screens yet that could keep the link for later.
                 // `handlesPairingLinks` gets every link too.
                 .onOpenURL { url in
-                    if let moment = MomentLink(url) { extras.wanted = .recording(.moment(moment)) }
+                    if let wanted = Extras.Wanted(url) { extras.wanted = wanted }
                 }
                 .handlesPairingLinks()
                 .forgetsTranscriptsWhenDisconnected()

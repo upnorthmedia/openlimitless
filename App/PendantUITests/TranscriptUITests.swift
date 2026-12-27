@@ -7,7 +7,8 @@ import XCTest
 final class TranscriptUITests: XCTestCase {
     private let app = XCUIApplication()
     /// 15 repeats of the speech, and 3.
-    private let long = "2 min, 56 sec", short = "35 sec"
+    private var long: String { app.length(seconds: 176) }
+    private var short: String { app.length(seconds: 35) }
 
     override func setUp() async throws {
         continueAfterFailure = false

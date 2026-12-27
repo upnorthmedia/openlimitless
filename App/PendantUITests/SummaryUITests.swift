@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class SummaryUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let long = "2 min, 56 sec"
+    private var long: String { app.length(seconds: 176) }
     private let title = "Test recording and three reminders"
 
     override func setUp() async throws {

@@ -5190,6 +5190,8 @@ Sent as `application/json`.
         {
           "start_ms": 5020,
           "end_ms": 5240,
+          "said_at": "2026-12-24T15:04:10Z",
+          "said_until": "2026-12-24T15:04:10Z",
           "text": "real"
         }
       ],

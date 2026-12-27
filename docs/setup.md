@@ -130,7 +130,7 @@ From then on the app backs up by itself: after each sync, when the app opens and
 
 **Backed up** means your server has answered that it stored every page saved on this iPhone, each matching its hash. Backing up deletes nothing, and the app cannot copy recordings back from the server.
 
-Transcripts appear as the server finishes them. The first one also downloads the speech model, about 500 MB, from Hugging Face. The server then works out who said what, on the same computer, with two more models, 33 MB together.
+Transcripts appear as the server finishes them. The first one also downloads the speech model, about 530 MB, from Hugging Face. The server then works out who said what, on the same computer, with two more models, 33 MB together.
 
 A signed-in browser shows these codes too, and can shut a phone out: see [Use it in a browser](#use-it-in-a-browser). From the command line:
 
@@ -213,7 +213,7 @@ To run the version before again, without losing a recording: [Go back to the ver
 
 A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached. So do speaker labels.
 
-If you transcribe on a GPU, the image is built on your computer, so upgrade as [gpu.md](gpu.md#start-it) says instead of with the last two commands.
+If you transcribe on a GPU, start the server with the same files as before: [gpu.md](gpu.md) has the command. With Whisper it also builds the image on your computer, so there it takes the place of the last two commands.
 
 For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay as long as the bundle identifier does.
 
@@ -276,8 +276,10 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 | `OPENLIMITLESS_PORT` | The port on the server's computer | 8080 |
 | `OPENLIMITLESS_SERVER_NAME` | What phones call this server | OpenLimitless |
 | `OPENLIMITLESS_TIME_ZONE` | Where one day ends, for the daily recap | UTC |
-| `OPENLIMITLESS_TRANSCRIBE_ENGINE` | `faster-whisper`, or `parakeet`, which made fewer mistakes for less computing in one test and needs more memory: [transcription.md](transcription.md) | `faster-whisper` |
-| `OPENLIMITLESS_TRANSCRIBE_MODEL` | Which Whisper model: `tiny` and `base` are faster, `large-v3-turbo` hears better | `small` |
+| `OPENLIMITLESS_TRANSCRIBE_ENGINE` | `cohere`, `faster-whisper` for about 100 languages, or `parakeet`: [transcription.md](transcription.md) | `cohere` |
+| `OPENLIMITLESS_TRANSCRIBE_SIZE` | Which Cohere model: `large` makes a few fewer mistakes than `nano`, takes over three times as long and needs more memory | `nano` |
+| `OPENLIMITLESS_TRANSCRIBE_LANGUAGE` | The language everyone speaks, such as `en`. Cohere and Whisper then no longer guess it | The engine works it out |
+| `OPENLIMITLESS_TRANSCRIBE_MODEL` | Which Whisper model: `tiny` and `base` are faster, `large-v3-turbo` hears better. Naming one also chooses Whisper, if no engine is named | `small` |
 | `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE` | `float16`, or `float32` where a GPU has no `float16` | `int8` on the CPU |
 | `OMP_NUM_THREADS` | CPU threads for speech recognition. More can be faster on a computer with cores to spare. On a busy one they wait for each other, and transcription can nearly stop | 1 |
 

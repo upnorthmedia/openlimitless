@@ -29,7 +29,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 **With your own server**
 
 - **Backup.** The app sends every saved page to the server, which checks each one. The server backs its database up once a day, tries every backup, and can [lock them with a key](docs/backups.md#lock-backups-with-a-recovery-key).
-- **Transcripts.** Tap a word to hear it. You choose between [two engines](docs/transcription.md), which both run on your server, and can list the names they should know.
+- **Transcripts.** Tap a word to hear it. You choose between [three engines](docs/transcription.md), which all run on your server, and can list the names they should know.
 - **Speakers.** The server works out [who said what](docs/speakers.md). You name people on the iPhone or in the browser.
 - **Search** by words and by meaning.
 - **Titles, summaries, chapters in long recordings, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said. The iPhone app can add an action item to Apple's Reminders, with a link back to that second.
@@ -41,7 +41,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 
 *The web app with made-up recordings. It still shows the name OpenLimitless.*
 
-**Transcripts have mistakes.** We test both engines on public recordings that are hard on purpose, such as dinner parties and meetings where people talk at once. Whisper `small`, the default, got 32 to 35 of every 100 words wrong there, and Parakeet 26 to 28. One person speaking near the microphone comes out much better. None of these recordings came from a pendant, and all are in English. [How this is measured](docs/accuracy.md).
+**Transcripts have mistakes.** We test the engines on public recordings that are hard on purpose, such as dinner parties and meetings where people talk at once. The default, Cohere Transcribe 2 Nano, got 22 to 24 of every 100 words wrong there. Whisper `small`, the default until December 2026, got 31, and Parakeet 25 to 28. One person speaking near the microphone comes out much better. None of these recordings came from a pendant, and all are in English. [How this is measured](docs/accuracy.md).
 
 ## Where your recordings go
 
@@ -60,7 +60,6 @@ Next is a version of Wordfob that anyone can install:
 These are planned too:
 
 - Deleting a recording everywhere, and keeping audio only as long as you choose.
-- Transcripts with fewer mistakes.
 - Alerts, widgets, Siri shortcuts and a Face ID lock.
 
 The [roadmap](ROADMAP.md) has the whole list.
@@ -128,7 +127,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 - [Setup](docs/setup.md): the app, the server, private access, pairing, backups, upgrading and troubleshooting.
 - [The server's API](docs/api/README.md), with its [reference](docs/api/reference.md).
 - [Engines and vocabulary](docs/transcription.md): what turns speech into text, and the names it should know.
-- [How accurate the transcripts are](docs/accuracy.md): both engines on hours of public speech, and the check that keeps them from getting worse.
+- [How accurate the transcripts are](docs/accuracy.md): the engines on hours of public speech, and the check that keeps them from getting worse.
 - [Speakers](docs/speakers.md): who said what, and the names you give them.
 - [Claude and other tools](docs/mcp.md): let them search your recordings and read them.
 - [Privacy](docs/privacy.md): what is recorded, where it is kept and who gets it.

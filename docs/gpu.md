@@ -1,19 +1,50 @@
 # Transcribing on an NVIDIA GPU
 
+The server needs no GPU. With one, the [engine](transcription.md) you use decides how it is shared:
+
+- **Cohere Transcribe**, the default, uses it through Vulkan, with the published image: [below](#cohere-transcribe).
+- **Whisper** uses it through CUDA, with an image your computer builds: [further down](#whisper).
+- **Parakeet** does not use one.
+
+Both ways need Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), on Linux x64. `docker info` lists `nvidia` under Runtimes when it is set up.
+
+## Cohere Transcribe
+
+```sh
+docker compose --file compose.yaml --file compose.vulkan.yaml up --detach --wait
+```
+
+Use the same two files after `git pull` to update, and put `pull` before `up` once to fetch the new image. No line in `.env` is needed: without one for the engine, the server uses Cohere Transcribe, and `compose.vulkan.yaml` tells it to use the GPU.
+
+If the worker finds no GPU, transcripts fail and say `Vulkan finds no graphics card here`. Mend it, or start the server without `compose.vulkan.yaml`, and run `docker compose exec worker openlimitless retry-transcripts`.
+
+Whisper still listens for the [names on your word list](transcription.md#how-cohere-transcribe-gets-your-names), and it does so on the CPU.
+
+Measured on a public meeting, on one Linux PC with an NVIDIA GeForce GTX 1080 from 2016 and an AMD Ryzen 9 7900X:
+
+| | On the GPU | On one CPU thread | On four |
+| --- | --- | --- | --- |
+| Nano | 55 times real time | 9 times | 28 times |
+| Large | 25 times real time | 2 times | 4 times |
+
+Nano took about 0.7 GB of the GPU's memory, and large 2.5 GB.
+
+## Whisper
+
 `compose.gpu.yaml` gives the worker one NVIDIA GPU and adds NVIDIA's CUDA 12 and cuDNN libraries to its image. The published image leaves those out, so this builds the server on your computer, from the files you cloned.
 
-## What it needs
+### What it needs
 
-- Linux x64 with NVIDIA's driver, [525.60.13 or later](https://docs.nvidia.com/cuda/archive/12.9.2/cuda-toolkit-release-notes/index.html). Only 580.105 has been tried here. The CUDA 12 libraries come in the image.
-- Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). `docker info` lists `nvidia` under Runtimes when it is set up.
+- NVIDIA's driver, [525.60.13 or later](https://docs.nvidia.com/cuda/archive/12.9.2/cuda-toolkit-release-notes/index.html). Only 580.105 has been tried here. The CUDA 12 libraries come in the image.
 - Free GPU memory. `large-v3-turbo` in `float32` took about 3.6 GB.
 - About 6 GB of disk for the image, and 1.6 GB for `large-v3-turbo`.
 
-## Start it
+### Start it
 
-Put the model in `.env`:
+Put the engine and the model in `.env`:
 
 ```sh
+OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper
 OPENLIMITLESS_TRANSCRIBE_MODEL=large-v3-turbo
 ```
 
@@ -27,13 +58,13 @@ The first build takes a while. Use the same command after `git pull` to update.
 
 The first recording downloads the model. While one is being transcribed, `nvidia-smi` on the computer lists the worker's `python3` with its GPU memory.
 
-Only Whisper uses the GPU. With `OPENLIMITLESS_TRANSCRIBE_ENGINE=parakeet`, transcription stays on the CPU.
+Without a line for the engine, this file chooses Whisper by itself. Only Whisper uses the GPU this way: with `cohere` or `parakeet` as the engine, transcription stays on the CPU.
 
 The model runs in `float16`. GPUs from before Volta, such as the GTX 10 series, have no fast `float16`, so there it runs in `float32` and the worker's log says so. `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE` in `.env` chooses another type.
 
 A long recording keeps the GPU fully busy until it is done, and other programs on that GPU slow down meanwhile.
 
-## Measured speed
+### Measured speed
 
 `large-v3-turbo` on the simulated pendant's speech, on one Linux PC, with the worker held to 4 CPU cores and 4 GB of memory. The times include decoding it but not loading the model. The longer recording is the 11.74 seconds of speech five times over.
 

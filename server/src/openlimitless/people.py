@@ -170,6 +170,38 @@ def said_by(conn: Connection, owner_id: str, recording_id: str) -> dict[str, lis
     return {row["person_id"]: [(span.lower, span.upper) for span in row["spans"]] for row in rows}
 
 
+def move_names(
+    conn: Connection, owner_id: str, recording_id: str, shared: list[tuple[int, int, int]]
+) -> None:
+    """Moves names with the stretches of audio that Recording.audio_in found. The caller locks the owner.
+
+    Read all the old times at once: a stretch can move onto the old times of another one.
+    """
+    conn.execute(
+        """
+        WITH previous AS (
+            DELETE FROM said_by WHERE owner_id = %s AND recording_id = %s
+            RETURNING owner_id, recording_id, person_id, spans
+        ), stretches AS (
+            SELECT int8range(start, start + duration) AS original, shift
+            FROM unnest(%s::bigint[], %s::bigint[], %s::bigint[]) AS shared(start, duration, shift)
+        )
+        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
+        SELECT owner_id, recording_id, person_id,
+            range_agg(int8range(lower(part) + shift, upper(part) + shift))
+        FROM previous, stretches, unnest(spans * int8multirange(original)) AS part
+        GROUP BY owner_id, recording_id, person_id
+        """,
+        [
+            owner_id,
+            recording_id,
+            [old for _, old, _ in shared],
+            [duration for _, _, duration in shared],
+            [new - old for new, old, _ in shared],
+        ],
+    )
+
+
 def carry_names(
     conn: Connection, owner_id: str, new_id: str, old_id: str, new_ms: int, old_ms: int, duration_ms: int
 ) -> bool:

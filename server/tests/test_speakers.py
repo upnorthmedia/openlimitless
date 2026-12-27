@@ -600,6 +600,15 @@ def test_a_name_does_not_pass_to_someone_heard_for_a_moment_in_that_persons_word
     assert [found.people.get(turn.voice) for turn in found.turns] == ["Adam", None]
 
 
+def test_a_voice_across_a_gap_needs_a_clear_match_on_the_named_words() -> None:
+    voice = heard(0, (0, 24_000, [1, 0]))
+    # It covers as much of one person's words as the other's.
+    tied = {"Emma": [(0, 2000), (18_000, 20_000)], "Adam": [(20_000, 24_000)]}
+    assert not join([voice], tied).people
+    # Only one name, but most of what was named is outside this voice.
+    assert not join([voice], {"Emma": [(0, 4000), (24_000, 30_000)]}).people
+
+
 def test_a_name_given_to_someone_who_said_little_stays_when_others_say_much() -> None:
     first = heard(0, (0, 8000, [1, 0]), (9000, 12_000, [0, 1]))
     later = heard(60_000, (0, 55_000, [1, 0]))

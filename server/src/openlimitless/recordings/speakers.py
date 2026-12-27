@@ -271,12 +271,19 @@ def _people_in(turns: list[Turn], part: HeardPart, said: dict[str, _Times]) -> d
     found: dict[int, tuple[float, str]] = {}
     for person, theirs in said.items():
         # Turns are not heard to the millisecond, so a little of one can be in the next person's.
-        enough = min(_ENOUGH_MS, theirs.shared([(part.start_ms, part.end_ms)]) / 3)
+        named = theirs.shared([(part.start_ms, part.end_ms)])
+        enough = min(_ENOUGH_MS, named / 3)
         for voice, here in spans.items():
             shared = theirs.shared(here)
-            # What the recording grew by since then says nothing about whose voice this is.
-            if shared and shared >= enough and shared * 2 > theirs.so_far(here):
-                found[voice] = max(found.get(voice, (0, "")), (shared, person))
+            if not shared or shared < enough:
+                continue
+            # Late pages can outlast the speech that had this name. Then require a majority both
+            # ways: this voice says most of that person's words, and most of its named words are theirs.
+            if shared * 2 <= theirs.so_far(here):
+                named_on_voice = sum(other.shared(here) for other in said.values())
+                if shared * 2 <= named or shared * 2 <= named_on_voice:
+                    continue
+            found[voice] = max(found.get(voice, (0, "")), (shared, person))
     return {voice: person for voice, (_, person) in found.items()}
 
 

@@ -15,8 +15,9 @@ from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, conversation, page, store
 from test_deletions import HOUR
 from test_erasing import erase, status_of
-from test_speakers import name, transcript_at
+from test_speakers import name, recording_at, transcript_at
 
+from openlimitless import people
 from openlimitless.db import Connection
 from openlimitless.jobs import label_speakers, transcribe
 from openlimitless.recordings.engine import Segment, Transcription, Word
@@ -257,6 +258,38 @@ def test_the_latest_names_stay_when_more_of_a_recording_is_erased(
     listen()
     assert recordings(api) == [(100, 109), (115, 118)]
     assert (lines(api, 100), lines(api, 115)) == (with_ben(100, 109), said(115, 118))
+
+
+@pytest.mark.parametrize("runs", [(100, 102, 106, 118), (100, 100, 102, 109, 111, 118), (100, 100, 114, 118)])
+def test_names_stay_on_the_same_words_when_middle_pages_arrive(
+    api: TestClient, conn: Connection, owner: str, kitchen: Kitchen, listen: Callable[[], None],
+    runs: tuple[int, ...],
+) -> None:  # fmt: skip
+    """The missing pages hold a whole turn, pieces of two turns, or most of the conversation."""
+    pages = audio_pages(PACKETS)
+    stretches = list(zip(runs[::2], runs[1::2], strict=True))
+    kitchen.has(*runs)
+    store(conn, owner, {i: pages.pop(i) for first, last in stretches for i in range(first, last + 1)})
+    listen()
+    recording = recording_at(api, 100)
+    name_both(api)
+    assert lines(api, 100) == [line for part in stretches for line in said(*part)]
+
+    store(conn, owner, pages)
+    listen()
+    assert recording_at(api, 100) == recording
+    assert lines(api, 100) == said(100, 118)
+    # The worker can recognize a voice on the new pages, but nobody named it there.
+    names, _ = people.named_people(conn, owner)
+    saved = people.said_by(conn, owner, recording)
+    expected = {voice: [] for voice in VOICES}
+    for first, last in stretches:
+        for turn in TURNS:
+            start = max(turn["start_ms"], (first - 100) * PAGE_MS)
+            end = min(turn["end_ms"], (last - 99) * PAGE_MS)
+            if start < end:
+                expected[turn["voice"]].append((start, end))
+    assert {names[person]: spans for person, spans in saved.items()} == expected
 
 
 def test_names_stay_on_a_recording_that_a_late_page_splits(

@@ -51,16 +51,18 @@ struct PlayerWithTranscript<Player: View>: View {
             if recording.hasEncryptedAudio {
                 Label("Part of this recording is encrypted and left out.", systemImage: "lock").font(.subheadline)
             }
-            switch readyTranscript?.again {
-            case .queued, .running:
-                TranscriptNote("Your server is making a new transcript. This one stays until it's ready.", systemImage: "clock")
-            case .failed:
-                TranscriptNote(
-                    "Your server couldn't make a new transcript, so this one stays. You can try again from the More menu.",
-                    systemImage: "exclamationmark.triangle", style: .primary
-                )
-            case nil:
-                EmptyView()
+            if case .ready(let words) = state {
+                switch words.again {
+                case .queued, .running:
+                    TranscriptNote("Your server is making a new transcript. This one stays until it's ready.", systemImage: "clock")
+                case .failed:
+                    TranscriptNote(
+                        "Your server couldn't make a new transcript, so this one stays. You can try again from the More menu.",
+                        systemImage: "exclamationmark.triangle", style: .primary
+                    )
+                case nil:
+                    EmptyView()
+                }
             }
             SummarySection(summary: transcript?.summary, recording: recording, player: player)
             switch state {

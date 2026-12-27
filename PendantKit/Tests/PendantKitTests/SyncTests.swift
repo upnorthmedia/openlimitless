@@ -180,6 +180,12 @@ final class Harness {
         return await outcome {}
     }
 
+    /// Loses the link and waits until the session has begun to deal with that. `relaunched` lets it finish.
+    func loseLink(isolation: isolated (any Actor)? = #isolation) async {
+        pendant.dropLink()
+        while let snapshot = await snapshots.next(isolation: isolation), snapshot.link != .searching {}
+    }
+
     /// How often the pendant was told to send what it holds.
     var downloads: Int {
         pendant.receivedCommands.count { (try? ProtobufMessage($0).message(8))??.varint(1) == 1 }

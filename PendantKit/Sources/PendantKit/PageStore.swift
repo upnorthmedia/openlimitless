@@ -55,6 +55,9 @@ public actor PageStore {
         static let passedOver = 1
         /// The download ended at the page, and the pendant was still there.
         static let stoppedThere = 2
+        /// Added to either of the two for as long as no page can have come since without leaving anything
+        /// on the drive. A skip counts no other miss. Notes from before this was kept don't have it.
+        static let certain = 4
     }
 
     /// The newest finished pages stay on the pendant until newer ones exist, so the pages
@@ -65,13 +68,17 @@ public actor PageStore {
     /// because a row for each would fill the phone.
     private static let mostPagesNoted = 200_000
 
-    /// No page has this number.
+    /// No page has these numbers.
     private static let anyPage = -1
+    private static let anyLatePage = -2
 
     // Used only from this actor, and closed once nothing else can reach it.
     private nonisolated(unsafe) let database: OpaquePointer
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     private let url: URL?
+    /// The pendants whose last download this run of the app noted, as long as the drive accounts for
+    /// every page that came after it.
+    private var accountedFor: Set<Source> = []
 
     /// Pass nil for a temporary in-memory store. It can never vouch for a page.
     public init(url: URL?) throws {
@@ -124,7 +131,7 @@ public actor PageStore {
                 PRIMARY KEY (device_id, storage_instance, page_index, sha256)
             ) WITHOUT ROWID;
             -- A row for each download that ended without a proven copy of a page the pendant holds.
-            -- `kind` is one of `Miss`, `copies` is what `copies(of:)` gave then, and `id` keeps the order
+            -- `kind` is from `Miss`, `copies` is what `copies(of:)` gave then, and `id` keeps the order
             -- when the clock does not. No row says a page may be freed.
             CREATE TABLE IF NOT EXISTS missed_page (
                 id INTEGER PRIMARY KEY,
@@ -137,8 +144,9 @@ public actor PageStore {
                 copies INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS missed_page_page ON missed_page (device_id, storage_instance, page_index);
-            -- What may have arrived without a trace in `missed_page`: the page it names, or any page of a
-            -- download that was not noted, which has `anyPage`.
+            -- What may have arrived without a trace in `missed_page`: the page it names, any page of a
+            -- download that was not noted, which has `anyPage`, or any page that came after one that was,
+            -- which has `anyLatePage`.
             CREATE TABLE IF NOT EXISTS unnoted_arrival (
                 device_id INTEGER NOT NULL,
                 storage_instance INTEGER NOT NULL,
@@ -287,8 +295,22 @@ public actor PageStore {
             for page in pages { try forgetMisses(of: page, from: source) }
         } catch {
             // The next `noteMisses` reads these, also after the app was closed.
-            for page in pages { try leaveMark(for: page, from: source) }
+            do { for page in pages { try leaveMark(for: page, from: source) } } catch {
+                accountedFor.remove(source)
+                throw error
+            }
         }
+    }
+
+    /// No page can come over the link that brought the last download, so closing the app now leaves
+    /// nothing open. If a page came that the drive doesn't account for, it stays open.
+    func linkEnded(to source: Source) throws {
+        guard accountedFor.contains(source) else { return }
+        let statement = try prepare("DELETE FROM unnoted_arrival WHERE device_id = ? AND storage_instance = ? AND page_index = ?")
+        defer { sqlite3_finalize(statement) }
+        bind(source, to: statement)
+        sqlite3_bind_int64(statement, 3, Int64(Self.anyLatePage))
+        _ = try step(statement)
     }
 
     private func leaveMark(for page: Int, from source: Source) throws {
@@ -329,6 +351,20 @@ public actor PageStore {
             bind(source, to: over)
             _ = try step(over)
             for page in download.lostArrivals { try forgetMisses(of: page, from: source) }
+            // The app that noted the last download was closed while a page could still come. The drive
+            // would look the same if one had come that it could not write down.
+            if !accountedFor.contains(source) {
+                let doubt = try prepare("""
+                    UPDATE missed_page SET kind = kind & ~\(Miss.certain) WHERE device_id = ?1 AND storage_instance = ?2
+                    AND EXISTS (
+                        SELECT 1 FROM unnoted_arrival
+                        WHERE device_id = ?1 AND storage_instance = ?2 AND page_index = \(Self.anyLatePage)
+                    )
+                    """)
+                defer { sqlite3_finalize(doubt) }
+                bind(source, to: doubt)
+                _ = try step(doubt)
+            }
 
             let miss = try prepare("INSERT INTO missed_page VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, \(Self.copies(of: "?3")))")
             defer { sqlite3_finalize(miss) }
@@ -337,8 +373,8 @@ public actor PageStore {
                 // Saving it can have failed, and then no copy shows that it came.
                 if hasArrived { try forgetMisses(of: page, from: source) }
                 let kind = if !download.isConclusive || hasArrived { Miss.unclear }
-                    else if page < download.arrived.last ?? .min { Miss.passedOver }
-                    else if page == download.stoppedAt { Miss.stoppedThere }
+                    else if page < download.arrived.last ?? .min { Miss.passedOver | Miss.certain }
+                    else if page == download.stoppedAt { Miss.stoppedThere | Miss.certain }
                     else { Miss.unclear }
                 sqlite3_reset(miss)
                 bind(source, to: miss)
@@ -352,11 +388,13 @@ public actor PageStore {
             defer { sqlite3_finalize(noted) }
             bind(source, to: noted)
             _ = try step(noted)
+            try leaveMark(for: Self.anyLatePage, from: source)
             try execute("COMMIT")
         } catch {
             sqlite3_exec(database, "ROLLBACK", nil, nil, nil)
             throw error
         }
+        accountedFor.insert(source)
         return try heldUpAudio(in: missed.subtracting(download.arrived), of: source)
     }
 
@@ -364,6 +402,19 @@ public actor PageStore {
     func heldUpAudio(offered: Range<Int>, arrived: IndexSet, from source: Source) throws -> HeldUpAudio? {
         let missed = IndexSet(integersIn: offered).subtracting(try provenPageIndexes(from: source, in: offered))
         return try heldUpAudio(in: missed.subtracting(arrived), of: source)
+    }
+
+    /// `heldUpAudio` as far as a skip may go by it: only misses since when, by what is on the drive, no
+    /// page can have come unrecorded. That can be fewer than the notice says, and none during a download.
+    func heldUpAudioForSkip(offered: Range<Int>, from source: Source) throws -> HeldUpAudio? {
+        let missed = IndexSet(integersIn: offered).subtracting(try provenPageIndexes(from: source, in: offered))
+        let open = accountedFor.contains(source) ? "\(Self.anyPage)" : "\(Self.anyPage), \(Self.anyLatePage)"
+        return try heldUpAudio(in: missed, of: source, where: """
+            kind >= \(Miss.certain) AND NOT EXISTS (
+                SELECT 1 FROM unnoted_arrival AS arrival WHERE device_id = ?1 AND storage_instance = ?2
+                AND arrival.page_index IN (missed_page.page_index, \(open))
+            )
+            """)
     }
 
     private func forgetMisses(of page: Int, from source: Source) throws {
@@ -380,12 +431,15 @@ public actor PageStore {
         "(SELECT coalesce(sum(evidence + 1), 0) FROM page WHERE device_id = ?1 AND storage_instance = ?2 AND page_index = \(page))"
     }
 
-    private func heldUpAudio(in missed: IndexSet, of source: Source) throws -> HeldUpAudio? {
+    private func heldUpAudio(
+        in missed: IndexSet, of source: Source, where counts: String = "kind <> \(Miss.unclear)"
+    ) throws -> HeldUpAudio? {
         let statement = try prepare("""
-            SELECT page, syncs, connections, first.missed_at_ms, latest.missed_at_ms, latest.kind FROM (
+            SELECT page, syncs, connections, first.missed_at_ms, latest.missed_at_ms,
+                latest.kind & ~\(Miss.certain) FROM (
                 SELECT page_index AS page, count(*) AS syncs, count(DISTINCT connection) AS connections,
                     min(id) AS first_id, max(id) AS latest_id
-                FROM missed_page WHERE device_id = ? AND storage_instance = ? AND kind <> \(Miss.unclear) GROUP BY page_index
+                FROM missed_page WHERE device_id = ?1 AND storage_instance = ?2 AND \(counts) GROUP BY page_index
             ) JOIN missed_page AS first ON first.id = first_id JOIN missed_page AS latest ON latest.id = latest_id
             ORDER BY page
             """)

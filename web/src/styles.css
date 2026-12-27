@@ -941,6 +941,13 @@ mark {
   overflow-wrap: anywhere;
 }
 
+/* Safari takes the whole name for the least width of what it stands in, although the name can break. */
+.message h2,
+.company > span {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* What happened */
 
 .message {

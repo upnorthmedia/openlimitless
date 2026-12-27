@@ -82,6 +82,8 @@ def answer(command: str, args: argparse.Namespace) -> dict[str, Any]:
                 "name": NAMES[app],
                 "url": bundle(app),
                 "containerAccessible": True,
+                "version": "1.0",
+                "bundleVersion": "1",
             }
             return {"apps": [found] if (PHONE / app).is_dir() else []}
         case "device info processes":
@@ -157,7 +159,8 @@ def main() -> None:
     args = parser.parse_args()
     tool, *command = args.command
     assert tool == "devicectl"
-    assert command[0] == "list" or args.device == DEVICES[0]["identifier"]
+    connected = (DEVICES[0]["identifier"], DEVICES[0]["properties"]["state"]["name"])
+    assert command[0] == "list" or args.device in connected
     try:
         args.json_output.write_text(json.dumps({"result": answer(" ".join(command), args)}))
     except (FileNotFoundError, ConnectionError) as error:

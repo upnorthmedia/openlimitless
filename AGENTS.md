@@ -69,6 +69,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/speakers.md`, `server/src/openlimitless/people.py` | Who speaks, and whose voice is whose | Speaker labels |
 | `scripts/move-recordings` | Moving an iPhone's recordings from one app to another | Phone move |
 | `server/src/openlimitless/deletions.py`, `server/src/openlimitless/erasing.py` | The list of deletions, and erasing what is on it | Deleting on the server |
+| `docs/release.md`, `scripts/release` | Sending a version to TestFlight, and seeing it on the iPhone | TestFlight releases |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
 | `docs/summaries.md` | Choosing a model for summaries and answers | Summaries and recap |
@@ -146,7 +147,7 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - The app group is `group.com.upnorthmedia.wordfob`. Nothing uses it yet. The first part that shares data with an extension, such as a widget, adds it.
 - The pairing link starts with `wordfob://`, in the app, the server and the API description together.
 - `wordfob://recording/...` opens a moment (`MomentLink.swift`). People keep these in their reminders, so its form never changes.
-- The build number rises with every upload. Xcode sees to it when it uploads to App Store Connect, unless `manageAppVersionAndBuildNumber` is turned off in the export options. Raise `MARKETING_VERSION` for each release.
+- The build number rises with every upload. `scripts/release build` takes it, and Apple refuses one that was used before. Raise `MARKETING_VERSION` for each release.
 - `App/Pendant/PrivacyInfo.xcprivacy` declares the interfaces that Apple wants a reason for. The app and the package use one, UserDefaults. Add any other there in the change that starts using it.
 
 ## Local config

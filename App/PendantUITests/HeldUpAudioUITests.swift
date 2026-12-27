@@ -148,9 +148,8 @@ final class HeldUpAudioUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-SavedIn", folder, "-PendantTrouble", trouble] + arguments
         app.launch()
-        let connect = app.buttons["Connect pendant"]
-        XCTAssertTrue(connect.waitForExistence(timeout: 5))
-        connect.tap()
+        XCTAssertTrue(app.buttons["Connect pendant"].waitForExistence(timeout: 5))
+        app.connectPendant()
     }
 
     /// On March 14: 10:00 in London is on the same day from Hawaii to New Zealand.

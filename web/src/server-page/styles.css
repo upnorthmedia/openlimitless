@@ -1,0 +1,231 @@
+/* The server's page. What it shares with the other pages is in ../styles.css. */
+
+.server-page,
+.parts,
+.parts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.parts,
+.parts > div {
+  gap: var(--space-6);
+}
+
+.server-page section {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-2);
+  max-width: var(--measure);
+}
+
+.server-page h2 {
+  font: var(--type-section);
+}
+
+/* Without this the ring around a heading that has the focus touches the words under it. */
+.server-page h2 + [role="status"]:not(:empty) {
+  margin-top: var(--space-2);
+}
+
+.server-page :is(h3, h4) {
+  margin: 0;
+  font: var(--type-headline);
+  overflow-wrap: anywhere;
+}
+
+.server-page code {
+  font-family: var(--font-mono);
+  font-size: 0.9375em;
+  overflow-wrap: anywhere;
+}
+
+/* A row that isn't pressed itself, with its button at the end. Large text puts the button under the words. */
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-2);
+}
+
+.item > div:first-child {
+  flex: 1 1 11rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm {
+  display: grid;
+  justify-content: stretch;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.server-page .button + .secondary {
+  margin-top: var(--space-2);
+}
+
+/* Under the whole row, because an error is often longer than what the button leaves room for. */
+.item > :is(details, .state) {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.item > details {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/* These are easier to hit than their line is high, and the lines stay together. */
+.server-page .secondary .link {
+  display: inline;
+  padding-block: calc((var(--target) - 1lh) / 2);
+}
+
+.server-page summary {
+  margin-block: calc((1lh - var(--target)) / 2);
+  font: var(--type-secondary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+details code {
+  display: block;
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.troubles {
+  margin-top: var(--space-1);
+}
+
+.troubles .state {
+  align-items: center;
+}
+
+.failed,
+.trouble {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.failed {
+  margin-top: var(--space-4);
+}
+
+.trouble {
+  margin-block: var(--space-2);
+}
+
+.trouble > details {
+  margin-top: 0;
+}
+
+/* A name and its value, one on each side of a line. */
+.facts {
+  margin-block: 0;
+}
+
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  padding: var(--space-3) var(--space-2);
+}
+
+.facts > div + div {
+  border-top: 1px solid var(--color-line);
+}
+
+.facts dd {
+  margin: 0;
+  font: var(--type-headline);
+  font-variant-numeric: tabular-nums;
+}
+
+.pairing {
+  display: grid;
+  gap: var(--space-2) var(--space-5);
+  justify-items: start;
+  padding-top: var(--space-3);
+}
+
+.pairing > .qr {
+  margin-bottom: var(--space-2);
+}
+
+.pairing > div {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* With room for both, the QR code stands beside the words. It's gone once the code has ended. */
+@container (min-width: 30rem) {
+  .pairing:has(.qr) {
+    grid-template: auto 1fr / auto minmax(0, 1fr);
+  }
+
+  .pairing > .qr {
+    grid-area: 1 / 1 / span 2;
+  }
+}
+
+.typed {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.typed dt {
+  font: var(--type-secondary);
+  color: var(--color-text-secondary);
+}
+
+.typed dd {
+  margin: 0 0 var(--space-1);
+}
+
+/* One tap takes the whole of it, for a phone that can't scan its own screen. */
+.typed code {
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+/* Dark on light in dark mode and in forced colors too, or a camera can't read it. */
+.qr {
+  color-scheme: light;
+  forced-color-adjust: none;
+  flex: none;
+  width: 14rem;
+  max-width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  fill: var(--color-text);
+}
+
+/* As wide as app.tsx asks for before it puts anything side by side. */
+@media (min-width: 64rem) {
+  header:has(~ .server-page) {
+    max-width: none;
+  }
+
+  .parts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-7);
+  }
+}

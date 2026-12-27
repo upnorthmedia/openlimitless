@@ -87,12 +87,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
   /* What was written about a day and about a recording. An action item is a line with a time, as in the transcript. */
   .recap, .summary { display: grid; max-width: var(--measure); }
-  .recap summary, .unfold { display: flex; align-items: center; gap: var(--space-1); width: fit-content; min-height: var(--target); font: var(--type-headline); color: var(--color-accent); list-style: none; cursor: pointer; }
+  summary, .unfold { display: flex; align-items: center; gap: var(--space-1); width: fit-content; min-height: var(--target); font: var(--type-headline); color: var(--color-accent); list-style: none; cursor: pointer; }
   /* The browser's own marker looks like a play button. Safari draws it with this and not as a list's. */
-  .recap summary::-webkit-details-marker { display: none; }
-  .recap summary .icon, .unfold .icon { width: 1rem; height: 1rem; }
-  .recap [open] > summary .icon, .unfold[aria-expanded="true"] .icon { transform: scaleY(-1); }
-  .recap summary:hover, .unfold:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+  summary::-webkit-details-marker { display: none; }
+  summary .icon, .unfold .icon { width: 1rem; height: 1rem; }
+  [open] > summary .icon, .unfold[aria-expanded="true"] .icon { transform: scaleY(-1); }
+  summary:hover, .unfold:hover { text-decoration: underline; text-underline-offset: 0.2em; }
   .summary { gap: var(--space-2); }
   .summary h3 { font: var(--type-section); }
   .summary h4 { margin-top: var(--space-5); font: var(--type-headline); }
@@ -183,6 +183,27 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .message p { color: var(--color-text-secondary); }
   .message .button { margin-top: var(--space-2); }
 
+  /* The Server page. A row here isn't pressed itself: its button is at the end, or under the words when there's no room. */
+  .item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-2); }
+  .item > div:first-child { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; }
+  .item h4, .failed h3, .pairing h3 { font: var(--type-headline); }
+  .item > details { flex-basis: 100%; min-width: 0; margin-top: calc(-1 * var(--space-2)); }
+  .confirm { display: grid; justify-content: stretch; }
+  .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+  .item summary { margin-block: calc((1lh - var(--target)) / 2); font: var(--type-secondary); text-decoration: underline; text-underline-offset: 0.2em; }
+  details code { display: block; margin-top: var(--space-2); padding: var(--space-3); border-radius: var(--radius-control); background: var(--color-surface); }
+  .failed { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .facts > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-4); padding: var(--space-3) var(--space-2); }
+  .facts > div + div { border-top: 1px solid var(--color-line); }
+  .facts dd { font: var(--type-headline); font-variant-numeric: tabular-nums; }
+  .pairing { display: grid; justify-items: start; gap: var(--space-2) var(--space-5); max-width: var(--measure); }
+  .pairing > .qr { margin-bottom: var(--space-2); }
+  .pairing > div { display: grid; gap: var(--space-2); }
+  .typed dt { font: var(--type-secondary); color: var(--color-text-secondary); }
+  .typed dd { margin: 0 0 var(--space-1); }
+  /* Dark on light in dark mode and in forced colors too, or a camera can't read it. */
+  .qr { color-scheme: light; forced-color-adjust: none; flex: none; width: 14rem; max-width: 100%; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: var(--color-bg); fill: var(--color-text); }
+
   /* The specimen page itself */
   .page { max-width: 72rem; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-7); }
   h1 { font: var(--type-title); }
@@ -207,6 +228,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
     .contents { position: sticky; top: var(--space-6); align-self: start; }
     .contents ul { flex-direction: column; }
     main > section > div.pair-grid { grid-template-columns: 1fr 1fr; }
+    .pairing { grid-template: auto 1fr / auto minmax(0, 1fr); }
+    .pairing > .qr { grid-area: 1 / 1 / span 2; }
   }
 
   .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: var(--space-4) var(--space-5); }
@@ -285,6 +308,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
       <li><a href="#searching">Search</a></li>
       <li><a href="#asking">Ask</a></li>
       <li><a href="#messages">Empty and error</a></li>
+      <li><a href="#server">Server page</a></li>
       <li><a href="#logo">Logo and icon</a></li>
       <li><a href="#color">Color</a></li>
       <li><a href="#type">Type</a></li>
@@ -490,6 +514,45 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
       <div>
         <h3>Something you could lose</h3>
         <p class="state danger" style="font: var(--type-body)"><svg class="icon" aria-hidden="true" style="margin-top: 0.125rem"><use href="#alert"/></svg>Could not save recordings. Free up space on your iPhone, then sync again.</p>
+      </div>
+    </section>
+
+    <section id="server">
+      <h2>Server page</h2>
+      <p class="note">Only on the web. A row isn't pressed itself, so it has no chevron and its button is at the end. Revoking asks in the row, never in a window over the page.</p>
+      <div class="pair-grid">
+        <div>
+          <h3>Devices</h3>
+          <ul class="rows">
+            <li class="item"><div><h4>Safari on Mac</h4><p class="secondary">This browser</p></div></li>
+            <li class="item"><div><h4>Kitchen iPad</h4><p class="secondary">Last seen today at 9:05 AM</p></div><button class="button" type="button" aria-label="Revoke Kitchen iPad">Revoke</button></li>
+            <li class="item confirm"><h4>Revoke Old iPhone?</h4><p>It can't back up to your server until you pair it again. What it has backed up stays on your server. The rest is only on the device.</p><div class="choices"><button class="button primary" type="button">Revoke device</button><button class="button" type="button">Keep device</button></div></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Storage</h3>
+          <dl class="rows facts">
+            <div><dt>Pages from the pendant</dt><dd>68.4 MB</dd></div>
+            <div><dt>Audio</dt><dd>112 MB</dd></div>
+            <div><dt>Database, pages included</dt><dd>94.1 MB</dd></div>
+          </dl>
+        </div>
+        <div class="failed">
+          <h3 class="state"><svg class="icon" aria-hidden="true"><use href="#alert"/></svg>1 job failed</h3>
+          <ul class="rows">
+            <li class="item"><div><h4>Transcript</h4><p class="secondary">Recording from yesterday at 4:20 PM</p><p class="secondary">Failed yesterday at 5:02 PM</p></div><button class="button" type="button" aria-label="Try again, Transcript, Recording from yesterday at 4:20 PM">Try again</button><details><summary>What went wrong<svg class="icon" aria-hidden="true"><use href="#down"/></svg></summary><code>MemoryError: the model does not fit</code></details></li>
+          </ul>
+        </div>
+        <div class="pairing">
+          <h3>Pair a device</h3>
+          <svg class="qr" viewBox="0 0 37 37" role="img" aria-label="QR code" shape-rendering="crispEdges"><path d="M4 4h7v1h-7zM15 4h1v1h-1zM19 4h1v1h-1zM21 4h4v1h-4zM26 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM13 5h1v1h-1zM15 5h2v1h-2zM19 5h1v1h-1zM26 5h1v1h-1zM32 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h2v1h-2zM15 6h1v1h-1zM22 6h1v1h-1zM26 6h1v1h-1zM28 6h3v1h-3zM32 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h2v1h-2zM15 7h2v1h-2zM19 7h3v1h-3zM24 7h1v1h-1zM26 7h1v1h-1zM28 7h3v1h-3zM32 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h4v1h-4zM20 8h1v1h-1zM22 8h3v1h-3zM26 8h1v1h-1zM28 8h3v1h-3zM32 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h2v1h-2zM15 9h1v1h-1zM17 9h4v1h-4zM24 9h1v1h-1zM26 9h1v1h-1zM32 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h7v1h-7zM12 11h2v1h-2zM15 11h3v1h-3zM19 11h1v1h-1zM24 11h1v1h-1zM4 12h1v1h-1zM6 12h5v1h-5zM13 12h1v1h-1zM16 12h1v1h-1zM18 12h1v1h-1zM21 12h3v1h-3zM26 12h5v1h-5zM4 13h4v1h-4zM9 13h1v1h-1zM11 13h1v1h-1zM14 13h1v1h-1zM16 13h1v1h-1zM20 13h5v1h-5zM26 13h3v1h-3zM32 13h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1zM13 14h1v1h-1zM15 14h1v1h-1zM19 14h3v1h-3zM24 14h2v1h-2zM27 14h1v1h-1zM9 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM18 15h2v1h-2zM22 15h1v1h-1zM25 15h3v1h-3zM29 15h1v1h-1zM31 15h1v1h-1zM4 16h1v1h-1zM8 16h1v1h-1zM10 16h2v1h-2zM14 16h1v1h-1zM19 16h1v1h-1zM21 16h1v1h-1zM29 16h2v1h-2zM4 17h2v1h-2zM7 17h1v1h-1zM11 17h2v1h-2zM15 17h1v1h-1zM17 17h2v1h-2zM20 17h1v1h-1zM23 17h6v1h-6zM32 17h1v1h-1zM4 18h2v1h-2zM7 18h1v1h-1zM9 18h5v1h-5zM15 18h5v1h-5zM27 18h1v1h-1zM29 18h2v1h-2zM7 19h3v1h-3zM13 19h1v1h-1zM15 19h3v1h-3zM19 19h1v1h-1zM22 19h1v1h-1zM25 19h1v1h-1zM28 19h1v1h-1zM31 19h1v1h-1zM4 20h1v1h-1zM8 20h1v1h-1zM10 20h2v1h-2zM15 20h2v1h-2zM18 20h4v1h-4zM23 20h2v1h-2zM29 20h2v1h-2zM4 21h1v1h-1zM6 21h1v1h-1zM8 21h1v1h-1zM12 21h1v1h-1zM14 21h2v1h-2zM20 21h1v1h-1zM23 21h6v1h-6zM30 21h1v1h-1zM32 21h1v1h-1zM4 22h1v1h-1zM6 22h1v1h-1zM10 22h1v1h-1zM12 22h1v1h-1zM19 22h4v1h-4zM24 22h1v1h-1zM27 22h2v1h-2zM30 22h1v1h-1zM4 23h1v1h-1zM6 23h3v1h-3zM12 23h3v1h-3zM16 23h1v1h-1zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM27 23h2v1h-2zM31 23h1v1h-1zM4 24h1v1h-1zM7 24h1v1h-1zM9 24h2v1h-2zM12 24h1v1h-1zM14 24h3v1h-3zM21 24h2v1h-2zM24 24h5v1h-5zM30 24h3v1h-3zM12 25h1v1h-1zM14 25h5v1h-5zM21 25h2v1h-2zM24 25h1v1h-1zM28 25h5v1h-5zM4 26h7v1h-7zM13 26h3v1h-3zM17 26h3v1h-3zM21 26h1v1h-1zM23 26h2v1h-2zM26 26h1v1h-1zM28 26h3v1h-3zM4 27h1v1h-1zM10 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM16 27h2v1h-2zM19 27h2v1h-2zM22 27h3v1h-3zM28 27h1v1h-1zM31 27h1v1h-1zM4 28h1v1h-1zM6 28h3v1h-3zM10 28h1v1h-1zM12 28h3v1h-3zM18 28h4v1h-4zM24 28h5v1h-5zM30 28h1v1h-1zM4 29h1v1h-1zM6 29h3v1h-3zM10 29h1v1h-1zM12 29h1v1h-1zM14 29h2v1h-2zM17 29h1v1h-1zM20 29h3v1h-3zM24 29h1v1h-1zM29 29h4v1h-4zM4 30h1v1h-1zM6 30h3v1h-3zM10 30h1v1h-1zM12 30h1v1h-1zM16 30h1v1h-1zM18 30h4v1h-4zM23 30h2v1h-2zM26 30h6v1h-6zM4 31h1v1h-1zM10 31h1v1h-1zM13 31h2v1h-2zM16 31h2v1h-2zM19 31h2v1h-2zM22 31h1v1h-1zM24 31h2v1h-2zM29 31h1v1h-1zM31 31h1v1h-1zM4 32h7v1h-7zM12 32h1v1h-1zM15 32h5v1h-5zM21 32h1v1h-1zM25 32h2v1h-2zM28 32h3v1h-3z"/></svg>
+          <div>
+            <p>In the iPhone app, open Settings, tap the row under Server, then tap Scan QR code.</p>
+            <dl class="typed"><dt>Address</dt><dd><code>https://recorder.example.ts.net</code></dd></dl>
+            <p class="secondary">It works once, until 12:10 PM.</p>
+            <div class="choices"><button class="button" type="button">Hide code</button></div>
+          </div>
+        </div>
       </div>
     </section>
 

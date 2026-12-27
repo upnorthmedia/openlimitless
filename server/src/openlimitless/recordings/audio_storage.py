@@ -9,7 +9,9 @@ import hashlib
 import os
 import re
 import tempfile
+import time
 from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from functools import cache
 from pathlib import Path
@@ -28,7 +30,7 @@ _CHUNK = 64 * 1024
 
 
 class Unavailable(Exception):
-    """The bucket cannot be reached, or refuses the server. The message holds no key."""
+    """The bucket cannot be reached, or it or the disk refuses the server. The message holds no key."""
 
 
 class AudioStorage(Protocol):
@@ -36,6 +38,13 @@ class AudioStorage(Protocol):
 
     def files(self, folder: str) -> dict[str, float]:
         """The names of the files in a folder, each with when it was written, in Unix seconds."""
+        ...
+
+    def size(self, folder: str) -> int:
+        """The bytes of every file in a folder and the folders inside it.
+
+        Raises Unavailable rather than count only a part. Call size_in_time when somebody waits for it.
+        """
         ...
 
     def write(self, name: str, data: bytes) -> None:
@@ -89,6 +98,22 @@ class LocalStorage:
                 found[f"{folder}/{file.name}"] = file.stat().st_mtime
         return found
 
+    def size(self, folder: str) -> int:
+        def refuse(error: OSError) -> None:
+            # Without a recording there is no folder, and a file can go while this looks. os.walk would
+            # pass over everything else too.
+            if not isinstance(error, FileNotFoundError):
+                raise Unavailable(f"Cannot read the audio folder: {error}") from None
+
+        found = 0
+        for path, _, names in os.walk(self._root / folder, onerror=refuse):
+            for name in names:
+                try:
+                    found += os.stat(os.path.join(path, name)).st_size
+                except OSError as error:
+                    refuse(error)
+        return found
+
     def write(self, name: str, data: bytes) -> None:
         target = self._root / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -118,6 +143,25 @@ class LocalStorage:
 # A store sends one range at a time. A request for several is answered with the whole file,
 # which HTTP allows.
 _ONE_RANGE = re.compile(r"bytes=(\d+-\d*|-\d+)")
+
+# In seconds. The web app takes a server that has not answered after 15 for one that is away, and adding up
+# a bucket takes a request for every 1,000 files.
+_TO_ADD_UP = 6
+
+# boto3 tries again and limits only the wait for the next piece of an answer, so a slow one can outlast the
+# request that wanted it. All requests share these few threads, or each would leave one more behind.
+_ASIDE = ThreadPoolExecutor(4, "audio-size")
+
+
+def size_in_time(storage: AudioStorage, folder: str) -> int:
+    """size, or Unavailable once _TO_ADD_UP has passed, whatever the storage is doing by then."""
+    adding_up = _ASIDE.submit(storage.size, folder)
+    try:
+        return adding_up.result(_TO_ADD_UP)
+    except TimeoutError:
+        # Ends only one that still waits for a thread.
+        adding_up.cancel()
+        raise Unavailable(f"The audio could not be added up within {_TO_ADD_UP} seconds") from None
 
 
 @cache
@@ -150,15 +194,26 @@ class S3Storage:
         return self._head(name) is not None
 
     def files(self, folder: str) -> dict[str, float]:
+        return {
+            item["Key"]: item["LastModified"].timestamp() for page in self._pages(folder) for item in page
+        }
+
+    def size(self, folder: str) -> int:
+        found, until = 0, time.monotonic() + _TO_ADD_UP
+        for page in self._pages(folder):
+            found += sum(item["Size"] for item in page)
+            # Nobody waits for the rest any more.
+            if time.monotonic() > until:
+                raise Unavailable(f"The bucket did not list its files within {_TO_ADD_UP} seconds")
+        return found
+
+    def _pages(self, folder: str) -> Iterator[list[dict[str, Any]]]:
         with _reaching():
             pages = self._client.get_paginator("list_objects_v2").paginate(
                 Bucket=self._bucket, Prefix=f"{folder}/"
             )
-            return {
-                item["Key"]: item["LastModified"].timestamp()
-                for page in pages
-                for item in page.get("Contents", [])
-            }
+            for page in pages:
+                yield page.get("Contents", [])
 
     def write(self, name: str, data: bytes) -> None:
         with _reaching():

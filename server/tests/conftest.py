@@ -11,6 +11,7 @@ import psycopg
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from playwright.sync_api import Playwright, sync_playwright
 
 from openlimitless.__main__ import main
 from openlimitless.app import create_app
@@ -27,6 +28,13 @@ ADDRESS = "https://recorder.example.ts.net"
 POSTGRES_IMAGE = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["db"]["image"]
 
 type Command = Callable[..., str]
+
+
+@pytest.fixture(scope="session")
+def playwright() -> Iterator[Playwright]:
+    """One for every file with browser tests, because a second one cannot start beside it."""
+    with sync_playwright() as playwright:
+        yield playwright
 
 
 @pytest.fixture(scope="session")

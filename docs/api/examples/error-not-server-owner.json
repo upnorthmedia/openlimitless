@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "not_server_owner",
+    "message": "Only the server's own owner can see and make backups."
+  }
+}

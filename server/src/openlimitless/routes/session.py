@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Response
 from openlimitless.auth import COOKIE, SignedIn, from_own_page
 from openlimitless.body import json_body
 from openlimitless.deps import Database
-from openlimitless.pairing import pair_device
+from openlimitless.pairing import end_codes, one_at_a_time, pair_device
 from openlimitless.routes.pairing import CodeRequest, who
 
 router = APIRouter()
@@ -35,10 +35,12 @@ def sign_in(
 
 @router.delete("/v1/session", status_code=204)
 def sign_out(caller: SignedIn, conn: Database, response: Response) -> None:
+    one_at_a_time(conn, caller.owner_id)
     conn.execute(
         "UPDATE device SET revoked_at = now() WHERE owner_id = %s AND id = %s",
         [caller.owner_id, caller.device_id],
     )
+    end_codes(conn, caller.owner_id, made_by=caller.device_id)
     _set_cookie(response, "", timedelta())
 
 

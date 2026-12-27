@@ -67,6 +67,16 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
         store.queue_recaps(conn, job.owner_id)
 
 
+def retried(conn: Connection, job: Job) -> None:
+    conn.execute(
+        """
+        UPDATE summary SET status = 'queued', error = NULL
+        WHERE owner_id = %s AND transcript_id = %s AND status = 'failed'
+        """,
+        [job.owner_id, job.payload["transcript_id"]],
+    )
+
+
 def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
     model = llm.load_model()
     if not model:

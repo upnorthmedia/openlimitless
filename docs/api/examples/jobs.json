@@ -1,0 +1,38 @@
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "waiting": [
+    {
+      "kind": "summarize",
+      "waiting": 2,
+      "running": 0
+    },
+    {
+      "kind": "transcribe",
+      "waiting": 3,
+      "running": 1
+    }
+  ],
+  "failed": [
+    {
+      "id": "019b5b02-1f6a-7b90-a1c4-2d3e4f506172",
+      "kind": "transcribe",
+      "failed_at": "2026-12-26T13:22:09Z",
+      "error": "RuntimeError: The recording's pages do not match it",
+      "day": null,
+      "recording": {
+        "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+        "first_page": 100,
+        "started_at": "2026-12-24T15:04:05Z"
+      }
+    },
+    {
+      "id": "019b5a77-6c0d-7e21-92b8-8a7b6c5d4e3f",
+      "kind": "recap",
+      "failed_at": "2026-12-26T09:00:31Z",
+      "error": "ModelError: The model's answer is not a recap",
+      "day": "2026-12-25",
+      "recording": null
+    }
+  ],
+  "failed_count": 2
+}

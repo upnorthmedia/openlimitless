@@ -48,8 +48,10 @@ Use one word for each thing:
 | your server | the computer you run | the cloud, backend |
 | transcript | the words of a recording | text, notes |
 | cleared | removed from the pendant after a verified copy | deleted, freed |
+| backup | the copy your server makes of everything it has | snapshot, dump |
+| device | a phone or a browser that your server lets in | client, session |
 
-"Page" is how the pendant stores audio. It appears on screen only in Sync history, which counts the pages each sync copied and cleared.
+"Page" is how the pendant stores audio. It appears on screen only in Sync history, which counts the pages each sync copied and cleared, and on the web app's Server page, which says how much room they take.
 
 ### Fixed status words
 
@@ -69,6 +71,7 @@ The iPhone app and the web app use these six labels exactly, letter for letter. 
 - If everything is already confirmed and the server goes away, keep "Backed up" and its time. It's still true.
 - "Server not reachable" is about the server, so it appears once per screen. The recordings say "Waiting to back up".
 - With no server set up, show none of these, and no search field. On iPhone, Search says it needs a server and leads to Settings.
+- They are about recordings. Your server's own backups say "Last backup", "Last good backup" and "The last backup failed" instead, so nobody takes one for the other.
 
 ## Color
 
@@ -185,7 +188,7 @@ Web spacing is 4, 8, 12, 16, 24, 40 and 64 px, as `--space-1` to `--space-7`. Th
 - Radii: 3px behind a word, 8px on controls, 12px on the card, fully round for player buttons and progress. iPhone shapes come from the system.
 - **No shadows and no gradients.** On the web nothing floats, so nothing needs to look like it does. On iPhone only the menu and the player float, in the system's glass, which brings its own edge.
 - **One kind of filled card**, for status. Recordings, results and messages sit on the page, split by space and hairlines. If every row were a card, status would stop standing out.
-- On a phone-width page everything is one column. From 64rem wide, the web app may put the list beside the open recording. Below that, they're separate pages.
+- On a phone-width page everything is one column. From 64rem wide, the web app may put the list beside the open recording, and the Server page has two columns. Below that, the list and the recording are separate pages, and the Server page is one column.
 
 ## Navigation on iPhone
 
@@ -295,7 +298,7 @@ An icon and a title, one line of detail, progress if something is running, then 
 - Battery sits at the end of the title line, and under the title at accessibility sizes. Its icon turns red at 15% or less when it isn't charging.
 - Storage over 80% adds "It stops recording when it's full." in the act-now style.
 - When the app connects without the iPhone's accessory setup, the card ends with what that costs, and "Finish setup".
-- The web app has no Bluetooth link to the pendant. It uses the same card for your server and your phones.
+- The web app has no Bluetooth link to the pendant. It uses the same card for your server. Phones and browsers are rows on the Server page, because there can be many and each has its own button.
 - On the web, "Server not reachable" sits between the search field and the days. On a narrow page with a recording open it's under the player instead, where it stays in view. It has no button, because the page tries again by itself.
 
 ### Recording row
@@ -388,11 +391,25 @@ A first row above the search results, "Ask", then what was typed in quotation ma
 - Under the answer, one note says that a language model wrote it and that it can be wrong.
 - When nothing was said about it, say "No answer found". When the model is off, busy or not set up, say "Can't answer" with the server's reason and "Try again". The two must never look alike: one is about your recordings and the other isn't.
 
+### Server page
+
+Only on the web. It has a part each for devices, storage, backups and jobs, then who changed what. Each says how things are first. Its button comes after that. When jobs or the last backup failed, or the next backup is late, a line under the page's title says so and leads there, because that part can be far down on a phone.
+
+- A row here isn't pressed itself, so it has no chevron and doesn't change under the pointer. Its button sits at its end, and goes under the words when there's no room.
+- A name and its value stand on one line, the name at the left and the value at the right in the headline type. A line with nothing but a value and no name doesn't exist.
+- **Revoking asks first, in the row itself.** The question takes the row's place, says what the device can't do afterwards and what stays, and has "Revoke device", which is filled, and "Keep device". The focus goes to "Keep device", and the button that revokes isn't where the first one was, so pressing twice changes nothing. Nothing floats over the page.
+- The browser somebody is using is marked "This browser" and has no "Revoke". "Sign out" does that.
+- **The QR code appears when somebody asks for it**, dark on light in dark mode too, or many cameras can't read it. The address and the code stand beside it as text, or under it on a phone. Once the code pairs nothing any more, for whatever reason, the drawing goes and the part says that it has ended.
+- A failed job says what couldn't be made, for which recording and when, with "Try again". The server's own error is behind "What went wrong".
+- What a button did is said under the part's heading, and the focus goes to that heading when the button is gone. When the server doesn't answer, the part says so where the button is, and what that means: "Your server didn't answer. Kitchen iPad may still have access."
+- After a failed backup the line says "Last good backup", because that's the one to count on.
+- Restoring a backup isn't offered. One line says that it's a command and leads to the guide.
+
 ### Empty and error states
 
 An icon, a title and one or two sentences: what happened, then what still works or what to do. On iPhone, use `ContentUnavailableView`, which centers them. On the web they start at the left edge like everything else on the page.
 
-- Show a button only when pressing it can help. "Could not transcribe" has none until the server can try again.
+- Show a button only when pressing it can help. "Could not transcribe" has none: its job is on the Server page, with the reason and "Try again".
 - If something can't come along when you share several, ask before the share sheet opens. A file that is missing later is easy to overlook. An open recording already says it on its page.
 - An error that blocks one thing sits where that thing would be. Only what the pendant needs from you goes to the top of the screen.
 - Never show a raw error message or code on its own. Lead with a sentence from this document.
@@ -420,7 +437,7 @@ These are requirements, not goals.
 - **Focus** is always visible: a 3px accent ring on `:focus-visible`. It's at least 13.55:1 against the page and the card. Speaker name fields use the ring in place of the border, so they stay the same visible height as their buttons. Everywhere else, the 2px gap keeps the ring visible around filled controls. Never remove an outline without drawing this one.
 - **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. In an answer: back, question, moments. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
-- Opening a recording moves focus to its title. Going back returns it to the row or the moment you came from. On a narrow page, bring it into view if the saved scroll position leaves it offscreen.
+- Opening a recording moves focus to its title. Going back returns it to the row, the moment or the link you came from. On a narrow page, bring it into view if the saved scroll position leaves it offscreen.
 - Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.

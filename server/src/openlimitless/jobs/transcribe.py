@@ -65,6 +65,16 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
     )
 
 
+def retried(conn: Connection, job: Job) -> None:
+    conn.execute(
+        """
+        UPDATE transcript SET status = 'queued', error = NULL
+        WHERE owner_id = %s AND recording_id = %s AND status = 'failed'
+        """,
+        [job.owner_id, job.payload["recording_id"]],
+    )
+
+
 def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> bool:
     """Does the next part. The last one puts all that was heard in the place of the words there are, if any.
 

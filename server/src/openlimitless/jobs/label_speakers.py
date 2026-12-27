@@ -134,6 +134,16 @@ def gave_up(conn: Connection, job: Job, error: str) -> None:
     )
 
 
+def retried(conn: Connection, job: Job) -> None:
+    conn.execute(
+        """
+        UPDATE transcript SET speakers = 'queued'
+        WHERE owner_id = %s AND id = %s AND speakers = 'failed'
+        """,
+        [job.owner_id, job.payload["transcript_id"]],
+    )
+
+
 def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | None:
     return conn.execute(
         f"""

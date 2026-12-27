@@ -39,7 +39,12 @@ class Source:
     @property
     def folder(self) -> str:
         """Where its audio is kept, in the audio storage."""
-        return f"audio/{self.owner_id}/{int(self.pendant_id)}-{int(self.storage_instance)}"
+        return f"{audio_folder(self.owner_id)}/{int(self.pendant_id)}-{int(self.storage_instance)}"
+
+
+def audio_folder(owner_id: str) -> str:
+    """Where all of an owner's audio is kept, in the audio storage."""
+    return f"audio/{owner_id}"
 
 
 _FROM_SOURCE = """

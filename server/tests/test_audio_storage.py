@@ -11,7 +11,9 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,7 @@ from test_transcripts import only_recording, packets_in, transcript_of
 
 from openlimitless.app import create_app
 from openlimitless.db import Connection
+from openlimitless.recordings import audio_storage
 from openlimitless.recordings.audio_storage import LocalStorage
 
 S3_IMAGE = "versity/versitygw:v1.12.0"
@@ -173,6 +176,129 @@ def test_the_web_app_plays_audio_from_the_bucket(
     monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
     away = api.get(url)
     assert (away.status_code, away.json()["error"]["code"]) == (503, "unavailable")
+
+
+def test_the_room_that_audio_takes_in_the_bucket_is_counted(
+    bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The admin page's brief: "storage used by pages, audio and the database"."""
+    store(conn, owner, audio_pages(speech()))
+    store(conn, owner, audio_pages(speech()), storage="1")
+    work("derive_recordings")
+    bucket.client.put_object(Bucket=bucket.name, Key="audio/someone-else/1-1/1.opus", Body=b"not theirs")
+    mine = [data for key, data in bucket.objects().items() if key.startswith(f"audio/{owner}/")]
+    assert len(mine) == 2
+    found = api.get("/v1/storage").json()
+    assert found["audio_bytes"] == sum(map(len, mine))
+
+    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    away = api.get("/v1/storage")
+    assert (away.status_code, away.json()["audio_bytes"]) == (200, None)
+    assert away.json()["page_bytes"] == found["page_bytes"]
+
+
+class NeverDone(BaseHTTPRequestHandler):
+    """A store that lists 1,000 files in each answer, a moment apart, and always has more."""
+
+    def do_GET(self) -> None:
+        time.sleep(0.2)
+        file = "<Contents><Key>audio/1.opus</Key><Size>1</Size></Contents>"
+        # boto3 gives up on a store that names the same next page twice.
+        more = f"<NextContinuationToken>{time.monotonic()}</NextContinuationToken>"
+        more = f"<IsTruncated>true</IsTruncated>{more}"
+        body = f"<ListBucketResult>{more}{file * 1000}</ListBucketResult>".encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_: Any) -> None:
+        pass
+
+
+class PieceByPiece(NeverDone):
+    """A store that takes 20 seconds for one answer and is never silent for longer than one."""
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "1000")
+        self.end_headers()
+        for _ in range(20):
+            self.wfile.write(b" " * 50)
+            time.sleep(1)
+            if self.server.fileno() < 0:
+                break
+
+
+@pytest.mark.parametrize("fault", ["silent", "never done", "piece by piece"])
+def test_a_slow_bucket_leaves_the_other_sizes_in_time_for_the_web_app(
+    api: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """The web app takes a server that has not answered after 15 seconds for one that is away."""
+    if fault == "silent":
+        # Takes connections and says nothing, as a store that has stalled does.
+        slow = socket.create_server(("127.0.0.1", 0))
+        address, close = slow.getsockname(), slow.close
+    else:
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), PieceByPiece if fault == "piece by piece" else NeverDone
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def close() -> None:
+            server.shutdown()
+            server.server_close()
+
+        address = server.server_address
+    choose(monkeypatch, f"http://127.0.0.1:{address[1]}", "recordings", "key", "secret")
+    asked_at = time.monotonic()
+    try:
+        answer = api.get("/v1/storage")
+    finally:
+        close()
+    assert time.monotonic() - asked_at < 13
+    assert (answer.status_code, answer.json()["audio_bytes"]) == (200, None)
+    assert answer.json()["database_bytes"] > 0
+
+
+def test_asking_again_while_a_bucket_stalls_starts_no_more_listings(
+    api: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bug: the Server page asks for the sizes again and again, and each listing that nobody waited for
+    any more kept a thread and a connection until the bucket was done with it."""
+    let_go = threading.Event()
+    listings = []
+
+    class Held(NeverDone):
+        def do_GET(self) -> None:
+            listings.append(self.path)
+            let_go.wait(60)
+            file = "<Contents><Key>audio/1.opus</Key><Size>7</Size></Contents>"
+            body = f"<ListBucketResult>{file}</ListBucketResult>".encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    def audio_bytes(_: int = 0) -> int | None:
+        return api.get("/v1/storage").json()["audio_bytes"]
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Held)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    choose(monkeypatch, f"http://127.0.0.1:{server.server_port}", "recordings", "key", "secret")
+    try:
+        with monkeypatch.context() as hurried, ThreadPoolExecutor(6) as pages:
+            hurried.setattr(audio_storage, "_TO_ADD_UP", 1)
+            for _ in range(2):
+                assert list(pages.map(audio_bytes, range(6))) == [None] * 6
+        let_go.set()
+        assert audio_bytes() == 7
+    finally:
+        let_go.set()
+        server.shutdown()
+        server.server_close()
+    # The second six added none, and the last one got its answer.
+    assert len(listings) <= 6 + 1
 
 
 @pytest.mark.parametrize("made_by", ["worker", "api"])

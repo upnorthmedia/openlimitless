@@ -641,8 +641,9 @@ input:not([type="range"], [type="checkbox"]) {
   margin-top: var(--space-4);
 }
 
-/* What unfolds what is under it */
-.recap summary,
+/* What unfolds what is under it, wherever it is */
+
+summary,
 .unfold {
   display: flex;
   align-items: center;
@@ -656,17 +657,17 @@ input:not([type="range"], [type="checkbox"]) {
 }
 
 /* The browser's own marker looks like a play button. Safari draws it with this and not as a list's. */
-.recap summary::-webkit-details-marker {
+summary::-webkit-details-marker {
   display: none;
 }
 
-.recap summary .icon,
+summary .icon,
 .unfold .icon {
   width: 1rem;
   height: 1rem;
 }
 
-.recap [open] > summary .icon,
+[open] > summary .icon,
 .unfold[aria-expanded="true"] .icon {
   transform: scaleY(-1);
 }
@@ -970,7 +971,7 @@ mark {
     background: var(--color-surface);
   }
 
-  .recap summary:hover,
+  summary:hover,
   .unfold:hover {
     text-decoration: underline;
     text-underline-offset: 0.2em;

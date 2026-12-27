@@ -69,7 +69,7 @@ After End-to-end proof and Background sync, the first version is tried with a re
 These start after End-to-end proof, except Stuck page plan, which starts after Background sync.
 
 - [x] Timeline, playback and search in any browser. *Web app*
-- [ ] Admin page for devices, storage, jobs and backups. *Admin page*
+- [x] Admin page for devices, storage, jobs and backups. *Admin page*
 - [x] Speaker labels and named people on the server and in its API. *Speaker labels*
 - [x] Speakers and their names in the web app. *Speaker labels*
 - [ ] Speakers and their names in the iPhone app. *Speaker labels*

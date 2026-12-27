@@ -119,6 +119,8 @@ A backup that failed its check never pushes out one that passed. Its name has `.
 
 ## See how backups are doing
 
+The **Server** page of the [web app](setup.md#use-it-in-a-browser) says when the last backup was made, when one last passed its check, and what went wrong if the last one failed.
+
 `curl http://127.0.0.1:8080/healthz` has the answer in `backups`:
 
 - `none`: no backup has finished yet.
@@ -128,7 +130,7 @@ A backup that failed its check never pushes out one that passed. Its name has `.
 
 `last_backup_at` and `last_restore_check_at` say when the last good backup finished and when one last passed its check.
 
-To make a backup now:
+To make a backup now, press **Back up now** on that page, or run:
 
 ```sh
 docker compose exec backup openlimitless backup --now
@@ -136,7 +138,7 @@ docker compose exec backup openlimitless backup --now
 
 ## Put a backup back
 
-This replaces everything in the live database with what is in the backup.
+This replaces everything in the live database with what is in the backup, except for what must not go back in time: the history of the backups, what you revoked, and the list of who changed what on the Server page. It also ends every pairing code. It is a command on purpose: the web app does not offer it.
 
 1. List the backups, newest first, and choose one marked `restore checked`. The time in each name is UTC.
 

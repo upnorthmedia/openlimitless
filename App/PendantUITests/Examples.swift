@@ -5,6 +5,9 @@ enum Examples {
     /// What the server calls the recording in the examples, with words and without.
     static let recordingID = "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4", wordlessID = "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77"
 
+    /// Where every transcript ends. Past the end of every simulated recording, so none of it is missing.
+    static let lastPage = 100_000
+
     /// How often the speech is repeated in the long recording before its pause of 4 minutes, and that
     /// in milliseconds. The pause is not in the audio.
     private static let beforeThePause = 5 * 11740
@@ -210,8 +213,7 @@ enum Examples {
         recording["pendant_id"] = query["pendant_id"]
         recording["storage_instance"] = query["storage_instance"]
         recording["first_page"] = Int(query["first_page"] ?? "")
-        // Past the end of every simulated recording, so none of it is missing.
-        recording["last_page"] = 100_000
+        recording["last_page"] = lastPage
         recording["duration_ms"] = 15 * 11740
         return recording
     }

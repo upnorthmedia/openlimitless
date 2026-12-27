@@ -90,10 +90,11 @@ final class StandInDeletions: Sendable {
 
     private static func json(_ deletion: [String: String], _ state: State) -> [String: Any] {
         let pages = state.pages[deletion["id"]!]!, isUndone = deletion["status"] == "undone"
+        let left = deletion["status"] == "waiting" ? 30 * 86400 : nil
         return (deletion as [String: Any]).merging([
             "first_page": pages.lowerBound, "last_page": pages.upperBound, "scope": "all", "reason": "person",
             "asked_at": Date.now.ISO8601Format(), "asked_by": NSNull(),
-            "erase_after": (Date.now + (deletion["status"] == "waiting" ? 30 * 86400 : 0)).ISO8601Format(),
+            "erase_after": (Date.now + TimeInterval(left ?? 0)).ISO8601Format(), "seconds_to_undo": left ?? NSNull(),
             "erased_at": NSNull(), "undone_at": isUndone ? Date.now.ISO8601Format() : NSNull(), "in_backups_until": NSNull(),
         ]) { $1 }
     }

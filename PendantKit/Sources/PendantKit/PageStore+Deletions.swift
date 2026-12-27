@@ -59,13 +59,8 @@ extension PageStore {
     /// What can still be put back and has pages on this phone, last deleted first. What was deleted together
     /// is in the order of the recordings list.
     public func recentlyDeleted(at now: Date = .now) throws -> [DeletedRecording] {
-        var left = try deletions(where: "undone_at_ms IS NULL AND erase_after_ms > ?", [.date(now)])
         var found: [DeletedRecording] = []
-        while let first = left.popLast() {
-            var group = [first]
-            while let next = left.firstIndex(where: { other in group.contains { $0.overlaps(other) } }) {
-                group.append(left.remove(at: next))
-            }
+        for group in Self.grouped(try deletions(where: "undone_at_ms IS NULL AND erase_after_ms > ?", [.date(now)])) {
             let recordings = try recordings(in: group)
             guard !recordings.isEmpty else { continue }
             found.append(DeletedRecording(
@@ -79,6 +74,19 @@ extension PageStore {
             (recording.deletions.last?.askedAt ?? .distantPast, recording.startedAt ?? .distantPast)
         }
         return found.sorted { order($0) > order($1) }
+    }
+
+    /// The deletions of each recording: two phones can delete the same one, or parts of it.
+    private static func grouped(_ deletions: [Deletion]) -> [[Deletion]] {
+        var left = deletions, groups: [[Deletion]] = []
+        while let first = left.popLast() {
+            var group = [first]
+            while let next = left.firstIndex(where: { other in group.contains { $0.overlaps(other) } }) {
+                group.append(left.remove(at: next))
+            }
+            groups.append(group)
+        }
+        return groups
     }
 
     /// - Parameter deletions: each overlaps another, so together they have no gap.
@@ -168,9 +176,23 @@ extension PageStore {
         return checked
     }
 
-    /// Recordings that are due and still on this phone, because their pendant may still hold them.
-    public func waitingForPendant(at now: Date = .now) throws -> Int {
-        try deletions(where: "undone_at_ms IS NULL AND erase_after_ms <= ?", [.date(now)]).count(where: hasPages)
+    /// Recordings that are due and that nobody has found gone from this phone yet.
+    ///
+    /// - Returns: how many stay because their pendant may still hold them, and how many for another reason,
+    ///   such as a file that is in use.
+    public func unfinished(at now: Date = .now) throws -> (forPendant: Int, otherwise: Int) {
+        let isDue = "deletion.undone_at_ms IS NULL AND deletion.erase_after_ms <= ?"
+        var held: Set<String> = []
+        try run("""
+            SELECT DISTINCT deletion.id FROM deletion
+            JOIN page ON page.device_id = deletion.device_id AND page.storage_instance = deletion.storage_instance
+                AND page.page_index BETWEEN deletion.first_page AND deletion.last_page
+            WHERE \(isDue) AND page.rowid NOT IN (\(Self.erasable(isDue)))
+            """, [.date(now), .date(now), .date(now)]) { row in Self.text(row, 0).map { _ = held.insert($0) } }
+        let left = try deletions(where: isDue, [.date(now)]).filter { try $0.erasedAt == nil || hasPages(of: $0) }
+        let recordings = Self.grouped(left)
+        let forPendant = recordings.count { $0.contains { held.contains($0.id.uuidString.lowercased()) } }
+        return (forPendant, recordings.count - forPendant)
     }
 
     private static let pagesOfDeletion = "WHERE device_id = ? AND storage_instance = ? AND page_index BETWEEN ? AND ?"

@@ -144,6 +144,41 @@ struct DeletingTests {
         #expect(handedOver == (try phone.rows(of: pages(without: recording.pages))))
     }
 
+    /// Pages that were read for iOS just before the deletion are not in any file yet.
+    @Test func pagesReadForIOSBeforeTheDeletionHoldUpErasingAndAreStopped() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server, handsOver: true)
+        server.fail { _, _ in .noAnswer }
+        try await phone.pendantHasCleared(before: 10_000)
+        // The newest goes first, so it is in what was read.
+        let recording = phone.recordings[0], rows = try phone.rows(of: pages(recording.pages))
+        let (read, didRead) = AsyncStream<Void>.makeStream(), (going, goOn) = AsyncStream<Void>.makeStream()
+        phone.backup.hasReadBatch = {
+            didRead.finish()
+            for await _ in going {}
+        }
+        let backingUp = phone.backup.start()
+        for await _ in read {}
+        try await phone.store.delete([recording])
+        try await phone.store.eraseSoon(try #require(try await phone.store.recentlyDeleted().first))
+        let tidying = Task { await phone.deletions.tidy() }
+        // Time to erase it, if nothing holds that up.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await phone.store.deletions().map(\.erasedAt) == [nil])
+        #expect(phone.filesOnTheirWay?.isEmpty != false)
+
+        goOn.finish()
+        await tidying.value
+        await backingUp.value
+        #expect(try await phone.store.deletions().allSatisfy { $0.erasedAt != nil })
+        let deliveries = try #require(await phone.backup.uploads?.deliveries())
+        #expect(!deliveries.isEmpty && deliveries.allSatisfy { $0.rows.isDisjoint(with: rows) })
+        // JSON writes a slash in another way.
+        for page in pages(recording.pages) {
+            let body = try #require(page.body.base64EncodedString().split(separator: "/").max { $0.count < $1.count })
+            #expect(!(try phone.holds(Data(body.utf8))))
+        }
+    }
+
     // MARK: While the server is away
 
     @Test func everythingDoneWhileTheServerIsAwayIsSentOnceItAnswers() async throws {
@@ -228,6 +263,34 @@ struct DeletingTests {
         await backUp(phone)
         #expect(server.deletions.map(\.status) == ["erased"])
         #expect(try #require(server.deletions.first).eraseAfter < .now + 30.2 * day)
+    }
+
+    /// Every device counts what is left by its own clock, and none by what the server's clock reads.
+    @Test(arguments: [-2, 2]) func aServerWhoseClockIsWrongMovesTheEndOnNoPhone(hoursAhead: Double) async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server), other = try await Phone(Array(saved), pairedWith: server)
+        let recording = phone.recordings[1]
+        for phone in [phone, other] { await phone.finishBackup() }
+        server.isAway = true
+        try await phone.deletions.delete([recording])
+        await phone.backup.run?.value
+        let deadline = try #require(phone.deletions.nextDeadline)
+        // An hour before the end.
+        let passed = 30 * day - 3600
+        for phone in [phone, other] { phone.ahead.withLock { $0 = passed } }
+        server.ahead = passed + hoursAhead * 3600
+        server.isAway = false
+
+        for phone in [phone, other] {
+            await backUp(phone)
+            try await phone.pendantHasCleared(before: 10_000)
+            await phone.backup.run?.value
+            let end = try #require(phone.deletions.nextDeadline)
+            #expect(abs(end.timeIntervalSince(deadline)) < 5)
+            #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(saved.map(\.index)))
+        }
+        #expect(phone.deletions.nextDeadline == deadline)
+        #expect(server.deletionRequests == ["POST /v1/deletions"])
+        #expect(server.deletions.map(\.status) == ["waiting"])
     }
 
     /// It counts from when it heard, and again after a restore, so at the end of the days the phone tells it.
@@ -327,6 +390,23 @@ struct DeletingTests {
         try await phone.pendantHasCleared(before: 10_000)
         #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(pages(without: phone.recordings[2].pages).map(\.index)))
         #expect(server.deletionRequests.isEmpty)
+    }
+
+    /// A reminder's link can lead to a recording that only another phone has.
+    @Test func whatBecameOfARecordingIsSaidAsFarAsThisPhoneKnows() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server), elsewhere = 5000...5010
+        await phone.finishBackup()
+        let here = phone.recordings[1]
+        func fates() async -> [Deletions.Fate?] {
+            await backUp(phone)
+            return [here.key, .init(pendantId: source.deviceID, storageInstance: source.storageInstance, firstPage: 5000)].map(phone.deletions.fate)
+        }
+        #expect(await fates() == [nil, nil])
+        let ids = [here.pages, elsewhere].map { server.deleteElsewhere($0) }
+        #expect(await fates() == [.canBePutBack, .isNotHere])
+        server.changeElsewhere(ids[0], "undo")
+        server.changeElsewhere(ids[1], "erase")
+        #expect(await fates() == [nil, .isOver])
     }
 
     /// The list comes in parts, and the link drops after the first.
@@ -587,7 +667,7 @@ struct DeletingTests {
                 return packets
             }
             let work = Task {
-                if use == .openingIt { return phone.copies.remove(try await phone.copies.sound(of: erased, packets: packets)) }
+                if use == .openingIt { return phone.copies.remove(try await phone.copies.sound(of: erased, packets: packets) { $0 }) }
                 await #expect(throws: RecordingSharing.Deleted.self) { try await sharing.files(for: [erased], packets: packets) }
             }
             for await _ in started {}
@@ -596,10 +676,13 @@ struct DeletingTests {
             goOn.finish()
             try await work.value
         case .openToBeHeard:
-            let sound = try await phone.copies.sound(of: erased) { try await phone.store.opusPackets(in: $0) }
+            let sound = try await phone.copies.sound(of: erased, packets: { try await phone.store.opusPackets(in: $0) }) { $0 }
             try await erase()
             #expect(!(try await isErased()))
+            // The pendant has cleared it, so another sync changes nothing.
+            #expect(phone.deletions.waitingForPendant == 0 && phone.deletions.notErasedYet == 1)
             phone.copies.remove(sound)
+            await phone.wait { phone.deletions.notErasedYet == 0 }
         case .offeredToShare:
             let offered = try await share(erased)
             try await erase()
@@ -622,7 +705,7 @@ struct DeletingTests {
         #expect(unrelated.canBeShared(without: phone.deletions.hidden))
         #expect(unrelated.urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
         // A screen can still have the recording for a moment.
-        await #expect(throws: TemporaryCopies.Erased.self) { try await phone.copies.sound(of: erased) { _ in [] } }
+        await #expect(throws: TemporaryCopies.Erased.self) { try await phone.copies.sound(of: erased, packets: { _ in [] }) { $0 } }
         await #expect(throws: TemporaryCopies.Erased.self) { try await share(erased) }
         #expect(copies() == 1)
     }
@@ -641,9 +724,49 @@ struct DeletingTests {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try left.write(to: folder.appending(path: "left.caf"))
         }
+        try await phone.pendantHasCleared(before: 10_000)
         try await phone.deletions.delete([phone.recordings[1]])
         try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first))
         #expect(!(try phone.holds(left)))
+        #expect(try await phone.store.deletions().allSatisfy { $0.erasedAt != nil })
+    }
+
+    /// The version before this one wrote the sound of an open recording beside where it goes now.
+    @Test func soundThatTheVersionBeforeLeftHoldsUpErasingUntilItIsRemoved() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: nil), old = phone.folder.appending(path: "\(UUID().uuidString).caf")
+        try Data("sound".utf8).write(to: old)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: old.path)
+        phone.copies.removeAll()
+        try await phone.pendantHasCleared(before: 10_000)
+        try await phone.deletions.delete([phone.recordings[1]])
+        try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first))
+        #expect(FileManager.default.fileExists(atPath: old.path))
+        #expect(try await phone.store.deletions().map(\.erasedAt) == [nil])
+        #expect(phone.deletions.notErasedYet == 1)
+
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: old.path)
+        await phone.deletions.tidy()
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(try await phone.store.deletions().allSatisfy { $0.erasedAt != nil })
+        #expect(phone.deletions.notErasedYet == 0)
+    }
+
+    /// A player can refuse a file, and nobody holds that file then.
+    @Test func soundThatCouldNotBeOpenedDoesNotHoldUpErasing() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: nil), recording = phone.recordings[1]
+        try await phone.pendantHasCleared(before: 10_000)
+        var written: URL?
+        await #expect(throws: CocoaError.self) {
+            try await phone.copies.sound(of: recording, packets: { try await phone.store.opusPackets(in: $0) }) { file in
+                #expect(FileManager.default.fileExists(atPath: file.path))
+                written = file
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: try #require(written).path))
+        try await phone.deletions.delete([recording])
+        try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first))
+        #expect(try await phone.store.deletions().allSatisfy { $0.erasedAt != nil })
     }
 
     /// An answer that was on its way when the recording was erased.

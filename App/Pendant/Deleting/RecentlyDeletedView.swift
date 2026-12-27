@@ -61,7 +61,7 @@ private struct WaitingCopies: View {
     let deletions: Deletions
 
     var body: some View {
-        if deletions.isWaitingForServer || deletions.waitingForPendant > 0 {
+        if deletions.isWaitingForServer || deletions.waitingForPendant > 0 || deletions.notErasedYet > 0 {
             Section {
                 if deletions.isWaitingForServer {
                     if deletions.serverIsTooOld {
@@ -77,6 +77,14 @@ private struct WaitingCopies: View {
                         recordings == 1
                             ? "1 recording is still on this iPhone. It's erased once your pendant has synced and cleared its copy."
                             : "\(recordings) recordings are still on this iPhone. They're erased once your pendant has synced and cleared its copies.",
+                        "clock"
+                    )
+                }
+                if deletions.notErasedYet > 0 {
+                    let recordings = deletions.notErasedYet
+                    line(
+                        "Not erased yet",
+                        "Something of \(recordings == 1 ? "1 recording" : "\(recordings) recordings") is still on this iPhone, because it's in use or couldn't be removed. The app tries again whenever you open it.",
                         "clock"
                     )
                 }

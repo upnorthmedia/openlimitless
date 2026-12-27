@@ -228,7 +228,7 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         try await harness.store.eraseNow()
 
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
-        #expect(try await harness.store.waitingForPendant() == 1)
+        #expect(try await harness.store.unfinished() == (1, 0))
         #expect(try await harness.store.recordings().map(\.pages) == [secondConversation])
 
         harness.pendant.setFaults(.init())
@@ -239,7 +239,7 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         try next.expectNothingLost()
         #expect(try await next.store.eraseDue().map(\.pages) == [firstConversation])
         #expect(try await next.store.savedPageIndexes(from: source) == IndexSet(9...22))
-        #expect(try await next.store.waitingForPendant() == 0)
+        #expect(try await next.store.unfinished() == (0, 0))
         #expect(try await next.store.recordings().map(\.pages) == [secondConversation])
     }
 
@@ -564,18 +564,25 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         let sound = piece(of: unlikeConversations[0])
         try await store.heard(.init(oldestPage: 23, newestPage: 23, freePages: 99, totalPages: 100), from: source)
         try await store.delete([deleted])
+        // Another phone deleted its end, and that is no second recording.
+        let end = deleted.pages.upperBound...deleted.pages.upperBound
+        try await store.agree(with: "server")
+        try await store.follow([Deletion(source: source, pages: end, askedAt: .now, serverStatus: .waiting)], from: "server")
         let reader = Database(folder.database)
         #expect(reader.execute("BEGIN") && reader.count("SELECT count(*) FROM page") == unlikeConversations.count)
 
         await #expect(throws: StorageError.self) { try await store.eraseNow() }
         #expect(folder.holds(sound))
-        #expect(try await store.deletions().map(\.erasedAt) == [nil])
+        #expect(try await store.deletions().map(\.erasedAt) == [nil, nil])
+        // The pendant has cleared it, so only the file is in the way.
+        #expect(try await store.unfinished() == (0, 1))
         #expect(reader.execute("COMMIT"))
 
         let relaunched = try PageStore(url: folder.database)
-        #expect(try await relaunched.eraseDue().count == 1)
+        #expect(try await relaunched.eraseDue().count == 2)
         #expect(!folder.holds(sound))
-        #expect(try await relaunched.deletions().map { $0.erasedAt != nil } == [true])
+        #expect(try await relaunched.deletions().allSatisfy { $0.erasedAt != nil })
+        #expect(try await relaunched.unfinished() == (0, 0))
     }
 
     /// Many recordings, pendants, wipes, deletions and clocks in an order nobody thought of.

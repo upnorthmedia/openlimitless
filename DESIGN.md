@@ -523,9 +523,9 @@ Only on the web. It has a part each for devices, tools, storage, backups and job
 
 - **The trash can asks first**, in an open recording and in the bar while you pick several. The question starts with what is erased, from where and when: "this iPhone", or "this iPhone and your server". Then it says until when you can put it back, and where. Its button is red.
 - At accessibility sizes a page asks instead of iOS's own question, which cuts long words off. The button comes after the words, and the page scrolls.
-- An open recording closes when it is deleted, also when that happened on another device. A share that isn't given to anything yet is taken back. A reminder's link to it says "This recording was deleted", and where to put it back while that is possible.
+- An open recording closes when it is deleted, also when that happened on another device. A share that isn't given to anything yet is taken back. A reminder's link to it says "This recording was deleted", and where to put it back while that is possible: here, or on another iPhone that still has it.
 - **Recently deleted** is a page in Settings, under Privacy, and its row is always there, so that people find it when they need it. Each recording has its day and time, its length and in how many days it is erased. Under them are "Put back" and "Delete now", which are words so that nobody has to guess at a gesture. Only "Delete now" asks again, and names the recording. When its days are over, a recording leaves the page by itself. If somebody presses "Put back" in that moment, the app says "Too late to put it back".
-- **What still has a copy leads that page**: "Waiting for your server", "Your server can't delete yet" or "Waiting for your pendant". Each says what happens next. When nobody is waited for, there is nothing in its place.
+- **What still has a copy leads that page**: "Waiting for your server", "Your server can't delete yet", "Waiting for your pendant", or "Not erased yet" when something on the iPhone itself is in the way, such as a file in use. Each says what happens next. When nobody is waited for, there is nothing in its place.
 
 ### Empty and error states
 

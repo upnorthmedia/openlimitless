@@ -25,6 +25,10 @@ public final class RecordingTranscript {
     /// The words are also from pages that were deleted since. They stay away until the server has made others.
     public var isOutdated: Bool { madeThrough.map { key.isDeleted(hidden(), through: $0) } == true }
 
+    /// The last page of what the words in `state` were made from. Nil without any. When it gets less, the
+    /// speakers were numbered anew, for a recording that has lost its end.
+    public var saidThrough: Int? { isOutdated ? nil : madeThrough }
+
     private var news = State.loading
     /// The last page of what the transcript in `news` was made from. Nil without one.
     private var madeThrough: Int?
@@ -262,17 +266,17 @@ public final class RecordingTranscript {
 
     /// Says who a speaker is, in this recording. The server also uses the name where it hears the voice again.
     public func name(_ speaker: Transcript.Speaker, _ name: String) async throws {
+        // Its number means somebody else in what is left of the recording.
+        guard let saidThrough else { throw ServerError.notFound }
         let key = key, recordingID = recordingID, changes = changes
         try await change {
-            let id = if let recordingID {
-                recordingID
-            } else {
-                // The words may only have come from the cache so far.
-                try await $0.transcript(
-                    pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: key.firstPage
-                ).recording.id
-            }
-            return try await $0.nameSpeaker(speaker.number, in: id, name)
+            if let recordingID { return try await $0.nameSpeaker(speaker.number, in: recordingID, name) }
+            // The words may only have come from the cache so far.
+            let recording = try await $0.transcript(
+                pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: key.firstPage
+            ).recording
+            guard recording.lastPage >= saidThrough else { throw ServerError.notFound }
+            return try await $0.nameSpeaker(speaker.number, in: recording.id, name)
         } show: { answer, serverID in
             _ = await take(answer, askedAfter: changes, from: serverID)
         }

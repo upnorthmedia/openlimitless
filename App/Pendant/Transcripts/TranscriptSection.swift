@@ -127,6 +127,10 @@ struct PlayerWithTranscript<Player: View>: View {
             hasLeftSearchedServer = true
             asked = nil
         }
+        // A part was deleted, so nobody may be asked about its words, nor would the number be the same person's.
+        .onChange(of: transcript?.saidThrough) { old, new in
+            if let old, new.map({ $0 < old }) ?? true { asked = nil }
+        }
         .sheet(item: $asked) { speaker in
             if let transcript, let people { SpeakerSheet(speaker: speaker, transcript: transcript, people: people) }
         }

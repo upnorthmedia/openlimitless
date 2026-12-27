@@ -29,6 +29,8 @@ final class PageServer: Sendable {
         let storageInstance: String
         let pages: ClosedRange<Int>
         var status = "waiting"
+        /// Both by the server's clock.
+        var askedAt = Date.now
         var eraseAfter = Date.now + 30 * 24 * 60 * 60
         var undoneAt: Date?
         /// When it last changed. The list is in this order.
@@ -61,7 +63,8 @@ final class PageServer: Sendable {
         var ahead: TimeInterval = 0
         /// How many times the list of deletions is answered before the link drops. Nil for always.
         var listsLeft: Int?
-        /// Whether it reads what is left of the time to undo a deletion. One before that counts from when it hears.
+        /// Whether it reads and says what is left of the time to undo a deletion. One before that counts from
+        /// when it hears.
         var readsTimeLeft = true
         var isRevoked = false
         var fault: @Sendable (_ upload: Int, _ pages: [Page]) -> Fault? = { _, _ in nil }
@@ -240,7 +243,7 @@ final class PageServer: Sendable {
             let changed = state.deletions.filter { $0.change > after }.sorted { $0.change < $1.change }
             let page = changed.prefix(2)
             return .json(200, Self.json([
-                "restore_id": state.restoreId, "backups": "ok", "deletions": page.map(Self.json),
+                "restore_id": state.restoreId, "backups": "ok", "deletions": page.map { Self.json($0, state) },
                 "next_after": String(page.last?.change ?? after), "more": changed.count > page.count,
             ]))
         }
@@ -277,6 +280,7 @@ final class PageServer: Sendable {
         state.lastChange += 1
         state.deletions.append(deletion)
         state.deletions[state.deletions.count - 1].change = state.lastChange
+        state.deletions[state.deletions.count - 1].askedAt += state.ahead
         state.deletions[state.deletions.count - 1].eraseAfter += state.ahead
     }
 
@@ -303,17 +307,19 @@ final class PageServer: Sendable {
     }
 
     private static func answer(_ id: String, _ state: State) -> StandInServer.Answer {
-        .json(200, json(["restore_id": state.restoreId, "deletion": json(state.deletions.first { $0.id == id }!)]))
+        .json(200, json(["restore_id": state.restoreId, "deletion": json(state.deletions.first { $0.id == id }!, state)]))
     }
 
-    private static func json(_ deletion: Deletion) -> [String: Any] {
-        [
+    private static func json(_ deletion: Deletion, _ state: State) -> [String: Any] {
+        let left = deletion.eraseAfter.timeIntervalSince(.now + state.ahead).rounded(.up)
+        let said: [String: Any] = state.readsTimeLeft ? ["seconds_to_undo": deletion.status == "waiting" ? Int(left) : NSNull()] : [:]
+        return said.merging([
             "id": deletion.id, "pendant_id": deletion.pendant, "storage_instance": deletion.storageInstance,
             "first_page": deletion.pages.lowerBound, "last_page": deletion.pages.upperBound, "scope": "all", "reason": "person",
-            "status": deletion.status, "asked_at": Date.now.ISO8601Format(), "asked_by": NSNull(),
+            "status": deletion.status, "asked_at": deletion.askedAt.ISO8601Format(), "asked_by": NSNull(),
             "erase_after": deletion.eraseAfter.ISO8601Format(), "erased_at": NSNull(),
             "undone_at": deletion.undoneAt.map { $0.ISO8601Format() } ?? NSNull(), "in_backups_until": NSNull(),
-        ]
+        ]) { $1 }
     }
 
     private static func error(_ code: String) -> Data { json(["error": ["code": code, "message": "No."]]) }

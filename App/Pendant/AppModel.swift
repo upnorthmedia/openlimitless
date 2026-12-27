@@ -225,12 +225,12 @@ final class AppModel {
         return try await store.opusPackets(in: recording)
     }
 
-    func audioFile(for recording: Recording) async throws -> URL {
+    func openSound(of recording: Recording, _ open: (URL) throws -> Void) async throws {
         #if targetEnvironment(simulator)
         // `-AudioTakes 8` makes this take 8 seconds longer, so a UI test can leave the app meanwhile.
         try await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "AudioTakes")))
         #endif
-        return try await TemporaryCopies.app.sound(of: recording, packets: opusPackets)
+        try await TemporaryCopies.app.sound(of: recording, packets: opusPackets, open: open)
     }
 
     #if targetEnvironment(simulator)

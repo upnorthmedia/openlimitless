@@ -18,7 +18,12 @@ final class DeletingUITests: XCTestCase {
         app.launchArguments = ["-NothingSaved", "-EmptyStoreID", store.uuidString]
     }
 
-    override func tearDown() async throws { XCUIDevice.shared.appearance = .light }
+    override func tearDown() async throws {
+        XCUIDevice.shared.appearance = .light
+        // XCTest keeps every test until the last one ends. The app stays connected and its simulated pendant
+        // is always the same one, so the next test would follow what this one deleted.
+        elsewhere = nil
+    }
 
     func testADeletedRecordingStaysHiddenAndCanBePutBack() throws {
         openWithoutServer()
@@ -347,6 +352,28 @@ final class DeletingUITests: XCTestCase {
         XCTAssertEqual(people.known.names, [])
     }
 
+    /// The server has the recording's end from another iPhone, so only the words here are about what was deleted.
+    func testClosesTheQuestionWhoSpeaksWhenOnlyAnEndThatIsNotHereIsDeleted() async throws {
+        openWithoutServer()
+        let server = try await StandInServer()
+        elsewhere = (server, StandInDeletions(on: server))
+        let people = StandInPeople(on: server)
+        connect(to: server)
+        app.show("Recordings")
+        app.staticTexts[short].tap()
+        let speaker = app.scrollViews.buttons["Speaker 1"].firstMatch
+        XCTAssertTrue(speaker.waitForExistence(timeout: 20))
+        speaker.tap()
+        let question = app.navigationBars["Who is this?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        try deleteElsewhere(Examples.lastPage...Examples.lastPage)
+        XCTAssertTrue(question.waitForNonExistence(timeout: Self.untilTheAppAsksAgain))
+        // The recording itself stays open.
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        XCTAssertFalse(speaker.exists)
+        XCTAssertEqual(people.known.names, [])
+    }
+
     func testAnAppThatIsOlderThanTheRecordingsSaysSoAndLeavesThemAlone() throws {
         openWithoutServer()
         app.terminate()
@@ -568,7 +595,12 @@ final class DeletingUITests: XCTestCase {
             defer { sqlite3_finalize(statement) }
             XCTAssertEqual(sqlite3_prepare_v2(db, query, -1, &statement, nil), SQLITE_OK, query)
             var numbers: [Int] = []
-            while sqlite3_step(statement) == SQLITE_ROW { numbers.append(Int(sqlite3_column_int64(statement, 0))) }
+            var step = sqlite3_step(statement)
+            while step == SQLITE_ROW {
+                numbers.append(Int(sqlite3_column_int64(statement, 0)))
+                step = sqlite3_step(statement)
+            }
+            XCTAssertEqual(step, SQLITE_DONE, query)
             return numbers
         }
     }

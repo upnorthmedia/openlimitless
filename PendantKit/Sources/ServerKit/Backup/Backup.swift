@@ -46,6 +46,10 @@ public final class Backup {
     /// Whether the server still has to hear of a deletion, which is worth trying again for.
     @ObservationIgnored var hasDeletionsToSend = false
     @ObservationIgnored private var waitingForEvents: [CheckedContinuation<Void, Never>] = []
+    /// The last that touched what iOS is given to send.
+    @ObservationIgnored private var changingUploads: Task<Void, Never>?
+    /// Runs between reading pages and giving them to iOS, where a test deletes them.
+    @ObservationIgnored var hasReadBatch: @MainActor () async -> Void = {}
 
     private let server: ServerConnection
     private let store: BackupStore
@@ -358,9 +362,24 @@ public final class Backup {
         .init(serverId: pairing.server.id, ownerId: pairing.owner.id, restoreId: pairing.server.restoreId)
     }
 
-    /// Stops what iOS was given to send of a recording that has been deleted since.
+    /// Stops what iOS was given to send of a recording that has been deleted since. After it, nothing that was
+    /// read before the deletion can still be given to iOS.
     func stopUploadsOfDeletedPages() async throws {
-        try await uploads?.cancel { [store] in try await store.hasDeleted($0.rows) }
+        try await changeUploads { [uploads, store] in
+            try await uploads?.cancel { try await store.hasDeleted($0.rows) }
+        }
+    }
+
+    /// One after the other. Pages that were read before a deletion could otherwise be written for iOS after
+    /// the deletion had looked for them.
+    private func changeUploads<Result: Sendable>(_ change: @escaping @MainActor () async throws -> Result) async throws -> Result {
+        let before = changingUploads
+        let changing = Task {
+            await before?.value
+            return try await change()
+        }
+        changingUploads = Task { _ = await changing.result }
+        return try await changing.value
     }
 
     // MARK: - While the app isn't in front
@@ -370,11 +389,14 @@ public final class Backup {
         let deliveries = await uploads.deliveries()
         var rows = deliveries.reduce(into: IndexSet()) { $0.formUnion($1.rows) }
         for _ in deliveries.count..<max(deliveries.count, Self.batchesInBackground) {
-            guard let batch = try await store.nextBatch(skipping: rows) else { return }
-            try await uploads.send(batch, with: client, for: pairing.device.id)
-            // Somebody can have deleted some of it since it was read.
-            if try await store.hasDeleted(batch.rows) { try await stopUploadsOfDeletedPages() }
-            rows.formUnion(batch.rows)
+            let handedOver = try await changeUploads { [store, rows] () -> IndexSet? in
+                guard let batch = try await store.nextBatch(skipping: rows) else { return nil }
+                await self.hasReadBatch()
+                try await uploads.send(batch, with: client, for: pairing.device.id)
+                return batch.rows
+            }
+            guard let handedOver else { return }
+            rows.formUnion(handedOver)
         }
     }
 

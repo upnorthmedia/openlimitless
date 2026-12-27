@@ -37,16 +37,20 @@ public final class TemporaryCopies {
         self.folder = folder
     }
 
-    /// Writes a recording's sound to a file from which it can be played.
+    /// Writes a recording's sound to a file, and opens that. Whoever opened it removes it.
     ///
-    /// - Parameter packets: reads the sound.
-    public func sound(of recording: Recording, packets: (Recording) async throws -> [Data]) async throws -> URL {
+    /// - Parameters:
+    ///   - packets: reads the sound.
+    ///   - open: the file is gone again when this throws.
+    public func sound<Opened>(
+        of recording: Recording, packets: (Recording) async throws -> [Data], open: (URL) throws -> Opened
+    ) async throws -> Opened {
         let file = folders[0].appending(path: "\(UUID().uuidString).caf")
         try add(recording.pages, from: recording.source, to: file)
         do {
             try FileManager.default.createDirectory(at: folders[0], withIntermediateDirectories: true)
             try await Self.write(try await packets(recording), to: file)
-            return file
+            return try open(file)
         } catch {
             remove(file)
             throw error
@@ -100,7 +104,7 @@ public final class TemporaryCopies {
     func erase(_ deleted: DeletedPages) throws {
         keptOut = deleted
         guard !deleted.isEmpty else { return }
-        for file in try folders.flatMap(Self.files) {
+        for file in try folders.flatMap(Self.files) + soundsOfEarlierVersions() {
             // Nothing says any more what is in one that isn't known.
             let copy = copies[file.lastPathComponent]
             guard copy.map({ !$0.isInUse && $0.has(deleted) }) ?? true else { continue }
@@ -113,9 +117,12 @@ public final class TemporaryCopies {
 
     /// Whatever is there when the app starts belongs to something the app did not live to end.
     public func removeAll() {
-        // Versions before these folders left their sound beside them.
-        let beside = (try? Self.files(in: folder)) ?? []
-        for file in folders + beside.filter({ $0.pathExtension == "caf" }) { try? Self.erase(file) }
+        for file in folders + ((try? soundsOfEarlierVersions()) ?? []) { try? Self.erase(file) }
+    }
+
+    /// Versions before these folders left their sound beside them.
+    private func soundsOfEarlierVersions() throws -> [URL] {
+        try Self.files(in: folder).filter { $0.pathExtension == "caf" }
     }
 
     private static func erase(_ file: URL) throws {

@@ -75,13 +75,15 @@ struct RecordingView: View {
             player?.play()
         }
         // Someone may also delete it on another phone or in the web app while it plays here.
-        .onChange(of: model.hidden.overlap(recording.pages, from: recording.source), initial: true) { _, isDeleted in
+        .onChange(of: isDeleted, initial: true) { _, isDeleted in
             guard isDeleted else { return }
             close()
             dismiss()
         }
         .onDisappear(perform: close)
     }
+
+    private var isDeleted: Bool { model.hidden.overlap(recording.pages, from: recording.source) }
 
     private func open() async {
         guard player == nil else { return }
@@ -90,16 +92,16 @@ struct RecordingView: View {
             return
         }
         do {
-            let url = try await model.audioFile(for: recording)
-            let opened = try RecordingPlayer(contentsOf: url)
-            // The view may have closed while the file was being prepared.
-            guard !Task.isCancelled else {
-                TemporaryCopies.app.remove(url)
-                return
+            try await model.openSound(of: recording) { file in
+                // The page may have closed, or somebody deleted the recording, while the file was being prepared.
+                guard !Task.isCancelled, !isDeleted else { throw CancellationError() }
+                let opened = try RecordingPlayer(contentsOf: file)
+                opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
+                player = opened
             }
-            opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
-            player = opened
             isYetToPlay = playsAtOnce
+        } catch where error is CancellationError || error is TemporaryCopies.Erased {
+            // The page is closing.
         } catch {
             // The error's own words are the database's or the audio system's, which say nothing to do.
             problem = "This iPhone couldn't read it. Close the app and open it again."

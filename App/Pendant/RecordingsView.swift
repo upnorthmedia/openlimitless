@@ -127,25 +127,25 @@ struct RecordingsView: View {
 }
 
 private enum MissingRecording {
-    case notHere, canBePutBack, isGone
+    case notHere, deleted(Deletions.Fate)
 
     @MainActor init(_ recording: RecordingKey, deletions: Deletions?) {
-        let source = PageStore.Source(deviceID: recording.pendantId, storageInstance: recording.storageInstance)
-        let page = recording.firstPage...recording.firstPage
-        if DeletedPages(deletions?.recentlyDeleted.flatMap(\.deletions) ?? []).overlap(page, from: source) {
-            self = .canBePutBack
-        } else {
-            self = deletions?.hidden.overlap(page, from: source) == true ? .isGone : .notHere
-        }
+        self = deletions?.fate(of: recording).map(Self.deleted) ?? .notHere
     }
 
-    var title: String { self == .notHere ? "This recording isn't on this iPhone" : "This recording was deleted" }
+    var title: String {
+        switch self {
+        case .notHere: "This recording isn't on this iPhone"
+        case .deleted: "This recording was deleted"
+        }
+    }
 
     var detail: String {
         switch self {
         case .notHere: "The link works on the iPhone that has the recording."
-        case .canBePutBack: "You can put it back, under Recently deleted in Settings."
-        case .isGone: "Nobody can put it back."
+        case .deleted(.canBePutBack): "You can put it back, under Recently deleted in Settings."
+        case .deleted(.isNotHere): "If another iPhone of yours still has it, you can put it back there, under Recently deleted in Settings."
+        case .deleted(.isOver): "Nobody can put it back."
         }
     }
 }

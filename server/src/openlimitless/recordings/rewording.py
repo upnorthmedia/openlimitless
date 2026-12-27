@@ -306,13 +306,14 @@ def find_moment(
         {run: _count(text) for at in near if (run := _run(said, at, letters(text)))}
         for text in (heard, corrected)
     )
-    # The same was heard then and there, so it is that, whatever else was said.
-    exact = [run for run in again if off_by(run) == (0, 0) and all(sides(run))]
-    if len(exact) == 1:
-        return said[exact[0].start : exact[0].stop]
     # An engine can hear one word as two, but the second can also be a word of its own that was said later.
     whole = {run for runs in (again, right) for run, count in runs.items() if len(run) <= count}
-    same = right.keys() | {run for run in again if run in whole or min(map(shared, run)) > 0}
+    heard_again = {run for run in again if run in whole or min(map(shared, run)) > 0}
+    # The same was heard then and there, so it is that, whatever else was said.
+    exact = [run for run in heard_again if off_by(run) == (0, 0) and all(sides(run))]
+    if len(exact) == 1:
+        return said[exact[0].start : exact[0].stop]
+    same = right.keys() | heard_again
 
     def is_confirmed(run: range) -> bool:
         if min(map(shared, run)) <= 0:

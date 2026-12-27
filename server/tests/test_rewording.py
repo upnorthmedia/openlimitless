@@ -283,6 +283,7 @@ AL = ("Al", 1300, 1700)
         # The word after it only completes the wrong one, and was said later.
         ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("hour", 1900, 2300)], "Al"),
         ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("later", 1900, 2300)], "Al"),
+        ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1700), ("later", 1700, 2300)], "Al"),
         # Both were said then, so the one word is heard as two now.
         ("Alan", "Al", ("Call", "later"),
          [CALL, ("Al", 1300, 1500), ("an", 1500, 1700), ("hour", 1700, 2000)], "Al an"),

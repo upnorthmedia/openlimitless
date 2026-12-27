@@ -10,8 +10,13 @@ pnpm check
 pnpm build
 cd ../server
 uv sync --locked --quiet
-uv run playwright install chromium firefox webkit
-set -- uv run pytest -m browser "$@"
+if [ "${1-}" = --parallel ]; then
+    uv run playwright install "$2"
+    set -- uv run python ../web/scripts/parallel.py "$2"
+else
+    uv run playwright install chromium firefox webkit
+    set -- uv run pytest -m browser "$@"
+fi
 if [ "$(uname -s)" = Darwin ]; then
     # Firefox resolves its macOS application data home even with a temporary Playwright profile.
     browser_home=$(mktemp -d "${TMPDIR:-/tmp}/openlimitless-browser-home.XXXXXXXX")

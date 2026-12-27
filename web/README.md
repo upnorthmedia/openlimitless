@@ -23,6 +23,8 @@ It checks format, lint, types and the unit tests, builds the app, and then uses 
 
 The browser tests are in `server/tests/test_web_app.py`, and those for the Server page in `test_admin_page.py`, beside the server's own, because they share its database and its simulated pendant.
 
+GitHub runs one job per browser. To run one the same way, use `web/scripts/test --parallel firefox` (or `chromium` or `webkit`). It takes that browser's cases from the same pytest collection and runs three groups at once, each with its own Postgres and server. Firefox runs the Server page tests on their own first to avoid competing for focus. The Chromium job also checks the image's web build.
+
 ## How it's built
 
 - **[Preact](https://preactjs.com), TypeScript and [Vite](https://vite.dev).** The page holds the key to someone's private recordings, so everything that runs in it should be small enough to know. Preact is one package with no others behind it, about 5 KB on the wire, and its components are plain TypeScript that `tsc` checks. The whole app is about 30 KB.

@@ -218,7 +218,8 @@ def _either(names: Iterable[str], word: str = "or") -> str:
     return f"{', '.join(first)} {word} {last}"
 
 
-def _name() -> str:
+def engine_name() -> str:
+    """The one the settings choose."""
     if name := _setting("ENGINE"):
         return name
     # Both were settings of Whisper when it was the only default, so a server that has one of them
@@ -233,7 +234,7 @@ def load_engine() -> Engine:
     from openlimitless.recordings.listed_names import ListedNames
     from openlimitless.recordings.loudness import Evened
 
-    name = _name()
+    name = engine_name()
     if name not in ENGINES:
         raise EngineUnavailable(
             f"OPENLIMITLESS_TRANSCRIBE_ENGINE is {name!r}, and this server has {_either(ENGINES, 'and')}"

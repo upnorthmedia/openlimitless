@@ -81,6 +81,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
 | `server/src/openlimitless/recordings/cohere.py`, `loudness.py` | The default engine, and the loudness step ahead of every engine | Better transcripts |
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
+| `server/src/openlimitless/commands/read_aloud.py`, `recordings/read_aloud.py`, `word_errors.py` | The engines on one page the owner reads aloud, and how wrong words are counted | Own voice check |
 | `server/src/openlimitless/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
 | `docs/privacy.md`, `App/Pendant/Privacy/` | What is recorded, stored and sent, and where the app says so | Privacy in the app |

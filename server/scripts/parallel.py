@@ -17,6 +17,7 @@ GROUPS = {
         "engines",
         "transcripts",
         "listed_names",
+        "read_aloud",
         "command_readiness",
     ],
 }

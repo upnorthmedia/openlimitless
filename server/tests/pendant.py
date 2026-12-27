@@ -33,6 +33,11 @@ def moving() -> list[bytes]:
     return _packets(FIXTURES / "moving.opuspackets")
 
 
+def page_read_aloud() -> list[bytes]:
+    """A computer-generated voice reading the page that `openlimitless read-aloud` shows."""
+    return _packets(FIXTURES / "page.opuspackets")
+
+
 def conversation(name: str) -> tuple[list[bytes], list[dict[str, Any]]]:
     """Two computer-generated voices taking turns, and who says what when. fixtures/README.md has more."""
     turns = json.loads((FIXTURES / f"{name}.json").read_text())

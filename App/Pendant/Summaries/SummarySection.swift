@@ -32,6 +32,7 @@ struct SummarySection: View {
                                     .contentShape(.rect)
                                     .onTapGesture { play(item.startMs) }
                             }
+                            .offersToReminders(item.text, saidAt: item.startMs, in: recording)
                         }
                     }
                 }

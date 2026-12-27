@@ -16,7 +16,11 @@ private struct PairingLinkHandler: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { url in opened = Opened(link: Result { try PairingLink(url.absoluteString) }) }
+            .onOpenURL { url in
+                // `MainTabs` opens those.
+                guard MomentLink(url) == nil else { return }
+                opened = Opened(link: Result { try PairingLink(url.absoluteString) })
+            }
             .sheet(item: $opened) { PairingLinkSheet(link: $0.link) }
     }
 }

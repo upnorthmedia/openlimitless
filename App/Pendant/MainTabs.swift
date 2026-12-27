@@ -1,4 +1,5 @@
 import Observation
+import ServerKit
 import SwiftUI
 
 /// Which of the menu's screens is open.
@@ -8,6 +9,9 @@ final class Navigation {
 
     var place = Place.recordings
     var settingsPath: [SettingsPage] = []
+    var recordingsPath = NavigationPath()
+    /// From a link, until the saved recordings have been read and it can be found among them.
+    var wantedMoment: MomentLink?
 
     /// The app's own Settings, not iPhone's.
     func openSettings() {
@@ -31,6 +35,12 @@ struct MainTabs: View {
         .environment(navigation)
         .announcesBackup()
         .explainsRecordingFirst()
+        // `handlesPairingLinks` gets every link too.
+        .onOpenURL { url in
+            guard let moment = MomentLink(url) else { return }
+            navigation.place = .recordings
+            navigation.wantedMoment = moment
+        }
     }
 }
 

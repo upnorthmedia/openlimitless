@@ -6,13 +6,16 @@ import SwiftUI
 struct RecordingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(RecordingSummaries.self) private var summaries
+    @Environment(Navigation.self) private var navigation
     @State private var selecting = Selecting()
+    @State private var isMissingLinked = false
     /// The recaps whose action items are unfolded.
     @State private var openRecaps: Set<String> = []
 
     var body: some View {
         let recaps = summaries.recaps(for: model.recordings.map(\.key))
-        NavigationStack {
+        @Bindable var navigation = navigation
+        NavigationStack(path: $navigation.recordingsPath) {
             List(selection: $selecting.picked) {
                 if model.storageProblem != nil {
                     Section { StorageProblemRow() }
@@ -51,7 +54,28 @@ struct RecordingsView: View {
             .navigationDestination(for: RecordingMoment.self) {
                 RecordingView(recording: $0.recording, start: $0.milliseconds, playsAtOnce: true)
             }
+            .navigationDestination(for: LinkedMoment.self) {
+                RecordingView(recording: $0.moment.recording, start: $0.moment.milliseconds).id($0.id)
+            }
         }
+        .onChange(of: navigation.wantedMoment, initial: true) { openWanted() }
+        .onChange(of: model.hasReadRecordings) { openWanted() }
+        .alert("This recording isn't on this iPhone", isPresented: $isMissingLinked) {
+            Button("Close") {}
+        } message: {
+            Text("The link works on the iPhone that has the recording.")
+        }
+    }
+
+    private func openWanted() {
+        guard model.hasReadRecordings, let wanted = navigation.wantedMoment else { return }
+        navigation.wantedMoment = nil
+        guard let recording = model.recordings.first(where: { $0.key == wanted.recording }) else {
+            isMissingLinked = true
+            return
+        }
+        selecting.stop()
+        navigation.recordingsPath = NavigationPath([LinkedMoment(moment: RecordingMoment(recording: recording, milliseconds: wanted.milliseconds))])
     }
 
     private func title(of day: String) -> DayTitle {

@@ -178,6 +178,18 @@ public actor PendantSession {
             let id: UInt64
             let proof: VerifiedPages
             var wasAccepted = false
+
+            /// Whether a pendant that got this request can hold what these answers say.
+            func fits(_ info: PendantInfo, holding storage: PendantStatus.Storage) -> Bool {
+                // The pendant can take a while to report freed pages as gone, so an oldest page
+                // anywhere up to the first one kept is fine once it has accepted the request.
+                // Beyond that, it freed pages nobody proved were saved.
+                let freed = proof.pages
+                let source = PageStore.Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
+                return (wasAccepted || storage.oldestPage == freed.upperBound + 1)
+                    && proof.source == source && storage.newestPage > freed.upperBound
+                    && (freed.lowerBound...freed.upperBound + 1).contains(storage.oldestPage)
+            }
         }
 
         let infoRequest: UInt64
@@ -187,9 +199,9 @@ public actor PendantSession {
         var sent: Request?
     }
 
-    /// The newest time the app asked who the pendant is and what it holds. Only its two answers, in
-    /// either order, belong together. A pendant that was wiped or swapped in between is then never taken
-    /// for the one whose pages are gone.
+    /// The newest time the app asked who the pendant is and what it holds. Its two answers, in either
+    /// order, count together only while whatever asked still waits for them. The answer about pages names
+    /// no pendant, so one that was wiped between the two can't be told apart: the wait only keeps that short.
     private struct Question {
         let infoRequest: UInt64
         let statusRequest: UInt64
@@ -443,6 +455,7 @@ public actor PendantSession {
     /// A report that names no request counts for nothing here.
     private func noteWhatIsGone(_ message: PendantMessage, answering response: PendantResponse) async {
         guard var asked = question, [asked.infoRequest, asked.statusRequest].contains(response.requestID) else { return }
+        guard isAwaited(asked) else { return question = nil }
         // An answer that is refused, or that contradicts the one before it, shows nothing.
         guard !response.isRefusal else { return question = nil }
         switch message {
@@ -458,12 +471,22 @@ public actor PendantSession {
         question = asked
         guard let info = asked.info, let storage = asked.storage else { return }
         question = nil
+        // `free` stops over the same answers.
+        if let sent = freeing?.sent, !sent.fits(info, holding: storage) { return }
         do {
             try await store.heard(storage, from: .init(deviceID: info.deviceID, storageInstance: info.storageInstance))
         } catch {
             // Deleted pages stay hidden until a later answer is noted.
             Self.syncLog.error("Could not note what the pendant holds: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Whether the sync, the stopped download or the freeing round that asked still waits. Once it gave up
+    /// or went on without the answers, a late one may be from after the pendant was wiped.
+    private func isAwaited(_ question: Question) -> Bool {
+        if let request, !request.isBeginning, request.statusRequest == question.statusRequest { return true }
+        if let download, !download.isCopied, download.stop?.statusRequest == question.statusRequest { return true }
+        return freeing?.statusRequest == question.statusRequest
     }
 
     // MARK: - Starting by itself
@@ -706,15 +729,8 @@ public actor PendantSession {
     private func free(holding storage: PendantStatus.Storage) async {
         guard let round = freeing, let info = round.info else { return await endFreeing() }
         if let sent = round.sent {
-            // The pendant can take a while to report freed pages as gone, so an oldest page
-            // anywhere up to the first one kept is fine once it has accepted the request.
-            // Beyond that, it freed pages nobody proved were saved.
-            let freed = sent.proof.pages
-            let source = PageStore.Source(deviceID: info.deviceID, storageInstance: info.storageInstance)
-            guard sent.wasAccepted || storage.oldestPage == freed.upperBound + 1,
-                  sent.proof.source == source, storage.newestPage > freed.upperBound,
-                  (freed.lowerBound...freed.upperBound + 1).contains(storage.oldestPage) else {
-                return await stopFreeing("its answer does not fit the request to free \(freed)")
+            guard sent.fits(info, holding: storage) else {
+                return await stopFreeing("its answer does not fit the request to free \(sent.proof.pages)")
             }
             Self.log.notice("Pendant now holds pages \(storage.oldestPage)...\(storage.newestPage)")
             // While pages are still arriving, the next batch of them starts the next round.

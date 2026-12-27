@@ -17,7 +17,7 @@ struct RecordingsView: View {
         let recaps = summaries.recaps(for: model.recordings.map(\.key), without: model.hidden)
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.recordingsPath) {
-            List(selection: $selecting.picked) {
+            List(selection: selecting.selection(from: model.recordings)) {
                 if model.storageProblem != nil {
                     Section { StorageProblemRow() }
                 } else if let alert = model.pendant.alert, !isEmpty || model.pendant.link == .connected {

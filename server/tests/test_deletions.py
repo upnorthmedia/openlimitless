@@ -652,6 +652,8 @@ def test_one_owner_cannot_see_or_touch_what_another_deleted(
         {"id": "not an id"},
         {"pendant_id": "18446744073709551616"},
         {"storage_instance": 1},
+        {"seconds_to_undo": -1},
+        {"seconds_to_undo": 30 * 24 * 60 * 60 + 1},
     ],
     ids=json.dumps,
 )

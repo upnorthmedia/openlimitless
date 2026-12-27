@@ -3,8 +3,10 @@ import SQLite3
 
 /// Deleting: what is hidden, what may be put back, and what is erased from this phone.
 ///
-/// Erasing never decides what a pendant frees. Until the pendant's own answer shows that a page is
-/// gone from it, the phone's copy stays, because it is the proof that the pendant may clear its own.
+/// Erasing never decides what a pendant frees. The phone's copy is the proof that the pendant may clear
+/// its own, so it stays until the pendant's own answer shows that the page is gone from it, or until the
+/// pendant hasn't been heard for `longestWaitForPendant` after the page was due. One that comes back
+/// later has to deliver the page again before it may clear it.
 extension PageStore {
     /// A pendant that hasn't been heard for this long after a recording was due no longer holds up erasing it.
     static let longestWaitForPendant: TimeInterval = 30 * 24 * 60 * 60
@@ -262,8 +264,9 @@ extension PageStore {
                 [.date(min(said.eraseAfter, now)), .id(said.id)]
             )
         case .waiting, nil:
-            // The server counts from when it heard, which can be days later. The 30 days began when somebody
-            // deleted it, so the earlier end holds, and at that end this phone tells the server to erase it.
+            // A server that isn't told, or doesn't read, what was left of the 30 days counts them from when it
+            // heard. They began when somebody deleted it, so the earlier end holds, and at that end this phone
+            // tells the server to erase it.
             try run(
                 "UPDATE deletion SET erase_after_ms = min(erase_after_ms, ?) WHERE id = ? AND undone_at_ms IS NULL",
                 [.date(said.eraseAfter), .id(said.id)]

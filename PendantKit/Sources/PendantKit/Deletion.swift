@@ -41,7 +41,7 @@ public struct Deletion: Identifiable, Hashable, Sendable {
     public func isDue(at now: Date) -> Bool { undoneAt == nil && eraseAfter <= now }
 
     /// Whether the server still has to hear of something: what was done to it here, or that its time is
-    /// over, because the server may count from a later day.
+    /// over, because a server that doesn't read what was left of it counts from a later day.
     public func waitsForServer(at now: Date) -> Bool {
         if undoneAt != nil { return serverStatus == .waiting }
         return serverStatus == nil || isDue(at: now) && serverStatus == .waiting

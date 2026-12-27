@@ -121,8 +121,7 @@ final class SharingUITests: XCTestCase {
         XCTAssertEqual(try sharedFiles().map(\.pathExtension), ["m4a", "m4a"])
     }
 
-    /// The roadmap's deleting a recording everywhere: nobody shares one that is deleted while the app asks or
-    /// while the sheet is open.
+    /// Nobody shares a recording that is deleted while the app asks or while the sheet is open.
     func testTakesBackWhatIsDeletedElsewhere() async throws {
         app.launchArguments = ["-NothingSaved", "-EmptyStoreID", UUID().uuidString]
         app.launch()

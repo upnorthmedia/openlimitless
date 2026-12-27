@@ -234,8 +234,10 @@ public final class RecordingTranscript {
             // A title that somebody gave stays when the server has no model any more.
             return answer.recording.title.map { Summary(status: .ready, title: $0, summary: nil, actionItems: [], chapters: nil) }
         }
-        // Until a new one is written, the one before it still tells what the recording is about.
-        guard new.isBeingWritten, new.summary == nil, let summary else { return new }
+        // Until a new one is written, the one before it still tells what the recording is about. One that is about
+        // more pages than are left now can tell what somebody deleted elsewhere.
+        guard new.isBeingWritten, new.summary == nil, let summary, let madeThrough, madeThrough <= answer.recording.lastPage
+        else { return new }
         return Summary(
             status: summary.status, title: new.title ?? summary.title, summary: summary.summary,
             actionItems: summary.actionItems, chapters: summary.chapters

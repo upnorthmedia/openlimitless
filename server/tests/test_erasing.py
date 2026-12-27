@@ -11,21 +11,24 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from conftest import Ears, others, until_stopped
-from deleting import SOURCE, ask, delete
+from deleting import SOURCE, ask, delete, move_clock
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel, said
-from test_deletions import (
+from test_deletions import (  # noqa: F401
     HOUR,
     MIDDLE,
     SAID,
     everything,
     repeats,
+    second_phone,
     sent,
     three_recordings,
     without,
@@ -96,7 +99,7 @@ def erase(api: TestClient, first_page: int, last_page: int) -> str:
     return deletion["id"]
 
 
-def status_of(api: TestClient, id: str) -> str:
+def status_of(api: httpx2.Client, id: str) -> str:
     [found] = [one for one in ask(api, "GET", "deletions")["deletions"] if one["id"] == id]
     return found["status"]
 
@@ -239,6 +242,35 @@ def test_a_recording_is_erased_when_the_time_to_undo_it_is_over_and_not_before(
     conn.execute("UPDATE job SET run_at = run_at - interval '30 days' WHERE status = 'queued'")
     work()
     assert status_of(api, id) == "erased"
+    assert nothing_left(conn, data_dir)
+
+
+def test_a_recording_is_erased_30_days_after_a_phone_deleted_it_that_was_away_for_29(
+    api: TestClient,
+    second_phone: httpx2.Client,  # noqa: F811
+    conn: Connection,
+    owner: str,
+    work: Work,
+    ears: Ears,
+    data_dir: Path,
+) -> None:
+    """The approved 30 days begin at Delete, on every device."""
+    ears.words = SAID[109]
+    store(conn, owner, audio_pages(speech(), 109))
+    work()
+    deletion = delete(api, *MIDDLE, seconds_to_undo=24 * 60 * 60)
+    # The answer was lost, and the phone sends it again.
+    again = delete(api, *MIDDLE, id=deletion["id"], seconds_to_undo=60)
+    assert again["erase_after"] == deletion["erase_after"]
+    [seen] = ask(second_phone, "GET", "deletions")["deletions"]
+    asked, ends = (datetime.fromisoformat(seen[name]) for name in ("asked_at", "erase_after"))
+    assert (ends - asked).total_seconds() == 24 * 60 * 60
+    work()
+    assert status_of(api, deletion["id"]) == "waiting"
+
+    move_clock(conn, 1)
+    work()
+    assert status_of(second_phone, deletion["id"]) == "erased"
     assert nothing_left(conn, data_dir)
 
 

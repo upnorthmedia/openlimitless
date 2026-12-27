@@ -71,6 +71,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var refusedReplies: Set<Reply> = []
         /// Says who it is only after it has said what it holds, though the app asks first.
         public var answersInfoLast = false
+        /// The same, from when it is told to free storage.
+        public var answersInfoLastOnceFreed = false
         /// Numbers its messages from the start again in every download.
         public var numbersMessagesAgain = false
         /// Starts writing a new page just before sending each of these, and says so unasked.
@@ -311,6 +313,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     /// Frees every page up to and including `index`, whatever state it is in. A real
     /// pendant has no way to check that the phone saved them.
     private func free(through index: Int, request: UInt64?) {
+        if faults.answersInfoLastOnceFreed { faults.answersInfoLast = true }
         guard faults.freeing != .refused else {
             return reply(.freeing, to: request, error: "refused") { _ in }
         }

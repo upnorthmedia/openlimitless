@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -21,6 +21,7 @@ router = APIRouter()
 _MOST_LISTED = 200
 
 PageIndex = Annotated[int, Field(strict=True, ge=0, lt=2**63)]
+_SECONDS_TO_UNDO = int(deletions.TIME_TO_UNDO.total_seconds())
 
 
 class Pages(BaseModel):
@@ -31,6 +32,7 @@ class Pages(BaseModel):
     storage_instance: UInt64
     first_page: PageIndex
     last_page: PageIndex
+    seconds_to_undo: Annotated[int, Field(strict=True, ge=0, le=_SECONDS_TO_UNDO)] = _SECONDS_TO_UNDO
 
     @model_validator(mode="after")
     def _in_order(self) -> "Pages":
@@ -47,7 +49,8 @@ def delete_pages(
 ) -> dict[str, Any]:
     source = Source(caller.owner_id, asked.pendant_id, asked.storage_instance)
     try:
-        row = deletions.ask(conn, source, asked.id, asked.first_page, asked.last_page, caller.device_id)
+        time = timedelta(seconds=asked.seconds_to_undo)
+        row = deletions.ask(conn, source, asked.id, asked.first_page, asked.last_page, caller.device_id, time)
     except deletions.Refused as error:
         raise ApiError(409, "id_taken", str(error)) from None
     return _answer(conn, caller, row)

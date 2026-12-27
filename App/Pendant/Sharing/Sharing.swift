@@ -20,15 +20,14 @@ final class Sharing {
     /// - Parameter asksFirst: whether to say what is left out. An open recording says so itself.
     func share(_ recordings: [Recording], asksFirst: Bool, model: AppModel, server: ServerConnection, transcripts: TranscriptCache) {
         guard work == nil else { return }
-        let sharing = RecordingSharing(
-            connection: server, cache: transcripts, hidden: { [model] in model.hidden }, folder: model.sharedFolder
-        )
+        let sharing = RecordingSharing(connection: server, cache: transcripts, hidden: { [model] in model.hidden })
         preparing = recordings
         files = sharing
         work = Task {
             do {
                 let files = try await sharing.files(for: recordings) { try await model.opusPackets(in: $0) }
-                if Task.isCancelled {
+                // Something can be deleted between the last look at the files and this.
+                if Task.isCancelled || !files.canBeShared(without: model.hidden) {
                     files.remove()
                 } else if asksFirst, files.encrypted + files.withoutWords > 0 {
                     questioned = files
@@ -48,9 +47,14 @@ final class Sharing {
     /// Takes back what holds a deleted recording and wasn't given to anything yet.
     fileprivate func takeBack(_ deleted: DeletedPages) {
         if preparing.contains(where: { deleted.overlap($0.pages, from: $0.source) }) { cancel() }
-        for files in [questioned, offered].compactMap(\.self) where files.hasDeleted(deleted) { files.remove() }
-        if questioned?.hasDeleted(deleted) == true { questioned = nil }
-        if offered?.hasDeleted(deleted) == true { offered = nil }
+        if let files = questioned, !files.canBeShared(without: deleted) {
+            questioned = nil
+            files.remove()
+        }
+        if let files = offered, !files.canBeShared(without: deleted) {
+            offered = nil
+            files.remove()
+        }
     }
 
     /// SwiftUI ends the question when a button is pressed, and also by itself, such as when the list behind
@@ -61,9 +65,9 @@ final class Sharing {
         Task { if offered?.id != files.id { files.remove() } }
     }
 
-    fileprivate func answer(_ files: SharedFiles, share: Bool) {
+    fileprivate func answer(_ files: SharedFiles, share: Bool, without deleted: DeletedPages) {
         questioned = nil
-        if share { offered = files } else { files.remove() }
+        if share, files.canBeShared(without: deleted) { offered = files } else { files.remove() }
     }
 }
 
@@ -93,8 +97,8 @@ private struct SharePresentation: ViewModifier {
                 .accessibilityHidden(true)
             }
             .alert("Something is left out", isPresented: isAsking, presenting: sharing.questioned) { files in
-                Button("Share anyway") { sharing.answer(files, share: true) }
-                Button("Cancel", role: .cancel) { sharing.answer(files, share: false) }
+                Button("Share anyway") { sharing.answer(files, share: true, without: model.hidden) }
+                Button("Cancel", role: .cancel) { sharing.answer(files, share: false, without: model.hidden) }
             } message: {
                 Text($0.leftOut)
             }

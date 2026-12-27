@@ -29,21 +29,22 @@ public final class Deletions {
     private let server: ServerConnection
     private let backup: Backup
     private let cache: TranscriptCache
-    private let sound: SoundFiles
+    private let copies: TemporaryCopies
     private let now: @Sendable () -> Date
     private static let log = Logger(subsystem: "ServerKit", category: "deleting")
 
     public init(
-        store: PageStore, server: ServerConnection, backup: Backup, cache: TranscriptCache, sound: SoundFiles = SoundFiles(),
-        now: @escaping @Sendable () -> Date = { .now }
+        store: PageStore, server: ServerConnection, backup: Backup, cache: TranscriptCache,
+        copies: TemporaryCopies = .app, now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
         self.server = server
         self.backup = backup
         self.cache = cache
-        self.sound = sound
+        self.copies = copies
         self.now = now
         backup.agreeOnDeletions = { [weak self] in try await self?.agree(as: $0) }
+        copies.isGone = { [weak self] in await self?.tidy() }
     }
 
     // MARK: - What someone does
@@ -78,8 +79,8 @@ public final class Deletions {
 
     // MARK: - What follows
 
-    /// Call it when a recording can't be put back any longer. The server may count its days from later, so it
-    /// is told.
+    /// Call it when a recording can't be put back any longer. The server is told, because one that doesn't
+    /// read what was left of the time counts it from when it heard.
     public func timeIsUp() async {
         await tidy()
         if isWaitingForServer { backup.start() }
@@ -117,14 +118,17 @@ public final class Deletions {
         let now = now()
         let deletions = try await store.deletions()
         let deleted = DeletedPages(deletions.filter { $0.undoneAt == nil })
-        guard !deleted.isEmpty else { return await cache.keepOut(deleted) }
-        try sound.remove(deleted)
+        guard !deleted.isEmpty else {
+            try copies.erase(deleted)
+            return await cache.keepOut(deleted)
+        }
         try await backup.stopUploadsOfDeletedPages()
         // The server can always send the words of a recording that is put back. Until then they stay
         // readable without it.
         let due = deletions.filter { $0.isDue(at: now) }
         await cache.keepOut(DeletedPages(due))
         try await cache.erase(DeletedPages(due.filter { $0.erasedAt == nil }))
+        try copies.erase(DeletedPages(due))
         try await store.eraseDue(due, at: now)
     }
 

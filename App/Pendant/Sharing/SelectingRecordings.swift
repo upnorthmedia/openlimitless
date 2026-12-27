@@ -6,7 +6,9 @@ import SwiftUI
 @MainActor @Observable
 final class Selecting {
     var editMode = EditMode.inactive
-    var picked: Set<Recording.ID> = []
+    /// As they were when they were picked. A sync can make one longer meanwhile, and nobody has agreed to
+    /// share or delete what came since.
+    private var picked: [Recording] = []
 
     var isOn: Bool { editMode.isEditing }
 
@@ -19,6 +21,23 @@ final class Selecting {
     func stop() {
         withAnimation { editMode = .inactive }
         picked = []
+    }
+
+    /// In the list's order. One that a sync has joined with another since is no longer there.
+    func picked(from recordings: [Recording]) -> [Recording] {
+        recordings.compactMap { recording in
+            // It is shorter once somebody else has deleted a part of it.
+            picked.first { $0.id == recording.id }.map { $0.pages.upperBound < recording.pages.upperBound ? $0 : recording }
+        }
+    }
+
+    func selection(from recordings: [Recording]) -> Binding<Set<Recording.ID>> {
+        Binding { Set(self.picked.map(\.id)) } set: { ids in
+            let known = self.picked.filter { ids.contains($0.id) }
+            self.picked = known + recordings.filter { recording in
+                ids.contains(recording.id) && !known.contains { $0.id == recording.id }
+            }
+        }
     }
 }
 
@@ -110,8 +129,7 @@ private struct SelectingBar: ViewModifier {
         if #available(iOS 26, *) { .bottomBar } else { .status }
     }
 
-    /// In the list's order. One that a sync has joined with another since is no longer there.
-    private var picked: [Recording] { recordings.filter { selecting.picked.contains($0.id) } }
+    private var picked: [Recording] { selecting.picked(from: recordings) }
 
     private var status: String {
         if let progress = sharing.progress { return "Preparing \(progress.done + 1) of \(progress.total)" }

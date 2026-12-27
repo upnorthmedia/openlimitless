@@ -106,9 +106,18 @@ def find(conn: Connection, owner_id: str, id: UUID | str) -> dict[str, Any] | No
 
 
 def ask(
-    conn: Connection, source: Source, id: UUID, first_page: int, last_page: int, device_id: str
+    conn: Connection,
+    source: Source,
+    id: UUID,
+    first_page: int,
+    last_page: int,
+    device_id: str,
+    time: timedelta = TIME_TO_UNDO,
 ) -> dict[str, Any]:
-    """Puts pages on the list and hides their recording. Asked again with the same id, it changes nothing."""
+    """Puts pages on the list and hides their recording. Asked again with the same id, it changes nothing.
+
+    The time to undo it can have begun on the device, days before it reached the server.
+    """
     people.lock(conn, source.owner_id)
     note_what_is_over(conn, source.owner_id)
     pages = {"first_page": first_page, "last_page": last_page}
@@ -140,7 +149,7 @@ def ask(
         ) AS those
         RETURNING *
         """,
-        vars(source) | pages | {"id": id, "device_id": device_id, "time": TIME_TO_UNDO},
+        vars(source) | pages | {"id": id, "device_id": device_id, "time": time},
     ).fetchone()
     if not row["erased_at"]:
         leave_out_of_recaps(conn, source.owner_id)

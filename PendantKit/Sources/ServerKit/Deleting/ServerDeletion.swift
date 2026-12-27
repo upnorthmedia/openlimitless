@@ -9,13 +9,17 @@ struct DeletionRequest: Encodable {
     let storageInstance: String
     let firstPage: Int
     let lastPage: Int
+    /// What is left of the time to undo it. A length of time, because the two clocks can differ.
+    let secondsToUndo: Int
 
-    init(_ deletion: Deletion) {
+    init(_ deletion: Deletion, at now: Date) {
         id = deletion.id.uuidString.lowercased()
         pendantId = String(deletion.source.deviceID)
         storageInstance = String(deletion.source.storageInstance)
         firstPage = deletion.pages.lowerBound
         lastPage = deletion.pages.upperBound
+        // Up, or the server could erase it while this phone still offers to put it back.
+        secondsToUndo = Int(min(max(0, deletion.eraseAfter.timeIntervalSince(now)), Deletion.timeToUndo).rounded(.up))
     }
 }
 

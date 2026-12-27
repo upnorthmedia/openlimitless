@@ -16,7 +16,7 @@ public final class RecordingSharing {
     private let connection: ServerConnection
     private let cache: TranscriptCache
     private let hidden: @MainActor () -> DeletedPages
-    private let folder: URL
+    private let copies: TemporaryCopies
     private let timeZone: TimeZone
     private let locale: Locale
 
@@ -25,13 +25,13 @@ public final class RecordingSharing {
 
     /// - Parameter hidden: what is deleted, each time it is asked.
     public init(
-        connection: ServerConnection, cache: TranscriptCache, hidden: @escaping @MainActor () -> DeletedPages, folder: URL = .shared,
-        timeZone: TimeZone = .current, locale: Locale = .current
+        connection: ServerConnection, cache: TranscriptCache, hidden: @escaping @MainActor () -> DeletedPages,
+        copies: TemporaryCopies = .app, timeZone: TimeZone = .current, locale: Locale = .current
     ) {
         self.connection = connection
         self.cache = cache
         self.hidden = hidden
-        self.folder = folder
+        self.copies = copies
         self.timeZone = timeZone
         self.locale = locale
     }
@@ -41,7 +41,7 @@ public final class RecordingSharing {
     /// - Parameter packets: reads a recording's sound.
     public func files(for recordings: [Recording], packets: (Recording) async throws -> [Data]) async throws -> SharedFiles {
         defer { progress = nil }
-        var files = try SharedFiles(of: recordings, in: folder)
+        var files = try SharedFiles(of: recordings, in: copies)
         do {
             for (done, recording) in recordings.enumerated() {
                 progress = Progress(done: done, total: recordings.count)
@@ -50,13 +50,13 @@ public final class RecordingSharing {
                 try await Self.write(try await packets(recording), to: sound)
                 files.urls.append(sound)
                 if recording.hasEncryptedAudio { files.encrypted += 1 }
-                if let words = await words(of: recording, for: &files) {
+                if let words = try await words(of: recording, for: &files) {
                     let text = url.appendingPathExtension("txt")
                     try Data(words.utf8).write(to: text, options: .atomic)
                     files.urls.append(text)
                 }
                 try Task.checkCancellation()
-                guard !files.hasDeleted(hidden()) else { throw Deleted() }
+                guard files.canBeShared(without: hidden()) else { throw Deleted() }
             }
             return files
         } catch {
@@ -69,7 +69,7 @@ public final class RecordingSharing {
         try M4AFile.write(packets, to: url)
     }
 
-    private func words(of recording: Recording, for files: inout SharedFiles) async -> String? {
+    private func words(of recording: Recording, for files: inout SharedFiles) async throws -> String? {
         guard let serverID = connection.serverID else { return nil }
         let key = RecordingKey(
             pendantId: recording.source.deviceID, storageInstance: recording.source.storageInstance,
@@ -97,6 +97,7 @@ public final class RecordingSharing {
             files.withoutWords += 1
             return nil
         }
+        try files.addWords(of: key, through: entry.lastPage)
         return entry.transcript.text(
             of: recording, isMissingTheEnd: entry.lastPage < recording.pages.upperBound, timeZone: timeZone, locale: locale
         )

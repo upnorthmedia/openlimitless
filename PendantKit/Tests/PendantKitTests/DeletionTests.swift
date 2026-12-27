@@ -19,6 +19,11 @@ private extension Folder {
     }
 }
 
+private extension Harness {
+    /// How often the app has asked what the pendant holds.
+    var statusRequests: Int { pendant.receivedCommands.count { (try? ProtobufMessage($0).bytes(21)) != nil } }
+}
+
 private extension PageStore {
     func delete(_ pages: ClosedRange<Int>, at now: Date = .now) throws {
         let recording = try #require(try recordings().first { $0.pages == pages })
@@ -443,6 +448,87 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         _ = await harness.outcome { await harness.session.sync() }
         try await harness.store.eraseNow()
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
+    /// A pendant can be wiped after the app stopped waiting for its answer, and its pages have no name on them.
+    @Test(arguments: [SimulatedPendant.Reply.info, .status]) func anAnswerAfterTheSyncGaveUpShowsNothing(late: SimulatedPendant.Reply) async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(firstConversation)
+        faults.unansweredRequests = [late]
+        harness.pendant.setFaults(faults)
+        guard case .failed = await harness.outcome({ await harness.session.sync() }) else { throw CocoaError(.featureUnsupported) }
+
+        faults.unansweredRequests = []
+        harness.pendant.setFaults(faults)
+        wipe(harness.pendant)
+        harness.pendant.answerAgain(late)
+        try await Task.sleep(for: .milliseconds(100))
+        try await harness.store.eraseNow()
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
+    /// The pages stop, the app asks why, and they go on before both answers are there.
+    @Test func anAnswerAfterTheDownloadWentOnShowsNothing() async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(firstConversation)
+        // Pages the phone has twice are offered again only while it can't prove them.
+        let next = SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 23, startingAt: start + 7200)
+            + [SimulatedPendant.telemetryPage(32, at: start + 8000)]
+        harness.pendant.setPages(Array(twoConversations().dropLast()) + next)
+        faults.stopsAtPage = 26
+        harness.pendant.setFaults(faults)
+        let asked = harness.statusRequests
+        await harness.session.sync()
+        while harness.statusRequests == asked { try await Task.sleep(for: .milliseconds(5)) }
+        faults.unansweredRequests = [.status]
+        harness.pendant.setFaults(faults)
+        while harness.statusRequests == asked + 1 { try await Task.sleep(for: .milliseconds(5)) }
+
+        harness.pendant.sendStoppedPage()
+        wipe(harness.pendant)
+        faults.unansweredRequests = []
+        harness.pendant.setFaults(faults)
+        harness.pendant.answerAgain(.status)
+        faults.unansweredRequests = [.info, .status]
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome {}
+        try await harness.store.eraseNow()
+        #expect(try await harness.store.savedPageIndexes(from: source).contains(integersIn: 0...22))
+    }
+
+    /// It says that a page is gone which it was not told to clear. Freeing stops over that answer, and nothing
+    /// is erased by it either.
+    @Test(arguments: [false, true]) func anAnswerThatDoesNotFitWhatWasFreedShowsNothing(answersInfoLast: Bool) async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(secondConversation)
+        let next = try await harness.relaunched()
+        faults.freeing = .excessive
+        faults.answersInfoLastOnceFreed = answersInfoLast
+        next.pendant.setFaults(faults)
+        _ = await next.outcome { await next.session.connect() }
+        // The last answer may come after the sync ended over the first.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(next.freeingRequests == [14])
+        #expect(next.pendant.storedPages.first?.index == 16)
+        try await next.store.eraseNow()
+        #expect(try await next.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
+    /// As a factory reset, with a recording since.
+    private func wipe(_ pendant: SimulatedPendant) {
+        pendant.wipe(leaving: SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 30, startingAt: start + 7200))
     }
 
     // MARK: What erasing leaves

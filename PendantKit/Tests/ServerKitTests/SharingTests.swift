@@ -17,10 +17,14 @@ final class SharingTests {
     private let server = StandInServer()
     private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     private var shared: URL { folder.appending(path: "Shared") }
+    private let copies: TemporaryCopies
     private var cache: TranscriptCache { TranscriptCache(folder: folder.appending(path: "Transcripts")) }
     private let store: PageStore
 
-    init() throws { store = try PageStore(url: nil) }
+    init() throws {
+        store = try PageStore(url: nil)
+        copies = TemporaryCopies(folder: folder)
+    }
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     private func connection(paired: Bool) async throws -> ServerConnection {
@@ -37,7 +41,7 @@ final class SharingTests {
         hidden: @escaping @MainActor () -> DeletedPages = { .init() }
     ) throws -> RecordingSharing {
         RecordingSharing(
-            connection: connection, cache: cache, hidden: hidden, folder: shared, timeZone: try #require(TimeZone(identifier: timeZone)),
+            connection: connection, cache: cache, hidden: hidden, copies: copies, timeZone: try #require(TimeZone(identifier: timeZone)),
             locale: Locale(identifier: locale)
         )
     }
@@ -147,8 +151,6 @@ final class SharingTests {
         return text.split(separator: "\n").compactMap { $0.wholeMatch(of: /\[.+?\] (.*)/).map { String($0.1) } }
     }
 
-    // The two below are about the roadmap's deleting a recording everywhere: what is deleted is in no new share.
-
     @Test func aRecordingDeletedWhileItsFilesAreMadeIsNotShared() async throws {
         let recordings = try await record()
         var hidden = DeletedPages()
@@ -163,8 +165,40 @@ final class SharingTests {
 
         hidden = DeletedPages()
         let files = try await share(recordings, with: sharing)
-        #expect(!files.hasDeleted(hidden))
-        #expect(files.hasDeleted(DeletedPages([Deletion(source: recordings[0].source, pages: 104...104, askedAt: .now)])))
+        #expect(files.canBeShared(without: hidden))
+        #expect(!files.canBeShared(without: DeletedPages([Deletion(source: recordings[0].source, pages: 104...104, askedAt: .now)])))
+        // Whoever still has them after they were taken back can't offer them.
+        files.remove()
+        #expect(!files.canBeShared(without: hidden))
+    }
+
+    /// The transcript is of pages 100 to 108, and this iPhone has the recording up to 106. Somebody deletes the
+    /// last two while the next recording is made ready, or once everything is.
+    @Test(arguments: [false, true]) func wordsOfPagesThisIPhoneLacksAreTakenBackWithThem(isPrepared: Bool) async throws {
+        let connection = try await connection(paired: true)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        let speech = SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 100, startingAt: start).prefix(7)
+        let recordings = try await record(
+            speech + SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 200, startingAt: start + hour)
+        )
+        #expect(recordings.map(\.pages) == [100...106, 200...208])
+        let deleted = DeletedPages([Deletion(source: recordings[0].source, pages: 107...108, askedAt: .now)])
+        var hidden = DeletedPages()
+        let sharing = try sharing(connection, hidden: { hidden })
+        if isPrepared {
+            let files = try await share(recordings, with: sharing)
+            #expect(names(files).contains("2026-12-24_15-04-05.txt"))
+            #expect(files.canBeShared(without: hidden))
+            #expect(!files.canBeShared(without: deleted))
+        } else {
+            await #expect(throws: RecordingSharing.Deleted.self) {
+                _ = try await sharing.files(for: recordings) { [store] in
+                    if $0 == recordings[1] { hidden = deleted }
+                    return try await store.opusPackets(in: $0)
+                }
+            }
+            #expect(filesLeft == [])
+        }
     }
 
     /// The transcript is of pages 100 to 108. Somebody deleted the last two, and what is left has the same first page.
@@ -283,7 +317,7 @@ final class SharingTests {
     @Test func removesWhatACrashLeft() async throws {
         _ = try await share(record(), with: sharing(connection(paired: false)))
         #expect(filesLeft.contains { $0.hasSuffix(".m4a") })
-        SharedFiles.removeAll(in: shared)
+        copies.removeAll()
         #expect(filesLeft == [])
     }
 }

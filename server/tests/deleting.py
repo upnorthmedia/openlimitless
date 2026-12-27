@@ -21,7 +21,7 @@ def ask(api: httpx2.Client, method: str, path: str, expect: int = 200, **json: A
 
 
 def delete(
-    api: httpx2.Client, first_page: int, last_page: int, expect: int = 200, **more: str
+    api: httpx2.Client, first_page: int, last_page: int, expect: int = 200, **more: Any
 ) -> dict[str, Any]:
     """Asks for these pages to be deleted, under a new id unless there is one among the rest."""
     asked = SOURCE | {"id": str(uuid4()), "first_page": first_page, "last_page": last_page} | more

@@ -94,7 +94,7 @@ struct RecordingView: View {
             let opened = try RecordingPlayer(contentsOf: url)
             // The view may have closed while the file was being prepared.
             guard !Task.isCancelled else {
-                try? FileManager.default.removeItem(at: url)
+                TemporaryCopies.app.remove(url)
                 return
             }
             opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
@@ -109,7 +109,7 @@ struct RecordingView: View {
     private func close() {
         guard let player else { return }
         player.close()
-        try? FileManager.default.removeItem(at: player.url)
+        TemporaryCopies.app.remove(player.url)
         self.player = nil
     }
 }

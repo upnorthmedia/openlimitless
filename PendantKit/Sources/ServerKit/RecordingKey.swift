@@ -17,8 +17,10 @@ public struct RecordingKey: Codable, Hashable, Sendable {
     /// Whether a part of the recording was deleted. Its first page alone doesn't tell: what is left of a
     /// recording can keep that page, and with it the key of words that say what was deleted.
     func isDeleted(_ deleted: DeletedPages, through lastPage: Int) -> Bool {
-        deleted.overlap(firstPage...max(firstPage, lastPage), from: source)
+        deleted.overlap(pages(through: lastPage), from: source)
     }
+
+    func pages(through lastPage: Int) -> ClosedRange<Int> { firstPage...max(firstPage, lastPage) }
 }
 
 extension ServerRecording {

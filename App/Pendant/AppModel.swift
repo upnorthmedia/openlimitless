@@ -117,9 +117,6 @@ final class AppModel {
 
     var isSample: Bool { samples != nil }
 
-    /// Where files made to be shared go. Those of a sample are deleted with it.
-    var sharedFolder: URL { samples?.folder ?? .shared }
-
     /// Ends the samples and deletes them.
     func closeSamples() async {
         await session?.disconnect()
@@ -233,13 +230,7 @@ final class AppModel {
         // `-AudioTakes 8` makes this take 8 seconds longer, so a UI test can leave the app meanwhile.
         try await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "AudioTakes")))
         #endif
-        let sounds = SoundFiles(folder: (samples?.folder ?? .temporaryDirectory).appending(path: "Sound"))
-        return try await Self.writeAudio(opusPackets(in: recording), to: sounds.newFile(for: recording))
-    }
-
-    @concurrent private static func writeAudio(_ packets: [Data], to url: URL) async throws -> URL {
-        try OpusFile.write(packets, to: url)
-        return url
+        return try await TemporaryCopies.app.sound(of: recording, packets: opusPackets)
     }
 
     #if targetEnvironment(simulator)

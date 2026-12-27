@@ -193,8 +193,46 @@ struct DeletingTests {
         #expect(server.pages == onServer(saved))
     }
 
-    /// The approved 30 days begin at Delete. The server counts from when it heard, and again after a restore.
-    @Test func theServerErasesAtTheEndOfTheDaysThatBeganHere() async throws {
+    /// The approved 30 days begin at Delete, on the server and on every other phone.
+    @Test func theServerAndAnotherPhoneHearWhenTheDaysThatBeganHereEnd() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server), other = try await Phone(Array(saved), pairedWith: server)
+        let recording = phone.recordings[1]
+        await phone.finishBackup()
+        server.isAway = true
+        try await phone.deletions.delete([recording])
+        await phone.backup.run?.value
+        let deadline = try #require(phone.deletions.nextDeadline)
+        func isTheSame(_ end: Date?) -> Bool { end.map { abs($0.timeIntervalSince(deadline)) < 5 } == true }
+        func pass(_ days: Double) {
+            for phone in [phone, other] { phone.ahead.withLock { $0 = days * day } }
+            server.ahead = days * day
+        }
+
+        pass(29)
+        server.isAway = false
+        await backUp(phone)
+        #expect(server.deletions.map(\.status) == ["waiting"])
+        #expect(isTheSame(server.deletions.first?.eraseAfter))
+        // As if this phone was never opened again.
+        await phone.shutDown()
+        await backUp(other)
+        #expect(isTheSame(other.deletions.nextDeadline))
+        try await other.pendantHasCleared(before: 10_000)
+        #expect(try await other.store.savedPageIndexes(from: source) == IndexSet(saved.map(\.index)))
+        pass(30.1)
+        await other.deletions.tidy()
+        #expect(try await other.store.savedPageIndexes(from: source) == IndexSet(pages(without: recording.pages).map(\.index)))
+
+        // Put back from a backup, it hears again, and by then the days are over.
+        server.restoreFromBeforeDeletions()
+        await backUp(phone)
+        #expect(server.deletions.map(\.status) == ["erased"])
+        #expect(try #require(server.deletions.first).eraseAfter < .now + 30.2 * day)
+    }
+
+    /// It counts from when it heard, and again after a restore, so at the end of the days the phone tells it.
+    @Test func aServerThatDoesNotReadTheTimeLeftErasesAtTheEndOfTheDaysToo() async throws {
+        server.readsTimeLeft = false
         let phone = try await Phone(Array(saved), pairedWith: server)
         let recording = phone.recordings[1]
         await phone.finishBackup()
@@ -496,22 +534,15 @@ struct DeletingTests {
         try await phone.cache.save(.init(titles: titles, recaps: recaps), from: serverID)
     }
 
-    @Test func theWordsAndTheSoundOfAnErasedRecordingAreGoneFromEveryFileAndAllOthersStay() async throws {
+    @Test func theWordsOfAnErasedRecordingAreGoneFromEveryFileAndAllOthersStay() async throws {
         let phone = try await Phone(Array(saved), pairedWith: nil)
         let (erased, others) = (phone.recordings[1], [phone.recordings[0], phone.recordings[2]])
         for server in ["one", "two"] { try await keep(phone, from: server) }
-        var sounds: [URL] = []
-        for recording in phone.recordings {
-            let file = try phone.sound.newFile(for: recording)
-            try Data("sound".utf8).write(to: file)
-            sounds.append(file)
-        }
         func words(_ recording: Recording) -> [Data] {
             ["Title of page \(recording.pages.lowerBound).", "Recap of page \(recording.pages.lowerBound),"].map { Data($0.utf8) }
         }
         try await phone.deletions.delete([erased])
-        // It can still be put back, so only the temporary sound goes at once.
-        #expect(sounds.map { FileManager.default.fileExists(atPath: $0.path) } == [true, false, true])
+        // It can still be put back.
         #expect(try words(erased).allSatisfy(phone.holds))
 
         try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first))
@@ -523,6 +554,96 @@ struct DeletingTests {
         for other in others { #expect(try words(other).allSatisfy(phone.holds)) }
         // The pages still wait for the pendant.
         #expect(phone.deletions.waitingForPendant == 1)
+    }
+
+    /// How a temporary copy of a recording can be in use when it is deleted.
+    enum CopyInUse: CaseIterable { case openingIt, openToBeHeard, makingFilesToShare, offeredToShare, notRemovable }
+
+    @Test(arguments: CopyInUse.allCases) func aTemporaryCopyInUseHoldsUpErasingUntilItIsGone(use: CopyInUse) async throws {
+        let phone = try await Phone(Array(saved), pairedWith: nil)
+        try await phone.pendantHasCleared(before: 10_000)
+        let (erased, other) = (phone.recordings[2], phone.recordings[0])
+        let sharing = RecordingSharing(
+            connection: phone.connection, cache: phone.cache, hidden: { phone.deletions.hidden }, copies: phone.copies
+        )
+        func share(_ recording: Recording) async throws -> SharedFiles {
+            try await sharing.files(for: [recording]) { try await phone.store.opusPackets(in: $0) }
+        }
+        let unrelated = try await share(other)
+        func copies() -> Int { ["Sound", "Shared"].reduce(0) { $0 + files(in: phone.folder.appending(path: $1)) } }
+        func isErased() async throws -> Bool { try await phone.store.deletions().allSatisfy { $0.erasedAt != nil } }
+        func erase() async throws {
+            try await phone.deletions.delete([erased])
+            try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first))
+        }
+
+        switch use {
+        case .openingIt, .makingFilesToShare:
+            let (started, start) = AsyncStream<Void>.makeStream(), (going, goOn) = AsyncStream<Void>.makeStream()
+            func packets(_ recording: Recording) async throws -> [Data] {
+                let packets = try await phone.store.opusPackets(in: recording)
+                start.finish()
+                for await _ in going {}
+                return packets
+            }
+            let work = Task {
+                if use == .openingIt { return phone.copies.remove(try await phone.copies.sound(of: erased, packets: packets)) }
+                await #expect(throws: RecordingSharing.Deleted.self) { try await sharing.files(for: [erased], packets: packets) }
+            }
+            for await _ in started {}
+            try await erase()
+            #expect(!(try await isErased()))
+            goOn.finish()
+            try await work.value
+        case .openToBeHeard:
+            let sound = try await phone.copies.sound(of: erased) { try await phone.store.opusPackets(in: $0) }
+            try await erase()
+            #expect(!(try await isErased()))
+            phone.copies.remove(sound)
+        case .offeredToShare:
+            let offered = try await share(erased)
+            try await erase()
+            #expect(!offered.canBeShared(without: phone.deletions.hidden))
+            #expect(!(try await isErased()))
+            offered.remove()
+        case .notRemovable:
+            let offered = try await share(erased), folder = phone.folder.appending(path: "Shared").path
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+            offered.remove()
+            try await erase()
+            #expect(!(try await isErased()))
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+            await phone.deletions.tidy()
+        }
+        // The app goes on by itself once the copy is gone.
+        while !(try await isErased()) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(pages(without: erased.pages).map(\.index)))
+        #expect(copies() == 1)
+        #expect(unrelated.canBeShared(without: phone.deletions.hidden))
+        #expect(unrelated.urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        // A screen can still have the recording for a moment.
+        await #expect(throws: TemporaryCopies.Erased.self) { try await phone.copies.sound(of: erased) { _ in [] } }
+        await #expect(throws: TemporaryCopies.Erased.self) { try await share(erased) }
+        #expect(copies() == 1)
+    }
+
+    /// How many files are in it, at any depth.
+    private func files(in folder: URL) -> Int {
+        let found = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        return found.count { !$0.hasDirectoryPath }
+    }
+
+    /// The app ended while it had them, and could not remove them when it started again.
+    @Test func aTemporaryCopyThatNobodyKnowsOfIsRemovedBeforeAnythingCountsAsErased() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: nil), left = Data(UUID().uuidString.utf8)
+        for folder in ["Sound", "Shared/one"] {
+            let folder = phone.folder.appending(path: folder)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try left.write(to: folder.appending(path: "left.caf"))
+        }
+        try await phone.deletions.delete([phone.recordings[1]])
+        try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first))
+        #expect(!(try phone.holds(left)))
     }
 
     /// An answer that was on its way when the recording was erased.

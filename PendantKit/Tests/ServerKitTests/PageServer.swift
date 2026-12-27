@@ -61,6 +61,8 @@ final class PageServer: Sendable {
         var ahead: TimeInterval = 0
         /// How many times the list of deletions is answered before the link drops. Nil for always.
         var listsLeft: Int?
+        /// Whether it reads what is left of the time to undo a deletion. One before that counts from when it hears.
+        var readsTimeLeft = true
         var isRevoked = false
         var fault: @Sendable (_ upload: Int, _ pages: [Page]) -> Fault? = { _, _ in nil }
     }
@@ -116,6 +118,11 @@ final class PageServer: Sendable {
     var listsLeft: Int? {
         get { state.withLock { $0.listsLeft } }
         set { state.withLock { $0.listsLeft = newValue } }
+    }
+
+    var readsTimeLeft: Bool {
+        get { state.withLock { $0.readsTimeLeft } }
+        set { state.withLock { $0.readsTimeLeft = newValue } }
     }
 
     func revoke() { state.withLock { $0.isRevoked = true } }
@@ -243,9 +250,12 @@ final class PageServer: Sendable {
         guard let body = request.json, let id = body["id"] as? String, let pendant = body["pendant_id"] as? String,
               let instance = body["storage_instance"] as? String, let first = body["first_page"] as? Int, let last = body["last_page"] as? Int
         else { return .json(422, Self.error("invalid_request")) }
+        let left = body["seconds_to_undo"] as? Int
         return state.withLock { state in
             if !state.deletions.contains(where: { $0.id == id }) {
-                Self.insert(Deletion(id: id, pendant: pendant, storageInstance: instance, pages: first...last), in: &state)
+                var deletion = Deletion(id: id, pendant: pendant, storageInstance: instance, pages: first...last)
+                if state.readsTimeLeft, let left { deletion.eraseAfter = .now + Double(left) }
+                Self.insert(deletion, in: &state)
             }
             return Self.answer(id, state)
         }

@@ -103,6 +103,8 @@ private struct DeletedRow: View {
     @Binding var problem: Problem?
 
     @Environment(\.dynamicTypeSize) private var textSize
+    /// What the question is about. Someone can delete more beside it on another phone while it is open.
+    @State private var asked: DeletedRecording?
     @State private var isConfirming = false
     @State private var isBusy = false
 
@@ -135,14 +137,19 @@ private struct DeletedRow: View {
                 Button("Put back") { change { try await deletions.putBack(recording) } }
                     .accessibilityLabel("Put back \(title)")
                     .accessibilityInputLabels(["Put back"])
-                Button("Delete now", role: .destructive) { isConfirming = true }
+                Button("Delete now", role: .destructive) {
+                    asked = recording
+                    isConfirming = true
+                }
                     .accessibilityLabel("Delete now \(title)")
                     .accessibilityInputLabels(["Delete now"])
                     // iOS 18 asks at the bottom of the screen, away from the row, so the words name the recording.
                     .confirms(
                         "Delete this recording now?", "\(title)\nNobody can put it back after this.", button: "Delete now",
                         isPresented: $isConfirming
-                    ) { change { try await deletions.deleteNow(recording) } }
+                    ) { [asked] in
+                        if let asked { change { try await deletions.deleteNow(asked) } }
+                    }
             }
             .fontWeight(.semibold)
             // Otherwise a press anywhere in the row presses both.

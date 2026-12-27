@@ -38,7 +38,7 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
     let backup: Backup
     let deletions: Deletions
     let cache: TranscriptCache
-    let sound: SoundFiles
+    let copies: TemporaryCopies
     /// How far this phone's clock is ahead.
     let ahead = OSAllocatedUnfairLock(initialState: TimeInterval(0))
     let recordings: [Recording]
@@ -71,8 +71,8 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
         if let server { try await connection.pair(with: PairingLink(address: server.http.address, code: "Kx7Qw9Tb")) }
         (backup, network) = Self.backup(folder, connection, firstRetry, handsOver ? self.server.http.session.configuration : nil)
         cache = TranscriptCache(folder: folder.appending(path: "Transcripts"))
-        sound = SoundFiles(folder: folder.appending(path: "Sound"))
-        deletions = Deletions(store: store, server: connection, backup: backup, cache: cache, sound: sound, now: { [ahead] in
+        copies = TemporaryCopies(folder: folder)
+        deletions = Deletions(store: store, server: connection, backup: backup, cache: cache, copies: copies, now: { [ahead] in
             .now + ahead.withLock { $0 }
         })
         // As the app does when its list may have changed.

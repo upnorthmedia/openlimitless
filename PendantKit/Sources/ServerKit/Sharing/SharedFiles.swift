@@ -3,7 +3,8 @@ import PendantKit
 
 /// Files made to be shared, in a temporary folder of their own that goes once they have been.
 public struct SharedFiles: Identifiable, Sendable {
-    public let id = UUID()
+    /// Its folder, which no other share has.
+    public var id: URL { folder }
     /// For each recording its sound, and after it its words if there are any.
     public internal(set) var urls: [URL] = []
     /// How many of the recordings are encrypted in part.
@@ -13,28 +14,24 @@ public struct SharedFiles: Identifiable, Sendable {
     /// Why the server gave no words, when it could not be asked.
     public internal(set) var serverProblem: ServerError?
 
-    private let recordings: [Recording]
     private let folder: URL
+    private let copies: TemporaryCopies
 
-    init(of recordings: [Recording], in root: URL) throws {
-        self.recordings = recordings
-        folder = root.appending(path: id.uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    @MainActor init(of recordings: [Recording], in copies: TemporaryCopies) throws {
+        self.copies = copies
+        folder = try copies.share(of: recordings)
     }
 
-    /// Whether one of the recordings is deleted by now, so that nobody may be offered these.
-    public func hasDeleted(_ deleted: DeletedPages) -> Bool {
-        recordings.contains { deleted.overlap($0.pages, from: $0.source) }
+    /// Call it before the words are written. The server can have made them from more pages than this iPhone's
+    /// recording has.
+    @MainActor func addWords(of key: RecordingKey, through lastPage: Int) throws {
+        try copies.add(key.pages(through: lastPage), from: key.source, to: folder)
     }
 
-    public func remove() {
-        try? FileManager.default.removeItem(at: folder)
-    }
+    /// Whether anybody may be offered these: they are still there, and nothing in them is deleted by now.
+    @MainActor public func canBeShared(without deleted: DeletedPages) -> Bool { copies.isThere(folder, without: deleted) }
 
-    /// Whatever is still there when the app starts belongs to a share the app did not live to end.
-    public static func removeAll(in root: URL = .shared) {
-        try? FileManager.default.removeItem(at: root)
-    }
+    @MainActor public func remove() { copies.remove(folder) }
 
     /// Named after when it was recorded, as in the server's export.
     func url(for recording: Recording, timeZone: TimeZone) -> URL {
@@ -47,8 +44,4 @@ public struct SharedFiles: Identifiable, Sendable {
         }
         return folder.appending(path: free)
     }
-}
-
-extension URL {
-    public static let shared = temporaryDirectory.appending(path: "Shared")
 }

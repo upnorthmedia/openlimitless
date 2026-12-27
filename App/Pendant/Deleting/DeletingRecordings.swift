@@ -9,11 +9,16 @@ struct DeleteButton: View {
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
+    /// What the question is about. The list can change while it is open, and with it `recordings`.
+    @State private var asked: [Recording] = []
     @State private var isConfirming = false
     @State private var failed = false
 
     var body: some View {
-        Button("Delete", systemImage: "trash") { isConfirming = true }
+        Button("Delete", systemImage: "trash") {
+            asked = recordings
+            isConfirming = true
+        }
             .confirms(title, consequence, button: "Delete", isPresented: $isConfirming, action: delete)
             .alert("Can't delete this now", isPresented: $failed) {
                 Button("Close") {}
@@ -22,20 +27,20 @@ struct DeleteButton: View {
             }
     }
 
-    private var title: String { recordings.count == 1 ? "Delete this recording?" : "Delete \(recordings.count) recordings?" }
+    private var title: String { asked.count == 1 ? "Delete this recording?" : "Delete \(asked.count) recordings?" }
 
     /// What goes comes first, in case only the start is read.
     private var consequence: String {
-        let (isErased, it) = recordings.count == 1 ? ("It's erased", "it") : ("They're erased", "them")
+        let (isErased, it) = asked.count == 1 ? ("It's erased", "it") : ("They're erased", "them")
         let places = server.serverID == nil ? "this iPhone" : "this iPhone and your server"
         return "\(isErased) from \(places) after 30 days. Until then you can put \(it) back, under Recently deleted in Settings."
     }
 
     private func delete() {
-        Task {
+        Task { [asked] in
             do {
                 guard let deletions = model.deletions else { throw CocoaError(.fileWriteUnknown) }
-                try await deletions.delete(recordings)
+                try await deletions.delete(asked)
                 whenDeleted()
             } catch {
                 failed = true

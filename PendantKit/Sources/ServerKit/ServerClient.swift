@@ -177,8 +177,8 @@ public struct ServerClient: Sendable {
     }
 
     /// Safe to repeat: the same id with the same pages gets the same deletion.
-    func delete(_ deletion: Deletion) async throws -> DeletionAnswer {
-        try await send("POST", "v1/deletions", body: JSONEncoder.server.encode(DeletionRequest(deletion)))
+    func delete(_ request: DeletionRequest) async throws -> DeletionAnswer {
+        try await send("POST", "v1/deletions", body: JSONEncoder.server.encode(request))
     }
 
     /// What was deleted, undone or erased since. Throws `ServerError.notFound` when the server is older than that.

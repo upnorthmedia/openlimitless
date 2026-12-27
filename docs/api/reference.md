@@ -1490,7 +1490,8 @@ Needs a device token or a browser's session.
 
 Deletes these pages, in every stored copy, and everything made from them. From this answer
 on their recording is gone from lists, search, transcripts, audio and recaps, and its pages
-are neither asked for nor taken. It can be undone for 30 days, and then it is erased.
+are neither asked for nor taken. It can be undone for 30 days, and then it is erased. A device
+that could not reach the server for a while says how much of that time is left.
 
 Safe to send again: the client makes the id, and the same id with the same pages gets the
 same deletion.
@@ -1506,6 +1507,7 @@ Sent as `application/json`.
 | `storage_instance` | [UInt64](#uint64) | yes |  |
 | `first_page` | integer (int64) | yes | At least 0. |
 | `last_page` | integer (int64) | yes | Not before `first_page`. At least 0. |
+| `seconds_to_undo` | integer | no | How much is left of the 30 days, by the clock of the device it was deleted on. 0 when they are over, or somebody there chose to erase it at once. The server counts from this request, and from the first one with this id when it is sent again. At least 0, at most 2592000, `2592000` unless given. |
 
 <details>
 <summary>Example: nine pages</summary>
@@ -1517,6 +1519,22 @@ Sent as `application/json`.
   "storage_instance": "1733774400123",
   "first_page": 100,
   "last_page": 108
+}
+```
+
+</details>
+
+<details>
+<summary>Example: deleted a day ago</summary>
+
+```json
+{
+  "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+  "pendant_id": "17293822569102707538",
+  "storage_instance": "1733774400123",
+  "first_page": 100,
+  "last_page": 108,
+  "seconds_to_undo": 2505600
 }
 ```
 

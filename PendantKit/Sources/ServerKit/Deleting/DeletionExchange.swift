@@ -30,7 +30,8 @@ struct DeletionExchange {
             }
         }
         for deletion in try await store.deletions() where deletion.undoneAt == nil && deletion.serverStatus == nil {
-            try await follow(try await server.perform { try await $0.delete(deletion) }, holder, pairing)
+            let request = DeletionRequest(deletion, at: now())
+            try await follow(try await server.perform { try await $0.delete(request) }, holder, pairing)
         }
         for deletion in try await store.deletions() where deletion.undoneAt == nil && deletion.waitsForServer(at: now()) {
             do {

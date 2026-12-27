@@ -49,7 +49,7 @@ A server you connect gets every recording, always over https. It turns them into
 
 It does not keep what you search for, your questions or the answers.
 
-A browser you sign in with keeps its sign-in, and the company you allowed to get your questions until you sign out.
+A browser you sign in with keeps two things until you sign out: its sign-in, and which company you allowed to get your questions.
 
 **The server does not encrypt what it keeps, except its backups once you make a [recovery key](backups.md#lock-backups-with-a-recovery-key).** Everything else, and a backup made before that, is as private as [the disk it is on](encryption.md).
 

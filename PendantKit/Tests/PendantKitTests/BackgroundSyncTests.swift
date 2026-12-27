@@ -269,6 +269,21 @@ private final class App {
         #expect(SyncHistory(url: app.historyFile).records == app.history.records)
     }
 
+    /// The link is up again within seconds each time, so only this tells the person what is wrong.
+    @Test func goesOnSayingThatIOSInterruptsWhileTheLinkComesAndGoes() async throws {
+        var faults = SimulatedPendant.Faults()
+        faults.isInterrupted = true
+        let app = try App(twoConversations())
+        app.pendant.setFaults(faults)
+        await app.session.connect()
+        try await app.shows { $0.link == .connected && $0.isInterrupted }
+        app.pendant.dropLink()
+        try await app.shows { $0.link == .searching && $0.isInterrupted }
+        // Every record so far still gets copied once it is back.
+        app.pendant.start()
+        #expect(try await app.endedSync().trigger == .connected)
+    }
+
     /// Out of range and back, with nobody opening the app: what the pendant recorded
     /// meanwhile is copied when the link returns.
     @Test func pagesRecordedOutOfRangeAreCopiedWhenTheLinkReturns() async throws {

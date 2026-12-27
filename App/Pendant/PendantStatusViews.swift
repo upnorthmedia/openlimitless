@@ -30,7 +30,7 @@ extension PendantSnapshot.Link {
         case .searching: "Keep it nearby. Close the Limitless app if it's open."
         case .connecting: "If iPhone asks to pair, tap Pair."
         case .connected: nil
-        case .problem(.bluetoothOff): "Turn on Bluetooth to connect."
+        case .problem(.bluetoothOff): "Turn on Bluetooth to connect. If it's already on, restart your iPhone."
         case .problem(.bluetoothNotAllowed): "Allow Bluetooth for Wordfob in Settings."
         case .problem(.bluetoothUnsupported): "This device can't connect to a pendant."
         case .problem(.pairingRefused): "It may still be paired to another phone. It can only be paired to one at a time."

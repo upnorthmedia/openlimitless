@@ -27,6 +27,8 @@ public struct PendantSnapshot: Equatable, Sendable {
     public var battery: PendantBattery?
     public var isListening: Bool?
     public var sync = Sync.idle
+    /// iOS keeps ending the link, and only restarting the iPhone stops that.
+    public var isInterrupted = false
 
     public init() {}
 }
@@ -265,6 +267,8 @@ public actor PendantSession {
         case .disconnected:
             await loseLink()
             snapshot.link = .searching
+        case .interrupted(let isInterrupted):
+            snapshot.isInterrupted = isInterrupted
         case .restored:
             linkWasRestored = true
         case .ready:

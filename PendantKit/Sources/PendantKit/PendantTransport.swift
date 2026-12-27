@@ -21,6 +21,9 @@ public enum TransportEvent: Equatable, Sendable {
     case received(Data)
     case disconnected
     case problem(LinkProblem)
+    /// Whether iOS keeps telling this app that Bluetooth is off while it is on, which ends the
+    /// link each time. The transport goes on connecting. Only restarting the iPhone stops it.
+    case interrupted(Bool)
 }
 
 /// The link to a pendant: Bluetooth on a phone, or a simulated pendant.

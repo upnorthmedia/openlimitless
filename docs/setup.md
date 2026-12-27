@@ -59,7 +59,9 @@ Once the pendant is set up, forgetting it in Settings > Bluetooth also removes i
 
 iOS does not start the app again after Bluetooth is turned off in Settings, or after a restart until the phone has been unlocked once. Opening the app gets it going again. Apple's [TN3115](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules) has the rules.
 
-This has run on a real pendant and an iPhone with iOS 27. A pendant paired before was moved over without pairing it again. Overnight, the app ran 183 syncs in 10 hours in the background and connected again by itself each time the link dropped. After it was swiped away, iOS started it again within two minutes and it synced. Apple's sheet for a new pendant has not been tried on a real one yet.
+This has run on a real pendant and an iPhone with iOS 27. A pendant paired before was moved over without pairing it again. Overnight, the app ran 183 syncs in 10 hours in the background and connected again by itself each time the link dropped. After it was swiped away, iOS started it again within two minutes and it synced. Apple's sheet has also set up a new pendant.
+
+Turn Bluetooth on before you tap **Connect pendant**. On iOS 27, when the sheet turned it on itself, iOS left the sheet's search running after the sheet closed. See ["Bluetooth is off", though it's on](#bluetooth-is-off-though-its-on).
 
 ## 2. Start the server
 
@@ -347,6 +349,14 @@ It is probably still paired to another device, or plugged into USB. Unplug it. T
 2. Type `ble unpair` and wait for `Unpaired BLE devices`. **Type nothing else: the same console can erase the pendant.**
 3. On the iPhone, forget Pendant in Settings > Bluetooth if it is listed, then turn Bluetooth off and on.
 4. Unplug the pendant and connect from the app.
+
+### "Bluetooth is off", though it's on
+
+Restart the iPhone, then open the app. Your saved recordings and the pendant's stay where they are, so there is no need to forget the pendant or delete the app.
+
+iOS sometimes leaves the search of Apple's setup sheet running after the sheet has closed. That search can't find a pendant that is connected, so within about 20 seconds iOS counts it as lost, ends the connection and tells the app that Bluetooth is off. The app asks again and reconnects by itself, but iOS goes on ending the connection. **Settings** says so when it happens more than once.
+
+The same leftover search keeps the sheet from adding a pendant: it finds nothing, although the pendant is nearby. If you have already forgotten the pendant, restart the iPhone, check that Bluetooth is on, and tap **Connect pendant**.
 
 ### Recordings stop arriving on the phone
 

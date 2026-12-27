@@ -151,7 +151,7 @@ final class AppModel {
     /// test can watch one happen.
     private static let pendantKeepsRecording = ProcessInfo.processInfo.arguments.contains("-PendantKeepsRecording")
     /// `-PendantTrouble storageFull`, or another of these, for a pendant that needs somebody.
-    private enum Trouble: String { case storageFull, recordingOff, audioMissing, pairingRefused }
+    private enum Trouble: String { case storageFull, recordingOff, audioMissing, pairingRefused, bluetoothOff, interrupted }
     #endif
 
     /// Where everything the app saves is.
@@ -184,6 +184,8 @@ final class AppModel {
         case .recordingOff: faults.isRecordingOff = true
         case .audioMissing: faults.damagedPages = [110]
         case .pairingRefused: faults.linkProblem = .pairingRefused
+        case .bluetoothOff: faults.linkProblem = .bluetoothOff
+        case .interrupted: faults.isInterrupted = true
         case .storageFull, nil: break
         }
         pendant.setFaults(faults)

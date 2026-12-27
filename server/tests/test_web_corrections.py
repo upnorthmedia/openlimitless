@@ -612,6 +612,8 @@ def test_a_correction_waits_for_the_change_before_it(
         app.get_by_label("Who is this?").fill("Emma")
         with app.expect_request(TRANSCRIPT):
             app.keyboard.press("Enter")
+        # The form gets the new name to press, which moves the lines below it, also from under the mouse.
+        expect(app.get_by_role("group", name="People you named")).to_be_visible()
     # Nothing on the page shows that something waits, and a request can reach the test late.
     app.evaluate("""() => {
         const send = window.fetch;

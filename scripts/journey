@@ -5,7 +5,8 @@ Starts the server in Docker, makes a pairing code and drives the app in an iPhon
 own: pair, sync the simulated pendant, back up, read the transcript, search and tap a word. Then it
 compares the pages on the phone with those on the server. Everything it starts is removed again.
 
-Needs Docker, uv and Xcode. A checkout's .env is not read, and several checkouts can run it at once.
+Needs Docker, uv and Xcode. A checkout's .env is not read. It waits for its turn in scripts/simulator-line,
+so several checkouts can start it at once.
 OPENLIMITLESS_IMAGE tries an image that was built already, instead of building one from this checkout.
 """
 
@@ -57,6 +58,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, help="a new .xcresult to keep, with a picture of each step")
     results = parser.parse_args().results
+    if "OPENLIMITLESS_SIMULATOR_TURN" not in os.environ:
+        line = str(ROOT / "scripts/simulator-line")
+        os.execv(line, [line, "3", __file__, *sys.argv[1:]])
     with tempfile.TemporaryDirectory(prefix=NAME) as folder:
         settings = Path(folder) / "compose.yaml"
         settings.write_text(SETTINGS)

@@ -1,0 +1,156 @@
+#!/usr/bin/python3
+"""Runs a command once it is its turn to use the iPhone simulator on this Mac.
+
+    scripts/simulator-line 10 xcodebuild test -project Pendant.xcodeproj ...
+
+The number is how many minutes the command should take. One run has the simulator at a time, from any
+checkout. The shortest waiting run is next, but one that has waited 30 minutes goes before all that
+came after it. A command that is started inside a turn runs at once.
+
+A turn ends with its command, also when it crashes or is killed. If this script is killed too, the turn
+ends once everything the command started has ended. A simulator that was booted outside the line
+is waited for until it is shut down, or 30 minutes after it booted. None is ever shut down or deleted
+from here, so a command shuts down what it booted.
+"""
+
+import contextlib
+import fcntl
+import json
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+LINE = Path(f"/tmp/openlimitless-simulator-line-{os.getuid()}")  # the same for every checkout
+TURN = "OPENLIMITLESS_SIMULATOR_TURN"  # set for a command that has its turn
+PATIENCE = 30 * 60  # seconds
+POLL = 5
+
+
+def main() -> int:
+    try:
+        minutes, command = float(sys.argv[1]), sys.argv[2:]
+        assert minutes > 0 and command
+    except (IndexError, ValueError, AssertionError):
+        sys.exit(__doc__)
+    if not shutil.which(command[0]):
+        sys.exit(f"There is no command {command[0]}")
+    if TURN in os.environ:
+        os.execvp(command[0], command)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    LINE.mkdir(mode=0o700, exist_ok=True)
+    run = {"id": time.time_ns(), "name": f"{shlex.join(command)[:80]} ({Path.cwd().name})",
+           "minutes": minutes, "joined": time.time(), "started": None}  # fmt: skip
+    # A run is in line for as long as it holds the lock on its file. The command holds it too, so a
+    # turn outlives a killed wrapper until its command has ended.
+    with alone():
+        place = open(LINE / f"{run['id']}.json", "w")
+        fcntl.flock(place, fcntl.LOCK_EX)
+        save(run, place)
+    with place:
+        wait(run, place)
+        try:
+            child = subprocess.Popen(command, env={**os.environ, TURN: "1"}, pass_fds=[place.fileno()])
+            signal.signal(signal.SIGINT, signal.SIG_IGN)  # the terminal sends it to the command as well
+            signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+            code = child.wait()
+        finally:
+            fcntl.flock(place, fcntl.LOCK_UN)  # also for anything the command left running
+            with alone():
+                in_line()
+    return code if code >= 0 else 128 - code
+
+
+def wait(run: dict, place) -> None:
+    said = None
+    while True:
+        booted = booted_simulators()
+        with alone():
+            reason = waits_for(run, in_line(), booted)
+            if not reason:
+                run["started"] = time.time()
+                save(run, place)
+                return
+        if reason != said:
+            print(f"Simulator line: waiting for {reason}", file=sys.stderr, flush=True)
+            said = reason
+        time.sleep(POLL)
+
+
+def waits_for(run: dict, runs: list, booted: list) -> str:
+    waiting = sorted((other for other in runs if not other["started"]), key=order)
+    ahead = [other["id"] for other in waiting].index(run["id"])
+    more = f". Waiting runs ahead of this one: {ahead}" if ahead else ""
+    for other in runs:
+        if other["started"]:
+            return f"{other['name']}, started {clock(other['started'])}, expected {other['minutes']:g} min{more}"
+    if ahead:
+        return f"{waiting[0]['name']}, next in line, expected {waiting[0]['minutes']:g} min{more}"
+    ended = LINE / "ended"
+    # What was booted before the last turn ended is left over from it.
+    since = max(time.time() - PATIENCE, ended.stat().st_mtime if ended.exists() else 0)
+    for name, at in booted:
+        if at > since:
+            return f"the simulator {name}, booted outside the line, to shut down, until {clock(at + PATIENCE)} at most"
+    return ""
+
+
+def order(run: dict) -> tuple:
+    patient = time.time() - run["joined"] > PATIENCE
+    return (0, run["joined"]) if patient else (1, run["minutes"], run["joined"])
+
+
+def in_line() -> list:
+    """The runs that wait or have their turn. Those that ended or were killed are cleared away."""
+    runs = []
+    for path in LINE.glob("*.json"):
+        with open(path) as place:
+            text = place.read()
+            try:
+                fcntl.flock(place, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                runs.append(json.loads(text))
+                continue
+        path.unlink()
+        if '"started": null' not in text:
+            (LINE / "ended").touch()
+    return runs
+
+
+def booted_simulators() -> list:
+    """The name of each simulator that is not shut down, and when it was booted."""
+    listed = subprocess.run(["xcrun", "simctl", "list", "devices", "-j"], check=True, stdout=subprocess.PIPE)
+    return [
+        (device["name"], datetime.fromisoformat(device["lastUsedAt"].replace("Z", "+00:00")).timestamp())
+        for devices in json.loads(listed.stdout)["devices"].values()
+        for device in devices
+        if device["state"] != "Shutdown" and "lastUsedAt" in device
+    ]
+
+
+@contextlib.contextmanager
+def alone():
+    """Keeps other runs from reading or changing the line meanwhile."""
+    with open(LINE / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def save(run: dict, place) -> None:
+    place.seek(0)
+    json.dump(run, place)
+    place.truncate()
+    place.flush()
+
+
+def clock(at: float) -> str:
+    return time.strftime("%H:%M", time.localtime(at))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

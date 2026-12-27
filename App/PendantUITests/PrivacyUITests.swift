@@ -117,7 +117,7 @@ final class PrivacyUITests: XCTestCase {
     }
 }
 
-private extension XCUIElement {
+extension XCUIElement {
     var valueText: String { value as? String ?? "" }
 }
 

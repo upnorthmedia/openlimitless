@@ -1,0 +1,132 @@
+import XCTest
+
+/// The intent is the approved plan's alerts: "pendant storage nearly full, no sync for a day, backup failing",
+/// each with a switch, and none of a notification's contents "before unlock". `-ADayLasts` shortens the day.
+@MainActor
+final class AlertUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let folder = UUID().uuidString
+    private let storage = "Pendant storage nearly full", noSync = "No sync for a day", backup = "Backup failing"
+
+    override func setUp() async throws { continueAfterFailure = false }
+
+    func testEachAlertComesWhileNobodyLooksAtTheApp() async throws {
+        let server = try await StandInServer()
+        StandInPages(on: server).fail(always: .serverError)
+        open("-PendantTrouble", "storageFull", "-ADayLasts", "20")
+        app.forgetServer()
+        app.connect(toServerAt: server.address, code: StandInServer.code)
+        XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
+        app.goBack()
+        showAlerts()
+        for name in [storage, noSync, backup] { XCTAssertEqual(alertSwitch(name).value as? String, "0", name) }
+        app.attachScreenshot(to: self, named: "Alerts, all off")
+        // Storage comes last, because its alert comes first.
+        for name in [noSync, backup, storage] { turnOn(name) }
+        app.attachScreenshot(to: self, named: "Alerts, all on")
+
+        XCUIDevice.shared.press(.home)
+        let titles = ["Pendant storage is nearly full", "No sync for a day", "No backup for a day"]
+        for title in titles {
+            waitForNotification(title)
+            XCUIApplication.system.attachScreenshot(to: self, named: title)
+        }
+
+        // Tapping one opens Settings, which says more.
+        notification(titles[2]).tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
+
+        // The switches are as they were left.
+        open()
+        showAlerts()
+        for name in [storage, noSync, backup] { XCTAssertEqual(alertSwitch(name).value as? String, "1", name) }
+    }
+
+    func testBehindTheLockAnAlertSaysOnlyThatThereIsOne() throws {
+        FaceID.enroll()
+        open("-ADayLasts", "15")
+        app.turnOnLock()
+        showAlerts()
+        turnOn(noSync)
+        XCUIDevice.shared.press(.home)
+        let words = "Unlock the app to see this alert."
+        waitForNotification(words)
+        XCUIApplication.system.attachScreenshot(to: self, named: "An alert behind the lock")
+        XCTAssertFalse(notification("No sync for a day").exists)
+
+        notification(words).tap()
+        XCTAssertTrue(app.staticTexts["Wordfob is locked"].waitForExistence(timeout: 10))
+        app.unlock()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
+    }
+
+    func testSaysWhenIOSKeepsAlertsFromShowing() {
+        open()
+        showAlerts()
+        turnOn(noSync)
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        for row in [settings.buttons["com.apple.settings.apps"], settings.buttons["Wordfob"], settings.buttons["NOTIFICATIONS"]] {
+            settings.bringIntoView(row)
+            row.tap()
+        }
+        let allow = settings.switches["Allow Notifications"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        allow.switches.firstMatch.tap()
+
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Notifications are off"].waitForExistence(timeout: 5))
+        alertSwitch(backup).switches.firstMatch.tap()
+        XCTAssertFalse(alertSwitch(backup).wait(for: \.valueText, toEqual: "1", timeout: 2))
+        app.attachScreenshot(to: self, named: "Notifications are off")
+        app.goBack()
+        XCTAssertTrue(app.buttons["Alerts, Off"].waitForExistence(timeout: 5))
+        showAlerts()
+
+        app.buttons["Open Settings"].tap()
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        allow.switches.firstMatch.tap()
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Notifications are off"].waitForNonExistence(timeout: 5))
+    }
+
+    // MARK: Steps
+
+    private func open(_ arguments: String...) {
+        app.terminate()
+        app.launchArguments = ["-SavedIn", folder] + arguments
+        app.launch()
+        app.syncPendant()
+    }
+
+    private func showAlerts() {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Alerts'")).firstMatch
+        app.bringIntoView(row)
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Alerts"].waitForExistence(timeout: 5))
+    }
+
+    private func alertSwitch(_ name: String) -> XCUIElement {
+        app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
+    private func turnOn(_ name: String) {
+        alertSwitch(name).switches.firstMatch.tap()
+        // iOS asks once.
+        let allow = XCUIApplication.system.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        let isOn = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: alertSwitch(name))
+        wait(for: [isOn], timeout: 5)
+    }
+
+    private func notification(_ words: String) -> XCUIElement {
+        XCUIApplication.system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    private func waitForNotification(_ words: String) {
+        XCTAssertTrue(notification(words).waitForExistence(timeout: 40), words)
+    }
+}

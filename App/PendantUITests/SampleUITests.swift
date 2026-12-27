@@ -37,9 +37,7 @@ final class SampleUITests: XCTestCase {
         // "call the plumber" is said at 14.38 seconds.
         let pressed = Date.now
         item.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: patience))
-        app.buttons["Pause"].tap()
-        let said = try app.seconds(elapsed.label)
+        let said = try clockWhilePlaying()
         XCTAssertGreaterThanOrEqual(said, 14)
         XCTAssertLessThanOrEqual(Double(said), 14.38 + Date.now.timeIntervalSince(pressed))
         assertSaysTheyAreSamples()
@@ -67,9 +65,7 @@ final class SampleUITests: XCTestCase {
         let word = try app.coordinate(ofWord: "driving")
         let tapped = Date.now
         word.tap()
-        // The clock can still show the start right after the tap. If the tap did nothing, it stays there.
-        wait(for: [expectation(for: NSPredicate(format: "label != '0:00'"), evaluatedWith: elapsed)], timeout: patience)
-        let heard = try app.seconds(elapsed.label)
+        let heard = try clockWhilePlaying()
         XCTAssertGreaterThanOrEqual(heard, 3)
         XCTAssertLessThanOrEqual(Double(heard), 3.92 + Date.now.timeIntervalSince(tapped))
         app.buttons["Share"].tap()
@@ -106,8 +102,8 @@ final class SampleUITests: XCTestCase {
         assertSaysTheyAreSamples()
         app.attachScreenshot(to: self, named: "Sample answer")
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'It depends on the part'")).firstMatch.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: patience))
-        app.buttons["Pause"].tap()
+        // It plays from so near the end that a busy Mac can miss it.
+        XCTAssertTrue(line("Okay, no problem.").waitForExistence(timeout: patience))
         assertSaysTheyAreSamples()
         app.goBack()
 
@@ -221,6 +217,22 @@ final class SampleUITests: XCTestCase {
     }
 
     private var elapsed: XCUIElement { app.staticTexts["elapsed"] }
+
+    /// Where a recording is while it plays, once it has left its start. The clock and the button come from
+    /// one moment: a sample lasts seconds, and a busy Mac has taken 15 to find and press "Pause".
+    private func clockWhilePlaying() throws -> Int {
+        func all(in element: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] { [element] + element.children.flatMap(all) }
+        let end = Date.now + patience
+        while Date.now < end {
+            let shown = all(in: try app.snapshot())
+            if shown.contains(where: { $0.elementType == .button && $0.label == "Pause" }),
+               let clock = shown.first(where: { $0.identifier == "elapsed" })?.label, clock != "0:00" {
+                return try app.seconds(clock)
+            }
+        }
+        struct NotPlaying: Error {}
+        throw NotPlaying()
+    }
 
     private func assertSaysTheyAreSamples(line: UInt = #line) {
         for element in [app.staticTexts["Sample recordings"], app.buttons["Leave samples"]] {

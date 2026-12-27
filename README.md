@@ -33,7 +33,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 - **Speakers.** The server works out [who said what](docs/speakers.md). You name people in the browser. The iPhone app doesn't show speakers yet.
 - **Search** by words and by meaning.
 - **Titles, summaries, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said.
-- **A web app** for Safari, Chrome and Firefox.
+- **A web app** for Safari, Chrome and Firefox. Its Server page manages devices and backups, shows what takes up storage, and tries failed work again.
 - **Claude and other tools** can [search and read](docs/mcp.md) your recordings if you let them. They can change nothing.
 - **Export** of [everything, or of some days](docs/export.md).
 
@@ -62,7 +62,6 @@ Next is a version of Wordfob that anyone can install:
 These are planned too:
 
 - Deleting a recording everywhere, and keeping audio only as long as you choose.
-- Managing devices, storage and backups in the browser.
 - Speakers' names on the iPhone.
 - Transcripts with fewer mistakes.
 - Alerts, widgets, Siri shortcuts and a Face ID lock.

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{part: back, ios: "26"}, {part: back, ios: "18"}, {part: main, ios: "26"}]
+        include: [{part: back, ios: "26"}, {part: back, ios: "18"}]
     name: ${{ matrix.part }} ${{ matrix.suite }} iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.ios == '18' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 90

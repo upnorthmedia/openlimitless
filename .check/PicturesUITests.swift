@@ -35,8 +35,8 @@ final class PicturesUITests: XCTestCase {
         app.buttons["Try sample recordings"].tap()
         XCTAssertTrue(app.buttons["Leave samples"].waitForExistence(timeout: 20))
         app.attachScreenshot(to: self, named: "5 samples, syncing")
-        XCTAssertTrue(app.staticTexts["19 sec"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["3 action items"].waitForExistence(timeout: 20))
+        // The largest text puts all but the newest below the first screen.
+        XCTAssertTrue(app.staticTexts["Three reminders"].waitForExistence(timeout: 20))
         try await take("6 samples")
         reach(app.staticTexts["3 action items"])
         app.staticTexts["3 action items"].tap()
@@ -78,7 +78,8 @@ final class PicturesUITests: XCTestCase {
         try await take("9e sample answer, further down")
         app.goBack()
         app.show("Recordings")
-        reach(app.buttons["Select recordings"])
+        // The list is where it was left, further down.
+        for _ in 0..<12 where !(app.buttons["Select recordings"].exists && app.buttons["Select recordings"].isHittable) { app.swipeDown() }
         app.buttons["Select recordings"].tap()
         reach(app.staticTexts["19 sec"])
         app.staticTexts["19 sec"].tap()

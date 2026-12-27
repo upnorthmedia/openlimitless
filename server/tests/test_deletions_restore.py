@@ -382,10 +382,13 @@ def test_a_recording_undone_since_the_backup_goes_on_after_it_is_put_back(
     worker("transcribe")
     with Phone() as phone:
         recordings = ask(phone, "GET", "recordings")["recordings"]
+        waiting = ask(phone, "GET", "jobs")["waiting"]
     assert [(one["first_page"], one["transcript_status"]) for one in recordings] == [
         (109, "ready"),
         (100, "ready"),
     ]
+    # The backup's own job for erasing it waits on.
+    assert "erase_deleted" not in [one["kind"] for one in waiting]
 
 
 @pytest.mark.parametrize("way", ["upgrade", "restore"])

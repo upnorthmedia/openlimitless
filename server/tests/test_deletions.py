@@ -192,6 +192,30 @@ def test_work_that_failed_for_a_deleted_recording_is_not_listed(
     assert ask(api, "GET", "jobs")["failed"] == listed
 
 
+def test_only_what_is_still_to_be_erased_is_listed_as_waiting(
+    api: TestClient, conn: Connection, owner: str, work: Work
+) -> None:
+    """The web app shows it for the 30 days, and what was brought back is not going to be erased."""
+    for hour, first in enumerate(SAID):
+        store(conn, owner, audio_pages(speech(), first, STARTED + hour * HOUR))
+    work("derive_recordings")
+
+    def waiting() -> int:
+        jobs = ask(api, "GET", "jobs")["waiting"]
+        return sum(one["waiting"] for one in jobs if one["kind"] == "erase_deleted")
+
+    first, middle = delete(api, 100, 108), delete(api, *MIDDLE)
+    # Another phone, which had not heard of it.
+    delete(api, *MIDDLE)
+    assert waiting() == 3
+    ask(api, "POST", f"deletions/{first['id']}/undo")
+    assert waiting() == 2
+    # Its pages are those of the other phone's deletion too.
+    ask(api, "POST", f"deletions/{middle['id']}/erase")
+    work("erase_deleted")
+    assert waiting() == 0
+
+
 def test_an_export_leaves_out_a_recording_that_is_deleted_while_it_is_sent(
     api: TestClient, conn: Connection, owner: str, work: Work
 ) -> None:

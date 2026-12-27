@@ -25,7 +25,12 @@ def list_jobs(caller: SignedIn, conn: Database) -> dict[str, Any]:
         """
         SELECT kind, count(*) FILTER (WHERE status = 'queued') AS waiting,
             count(*) FILTER (WHERE status = 'running') AS running
-        FROM job WHERE owner_id = %s AND status IN ('queued', 'running') GROUP BY kind ORDER BY kind
+        FROM job WHERE owner_id = %s AND status IN ('queued', 'running')
+            -- A deletion that was undone, or erased along with another, leaves a job with nothing to do.
+            AND NOT EXISTS (SELECT FROM deletion WHERE deletion.owner_id = job.owner_id
+                AND deletion.id::text = job.payload ->> 'deletion_id'
+                AND (undone_at IS NOT NULL OR erased_at IS NOT NULL))
+        GROUP BY kind ORDER BY kind
         """,
         [caller.owner_id],
     ).fetchall()

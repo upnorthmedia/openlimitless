@@ -17,6 +17,7 @@ APP = "com.upnorthmedia.wordfob"
 WIDGET = f"{APP}.widget"
 GROUPS = "com.apple.security.application-groups"
 GROUP = f"group.{APP}"
+PROFILES = "Library/Developer/Xcode/UserData/Provisioning Profiles"
 # Stands in for xcrun, which starts xcodebuild, codesign and Apple's altool. It writes down each command, the
 # file with settings it was given, and the key. What it builds and signs is a copy of the folder in MADE.
 STAND_IN = """
@@ -54,7 +55,7 @@ def make_profile(
         | ({GROUPS: [group]} if group else {}),
         "ExpirationDate": datetime.now(UTC) + timedelta(days=days),
     }
-    folder = home / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+    folder = home / PROFILES
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{len(list(folder.iterdir()))}.mobileprovision"
     # Apple signs a profile, so there is something before and after what it says.
@@ -137,20 +138,10 @@ def test_a_version_apple_refuses_is_not_sent(checkout: Path) -> None:
     assert not sent(seen)
 
 
-def test_the_app_and_its_widget_are_each_signed_for_the_group_they_share(checkout: Path) -> None:
+def test_the_app_and_its_widget_are_each_signed_with_their_own_profile(checkout: Path) -> None:
     """The ask: a widget, which reads what the app writes into the folder of their app group. Another team's
-    profiles, one from before the group and one that has expired are no use."""
-    profiles = checkout / "Library/Developer/Xcode/UserData/Provisioning Profiles"
-    shutil.rmtree(profiles)
+    profile for the app is there too, and can't sign both."""
     make_profile(checkout, APP, team="OTHER00000")
-    make_profile(checkout, APP, group=None)
-    make_profile(checkout, WIDGET, days=-1)
-    make_profile(checkout, APP)
-    done, seen = upload(checkout)
-    assert (done.returncode, seen) == (1, [])
-    assert f"for each of {APP}, {WIDGET}" in done.stdout
-
-    make_profile(checkout, WIDGET)
     done, seen = upload(checkout, "--dry-run")
     assert done.returncode == 0, done.stdout
     options = next(each["settings"] for each in seen if "-exportArchive" in each["args"])
@@ -159,6 +150,28 @@ def test_the_app_and_its_widget_are_each_signed_for_the_group_they_share(checkou
         APP: f"{APP} of TEAM000000",
         WIDGET: f"{WIDGET} of TEAM000000",
     }
+
+
+@pytest.mark.parametrize(
+    ("part", "other", "fault"),
+    [
+        pytest.param(APP, WIDGET, {"group": None}, id="app-without-the-group"),
+        pytest.param(APP, WIDGET, {"team": "OTHER00000"}, id="app-of-another-team"),
+        pytest.param(WIDGET, APP, {"group": None}, id="widget-without-the-group"),
+        pytest.param(WIDGET, APP, {"days": -1}, id="widget-expired"),
+    ],
+)
+def test_one_profile_that_is_no_use_stops_the_upload(
+    checkout: Path, part: str, other: str, fault: dict
+) -> None:
+    """The same ask: both parts need the group, one team and a profile that still holds. Everything else is as
+    it should be, so only the fault can stop it."""
+    shutil.rmtree(checkout / PROFILES)
+    make_profile(checkout, other)
+    make_profile(checkout, part, **fault)
+    done, seen = upload(checkout)
+    assert (done.returncode, seen) == (1, [])
+    assert f"for each of {APP}, {WIDGET}" in done.stdout
 
 
 @pytest.mark.parametrize("part", ["Pendant.app", "PendantWidget.appex"])

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { CorrectingProvider, Unplaced, useCorrecting } from "./correcting.tsx";
 import { Icon } from "./icon.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import type { Place } from "./place.ts";
@@ -8,7 +9,9 @@ import { PlayerBar } from "./player-bar.tsx";
 import { withoutMoving } from "./scroll.ts";
 import {
   away,
+  type Corrections,
   type Match,
+  type Opened as OpenedAnswer,
   openSession,
   type Recording,
   type Summary,
@@ -46,7 +49,16 @@ export function RecordingPage({ id, known, matches, here, onAnswer, back, notice
   }, [answer, onAnswer]);
 
   if (recording && answer.state !== "refused")
-    return <Opened recording={recording} matches={matches} here={here} back={back} notice={notice} />;
+    return (
+      <Opened
+        recording={recording}
+        matches={matches}
+        here={here}
+        back={back}
+        notice={notice}
+        onChange={askAgain}
+      />
+    );
   return (
     <>
       <div class="top">
@@ -66,9 +78,13 @@ export function RecordingPage({ id, known, matches, here, onAnswer, back, notice
   );
 }
 
-type OpenedProperties = Pick<Properties, "matches" | "here" | "back" | "notice"> & { recording: Recording };
+type OpenedProperties = Pick<Properties, "matches" | "here" | "back" | "notice"> & {
+  recording: Recording;
+  /** After something here has changed what the list says about it. */
+  onChange: () => void;
+};
 
-function Opened({ recording, matches, here, back, notice }: OpenedProperties) {
+function Opened({ recording, matches, here, back, notice, onChange }: OpenedProperties) {
   const title = useRef<HTMLHeadingElement>(null);
   const { started_at, duration_ms } = recording;
   const name = fullNameOf(recording);
@@ -81,7 +97,7 @@ function Opened({ recording, matches, here, back, notice }: OpenedProperties) {
       title.current?.focus({ preventScroll: true });
   }, [here.visit]);
 
-  const heading = (
+  const heading = (action?: ComponentChildren) => (
     <div class="heading">
       {back}
       <div class="title">
@@ -90,14 +106,24 @@ function Opened({ recording, matches, here, back, notice }: OpenedProperties) {
         </h1>
         <p class="secondary">{started_at ? day(new Date(started_at)) : "Date unknown"}</p>
       </div>
+      {action}
     </div>
   );
   if (duration_ms > 0)
-    return <Playable recording={recording} matches={matches} here={here} heading={heading} notice={notice} />;
+    return (
+      <Playable
+        recording={recording}
+        matches={matches}
+        here={here}
+        heading={heading}
+        notice={notice}
+        onChange={onChange}
+      />
+    );
   return (
     <>
       <div class="top">
-        {heading}
+        {heading()}
         {notice}
       </div>
       <Message icon="lock" title="Can't play this recording">
@@ -107,13 +133,20 @@ function Opened({ recording, matches, here, back, notice }: OpenedProperties) {
   );
 }
 
+/** For a title that the owner gave, on a server whose model has been turned off since. */
+const NO_SUMMARY = { status: "ready", summary: null, action_items: [] } as const;
+
 function Playable({
   recording,
   matches,
   here,
   heading,
   notice,
-}: Omit<OpenedProperties, "back"> & { heading: ComponentChildren }) {
+  onChange,
+}: Omit<OpenedProperties, "back"> & {
+  /** Which recording it is, with something that can be done at its end. */
+  heading: (action?: ComponentChildren) => ComponentChildren;
+}) {
   const { id, duration_ms, last_page, has_encrypted_audio, transcript_status, title } = recording;
   const [player] = useState(() => new Player(id, duration_ms));
   useEffect(() => () => player.close(), [player]);
@@ -133,35 +166,71 @@ function Playable({
   );
   const path = `/v1/recordings/${encodeURIComponent(id)}/transcript`;
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [answer, askAgain] = useAnswer<{ transcript: Transcript; summary: Summary | null }>(
+  const [calledIt, setCalledIt] = useState<string | null>(null);
+  const [corrections, setCorrections] = useState<Corrections | null>(null);
+  const [isWriting, setWriting] = useState(false);
+  const [answer, askAgain] = useAnswer<OpenedAnswer>(
     transcript_status === "ready" ? path : null,
     // The summary is written after the transcript, and the recording gets its title then.
     `${last_page} ${title}`,
   );
+  const show = useCallback(
+    ({ recording, transcript, summary, corrections }: OpenedAnswer) => {
+      if (transcript.status !== "ready") return;
+      const isWaiting = summary?.status === "queued" || summary?.status === "running";
+      withoutMoving(() => {
+        showTranscript(transcript);
+        setSummary((old) => (isWaiting && !summary.summary && old ? old : summary));
+        setCalledIt((old) => recording.title ?? (isWaiting ? old : null));
+        setCorrections(corrections);
+        setWriting(isWaiting && recording.title !== null);
+      });
+    },
+    [showTranscript],
+  );
   useEffect(() => {
-    if (answer.state !== "ready" || answer.value.transcript.status !== "ready") return;
-    const { transcript, summary } = answer.value;
-    const isWaiting = summary?.status === "queued" || summary?.status === "running";
-    withoutMoving(() => {
-      showTranscript(transcript);
-      setSummary((old) => (isWaiting && old ? old : summary));
-    });
-  }, [answer, showTranscript]);
+    if (answer.state === "ready") show(answer.value);
+  }, [answer, show]);
 
   const isLabeling = transcript?.speakers_status === "queued";
-  // Seldom, because it can take hours and each answer has every word in it.
+  // Seldom, because it can take hours and each answer has every word in it. A summary that is written again
+  // can come with the same title, so nothing else says that it is there.
   useEvery(
     30,
-    useCallback(() => isLabeling && askAgain(), [isLabeling, askAgain]),
+    useCallback(() => (isLabeling || isWriting) && askAgain(), [isLabeling, isWriting, askAgain]),
   );
   // Only a server with a language model writes summaries.
   const has = { hasSpeakers: Boolean(transcript?.speakers.length), canAsk: summary !== null };
   const naming = useNaming(id, has, showTranscript);
 
+  const [isCorrecting, setCorrecting] = useState(false);
+  const correcting = useCorrecting(
+    id,
+    isCorrecting,
+    useCallback(
+      (opened: OpenedAnswer) => {
+        show(opened);
+        onChange();
+      },
+      [show, onChange],
+    ),
+  );
+  // A transcript that is being made again takes no corrections until it is done.
+  const canCorrect = Boolean(transcript?.segments.length) && transcript_status === "ready";
+  const turn = async () => {
+    if (!isCorrecting || (await correcting.finish())) withoutMoving(() => setCorrecting(!isCorrecting));
+  };
+
   return (
-    <>
+    <CorrectingProvider value={correcting}>
       <div class="top">
-        {heading}
+        {heading(
+          (canCorrect || isCorrecting) && (
+            <button type="button" class="link" onClick={turn}>
+              {isCorrecting ? "Done" : "Correct words"}
+            </button>
+          ),
+        )}
         <PlayerBar player={player} lengthMs={duration_ms} />
         {notice}
       </div>
@@ -172,14 +241,17 @@ function Playable({
           Part of this recording is encrypted and left out.
         </p>
       )}
-      {summary && (
+      {(summary || calledIt) && (
         <Summarized
-          summary={summary}
+          title={calledIt}
+          written={corrections?.written_title ?? null}
+          summary={summary ?? NO_SUMMARY}
           language={transcript?.language ?? undefined}
           lengthMs={duration_ms}
           player={player}
         />
       )}
+      {corrections && <Unplaced corrections={corrections.unplaced} lengthMs={duration_ms} player={player} />}
       {transcript && transcript.segments.length > 0 && (
         <NamingProvider value={naming}>
           <Lines
@@ -200,7 +272,7 @@ function Playable({
         ) : (
           <Waiting>Loading transcript</Waiting>
         ))}
-    </>
+    </CorrectingProvider>
   );
 }
 

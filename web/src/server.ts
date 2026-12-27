@@ -56,6 +56,8 @@ export interface Segment {
   speaker: number | null;
   text: string;
   words: Word[];
+  /** What the server heard, if the owner corrected the line. The text and words are theirs then. */
+  heard: string | null;
 }
 
 export interface Transcript {
@@ -85,12 +87,55 @@ export interface Chapter {
 /** Written by the model that the server's owner chose. Without one, there is none. */
 export interface Summary {
   status: "queued" | "running" | "ready" | "failed";
-  /** Both are null until it is ready, and when nothing was said. */
+  /**
+   * Both are null until it is ready, and when nothing was said. After a correction, those from before stay
+   * until the new ones are ready.
+   */
   title: string | null;
   summary: string | null;
   action_items: ActionItem[];
   /** In order. Empty for a short recording, and missing from a server older than this page. */
   chapters?: Chapter[];
+}
+
+/** What was corrected in an earlier transcript, and no longer fits the one there is now. */
+export interface UnplacedCorrection {
+  id: string;
+  /** A title is that of a recording that has become part of this one. */
+  kind: "words" | "title";
+  start_ms: number;
+  end_ms: number;
+  said_at?: string | null;
+  heard: string;
+  corrected: string;
+}
+
+export interface Corrections {
+  /** The title the model wrote, if the owner corrected it. */
+  written_title: string | null;
+  /** Earliest first. */
+  unplaced: UnplacedCorrection[];
+}
+
+/** A recording with everything that is known of its words. */
+export interface Opened {
+  recording: Recording;
+  transcript: Transcript;
+  summary: Summary | null;
+  corrections: Corrections;
+}
+
+/** Other words for the line that begins at a time and says something until now. */
+export interface CorrectedLine {
+  start_ms: number;
+  was: string;
+  text: string;
+}
+
+/** Where else the words that were wrong in one line are. */
+export interface SameWords {
+  words: { heard: string; corrected: string }[];
+  lines: CorrectedLine[];
 }
 
 export interface Recap {

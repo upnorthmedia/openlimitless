@@ -58,6 +58,30 @@ export function isPartOf(match: Match, start: number, end: number): boolean {
   return (start === match.start_ms && end === match.end_ms) || (start < match.end_ms && match.start_ms < end);
 }
 
+const isSign = (character = "") => /[\p{P}\p{S}]/u.test(character);
+
+/** The part of what was heard that the text has other words for. */
+export function misheard(heard: string, text: string): string {
+  const was = heard.split(/\s+/);
+  const now = text.split(/\s+/);
+  const shorter = Math.min(was.length, now.length);
+  let start = 0;
+  while (start < shorter && was[start] === now[start]) start++;
+  let end = was.length;
+  const more = now.length - was.length;
+  while (end > start && end + more > start && was[end - 1] === now[end + more - 1]) end--;
+  // A word that was only missing leaves nothing, so the words beside it say where.
+  if (start === end) return was.slice(Math.max(start - 1, 0), end + 1).join(" ");
+  let part = was.slice(start, end).join(" ");
+  let instead = now.slice(start, end + more).join(" ");
+  // The signs around the words are part of it only if the owner changed those too.
+  while (part.length > 1 && isSign(part[0]) && part[0] === instead[0])
+    [part, instead] = [part.slice(1), instead.slice(1)];
+  while (part.length > 1 && isSign(part.at(-1)) && part.at(-1) === instead.at(-1))
+    [part, instead] = [part.slice(0, -1), instead.slice(0, -1)];
+  return part;
+}
+
 /** The text around a match, cut where the words that were found begin and end. */
 export function snippetPieces(snippet: string, matches: Match[]): { text: string; found: boolean }[] {
   const words = matches.map((match) => match.text.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "")).filter(Boolean);

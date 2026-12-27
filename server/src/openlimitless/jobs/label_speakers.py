@@ -5,6 +5,7 @@ Each run listens to one part of a few minutes and keeps what it heard, and the l
 the voices of all parts. The finished parts still hold when the recording grows or a worker stops.
 """
 
+from bisect import bisect_left
 from collections.abc import Iterator
 from itertools import groupby
 from typing import Any
@@ -18,6 +19,7 @@ from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job
 from openlimitless.recordings.grouping import PACKET_MS, Recording
 from openlimitless.recordings.parts import done_until, fingerprint, read_part
+from openlimitless.recordings.rewording import places
 from openlimitless.recordings.speakers import (
     Heard,
     HeardPart,
@@ -162,7 +164,7 @@ def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -
     owner_id, transcript_id = str(row["owner_id"]), row["transcript_id"]
     lines = conn.execute(
         """
-        SELECT id, start_ms, end_ms, text, words FROM segment
+        SELECT id, start_ms, end_ms, text, words, heard_text, heard_words FROM segment
         WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
         """,
         [owner_id, transcript_id],
@@ -201,6 +203,7 @@ def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -
         speaker, person = speakers.get(part["voice"], (None, None))
         conn.execute(_ADD if part["cut"] else _UPDATE, mine | part | {
             "idx": idx, "speaker": speaker, "person": person, "words": Jsonb(part["words"]),
+            "heard_words": None if part["heard_words"] is None else Jsonb(part["heard_words"]),
         })  # fmt: skip
     conn.execute(
         "UPDATE transcript SET speakers = 'ready' WHERE owner_id = %(owner_id)s AND id = %(transcript_id)s",
@@ -216,9 +219,10 @@ _UPDATE = """
     WHERE owner_id = %(owner_id)s AND id = %(id)s
 """
 _ADD = """
-    INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words, speaker, person_id)
+    INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words, heard_text,
+        heard_words, speaker, person_id)
     VALUES (%(owner_id)s, %(transcript_id)s, %(idx)s, %(start_ms)s, %(end_ms)s, %(text)s, %(words)s,
-        %(speaker)s, %(person)s)
+        %(heard_text)s, %(heard_words)s, %(speaker)s, %(person)s)
 """
 
 
@@ -234,18 +238,26 @@ def _parts(line: dict[str, Any], heard: Speakers) -> Iterator[dict[str, Any]]:
     if len(runs) == 1:
         yield line | {"voice": voices[0], "cut": None}
         return
-    text, at = line["text"], 0
-    places = []
-    for word in words:
-        found = text.find(word["w"], at)
-        places.append(found if found >= 0 else at)
-        at = max(found + len(word["w"]), at)
-    ends = [places[run[0]] for run in runs[1:]] + [len(text)]
-    begin = 0
-    for run, end in zip(runs, ends, strict=True):
+    texts = _cut(line["text"], words, [run[0] for run in runs[1:]])
+    heard_text, heard = line["heard_text"], line["heard_words"] or []
+    begins = [words[run[0]]["s"] for run in runs[1:]]
+    heard_from = [bisect_left(heard, begin, key=lambda word: word["s"]) for begin in begins]
+    heard_texts = _cut(heard_text, heard, heard_from) if heard else [None] * len(runs)
+    for run, text, was, start, stop in zip(
+        runs, texts, heard_texts, [0, *heard_from], [*heard_from, len(heard)], strict=True
+    ):
         said = words[run[0] : run[-1] + 1]
+        is_corrected = was is not None and was != text
         yield {
-            "cut": line["id"], "voice": voices[run[0]], "text": text[begin:end].strip(), "words": said,
+            "cut": line["id"], "voice": voices[run[0]], "text": text, "words": said,
             "start_ms": said[0]["s"], "end_ms": said[-1]["e"],
+            "heard_text": was if is_corrected else None,
+            "heard_words": heard[start:stop] if is_corrected else None,
         }  # fmt: skip
-        begin = end
+
+
+def _cut(text: str, words: list[dict[str, Any]], before: list[int]) -> list[str]:
+    """The text in parts, each new one beginning with the word of that number."""
+    starts = [*places(text, words), len(text)]
+    ends = [starts[number] for number in before]
+    return [text[start:end].strip() for start, end in zip([0, *ends], [*ends, len(text)], strict=True)]

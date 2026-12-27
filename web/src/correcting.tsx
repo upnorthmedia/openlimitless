@@ -1,0 +1,529 @@
+import { type ComponentChildren, createContext } from "preact";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "preact/hooks";
+import { Icon } from "./icon.tsx";
+import type { Player } from "./player.ts";
+import {
+  ask,
+  type CorrectedLine,
+  NoAnswer,
+  type Opened,
+  Refused,
+  type SameWords,
+  type Segment,
+  type UnplacedCorrection,
+} from "./server.ts";
+import { Store, useStore } from "./store.ts";
+import { counted, momentOf } from "./text.ts";
+import { playPressed } from "./transcript.tsx";
+import { misheard, pieces } from "./words.ts";
+
+interface Correcting {
+  /** Whether pressing words corrects them instead of playing them. */
+  isOn: boolean;
+  /** Each of these is done once the page shows it, and throws when the server did not do it. */
+  correct: (lines: CorrectedLine[]) => Promise<SameWords>;
+  /** Null gives the recording the model's title again. */
+  entitle: (title: string | null) => Promise<void>;
+  forget: (correction: UnplacedCorrection) => Promise<void>;
+  /** What can be done next about the line that was corrected last. */
+  next: Store<Next | null>;
+  /** Saves what was typed in one open field. False if the server didn't take it. */
+  fields: Set<() => Promise<boolean>>;
+  /** Saves every open field, so that leaving loses nothing. False if one couldn't be saved. */
+  finish: () => Promise<boolean>;
+}
+
+/** Other lines with the same wrong words, before and after they were corrected too. */
+interface Next {
+  start_ms: number;
+  same: SameWords;
+  isDone: boolean;
+}
+
+const Context = createContext<Correcting | null>(null);
+export const CorrectingProvider = Context.Provider;
+
+function useCorrectingContext(): Correcting {
+  const correcting = useContext(Context);
+  if (!correcting) throw new Error("words outside of a recording");
+  return correcting;
+}
+
+export const useIsCorrecting = () => useCorrectingContext().isOn;
+
+/** What can be corrected in one recording. `show` puts the server's answer on the page. */
+export function useCorrecting(id: string, isOn: boolean, show: (opened: Opened) => void): Correcting {
+  const [next] = useState(() => new Store<Next | null>(null));
+  const [fields] = useState(() => new Set<() => Promise<boolean>>());
+  useEffect(() => next.set(null), [isOn, next]);
+  return useMemo(() => {
+    const recording = `/v1/recordings/${encodeURIComponent(id)}`;
+    const change = async <T extends Opened>(doing: Promise<T>): Promise<T> => {
+      try {
+        const answer = await doing;
+        show(answer);
+        return answer;
+      } catch (error) {
+        // Changed on another device, or transcribed again.
+        if (error instanceof Refused && [404, 409].includes(error.status))
+          show(await ask<Opened>(`${recording}/transcript`));
+        throw error;
+      }
+    };
+    return {
+      isOn,
+      next,
+      fields,
+      finish: async () => {
+        for (const save of [...fields]) if (!(await save())) return false;
+        return true;
+      },
+      correct: async (lines) => {
+        const body = { lines };
+        const answer = await change(
+          ask<Opened & { same_words: SameWords }>(`${recording}/lines`, { method: "PUT", body }),
+        );
+        return answer.same_words;
+      },
+      entitle: async (title) => {
+        await change(ask<Opened>(`${recording}/title`, { method: "PUT", body: { title } }));
+      },
+      forget: async (correction) => {
+        const path = `${recording}/corrections/${encodeURIComponent(correction.id)}`;
+        await change(ask<Opened>(path, { method: "DELETE" }));
+      },
+    };
+  }, [id, isOn, show, next, fields]);
+}
+
+function problemOf(error: unknown): string {
+  if (error instanceof NoAnswer) return "Your server didn't answer. Try again.";
+  if (error instanceof Refused && [404, 409].includes(error.status))
+    return "Nothing was saved, because this has changed on your server. Look again.";
+  return "Your server ran into a problem. Its log has the details.";
+}
+
+/** Sends one thing at a time, and says why the last one wasn't done. `send` answers whether this one was. */
+function useSending() {
+  const [isBusy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const isSending = useRef(false);
+  const send = useCallback(async (doing: () => Promise<void>): Promise<boolean> => {
+    if (isSending.current) return false;
+    isSending.current = true;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await doing();
+      return true;
+    } catch (error) {
+      setProblem(problemOf(error));
+      return false;
+    } finally {
+      isSending.current = false;
+      setBusy(false);
+    }
+  }, []);
+  return { isBusy, problem, send, forgive: () => setProblem(null) };
+}
+
+type Selected = [start: number, end: number] | null;
+
+/** On one line, as the server takes it. */
+const tidy = (typed: string) => typed.replace(/\s+/g, " ").trim();
+
+function Field({
+  label,
+  verb,
+  now,
+  selected,
+  maxLength,
+  isBusy,
+  problem,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  verb: string;
+  now: string;
+  /** The word that was pressed, to type over. */
+  selected: Selected;
+  maxLength: number;
+  isBusy: boolean;
+  problem: string | null;
+  onSave: (text: string) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const { fields } = useCorrectingContext();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+  // As tall as its words, like the line it stands in for.
+  const fit = () => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`;
+  };
+  // Before the page is drawn, so that what is typed right after the press isn't lost.
+  useLayoutEffect(() => {
+    fit();
+    field.current?.focus();
+    field.current?.setSelectionRange(...(selected ?? [now.length, now.length]));
+    // With its buttons, which can be below the edge of the screen.
+    field.current?.form?.scrollIntoView({ block: "nearest" });
+    addEventListener("resize", fit);
+    return () => removeEventListener("resize", fit);
+  }, []);
+  const save = async () => {
+    const text = tidy(field.current?.value ?? "");
+    if (text) return onSave(text);
+    field.current?.focus();
+    return false;
+  };
+  useEffect(() => {
+    fields.add(save);
+    return () => fields.delete(save);
+  });
+  return (
+    <form
+      class="correction"
+      lang="en"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+      onKeyDown={(event) => {
+        // Enter also picks a word that a Japanese or Chinese keyboard offers.
+        if (event.isComposing) return;
+        if (event.key === "Escape") onCancel();
+        if (event.key !== "Enter" || event.target !== field.current) return;
+        event.preventDefault();
+        save();
+      }}
+    >
+      <textarea
+        ref={field}
+        rows={1}
+        defaultValue={now}
+        maxLength={maxLength}
+        autocomplete="off"
+        enterkeyhint="done"
+        aria-label={label}
+        aria-describedby={problem ? `${id}-problem` : undefined}
+        onInput={fit}
+      />
+      {problem && (
+        <p id={`${id}-problem`} role="alert">
+          {problem}
+        </p>
+      )}
+      <div class="choices">
+        <button type="submit" class="button primary" aria-disabled={isBusy}>
+          {verb}
+        </button>
+        <button type="button" class="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Something that was said or done, and the one button that goes with it. */
+function Note({
+  children,
+  verb,
+  about,
+  isBusy,
+  onPress,
+}: {
+  children: ComponentChildren;
+  verb: string;
+  /** What the button is about, for somebody who doesn't see what is beside it. */
+  about?: string;
+  isBusy: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <div class="note secondary" lang="en">
+      <p>{children}</p>
+      <button type="button" class="link" aria-disabled={isBusy} aria-label={about} onClick={onPress}>
+        {verb}
+      </button>
+    </div>
+  );
+}
+
+/** Words that open a field when they are pressed. */
+function Editable({
+  text,
+  words,
+  selectedIn,
+  label,
+  verb,
+  maxLength,
+  isTitle = false,
+  onSave,
+  before,
+  children,
+}: {
+  text: string;
+  words: ComponentChildren;
+  /** The word that was pressed, as a place in the text. */
+  selectedIn: (event: MouseEvent) => Selected;
+  label: string;
+  verb: string;
+  maxLength: number;
+  isTitle?: boolean;
+  /** Null takes the correction back. */
+  onSave: (text: string | null) => Promise<void>;
+  /** What was there before it was corrected. */
+  before: ComponentChildren;
+  children?: ComponentChildren;
+}) {
+  const [isOpen, setOpen] = useState(false);
+  const { isBusy, problem, send, forgive } = useSending();
+  const [selected, setSelected] = useState<Selected>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  const close = () => {
+    forgive();
+    setOpen(false);
+  };
+  useEffect(() => {
+    // The field had the focus and is gone. If the focus is elsewhere by now, it stays there.
+    if (wasOpen.current && !isOpen && document.activeElement === document.body) button.current?.focus();
+    wasOpen.current = isOpen;
+  }, [isOpen]);
+  if (isOpen)
+    return (
+      <Field
+        label={label}
+        verb={verb}
+        now={text}
+        selected={selected}
+        maxLength={maxLength}
+        isBusy={isBusy}
+        problem={problem}
+        onCancel={close}
+        onSave={async (typed) => {
+          const isSaved = typed === text || (await send(() => onSave(typed)));
+          if (isSaved) close();
+          return isSaved;
+        }}
+      />
+    );
+  const press = (
+    <button
+      ref={button}
+      type="button"
+      class="editable"
+      onClick={(event) => {
+        setSelected(selectedIn(event));
+        forgive();
+        setOpen(true);
+      }}
+    >
+      <span class="spoken-only" lang="en">
+        Correct{" "}
+      </span>
+      {words}
+    </button>
+  );
+  return (
+    <>
+      {isTitle ? <h2>{press}</h2> : press}
+      {before && (
+        <Note
+          verb="Undo"
+          about={isTitle ? "Undo the title" : `Undo "${text}"`}
+          isBusy={isBusy}
+          onPress={() => send(() => onSave(null))}
+        >
+          {before}
+        </Note>
+      )}
+      {problem && (
+        <p role="alert" lang="en">
+          {problem}
+        </p>
+      )}
+      {children}
+    </>
+  );
+}
+
+/** One line of the transcript while its words can be corrected. `words` are its words as they are drawn. */
+export function CorrectableLine({ segment, words }: { segment: Segment; words: ComponentChildren }) {
+  const { correct, next } = useCorrectingContext();
+  const { start_ms, text, heard } = segment;
+  return (
+    <Editable
+      text={text}
+      words={words}
+      selectedIn={(event) => placeOf(event, segment)}
+      label="What was said"
+      verb="Save words"
+      maxLength={10_000}
+      onSave={async (typed) => {
+        const same = await correct([{ start_ms, was: text, text: typed ?? heard ?? text }]);
+        next.set(typed !== null && same.lines.length > 0 ? { start_ms, same, isDone: false } : null);
+      }}
+      before={heard !== null && `Your server heard "${misheard(heard, text)}"`}
+    >
+      <SameWordsNext start_ms={start_ms} />
+    </Editable>
+  );
+}
+
+function SameWordsNext({ start_ms }: { start_ms: number }) {
+  const { correct, next } = useCorrectingContext();
+  const now = useStore(next);
+  const { isBusy, problem, send } = useSending();
+  if (now?.start_ms !== start_ms) return null;
+  const { words, lines } = now.same;
+  const [word] = words;
+  const more = counted(lines.length, "more line");
+  const act = () =>
+    send(async () => {
+      if (now.isDone) {
+        await correct(lines.map(({ start_ms, was, text }) => ({ start_ms, was: text, text: was })));
+        next.set({ ...now, isDone: false });
+      } else {
+        await correct(lines);
+        next.set({ ...now, isDone: true });
+      }
+    });
+  return (
+    <div role="status">
+      <Note
+        verb={now.isDone ? "Undo" : `Correct ${counted(lines.length, "line")}`}
+        about={now.isDone ? `Undo in ${more}` : undefined}
+        isBusy={isBusy}
+        onPress={act}
+      >
+        {now.isDone
+          ? `Corrected ${more}`
+          : words.length === 1 && word
+            ? `"${word.heard}" is in ${more}`
+            : `The same words are in ${more}`}
+      </Note>
+      {problem && <p role="alert">{problem}</p>}
+    </div>
+  );
+}
+
+/** Which word was pressed, as a place in the line's text and without the signs around it. */
+function placeOf(event: MouseEvent, segment: Segment): Selected {
+  const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-word]") : null;
+  if (!pressed) return null;
+  const index = Number(pressed.dataset.word);
+  let start = 0;
+  for (const { text, word } of pieces(segment)) {
+    if (word === index) {
+      const [, before = "", said = ""] = text.match(/^([\p{P}\p{S}]*)(.*?)[\p{P}\p{S}]*$/su) ?? [];
+      return [start + before.length, start + before.length + said.length];
+    }
+    start += text.length;
+  }
+  return null;
+}
+
+/** The recording's title, which can be corrected like a line. */
+export function Title({ title, written }: { title: string; written: string | null }) {
+  const { isOn, entitle } = useCorrectingContext();
+  if (!isOn) return <h2>{title}</h2>;
+  return (
+    <div>
+      <Editable
+        isTitle
+        text={title}
+        words={title}
+        selectedIn={() => [0, title.length]}
+        label="Title"
+        verb="Save title"
+        maxLength={200}
+        onSave={entitle}
+        before={written !== null && `Your server wrote "${written}"`}
+      />
+    </div>
+  );
+}
+
+/** Corrections of an earlier transcript that this one has no place for. Nothing is dropped unsaid. */
+export function Unplaced({
+  corrections,
+  lengthMs,
+  player,
+}: {
+  corrections: UnplacedCorrection[];
+  lengthMs: number;
+  player: Player;
+}) {
+  const [isOpen, setOpen] = useState(false);
+  const id = useId();
+  const { forget } = useCorrectingContext();
+  const { isBusy, problem, send } = useSending();
+  if (!corrections.length) return null;
+  const count = corrections.length;
+  return (
+    <section class="unplaced">
+      <button
+        type="button"
+        class="unfold"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? id : undefined}
+        onClick={() => setOpen(!isOpen)}
+      >
+        {counted(count, "correction")} {count === 1 ? "no longer fits" : "no longer fit"}
+        <Icon name="down" />
+      </button>
+      {isOpen && (
+        <div id={id}>
+          <p class="secondary">
+            Your server made this transcript again and hears other words here now. Correct those, or remove
+            what you corrected before.
+          </p>
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: with a keyboard, the time beside each one does this. */}
+          <ul class="items" onClick={(event) => playPressed(event, player)}>
+            {corrections.map((correction) => {
+              const { id, kind, start_ms, heard, corrected } = correction;
+              const at = momentOf(correction, lengthMs);
+              return (
+                <li key={id}>
+                  <button type="button" data-from={start_ms} aria-label={`Play from ${at}`}>
+                    {at}
+                  </button>
+                  <div class="note">
+                    <p>
+                      {kind === "title" ? "The title " : ""}"{heard}" was corrected to "{corrected}"
+                    </p>
+                    <button
+                      type="button"
+                      class="link"
+                      aria-disabled={isBusy}
+                      aria-label={`Remove "${corrected}"`}
+                      onClick={() => send(() => forget(correction))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {problem && <p role="alert">{problem}</p>}
+        </div>
+      )}
+    </section>
+  );
+}

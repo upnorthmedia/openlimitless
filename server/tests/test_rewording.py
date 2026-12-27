@@ -1,0 +1,166 @@
+"""The owner's words take the place of what was heard, and every word keeps a time to play from.
+
+The owner's ask: correct a wrong transcript line, where "Playback from a word still works on a corrected
+line", fix "every line with the same wrong word", and after a transcript is made again "put a correction
+back where the same moment is found".
+"""
+
+import pytest
+
+from openlimitless.recordings.rewording import (
+    Words,
+    compare,
+    find_moment,
+    replace_word,
+    reword,
+    says,
+    stream,
+    with_ends_of,
+    without_same_ends,
+)
+
+
+def words(*said: tuple[str, int, int]) -> Words:
+    return [{"w": word, "s": start, "e": end, "p": 0.8} for word, start, end in said]
+
+
+LEASE = words(
+    ("Call", 1000, 1300),
+    ("Onna", 1300, 1700),
+    ("about", 1700, 2000),
+    ("the", 2000, 2100),
+    ("lease.", 2100, 2600),
+)
+
+
+def corrected(heard: str, said: Words, wanted: str) -> tuple[str, list[tuple[str, int, int]]]:
+    text, now = reword(heard, said, compare(heard, said, wanted))
+    return text, [(word["w"], word["s"], word["e"]) for word in now]
+
+
+@pytest.mark.parametrize(
+    ("wanted", "times"),
+    [
+        # One word for another has its time. The others keep theirs.
+        (
+            "Call Anna about the lease.",
+            [("Call", 1000, 1300), ("Anna", 1300, 1700), ("about", 1700, 2000), ("the", 2000, 2100),
+             ("lease.", 2100, 2600)],
+        ),
+        # Two words for one share its time by their length.
+        (
+            "Call Anna Lind about the lease.",
+            [("Call", 1000, 1300), ("Anna", 1300, 1500), ("Lind", 1500, 1700), ("about", 1700, 2000),
+             ("the", 2000, 2100), ("lease.", 2100, 2600)],
+        ),
+        # A missing word has no time, so it shares that of the word before it.
+        (
+            "Call Onna about the new lease.",
+            [("Call", 1000, 1300), ("Onna", 1300, 1700), ("about", 1700, 2000), ("the", 2000, 2050),
+             ("new", 2050, 2100), ("lease.", 2100, 2600)],
+        ),
+        (
+            "Please call Onna about the lease.",
+            [("Please", 1000, 1180), ("call", 1180, 1300), ("Onna", 1300, 1700), ("about", 1700, 2000),
+             ("the", 2000, 2100), ("lease.", 2100, 2600)],
+        ),
+        # A word too many.
+        (
+            "Call Onna about lease.",
+            [("Call", 1000, 1300), ("Onna", 1300, 1700), ("about", 1700, 2100), ("lease.", 2100, 2600)],
+        ),
+        # Two places in one line.
+        (
+            "Call Anna about the leash.",
+            [("Call", 1000, 1300), ("Anna", 1300, 1700), ("about", 1700, 2000), ("the", 2000, 2100),
+             ("leash.", 2100, 2600)],
+        ),
+        # A line heard wrong from beginning to end.
+        ("Paula Anna", [("Paula", 1000, 1888), ("Anna", 1888, 2600)]),
+    ],
+)  # fmt: skip
+def test_corrected_words_have_times(wanted: str, times: list[tuple[str, int, int]]) -> None:
+    assert corrected("Call Onna about the lease.", LEASE, wanted) == (wanted, times)
+
+
+def test_words_without_spaces_between_them_keep_their_times() -> None:
+    """Whisper gives Japanese in words, and no space says where one ends."""
+    heard = words(("明日", 0, 400), ("東京", 400, 900), ("に", 900, 1000), ("行く", 1000, 1500))
+    assert corrected("明日東京に行く。", heard, "明日京都に行く。") == (
+        "明日京都に行く。",
+        [("明日", 0, 400), ("京都", 400, 900), ("に", 900, 1000), ("行く", 1000, 1500)],
+    )
+
+
+@pytest.mark.parametrize(
+    ("heard", "right", "line", "becomes"),
+    [
+        ("Onna", "Anna", "Onna's lease, and onna.", "Anna's lease, and Anna."),
+        # A longer word that only contains it is another word.
+        ("on", "in", "Onna is on Monday's list", "Onna is in Monday's list"),
+        ("Onna", "Anna", "Donna and Onnamaria", "Donna and Onnamaria"),
+        # At the start of a sentence it still has its capital.
+        ("lees", "lease", "Lees papers. The lees.", "Lease papers. The lease."),
+        ("on a", "Anna", "Ask on  a about it", "Ask Anna about it"),
+        ("東京", "京都", "明日東京に行く", "明日京都に行く"),
+    ],
+)
+def test_the_same_wrong_word_is_found_in_other_lines(heard: str, right: str, line: str, becomes: str) -> None:
+    assert replace_word(line, heard, right) == becomes
+
+
+def test_only_words_that_were_heard_wrong_are_looked_for_elsewhere() -> None:
+    """A word that was missing in one line is not missing wherever the word before it is said."""
+    changes = compare("Call Onna about the lease.", LEASE, "Call Anna about the new lease.")
+    assert [(change.text, change.replaces) for change in changes] == [("Anna", True), ("the new", False)]
+
+
+def test_punctuation_stays_as_it_is_heard() -> None:
+    assert without_same_ends("lease.", "leash.") == ("lease", "leash")
+    assert with_ends_of("Donna,", "Anna") == "Anna,"
+    # The owner's own sign wins.
+    assert with_ends_of("lease.", "lease?") == "lease?"
+
+
+NOW_DONNA = words(("Call", 1100, 1350), ("Donna", 1350, 1800), ("about", 1800, 2050), ("the", 2050, 2200))
+
+
+@pytest.mark.parametrize(
+    ("now", "found"),
+    [
+        (LEASE, "Onna"),
+        # Heard differently this time, between the same two words.
+        (NOW_DONNA, "Donna"),
+        (words(("Call", 1000, 1200), ("on", 1200, 1400), ("a", 1400, 1650), ("about", 1650, 2000)), "on a"),
+        # A neighbor is heard differently too, and the word is the same.
+        (words(("Tell", 1000, 1300), ("Onna", 1300, 1700), ("about", 1700, 2000)), "Onna"),
+        # Heard right by now.
+        (words(("Tell", 1000, 1300), ("Anna", 1300, 1700), ("a", 1700, 1800), ("lot", 1800, 2000)), "Anna"),
+        # Neither the word nor both neighbors.
+        (words(("Colonna", 1000, 1700), ("about", 1700, 2000), ("the", 2000, 2100)), None),
+        # The same words, at another time.
+        (words(("Call", 21_000, 21_300), ("Onna", 21_300, 21_700), ("about", 21_700, 22_000)), None),
+        # So much is heard between the two words now that it cannot all be one name.
+        (
+            words(("Call", 100, 300), ("me", 300, 500), ("some", 500, 900), ("time", 900, 1300),
+                  ("Una", 1300, 1700), ("about", 1700, 2000)),
+            None,
+        ),
+        ([], None),
+    ],
+)  # fmt: skip
+def test_the_moment_is_found_again(now: Words, found: str | None) -> None:
+    moment = find_moment(stream([now]), 1300, 1700, "Onna", "Anna", "Call", "about")
+    assert (moment and " ".join(word.text for word in moment)) == found
+
+
+def test_an_added_word_is_not_added_twice() -> None:
+    """The engine hears it by itself now, and what was heard then is a part of that."""
+    now = words(("over", 1700, 2000), ("the", 2000, 2050), ("new", 2050, 2200), ("lees.", 2200, 2600))
+    moment = find_moment(stream([now]), 2000, 2100, "the", "the new", "about", "lease.")
+    assert [word.text for word in moment] == ["the", "new"]
+
+
+def test_words_are_not_found_inside_other_words() -> None:
+    assert says("It's a network of two.", "Two")
+    assert not says("It's a network.", "two")

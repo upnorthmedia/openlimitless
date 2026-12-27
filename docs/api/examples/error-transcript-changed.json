@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "transcript_changed",
+    "message": "The transcript has changed since. Read it again first."
+  }
+}

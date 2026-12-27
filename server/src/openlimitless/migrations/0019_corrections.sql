@@ -1,0 +1,34 @@
+-- What the owner corrected, beside what the server had. A transcript is made again when its pages change,
+-- and its recording can get another id then. So a correction names neither. It names the page of the
+-- pendant's storage and the place in that page's audio, and no later page moves those.
+CREATE TABLE correction (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    owner_id uuid NOT NULL REFERENCES owner,
+    kind text NOT NULL CHECK (kind IN ('words', 'title')),
+    pendant_id uint64 NOT NULL,
+    storage_instance uint64 NOT NULL,
+    -- For a title, the first page the recording had.
+    page_index bigint NOT NULL,
+    page_ms integer NOT NULL DEFAULT 0,
+    duration_ms integer NOT NULL DEFAULT 0,
+    -- For a title, the one the model wrote.
+    heard text NOT NULL,
+    corrected text NOT NULL,
+    -- The words heard right before and after. They tell a moment that is heard differently next time from
+    -- one that is no longer there. Empty for a title, and where the recording begins or ends.
+    heard_before text NOT NULL DEFAULT '',
+    heard_after text NOT NULL DEFAULT '',
+    -- applied: the transcript has the owner's words here because of this row. covered: it has them anyway.
+    -- unplaced: the moment was not found, and the owner is told.
+    state text NOT NULL DEFAULT 'applied' CHECK (state IN ('applied', 'covered', 'unplaced'))
+);
+CREATE INDEX correction_place ON correction (owner_id, pendant_id, storage_instance, page_index);
+CREATE UNIQUE INDEX correction_title ON correction (owner_id, pendant_id, storage_instance, page_index)
+    WHERE kind = 'title';
+
+-- What the engine heard in a line the owner corrected, both null in the others. text and words are what
+-- everything reads, so they hold the owner's words.
+ALTER TABLE segment
+    ADD COLUMN heard_text text,
+    ADD COLUMN heard_words jsonb,
+    ADD CHECK ((heard_text IS NULL) = (heard_words IS NULL));

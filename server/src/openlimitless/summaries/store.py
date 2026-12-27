@@ -10,19 +10,21 @@ import psycopg
 from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import enqueue
-from openlimitless.recordings.shown import SHOWN_RECORDING
-from openlimitless.summaries.writing import LONG_MS
+from openlimitless.recordings.wire import TITLE
 
 log = logging.getLogger("openlimitless.summaries")
 
 # A model that is away can be a computer that is asleep, so this is tried for as long as it takes.
 AWAY = timedelta(hours=1)
+# Who corrects one line often corrects the next, and one summary is enough for all of them.
+CORRECTING = timedelta(minutes=1)
 
 # The summaries that say something, each with the day its recording started. A recording from
 # before the pendant knew the time belongs to no day.
 TOLD = f"""
-    SELECT summary.owner_id, summary.id, title, summary.summary, action_items, recording.id AS recording_id,
-        started_at AT TIME ZONE %(zone)s AS started, (started_at AT TIME ZONE %(zone)s)::date AS day
+    SELECT summary.owner_id, summary.id, {TITLE} AS title, summary.summary, action_items,
+        recording.id AS recording_id, started_at AT TIME ZONE %(zone)s AS started,
+        (started_at AT TIME ZONE %(zone)s)::date AS day
     FROM summary
     JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
     JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
@@ -44,11 +46,25 @@ def time_zone(conn: Connection) -> str:
     return zone
 
 
-def queue_summary(conn: Connection, owner_id: str, transcript_id: str) -> None:
+def queue_summary(conn: Connection, owner_id: str, transcript_id: str, keep: bool = False) -> None:
     """Drops what was written about a transcript and has it written again, in the caller's transaction.
 
-    Whatever changes a transcript's words or times calls this, last in its transaction.
+    Whatever changes a transcript's words or times calls this, last in its transaction. With keep, what
+    was written stays until the new summary is there, or for good if there is no model to write one.
     """
+    if keep:
+        # A summary that is being written from the old words finds no row with its id, and is dropped.
+        kept = conn.execute(
+            """
+            UPDATE summary SET id = uuidv7(), status = 'queued', error = NULL
+            WHERE owner_id = %s AND transcript_id = %s AND %s
+            """,
+            [owner_id, transcript_id, llm.is_on()],
+        ).rowcount
+        if kept:
+            try_summary(conn, owner_id, transcript_id, CORRECTING)
+        if kept or not llm.is_on():
+            return
     conn.execute("DELETE FROM summary WHERE owner_id = %s AND transcript_id = %s", [owner_id, transcript_id])
     if llm.is_on():
         # Two workers that start together both find what is missing.

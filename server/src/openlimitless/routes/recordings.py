@@ -18,6 +18,7 @@ from openlimitless.errors import ApiError
 from openlimitless.ranges import head_and_rest
 from openlimitless.recordings.again import transcribe_again
 from openlimitless.recordings.audio_storage import Unavailable, audio_storage
+from openlimitless.recordings.corrections import wire_corrections
 from openlimitless.recordings.mp4 import mp4_header
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import (
@@ -148,7 +149,7 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
             speakers AS speakers_status,
             (SELECT coalesce(jsonb_agg(jsonb_build_object(
                     'start_ms', start_ms, 'end_ms', end_ms, 'speaker', speaker, 'text', segment.text,
-                    'words', words
+                    'words', words, 'heard', heard_text
                 ) ORDER BY idx), '[]')
                 FROM segment
                 WHERE segment.owner_id = transcript.owner_id AND transcript_id = transcript.id) AS segments,
@@ -173,7 +174,9 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
     ).fetchone()
     if transcript:
         transcript["segments"] = [with_times(recording, segment) for segment in transcript["segments"]]
+    corrections = wire_corrections(conn, owner_id, recording, summary and summary["title"])
     if summary:
+        summary["title"] = recording["title"]
         summary["action_items"] = [with_times(recording, item) for item in summary["action_items"]]
         summary["chapters"] = [with_time(recording, chapter) for chapter in summary["chapters"] or []]
     return {
@@ -181,6 +184,7 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
         "recording": wire_recording(recording),
         "transcript": transcript,
         "summary": summary and wire_summary(summary),
+        "corrections": corrections,
     }
 
 

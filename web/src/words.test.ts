@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Segment } from "./server.ts";
-import { isPartOf, pieces, snippetPieces, spokenAt } from "./words.ts";
+import { isPartOf, misheard, pieces, snippetPieces, spokenAt } from "./words.ts";
 
 // What a large model heard in the simulated pendant's speech.
 const example = new URL("../../docs/api/examples/transcript.json", import.meta.url);
@@ -12,6 +12,7 @@ function segment(text: string, ...words: string[]): Segment {
   return {
     text,
     speaker: null,
+    heard: null,
     start_ms: 0,
     end_ms: words.length * 100,
     words: words.map((w, index) => ({ w, s: index * 100, e: index * 100 + 100 })),
@@ -87,4 +88,22 @@ test("a snippet marks whole words that were found, and nothing inside another wo
   const snippet = "The art of a Start. Art!";
   const whole = snippetPieces(snippet, [{ start_ms: 0, end_ms: 1, text: "art" }]);
   assert.equal(whole.map(({ text }) => text).join(""), snippet);
+});
+
+// OPEN-162: "Keep the heard words and the corrected words side by side". A line can have 30 words, so the page
+// names only those that were wrong.
+test("what was misheard is the words that were changed, and not the whole line", () => {
+  const right = "Call Anna about the lease on Friday.";
+  assert.equal(misheard("Call Onna about the lease on Friday.", right), "Onna");
+  assert.equal(misheard("Call Onna about the leash on Friday.", right), "Onna about the leash");
+  // A word that was missing is told by those beside it, and so is one that was too many.
+  assert.equal(misheard("Call Anna the lease on Friday.", right), "Anna the");
+  assert.equal(misheard("Call Anna about the the lease on Friday.", right), "the");
+  assert.equal(misheard("Anna about the lease on Friday.", right), "Anna");
+  assert.equal(misheard("Call Anna about the lease on.", right), "on");
+  // The signs around a word stayed as they were, or were what was wrong.
+  assert.equal(misheard('He said "lease, twice.', 'He said "leash, twice.'), "lease");
+  assert.equal(misheard("Call Anna about the lease on Friday", right), "Friday");
+  assert.equal(misheard("Call Anna about the lease, on Friday.", right), "lease,");
+  assert.equal(misheard("和食を食べました。", "お寿司を食べました。"), "和食を食べました");
 });

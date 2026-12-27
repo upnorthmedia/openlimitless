@@ -21,13 +21,28 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tests }}
-  cancel-in-progress: true
-
 jobs:
+  # GitHub refuses a concurrency group's name over 400 characters, which a long list of tests passes. The
+  # name below holds the list's hash, and an expression cannot work one out, so a job does it first.
+  list:
+    name: Hash the list of tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hash: ${{ steps.hash.outputs.hash }}
+    steps:
+      - id: hash
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: echo "hash=$(printf %s "$TESTS" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
   app:
     name: App on ${{ inputs.runner }}
+    needs: list
+    # A newer run of the same list on the same branch replaces the older one.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ needs.list.outputs.hash }}
+      cancel-in-progress: true
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ startsWith(inputs.runner, 'avrea') && 30 || 120 }}
     steps:

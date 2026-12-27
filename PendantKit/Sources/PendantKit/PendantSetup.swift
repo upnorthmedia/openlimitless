@@ -90,6 +90,14 @@ public final class PendantSetup {
     /// at the app for that, so a start in the background goes ahead without it.
     public var isDue: Bool { isIncomplete && !hasRun && !defaults.bool(forKey: Self.offeredKey) }
 
+    /// Whether to go on to `run` without being asked. Only one caller gets a yes: an unlock and the app coming to
+    /// the front happen together, and both offer the setup.
+    public func takeOffer() -> Bool {
+        guard isDue, mayShowSheet() else { return false }
+        hasRun = true
+        return true
+    }
+
     /// Whether the app has a pendant to connect to. Until then, `run` adds one.
     public var hasPendant: Bool { known != nil }
 

@@ -159,7 +159,7 @@ final class AppModel {
     /// - Returns: Whether there was something to set up. Connecting follows by itself then.
     @discardableResult
     func setUpIfDue() -> Bool {
-        guard setup?.isDue == true, maySetUp else { return false }
+        guard session != nil, isInFront, setup?.takeOffer() == true else { return false }
         setUpPendant()
         return true
     }

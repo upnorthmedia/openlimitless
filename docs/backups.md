@@ -210,7 +210,7 @@ Once a newer version has changed the database, an older one does not start with 
 
 ### Go back to the version before
 
-This undoes the last change an update made to the database, and keeps every page that came since. It needs the backup made just before that change, which is kept as long as any other: a week, unless you changed the settings above.
+This undoes the last change an update made to the database, and keeps every page that came since. What you corrected or named since then is lost. It needs the backup made just before that change, which is kept as long as any other: a week, unless you changed the settings above.
 
 1. See what it would do. This changes nothing. If other versions ran the database as it is now, it lists them first: to run one of those, put its line in `.env` and go on with step 4.
 

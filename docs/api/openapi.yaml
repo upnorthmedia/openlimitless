@@ -1859,10 +1859,20 @@ components:
         end_ms: { type: integer, minimum: 0 }
         said_at: { $ref: "#/components/schemas/SaidAt" }
         said_until: { $ref: "#/components/schemas/SaidUntil" }
+    Chapter:
+      type: object
+      required: [title, start_ms, said_at]
+      properties:
+        title: { type: string, description: "What it is about, in a few words." }
+        start_ms:
+          type: integer
+          minimum: 0
+          description: Where it starts, as in a word's `s`. It lasts until the next one.
+        said_at: { $ref: "#/components/schemas/SaidAt" }
     Summary:
       type: object
       description: Written by the model the server's owner chose. It can be wrong.
-      required: [status, title, summary, action_items, provider, model, error]
+      required: [status, title, summary, action_items, chapters, provider, model, error]
       properties:
         status: { enum: [queued, running, ready, failed] }
         title:
@@ -1873,6 +1883,13 @@ components:
           type: array
           description: In the order they were said.
           items: { $ref: "#/components/schemas/ActionItem" }
+        chapters:
+          type: array
+          description: |
+            Where the talk turns to something else, in order and 12 at most. Empty for a recording
+            under about 15 minutes, for one that stays with one thing, and until a long recording
+            summarized by an older version of the server has got its chapters.
+          items: { $ref: "#/components/schemas/Chapter" }
         provider:
           enum: [local, hosted, null]
           description: |
@@ -2161,8 +2178,8 @@ components:
       type: string
       description: |
         What the job does: `derive_recordings`, `transcribe`, `transcribe_again`, `label_speakers`,
-        `learn_voice`, `summarize`, `recap`, `embed_segments` or `erase_deleted`, which waits until a
-        deletion can no longer be undone. More may come.
+        `learn_voice`, `summarize`, `add_chapters`, `recap`, `embed_segments` or `erase_deleted`, which
+        waits until a deletion can no longer be undone. More may come.
 
     FailedJob:
       type: object

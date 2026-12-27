@@ -356,10 +356,12 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 
 ### Summary
 
-The recording's title, a few sentences and "Action items", above the transcript. The transcript then gets the heading "Transcript".
+The recording's title, a few sentences, "Chapters" for a long recording and "Action items", above the transcript. The transcript then gets the heading "Transcript".
 
 - The sentences are in the body style, because the larger reading style means words somebody said.
 - An action item looks and works like a line of the transcript: pressing its time or its words plays the moment it was said.
+- So does a chapter, which says in a few words what the talk turns to and when. There are 12 at most, and they come before the action items, because a long recording can have dozens of those.
+- A recording under about 15 minutes has no chapters, and neither has one that stays with one thing. There is no heading or message then.
 - On iPhone, a button at its end offers it to Reminders. At the largest text sizes it's under the words. The system's share sheet opens, without people to send it to, and Reminders shows the words to change before anything is added. The app never asks for access to reminders. iOS only gives it to all of them.
 - The first press says that the words go to Apple if Reminders sync with iCloud. After "Continue" it isn't said again.
 - The reminder's link opens the recording at the second it was said and doesn't play, because a link can be pressed anywhere. If the recording isn't on this iPhone, an alert says so.

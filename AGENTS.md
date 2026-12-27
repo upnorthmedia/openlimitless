@@ -52,7 +52,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
 | `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
 | `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
-| `server/src/openlimitless/summaries/` | Titles, summaries, action items and recaps | Summaries and recap |
+| `server/src/openlimitless/summaries/` | Titles, summaries, chapters, action items and recaps | Summaries and recap, then Chapters |
 | `server/src/openlimitless/asking/` | Finding what a question is about, and answers with links | Ask recordings |
 | `server/src/openlimitless/tools.py`, `tool_access.py` | What a tool can do at `/mcp`, and the check of its token | MCP server |
 | `server/src/openlimitless/routes/` | One module per group of routes | The part that adds the module |
@@ -135,7 +135,7 @@ Recordings are private. They are never fixtures, examples or attachments. Tests 
 - A failed job waits 10 seconds, then twice as long each time, and is marked failed after 5 tries. A handler therefore has to be safe to repeat.
 - Long work goes a part at a time: a run that saved one part returns `True`, and the job goes back in its place with its tries started over. Transcripts and speaker labels are made this way, 5 minutes of audio at a time (`recordings/parts.py`), so a restart loses at most one part, and new pages repeat only the end.
 - A worker takes only the kinds it has a handler for. Other kinds stay queued.
-- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2, recaps 3 and transcripts made again 4.
+- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2, recaps 3, transcripts made again 4 and chapters for older summaries 5.
 - Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again.
 - With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
 

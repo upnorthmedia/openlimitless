@@ -1,8 +1,8 @@
 # Titles, summaries, a daily recap and answers
 
-A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
+A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. A recording of 15 minutes or more also gets up to 12 chapters, each with the time it starts. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
 
-The iPhone app and the web app show a recording's title in the list, its summary and action items above the transcript, and each day's recap under the day.
+The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items above the transcript, and each day's recap under the day.
 
 In the iPhone app, the button beside an action item offers it to Apple's Reminders. You can change the words there before you add them. The reminder has a link that opens the recording at the second it was said. If your Reminders sync with iCloud, its words go to Apple.
 
@@ -88,5 +88,6 @@ An answer takes a few seconds with a fast model and can take minutes with a slow
 - **You asked something meanwhile.** The answer says that the model is off or busy, or why it gave none. Ask again once that is settled.
 - **The model refuses, or its answer cannot be used.** After 5 tries the summary says why. Mend the settings and start the server again, which tries every failed one again.
 - **You chose another model.** Summaries that are already written stay as they are.
+- **A long recording has no chapters.** If its summary is from before there were chapters, the server adds them after an update, newest first, once nothing else is waiting. The model reads the transcript again for that, and a hosted one bills for it. The title, the summary and the action items stay as they are. There are also none when the talk stays with one thing.
 
 To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays.

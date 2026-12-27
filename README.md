@@ -32,7 +32,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 - **Transcripts.** Tap a word to hear it. You choose between [two engines](docs/transcription.md), which both run on your server, and can list the names they should know.
 - **Speakers.** The server works out [who said what](docs/speakers.md). You name people in the browser. The iPhone app doesn't show speakers yet.
 - **Search** by words and by meaning.
-- **Titles, summaries, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said. The iPhone app can add an action item to Apple's Reminders, with a link back to that second.
+- **Titles, summaries, chapters in long recordings, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said. The iPhone app can add an action item to Apple's Reminders, with a link back to that second.
 - **A web app** for Safari, Chrome and Firefox. Its Server page manages devices, tools and backups, shows what takes up storage, and tries failed work again.
 - **Claude and other tools** can [search and read](docs/mcp.md) your recordings if you let them. They can change nothing.
 - **Export** of [everything, or of some days](docs/export.md).

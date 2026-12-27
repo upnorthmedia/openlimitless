@@ -79,6 +79,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] A cloud engine, for whoever wants one. The server can take it, but none is built.
 - [x] Titles, summaries, action items and a daily recap on the server, in the web app and in the iPhone app. *Summaries and recap*
 - [x] An action item to Apple's Reminders in one tap, with a link back to the moment. *Reminders*
+- [x] Chapters in long recordings, in the web app and in the iPhone app. *Chapters*
 - [x] Choice of model: local for privacy, or your own API key. *Summaries and recap*
 - [x] Search by meaning with pgvector, combined with keywords. *Search by meaning*
 - [x] Ask your recordings, with links to the exact moment. *Ask recordings*

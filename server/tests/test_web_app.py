@@ -1132,6 +1132,44 @@ def test_an_action_item_plays_the_moment_it_was_said(
     expect(word(app, "coffee,", said + 200)).to_be_in_viewport()
 
 
+def test_a_long_recording_shows_chapters_that_play_from_where_they_start(
+    app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
+) -> None:
+    """The owner's ask for a recording of hours: a short list of headings above its transcript, each with the
+    time it was, and a press opens that moment."""
+    # The speech 90 times, 17 minutes and 36 seconds, with 4 minutes of quiet after the 45th.
+    record(conn, owner, times=45)
+    again = STARTED + 45 * SPEECH_MS + 4 * MINUTE
+    first = 100 + len(audio_pages(speech() * 45))
+    record(conn, owner, again, times=45, first=first)
+    lines_each, quote = len(HEARD["segments"]), " ".join(HEARD["segments"][0]["text"].split()[:4])
+    chapters = [
+        {"title": title, "line": spoken * lines_each + 1, "quote": quote}
+        for title, spoken in (("Testing the pendant", 0), ("Reminders for Friday", 60))
+    ]
+    model.reply = lambda text: writes(text) | {"chapters": chapters}
+    work("derive_recordings", "transcribe", "summarize")
+    refresh(app)
+    main = app.get_by_role("main")
+    expect(main.get_by_role("heading")).to_have_text(
+        ["9:04 AM", WRITTEN["title"], "Chapters", "Action items", "Transcript"]
+    )
+    shown = main.locator(".summary .items").first.get_by_role("listitem")
+    # 9:04:05, 60 times the speech, and the quiet.
+    expect(shown).to_have_text(["9:04 AMTesting the pendant", "9:19 AMReminders for Friday"])
+
+    start = 60 * SPEECH_MS + HEARD["segments"][0]["start_ms"]
+    shown.nth(1).get_by_text("Reminders for Friday").click()
+    until(app, f"playing.currentTime * 1000 > {start}")
+    assert heard_at(app) < start + 10_000
+    expect(lines(app).nth(60 * lines_each)).to_be_in_viewport()
+    app.get_by_role("button", name="Pause").click()
+
+    # With a keyboard, its time does the same.
+    shown.nth(0).get_by_role("button", name="Play from 9:04 AM").press("Enter")
+    until(app, "playing.currentTime < 10 && !playing.paused")
+
+
 def test_a_day_shows_its_recap_and_plays_what_there_is_to_do(
     app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
 ) -> None:

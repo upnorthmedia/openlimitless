@@ -93,6 +93,7 @@ def test_a_recording_gets_a_title_a_summary_and_action_items_that_open_the_right
         "status": "ready",
         "title": "Reminders",
         "summary": "Three reminders.",
+        "chapters": [],
         "provider": "local",
         "model": "stand-in",
         "error": None,
@@ -424,6 +425,7 @@ def test_a_long_recording_is_read_in_parts_that_fit_and_keeps_its_times(
             for line in re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
         ]
         filled = {"title": "Reminders", "summary": "Coffee and notes. " * 20, "action_items": items}
+        filled["chapters"] = []
         return {name: filled.get(name, "Coffee and notes. " * 20) for name in asked}
 
     model.reply = reply

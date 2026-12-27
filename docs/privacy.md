@@ -26,7 +26,7 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | The audio exactly as the pendant recorded it, with its times and the pendant's number | In the app's own storage. It is part of the iPhone's backups, so iCloud has it if you use iCloud Backup. |
 | When each sync ran and what it copied | The same |
 | Which parts of the audio did not arrive, when and over which connection to the pendant, and which of them may have come late | The same |
-| Transcripts you opened with their summaries and action items, and the title of every recording and recap of every day, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
+| Transcripts you opened with their summaries, chapters and action items, and the title of every recording and recap of every day, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
 | The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
 
 If you [move your recordings to another app](setup.md#move-your-recordings-from-pendant-to-wordfob), the folder on your Mac holds a copy that isn't encrypted, until you delete it.
@@ -41,7 +41,7 @@ A server you connect gets every recording, always over https. It turns them into
 - transcripts with the time of every word
 - numbers that stand for the meaning of each line, for search
 - speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
-- titles, summaries, action items and recaps, if you chose [a language model](summaries.md)
+- titles, summaries, chapters, action items and recaps, if you chose [a language model](summaries.md)
 - the words you taught it to know
 - a list of what you deleted, without its words or audio. With it, the server refuses a recording you deleted even if a phone sends it again, and a backup that you [put back on this server](backups.md#recordings-you-deleted) doesn't return it. [A new computer](backups.md#move-to-another-computer) knows only the deletions in the backup you give it.
 - the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token

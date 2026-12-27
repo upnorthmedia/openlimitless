@@ -296,12 +296,20 @@ public struct Summary: Codable, Hashable, Sendable {
         public let endMs: Int
     }
 
+    /// Where a long recording turns to something else.
+    public struct Chapter: Codable, Hashable, Sendable {
+        public let title: String
+        public let startMs: Int
+    }
+
     public let status: Status
     /// Nil until ready, and when nothing was said.
     public let title: String?
     public let summary: String?
     /// In the order they were said.
     public let actionItems: [ActionItem]
+    /// In order. Empty for a short recording, and nil from a server that is older than chapters.
+    public let chapters: [Chapter]?
 }
 
 /// What happened on one of the server's days.

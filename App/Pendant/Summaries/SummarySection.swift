@@ -20,11 +20,21 @@ struct SummarySection: View {
                     SectionTitle(title).accessibilityAddTraits(.isHeader)
                     if let text = summary.summary { Text(text) }
                 }
+                // Before the action items, which a long recording can have dozens of.
+                if let chapters = summary.chapters, !chapters.isEmpty {
+                    moments("Chapters") {
+                        ForEach(chapters, id: \.self) { chapter in
+                            TimedLine(text: chapter.title, startMs: chapter.startMs, recording: recording, player: player) { play in
+                                Text(chapter.title)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(.rect)
+                                    .onTapGesture { play(chapter.startMs) }
+                            }
+                        }
+                    }
+                }
                 if !summary.actionItems.isEmpty {
-                    // At the largest sizes the time stands over its words, so items need the transcript's
-                    // space between them. Smaller, the time's own height sets them apart.
-                    VStack(alignment: .leading, spacing: textSize.isAccessibilitySize ? 16 : 4) {
-                        Text("Action items").font(.headline).accessibilityAddTraits(.isHeader)
+                    moments("Action items") {
                         ForEach(summary.actionItems, id: \.self) { item in
                             TimedLine(text: item.text, startMs: item.startMs, recording: recording, player: player) { play in
                                 Text(item.text)
@@ -38,6 +48,15 @@ struct SummarySection: View {
                 }
                 SectionTitle("Transcript").accessibilityAddTraits(.isHeader)
             }
+        }
+    }
+
+    private func moments(_ heading: String, @ViewBuilder lines: () -> some View) -> some View {
+        // At the largest sizes the time stands over its words, so these need the transcript's space
+        // between them. Smaller, the time's own height sets them apart.
+        VStack(alignment: .leading, spacing: textSize.isAccessibilitySize ? 16 : 4) {
+            Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
+            lines()
         }
     }
 }

@@ -7,6 +7,7 @@ const WORK: Record<string, [one: string, many: string]> = {
   learn_voice: ["voice", "voices"],
   embed_segments: ["search index", "search index"],
   summarize: ["summary", "summaries"],
+  add_chapters: ["list of chapters", "lists of chapters"],
   recap: ["recap", "recaps"],
   erase_deleted: ["erasing of a deleted recording", "deleted recordings to erase"],
 };

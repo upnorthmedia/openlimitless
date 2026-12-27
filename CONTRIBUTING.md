@@ -16,7 +16,7 @@ OpenLimitless is an iPhone app, a Swift package it is built on, a server in Pyth
 | `compose.yaml` | Runs the server from the published image. `compose.build.yaml` builds it from your checkout, and `compose.gpu.yaml` for an NVIDIA GPU |
 | `docs/api` | The API's one description, `openapi.yaml`, its examples and the reference built from it |
 | `contracts` | Cases that both the Swift and the Python tests read |
-| `scripts` | `journey` tests the app and server together, `api-reference` builds the API reference, `move-recordings` moves an iPhone's recordings from one app to another |
+| `scripts` | `journey` tests the app and server together, `simulator-line` gives simulator runs their turn, `api-reference` builds the API reference, `move-recordings` moves an iPhone's recordings from one app to another |
 | `DESIGN.md`, `design` | How the app looks and why, with the design tokens |
 
 Pages are stored exactly as the pendant sent them, in SQLite on the phone and Postgres on the server. Recordings are worked out from the pages each time.
@@ -44,12 +44,12 @@ Plain `docker compose up` runs the published image, not your code.
 | Command | What it covers | Needs |
 | --- | --- | --- |
 | `swift test --package-path PendantKit` | Protocol, sync, storage, freeing and the server client, against the simulated pendant | Mac |
-| `xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | The app's screens in the simulator | Mac |
+| `scripts/simulator-line 10 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | The app's screens in the simulator | Mac |
 | `server/scripts/test` | Lint, format and the server's tests, against a real Postgres it starts itself | uv, Docker |
 | `web/scripts/test` | The web app in Chromium, Firefox and WebKit, against a real server it starts itself | uv, Docker, Node, pnpm |
 | `scripts/journey` | The app against a server built from your checkout: pair, back up, transcript, search, then every page compared | Mac, uv, Docker |
 
-The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once.
+The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once. `scripts/simulator-line` lets one run at a time use the simulator, and the journey goes through it by itself. The number is how many minutes you expect the run to take.
 
 The app's tests and the journey set the simulator's volume to 0 while they run, and put it back afterwards, so nobody hears the recordings they play.
 
@@ -59,7 +59,7 @@ To run part of one:
 server/scripts/test tests/test_queue.py
 web/scripts/test -k firefox
 swift test --package-path PendantKit --filter FreeingTests
-xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:PendantUITests/ServerUITests
+scripts/simulator-line 5 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:PendantUITests/ServerUITests
 ```
 
 `server/scripts/test` and `web/scripts/test` pass their arguments to pytest. `cd server && uv run ruff format .` fixes the server's format, and `pnpm format` in `web` the web app's.

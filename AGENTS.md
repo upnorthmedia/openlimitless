@@ -8,13 +8,15 @@ Run what your change touches before opening a pull request:
 
 ```sh
 swift test --package-path PendantKit
-xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+scripts/simulator-line 10 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 server/scripts/test
 web/scripts/test
 scripts/journey
 ```
 
 `scripts/journey` drives the app against a server built from your checkout, in a simulator of its own. Run it when the app, `ServerKit` or the server changes. It takes about 3 minutes and needs uv and Docker too.
+
+Every run that uses a simulator on a Mac goes through `scripts/simulator-line <minutes> <command>`, with the minutes you expect. It starts the command when its turn comes: one at a time, short ones first, and one that has waited 30 minutes before all that came later. `scripts/journey` does this by itself, for 3 minutes. For several steps in one turn, give it a script that boots its simulator and shuts it down at the end. A waiting run says what it waits for, so nobody hands out turns.
 
 `server/scripts/test` needs [uv](https://docs.astral.sh/uv/) and Docker. It checks lint and format, then runs the tests; arguments go to pytest, such as `server/scripts/test tests/test_queue.py`. `cd server && uv run ruff format .` fixes the format.
 
@@ -60,6 +62,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/api/` | The API's one description, with examples | Whoever changes the API |
 | `contracts/` | Cases that Swift and Python tests both read | Recordings, transcripts and search |
 | `scripts/journey`, `App/PendantUITests/JourneyUITests.swift` | The app and the server tested together | End-to-end proof |
+| `scripts/simulator-line` | Whose turn it is to use the simulator on a Mac | Simulator line |
 | `.github/workflows/image.yml` | Publishes the server's image | End-to-end proof |
 | `.github/workflows/simulator.yml` | The app's simulator tests on a Mac at GitHub or Avrea | Simulator tests on Avrea |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |

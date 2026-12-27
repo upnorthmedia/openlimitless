@@ -102,7 +102,7 @@ Nobody outside the project can install the app yet, except from Xcode. Its TestF
 - [ ] Sample recordings, to try the app without a pendant or a server. *Launch plan*
 - [ ] Say in the app what is recorded and where the words go, and ask before the first question goes to a hosted model. *Launch plan*
 - [ ] The name Wordfob for the server, its commands and the project, without a running server losing anything. *Launch plan*
-- [ ] Privacy policy and recording-consent guidance. *Launch plan*
+- [x] Privacy policy and recording-consent guidance. *Launch plan*
 - [ ] TestFlight for people outside the project, then the App Store. *Launch plan*
 
 Two more parts came from `todo.md` and are done: *Force-quit relaunch* keeps syncing after the app is swiped away, and *Short recording fix* removed the wrongly dated recording under a second long.

@@ -20,6 +20,11 @@ import Testing
         func answers(_ answer: OwnerAnswer) async {
             while questions.isEmpty { await Task.yield() }
             questions.removeFirst().resume(returning: answer)
+            await appSettles()
+        }
+
+        /// A question or an answer reaches the lock a moment later.
+        func appSettles() async {
             for _ in 0..<20 { await Task.yield() }
         }
     }
@@ -51,6 +56,7 @@ import Testing
         // Face ID's sheet closes and the app is in front again. Asking by itself once more would never end.
         lock.leftTheFront()
         lock.cameToTheFront()
+        await person.appSettles()
         #expect(lock.isCovering)
         #expect(person.asked == 1)
         async let again: Void = lock.unlock()
@@ -68,7 +74,9 @@ import Testing
         #expect(lock.isCovering)
         #expect(!lock.isLocked)
         lock.cameToTheFront()
+        await person.appSettles()
         #expect(!lock.isCovering)
+        #expect(person.asked == 1)
         lock.leftTheFront()
         lock.wentToTheBackground()
         #expect(lock.isLocked)

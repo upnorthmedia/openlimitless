@@ -68,14 +68,17 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.buttons["Clear text"].tap()
         field.tap()
-        field.typeText("Kaitlyn real")
+        // The server looks for partial matches only when nothing fits by words or by meaning. The other
+        // word is "and" because a mishearing can mean something like a search with a word such as "real".
+        field.typeText("and Kaitlyn")
         let partial = app.buttons.matching(NSPredicate(format: "label CONTAINS '“Kaitlyn” wasn\\'t found here.'")).firstMatch
         XCTAssertTrue(partial.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'partial match'")).firstMatch.exists)
         app.attachScreenshot(to: self, named: "6 Partial match")
         partial.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
-        try assertClock(elapsed.label, isAtAWordSaid: 5.0)
+        // The smallest model puts "and" from 8.7 to 9.7 seconds into a repeat.
+        try assertClock(elapsed.label, isAtAWordSaid: 9.0)
 
         // The pages are compared next, and none may arrive meanwhile.
         app.terminate()

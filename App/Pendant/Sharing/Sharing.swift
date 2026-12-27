@@ -57,8 +57,8 @@ final class Sharing {
         }
     }
 
-    /// SwiftUI ends the question when a button is pressed, and also by itself, such as when the list behind
-    /// it changes. It can do so before the button's action runs, so the files go a moment later.
+    /// SwiftUI ends the question when a button is pressed. It can do so before the button's action runs, so
+    /// the files go a moment later.
     fileprivate func endQuestion() {
         guard let files = questioned else { return }
         questioned = nil
@@ -141,7 +141,8 @@ private struct ShareSheet: UIViewControllerRepresentable {
         let shown = controller.presentedViewController
         guard let files else {
             // The files were taken back while it was open. When it closes by itself it is on its way out.
-            if let shown, !shown.isBeingDismissed { shown.dismiss(animated: true) }
+            // `presentedViewController` also names what a page further up shows, such as a question.
+            if let shown = shown as? UIActivityViewController, !shown.isBeingDismissed { shown.dismiss(animated: true) }
             return
         }
         guard shown == nil else { return }

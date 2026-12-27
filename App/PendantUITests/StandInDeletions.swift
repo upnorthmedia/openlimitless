@@ -32,13 +32,21 @@ final class StandInDeletions: Sendable {
     /// As after another phone or the web app deleted these pages.
     /// - Parameter request: the app's request for a transcript, which names the pendant's storage.
     func delete(_ pages: ClosedRange<Int>, knownFrom request: String) {
-        let source = Examples.query(of: request), id = UUID().uuidString.lowercased()
+        let source = Examples.query(of: request)
+        delete(pages, pendant: source["pendant_id"] ?? "", storage: source["storage_instance"] ?? "")
+    }
+
+    func delete(_ pages: ClosedRange<Int>, pendant: String, storage: String) {
+        let id = UUID().uuidString.lowercased()
         state.withLock { state in
             state.pages[id] = pages
-            state.deletions.append([
-                "id": id, "pendant_id": source["pendant_id"] ?? "", "storage_instance": source["storage_instance"] ?? "", "status": "waiting",
-            ])
+            state.deletions.append(["id": id, "pendant_id": pendant, "storage_instance": storage, "status": "waiting"])
         }
+    }
+
+    /// As after another phone or the web app put back whatever is deleted.
+    func putBackEverything() {
+        state.withLock { state in for index in state.deletions.indices { state.deletions[index]["status"] = "undone" } }
     }
 
     // Everything is new to the app each time, so it also has to cope with what it knows already.

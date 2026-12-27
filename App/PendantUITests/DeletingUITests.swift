@@ -7,6 +7,8 @@ import XCTest
 final class DeletingUITests: XCTestCase {
     private let app = XCUIApplication()
     private let store = UUID()
+    /// The server that another phone uses too. It answers for as long as somebody holds it.
+    private var elsewhere: (server: StandInServer, deletions: StandInDeletions)?
     private var long: String { SimulatedRecording.long.length(in: app) }
     private var short: String { SimulatedRecording.short.length(in: app) }
     private var oldest: String { SimulatedRecording.oldest.length(in: app) }
@@ -226,44 +228,60 @@ final class DeletingUITests: XCTestCase {
 
     /// The words in the question are what someone agrees to. Meanwhile the recording can grow, as when a part
     /// that another phone deleted is put back, or a sync brings the pages between two recordings.
-    func testDeletesOnlyWhatWasThereWhenItWasPickedAndAsked() throws {
-        openWithoutServer()
-        for growsWhileAsking in [false, true] {
-            try deleteTheMiddleOfTheLongOne()
-            app.buttons["Select recordings"].tap()
-            app.staticTexts[try lengthOfThePart()].tap()
-            XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
-            if !growsWhileAsking { try putTheMiddleBack() }
-            app.buttons["Delete"].tap()
-            XCTAssertTrue(app.staticTexts["Delete this recording?"].waitForExistence(timeout: 5))
-            if growsWhileAsking { try putTheMiddleBack() }
-            app.attachScreenshot(to: self, named: growsWhileAsking ? "Grown while asking" : "Grown before asking")
-            confirm("Delete")
-            try expectOnlyThePartIsDeleted()
-            try change("DELETE FROM deletion")
-        }
+    func testDeletesOnlyWhatWasThereWhenItWasPicked() async throws {
+        try await openWithoutTheMiddle()
+        try pickThePart()
+        try expectTheMiddleToComeBack()
+        app.attachScreenshot(to: self, named: "Grown after it was picked")
+        app.buttons["Delete"].tap()
+        confirm("Delete")
+        try expectOnlyThePartIsDeleted()
     }
 
-    func testDeletesOnlyWhatWasThereWhenAPageAsked() throws {
-        openWithoutServer()
+    /// The question also stays open while the list behind it changes, so that it can be read during a sync.
+    func testDeletesOnlyWhatWasThereWhenItWasAsked() async throws {
+        try await openWithoutTheMiddle()
+        try pickThePart()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Delete this recording?"].waitForExistence(timeout: 5))
+        try expectTheMiddleToComeBack()
+        app.attachScreenshot(to: self, named: "Grown while asking")
+        confirm("Delete")
+        try expectOnlyThePartIsDeleted()
+    }
+
+    func testDeletesOnlyWhatWasThereWhenAPageAsked() async throws {
+        try await openWithoutTheMiddle()
         app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        XCTAssertTrue(app.buttons["Select recordings"].waitForExistence(timeout: 5))
-        try deleteTheMiddleOfTheLongOne()
-        app.buttons["Select recordings"].tap()
-        let part = app.staticTexts[try lengthOfThePart()]
-        app.bringIntoView(part)
-        part.tap()
+        app.bringIntoView(app.buttons["Select recordings"])
+        try pickThePart()
         app.buttons["Delete"].tap()
         let asked = app.scrollViews.containing(.staticText, identifier: "Delete this recording?").firstMatch
         XCTAssertTrue(asked.waitForExistence(timeout: 5))
-        try putTheMiddleBack()
+        try expectTheMiddleToComeBack()
         let delete = asked.buttons["Delete"]
         app.bringIntoView(delete)
         app.attachScreenshot(to: self, named: "Grown while a page asks")
         delete.tap()
         try expectOnlyThePartIsDeleted()
+    }
+
+    /// As when another phone deletes something while someone here reads what Delete now does.
+    func testAsksOnWhileTheListOfDeletedRecordingsGrows() async throws {
+        openWithoutServer()
+        try await connectWhereAnotherPhoneDeleted(SimulatedRecording.long.pages)
+        openRecentlyDeleted()
+        XCTAssertTrue(row(of: long).waitForExistence(timeout: 20))
+        button("Delete now").tap()
+        XCTAssertTrue(app.staticTexts["Delete this recording now?"].waitForExistence(timeout: 5))
+        try deleteElsewhere(SimulatedRecording.short.pages)
+        XCTAssertTrue(row(of: short).waitForExistence(timeout: Self.untilTheAppAsksAgain))
+        app.attachScreenshot(to: self, named: "More deleted while asking")
+        confirm("Delete now")
+        XCTAssertTrue(row(of: long).waitForNonExistence(timeout: 10))
+        XCTAssertTrue(row(of: short).exists)
     }
 
     func testTellsTheServerOnceItAnswersAndFollowsWhatOthersDelete() async throws {
@@ -375,34 +393,43 @@ final class DeletingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 10))
     }
 
-    /// As after another phone deleted these pages, which leaves a recording on each side.
     private static let middle = 290...320
     private static let part = SimulatedRecording.long.pages.lowerBound...middle.lowerBound - 1
 
-    private func deleteTheMiddleOfTheLongOne() throws {
-        try change("""
-            INSERT INTO deletion (id, device_id, storage_instance, first_page, last_page, asked_at_ms, erase_after_ms)
-            SELECT '\(UUID().uuidString.lowercased())', device_id, storage_instance, \(Self.middle.lowerBound), \(Self.middle.upperBound),
-                \(Int(Date.now.timeIntervalSince1970 * 1000)), \(Int(Date.now.timeIntervalSince1970 * 1000) + 86_400_000)
-            FROM page WHERE page_index = \(Self.middle.lowerBound)
-            """)
-        comeBack()
-        XCTAssertTrue(app.staticTexts[long].waitForNonExistence(timeout: 10))
+    /// The stand-in server keeps no pages, so the app asks it again and again, each time after a longer pause.
+    private static let untilTheAppAsksAgain: TimeInterval = 90
+
+    /// Ends on Recordings, with one on each side of what another phone deleted from the long one.
+    private func openWithoutTheMiddle() async throws {
+        openWithoutServer()
+        try await connectWhereAnotherPhoneDeleted(Self.middle)
+        app.show("Recordings")
+        XCTAssertTrue(app.staticTexts[try lengthOfThePart()].waitForExistence(timeout: 20))
     }
 
-    /// The question stays open meanwhile, and the list behind it changes.
-    private func putTheMiddleBack() throws {
-        try change("UPDATE deletion SET undone_at_ms = 1")
-        comeBack()
-        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 10))
+    private func connectWhereAnotherPhoneDeleted(_ pages: ClosedRange<Int>) async throws {
+        let server = try await StandInServer()
+        elsewhere = (server, StandInDeletions(on: server))
+        try deleteElsewhere(pages)
+        connect(to: server)
+    }
+
+    private func deleteElsewhere(_ pages: ClosedRange<Int>) throws {
+        elsewhere?.deletions.delete(pages, pendant: try savedKey("device_id", of: "page"), storage: try savedKey("storage_instance", of: "page"))
+    }
+
+    private func expectTheMiddleToComeBack() throws {
+        elsewhere?.deletions.putBackEverything()
+        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: Self.untilTheAppAsksAgain))
         XCTAssertFalse(app.staticTexts[try lengthOfThePart()].exists)
     }
 
-    /// The app looks at what is deleted when it comes to the front.
-    private func comeBack() {
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
-        app.activate()
+    private func pickThePart() throws {
+        let part = app.staticTexts[try lengthOfThePart()]
+        app.buttons["Select recordings"].tap()
+        app.bringIntoView(part)
+        part.tap()
+        XCTAssertTrue(app.buttons["Delete"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
     }
 
     private func lengthOfThePart() throws -> String {
@@ -505,11 +532,13 @@ final class DeletingUITests: XCTestCase {
     private func savedPages() throws -> [Int] { try numbers("SELECT page_index FROM page ORDER BY page_index") }
 
     private func linkToTheDeletedRecording() throws -> URL {
-        let key = try ["device_id", "storage_instance", "first_page"].map { column in
-            // SQLite has no unsigned numbers.
-            String(UInt64(bitPattern: Int64(try XCTUnwrap(numbers("SELECT \(column) FROM deletion").first))))
-        }
+        let key = try ["device_id", "storage_instance", "first_page"].map { try savedKey($0, of: "deletion") }
         return URL(string: "wordfob://recording/\(key[0])/\(key[1])/\(key[2])/1000/")!
+    }
+
+    private func savedKey(_ column: String, of table: String) throws -> String {
+        // SQLite has no unsigned numbers.
+        String(UInt64(bitPattern: Int64(try XCTUnwrap(numbers("SELECT \(column) FROM \(table)").first))))
     }
 
     private func numbers(_ query: String) throws -> [Int] {

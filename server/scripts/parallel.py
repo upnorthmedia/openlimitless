@@ -10,7 +10,15 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 GROUPS = {
     "containers": ["compose", "upgrade_images", "audio_storage", "locked_backups"],
     "restores": ["backup", "deletions_restore", "upgrade", "full_disk", "update_revocations"],
-    "speech": ["speakers", "move_recordings", "engines", "transcripts", "listed_names", "command_readiness"],
+    "speech": [
+        "speakers",
+        "move_recordings",
+        "cohere",
+        "engines",
+        "transcripts",
+        "listed_names",
+        "command_readiness",
+    ],
 }
 
 

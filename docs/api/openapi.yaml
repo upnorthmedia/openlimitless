@@ -1933,7 +1933,12 @@ components:
       required: [status, language, engine, model, text, segments, error, again, speakers_status, speakers]
       properties:
         status: { enum: [queued, running, ready, failed] }
-        language: { type: [string, "null"], description: "Such as `en`. Null until ready, and from an engine that does not say." }
+        language:
+          type: [string, "null"]
+          description: |
+            Such as `en`: the language the engine heard, or the one the server's settings name for it.
+            Null until ready, when nobody spoke, and from an engine that was told none and does not say
+            which one it heard.
         engine: { type: [string, "null"] }
         model: { type: [string, "null"] }
         text: { type: string }
@@ -2022,7 +2027,7 @@ components:
         w: { type: string, description: The word. }
         s: { type: integer, minimum: 0, description: Where it starts. }
         e: { type: integer, minimum: 0, description: Where it ends. }
-        p: { type: number, minimum: 0, maximum: 1, description: How sure the engine is. }
+        p: { type: number, minimum: 0, maximum: 1, description: "How sure the engine is. Always 1 from Cohere Transcribe, which does not say." }
 
     SearchResult:
       type: object

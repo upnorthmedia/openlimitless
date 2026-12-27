@@ -138,6 +138,15 @@ def test_speech_recognition_uses_one_thread_unless_told_otherwise(
     assert f"OMP_NUM_THREADS = '{used}'" in printed
 
 
+def test_the_image_has_what_nvidias_driver_opens(compose: Compose) -> None:
+    """Without libEGL.so.1 transcripts failed with "Vulkan finds no graphics card here" beside a real card.
+
+    The driver comes from the computer with the card. These are what version 580.105.08 opened there.
+    """
+    opened = ("libvulkan.so.1", "libX11.so.6", "libXext.so.6", "libEGL.so.1")
+    compose("exec", "-T", "worker", "python", "-c", f"import ctypes; [ctypes.CDLL(n) for n in {opened}]")
+
+
 def test_the_web_app_comes_with_it(compose: Compose) -> None:
     """The web app's brief: static files the API serves, "so one command still starts everything"."""
     address = f"http://{compose('port', 'api', '8080').strip()}"

@@ -1,7 +1,8 @@
 """Which engine hears a recording, which words it is told about, and hearing one once more.
 
-ROADMAP.md: custom vocabulary, and swappable engines. Both engines are the real ones, Whisper with its
-smallest model. test_transcripts.py has the test of what each makes of the simulated pendant's speech.
+ROADMAP.md: custom vocabulary, swappable engines, and a third one as the default. The engines are the
+real ones, Whisper with its smallest model. test_transcripts.py has the test of what each makes of the
+simulated pendant's speech, and test_cohere.py those of what is done with Cohere Transcribe's answers.
 """
 
 import sys
@@ -11,6 +12,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import transcribe_cpp
 from description import described
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, invoice, speech, store
@@ -19,8 +21,10 @@ from openlimitless.__main__ import main
 from openlimitless.auth import token_hash
 from openlimitless.db import Connection
 from openlimitless.jobs import transcribe
+from openlimitless.recordings import engine as engines
 from openlimitless.recordings import parakeet
-from openlimitless.recordings.engine import Segment, Transcription, Word, load_engine
+from openlimitless.recordings.engine import EngineUnavailable, Segment, Transcription, Word, load_engine
+from openlimitless.recordings.samples import RATE, stretch
 
 type Work = Callable[..., None]
 type ChooseEngine = Callable[..., None]
@@ -82,7 +86,7 @@ def test_whisper_gets_a_list_that_ends_even_when_it_cannot_take_all_of_it(
 ) -> None:
     """After a list that broke off, it left out up to 30 seconds of what was said in a public meeting."""
     choose_engine("faster-whisper")
-    whisper = load_engine()
+    whisper = load_engine().engine
     given = []
     whisper._whisper.transcribe = lambda samples, hotwords, **_: (
         given.append(hotwords) or ([], SimpleNamespace(language="en"))
@@ -103,7 +107,7 @@ def test_parakeet_uses_the_vocabulary_only_where_that_loses_nothing(
 ) -> None:
     """The way it takes a vocabulary left out whole sentences of a public meeting."""
     choose_engine("parakeet")
-    engine = load_engine()
+    engine = load_engine().engine
     plain = "Ask Tavern about it. Then call the dentist."
 
     def hears(listing: str, vocabulary: list[str]) -> str:
@@ -119,6 +123,114 @@ def test_parakeet_uses_the_vocabulary_only_where_that_loses_nothing(
     assert hears(named, []) == plain
     assert hears("Ask Tavrin about it.", ["Tavrin"]) == plain
     assert hears("Ask Tavern about it. When call the dentist.", ["Tavrin"]) == plain
+
+
+@pytest.mark.parametrize(
+    ("settings", "engine"),
+    [
+        ({}, "cohere"),
+        ({"ENGINE": "", "MODEL": ""}, "cohere"),
+        ({"SIZE": "large", "DEVICE": "vulkan"}, "cohere"),
+        ({"ENGINE": "faster-whisper"}, "faster-whisper"),
+        ({"ENGINE": "parakeet"}, "parakeet"),
+        # Settings that were Whisper's alone while it was the default: docs/gpu.md has both.
+        ({"MODEL": "large-v3-turbo"}, "faster-whisper"),
+        ({"DEVICE": "cuda"}, "faster-whisper"),
+        ({"ENGINE": "cohere", "MODEL": "small"}, "cohere"),
+    ],
+)
+def test_cohere_is_the_default_and_a_server_that_chose_an_engine_keeps_it(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine, settings: dict[str, str], engine: str
+) -> None:
+    """The plan the owner approved: the default for a server whose .env names no engine."""
+    choose_engine("", "")
+    for name, value in settings.items():
+        monkeypatch.setenv(f"OPENLIMITLESS_TRANSCRIBE_{name}", value)
+    for name in engines.ENGINES:
+        unloaded = SimpleNamespace(name=name, model="", reads_vocabulary=True)
+        monkeypatch.setitem(engines.ENGINES, name, lambda unloaded=unloaded: unloaded)
+    assert load_engine().name == engine
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "reason"),
+    [
+        ("SIZE", "small", "SIZE is 'small', and it can be nano or large"),
+        ("LANGUAGE", "ru", "LANGUAGE is 'ru', and Cohere Transcribe writes ar, de, el, en, es, .* or zh"),
+        ("DEVICE", "vulkan", "Vulkan finds no graphics card here"),
+    ],
+)
+def test_a_setting_cohere_cannot_follow_is_named_as_the_reason(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine, setting: str, value: str, reason: str
+) -> None:
+    choose_engine("cohere")
+    # Also on a computer that has a graphics card.
+    monkeypatch.setattr(transcribe_cpp, "backend_available", lambda name: False)
+    monkeypatch.setenv(f"OPENLIMITLESS_TRANSCRIBE_{setting}", value)
+    with pytest.raises(EngineUnavailable, match=f"^The cohere engine did not load. .*{reason}"):
+        load_engine()
+
+
+@pytest.mark.parametrize("engine", ["cohere", "faster-whisper"])
+def test_the_language_can_be_set(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine, engine: str
+) -> None:
+    choose_engine(engine)
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_LANGUAGE", "de")
+    assert load_engine().transcribe(stretch(invoice(), 0)).language == "de"
+
+
+def test_whisper_listens_on_the_processor_where_the_card_is_for_vulkan(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine
+) -> None:
+    """A server that chose Whisper keeps it, also when it starts with compose.vulkan.yaml."""
+    choose_engine("", "tiny")
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_DEVICE", "vulkan")
+    engine = load_engine()
+    assert (engine.name, engine.model) == ("faster-whisper", "tiny")
+    heard = engine.transcribe(stretch(invoice(), 0))
+    assert "invoice" in "".join(segment.text for segment in heard.segments)
+
+
+def far_quieter() -> np.ndarray:
+    """The simulated pendant's speech, with its last sentence at 6 thousandths of its loudness.
+
+    Without the loudness step, each engine or its silence filter loses speech from 15 thousandths
+    down. With it, they lose none from 3 thousandths up.
+    """
+    samples = stretch(speech(), 0)
+    samples[int(6.6 * RATE) :] *= 0.006
+    return samples
+
+
+@pytest.mark.parametrize("engine", ["cohere", "parakeet"])
+def test_someone_who_is_far_quieter_is_heard(choose_engine: ChooseEngine, engine: str) -> None:
+    """The plan the owner approved: even out the loudness before speech is found, for every engine."""
+    choose_engine(engine)
+    heard = load_engine().transcribe(far_quieter())
+    assert "coffee, call the dentist" in "".join(segment.text for segment in heard.segments)
+    [dentist] = [word for segment in heard.segments for word in segment.words if "dentist" in word.text]
+    # docs/api/examples/transcript.json has when it is said.
+    assert dentist.start_ms == pytest.approx(8680, abs=300)
+
+
+def test_whisper_gets_all_that_someone_far_quieter_says(choose_engine: ChooseEngine) -> None:
+    """The same plan. What its silence filter keeps is the same on ARM and Intel. What its smallest model
+    then writes depends on the processor: on one of GitHub's it left the quiet sentence out."""
+    choose_engine("faster-whisper")
+    evened = load_engine()
+    whisper = evened.engine._whisper
+    transcribe, kept = whisper.transcribe, []
+
+    def listen(samples: np.ndarray, **options: Any) -> Any:
+        segments, info = transcribe(samples, **options)
+        kept.append(info.duration_after_vad)
+        return segments, info
+
+    whisper.transcribe = listen
+    samples = far_quieter()
+    evened.transcribe(samples)
+    assert kept == [pytest.approx(len(samples) / RATE, abs=0.5)]
 
 
 def test_another_engine_replaces_a_transcript_only_once_it_is_done(
@@ -145,7 +257,7 @@ def test_another_engine_replaces_a_transcript_only_once_it_is_done(
 @pytest.mark.parametrize(
     ("setting", "reason"),
     [
-        (("whispr", "tiny"), "'whispr', and this server has faster-whisper and parakeet"),
+        (("whispr", "tiny"), "'whispr', and this server has cohere, faster-whisper and parakeet"),
         (("faster-whisper", "/no/such/model"), "The faster-whisper engine did not load."),
     ],
 )

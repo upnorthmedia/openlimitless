@@ -8435,7 +8435,7 @@ Written by the model the server's owner chose. It can be wrong.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `status` | one of `queued`, `running`, `ready`, `failed` | yes |  |
-| `language` | string or null | yes | Such as `en`. Null until ready, and from an engine that does not say. |
+| `language` | string or null | yes | Such as `en`: the language the engine heard, or the one the server's settings name for it. Null until ready, when nobody spoke, and from an engine that was told none and does not say which one it heard. |
 | `engine` | string or null | yes |  |
 | `model` | string or null | yes |  |
 | `text` | string | yes |  |
@@ -8495,7 +8495,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `w` | string | yes | The word. |
 | `s` | integer | yes | Where it starts. At least 0. |
 | `e` | integer | yes | Where it ends. At least 0. |
-| `p` | number | yes | How sure the engine is. At least 0, at most 1. |
+| `p` | number | yes | How sure the engine is. Always 1 from Cohere Transcribe, which does not say. At least 0, at most 1. |
 
 ### SearchResult
 

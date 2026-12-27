@@ -73,7 +73,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Speaker labels and named people on the server and in its API. *Speaker labels*
 - [x] Speakers and their names in the web app. *Speaker labels*
 - [x] Speakers and their names in the iPhone app. *Speaker labels*
-- [x] Custom vocabulary, and a choice of two local engines. *Vocabulary and engines*
+- [x] Custom vocabulary, and a choice of local engines. *Vocabulary and engines*
 - [x] A repeatable check of how accurate the transcripts are. *Accuracy check*
 - [x] Names from the word list spelled right after an engine that cannot read a list. *Names step*
 - [ ] A cloud engine, for whoever wants one. The server can take it, but none is built.
@@ -91,7 +91,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [ ] Delete and retention rules across phone and server. *Data rules plan*
 - [x] Encrypted storage. *Data rules plan*
 - [x] Safe upgrades. *Data rules plan*
-- [ ] A third local engine, to become the default if it makes fewer mistakes. *Better transcripts*
+- [x] A third local engine, the default because it makes fewer mistakes. *Better transcripts*
 - [ ] Say when the pendant never delivers a page, and let you skip it. *Stuck page plan*
 
 ### To the App Store

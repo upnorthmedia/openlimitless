@@ -48,6 +48,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `compose.yaml` | The API, the worker, the backup and Postgres | Server foundation, then Private access and backups, then End-to-end proof |
 | `compose.build.yaml` | Builds the server from the checkout instead of using the published image | End-to-end proof |
 | `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
+| `compose.vulkan.yaml` | NVIDIA override for Cohere Transcribe | Better transcripts |
 | `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
 | `server/src/openlimitless/upgrade.py` | Trying an upgrade on a copy of the database first, and going back | Safe upgrades |
 | `server/src/openlimitless/backup_lock.py`, `commands/recovery_key.py` | Locking backup files, and the key that opens them | Locked backups |
@@ -78,6 +79,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/setup.md`, `CONTRIBUTING.md`, `docs/api/README.md`, `scripts/api-reference` | Setting up, contributing and the API reference | Docs |
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
 | `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
+| `server/src/openlimitless/recordings/cohere.py`, `loudness.py` | The default engine, and the loudness step ahead of every engine | Better transcripts |
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
 | `server/src/openlimitless/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |

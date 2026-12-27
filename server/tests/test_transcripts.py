@@ -89,7 +89,11 @@ def said(text: str) -> Segment:
 
 @pytest.mark.parametrize(
     ("engine", "model", "language"),
-    [("faster-whisper", "tiny", "en"), ("parakeet", "parakeet-tdt-0.6b-v3", None)],
+    [
+        ("cohere", "cohere-transcribe-2.0-nano", None),
+        ("faster-whisper", "tiny", "en"),
+        ("parakeet", "parakeet-tdt-0.6b-v3", None),
+    ],
 )
 def test_speech_becomes_a_transcript_that_search_finds(
     api: TestClient, conn: Connection, owner: str, work: Work, choose_engine: Callable,

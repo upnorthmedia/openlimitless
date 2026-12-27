@@ -26,6 +26,7 @@ from openlimitless.recordings.engine import (
     load_engine,
 )
 from openlimitless.recordings.listed_names import ListedNames
+from openlimitless.recordings.loudness import even
 from openlimitless.recordings.parakeet import Parakeet
 from openlimitless.recordings.samples import RATE, stretch
 
@@ -113,7 +114,7 @@ def test_a_transcript_has_the_listed_name_where_the_engine_misheard_it(
 @pytest.mark.usefixtures("chosen")
 def test_only_names_change_and_every_word_keeps_its_time(no_list: NoList) -> None:
     samples = stretch(moving(), 0)
-    plain = no_list.transcribe(samples)
+    plain = no_list.transcribe(even(samples))
     assert written(plain) == (
         "And Jolly is moving to Oskava Lane in March. Then we need Kovalchik's ladder back."
     )
@@ -132,7 +133,7 @@ def test_only_names_change_and_every_word_keeps_its_time(no_list: NoList) -> Non
 @pytest.mark.usefixtures("chosen")
 def test_an_entry_of_two_words_heard_as_one_shares_its_time(no_list: NoList) -> None:
     samples = stretch(speech(), 0)
-    start, end = times(no_list.transcribe(samples))["made-up"]
+    start, end = times(no_list.transcribe(even(samples)))["made-up"]
     heard = times(load_engine().transcribe(samples, ["made up"]))
     assert "made-up" not in heard
     assert start == heard["made"][0] < heard["made"][1] == heard["up"][0] < heard["up"][1] == end
@@ -143,7 +144,7 @@ def test_an_entry_of_two_words_heard_as_one_shares_its_time(no_list: NoList) -> 
 def test_an_entry_does_not_take_the_place_of_only_some_of_its_words(no_list: NoList, entry: str) -> None:
     """Found on public speech: "The FTC C consumer alert system" got a second F T C beside its first."""
     samples = stretch(speech(), 0)
-    plain = written(no_list.transcribe(samples))
+    plain = written(no_list.transcribe(even(samples)))
     # Parakeet writes a comma after "recording" on some computers and not on others.
     assert "This is a made-up recording used to test the app when" in plain.replace("recording,", "recording")
     assert written(load_engine().transcribe(samples, [entry])) == plain
@@ -167,7 +168,7 @@ def test_a_number_the_engine_wrote_in_digits_does_not_get_its_word_beside_it() -
 def test_a_word_stays_when_whisper_does_not_write_the_entry_it_sounds_like(no_list: NoList) -> None:
     """Somebody has a dentist and knows a company called Dentsu."""
     samples = stretch(speech(), 0)
-    plain = written(no_list.transcribe(samples))
+    plain = written(no_list.transcribe(even(samples)))
     assert "call the dentist, and" in plain
     assert written(load_engine().transcribe(samples, ["Dentsu"])) == plain
 
@@ -176,7 +177,7 @@ def test_a_word_stays_when_whisper_does_not_write_the_entry_it_sounds_like(no_li
 def test_an_everyday_word_stays_when_a_listed_name_sounds_like_it(no_list: NoList) -> None:
     """Whisper by itself writes "I am making Kofi now" here. Gard is also inside "garden"."""
     samples = stretch(conversation("kitchen")[0], 0)
-    plain = written(no_list.transcribe(samples))
+    plain = written(no_list.transcribe(even(samples)))
     assert "making coffee" in plain
     assert "garden" in plain
     assert written(load_engine().transcribe(samples, ["Kofi", "Gard"])) == plain
@@ -192,7 +193,16 @@ def test_whisper_is_not_loaded_unless_something_sounds_like_an_entry(
 
     monkeypatch.setattr(engines, "FasterWhisper", whisper)
     samples = stretch(invoice(), 0)
-    assert load_engine().transcribe(samples, vocabulary) == no_list.transcribe(samples)
+    assert load_engine().transcribe(samples, vocabulary) == no_list.transcribe(even(samples))
+
+
+@pytest.mark.usefixtures("chosen")
+def test_names_are_spelled_right_when_the_engine_uses_a_graphics_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whisper knows no Vulkan, so it listens on the processor then."""
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_DEVICE", "vulkan")
+    assert "Tavrin" in written(load_engine().transcribe(stretch(invoice(), 0), ["Tavrin"]))
 
 
 @pytest.mark.usefixtures("chosen")
@@ -207,4 +217,4 @@ def test_an_engine_that_reads_the_list_itself_has_no_second_listen(
     choose_engine: Callable[..., None], name: str, kind: type
 ) -> None:
     choose_engine(name)
-    assert type(load_engine()) is kind
+    assert type(load_engine().engine) is kind

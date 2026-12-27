@@ -8,71 +8,79 @@ It runs on your own computer and never in GitHub Actions. No recording of yours 
 server/scripts/accuracy
 ```
 
-It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/openlimitless/accuracy` or the folder `OPENLIMITLESS_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 50 minutes with Whisper `small`, 4 stretches at a time, and 25 with Parakeet, 3 at a time.
+It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/openlimitless/accuracy` or the folder `OPENLIMITLESS_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 30 minutes with Cohere Transcribe 2 Nano, 50 with Whisper `small` and 20 with Parakeet, 4 stretches at a time.
 
 ## What it found
 
-Whisper `small`, the default, and Parakeet, as they were on December 26, 2026. Words wrong for every 100 said, so lower is better:
+Cohere Transcribe 2 Nano, the default, Whisper `small` and Parakeet, as they were on December 26, 2026. Words wrong for every 100 said, so lower is better:
 
-| | Whisper `small` | Parakeet |
-| --- | --- | --- |
-| **Average, tuning** | **34.5** (29.9 to 39.6) | **26.3** (23.9 to 28.6) |
-| `worn` | 57.2 | 50.0 |
-| `table` | 43.3 | 23.0 |
-| `room` | 39.4 | 36.5 |
-| `accents` | 19.9 | 11.0 |
-| `terms` | 12.9 | 11.0 |
-| **Average, held back** | **31.8** (27.0 to 35.9) | **27.9** (23.0 to 32.1) |
-| `held-worn` | 60.8 | 52.3 |
-| `held-table` | 27.7 | 22.5 |
-| `held-room` | 40.6 | 40.5 |
-| `held-accents` | 16.5 | 11.6 |
-| `held-terms` | 13.2 | 12.5 |
+| | Cohere Nano | Whisper `small` | Parakeet |
+| --- | --- | --- | --- |
+| **Average, tuning** | **22.2** (20.4 to 24.1) | **30.7** (27.1 to 35.0) | **24.7** (22.7 to 26.8) |
+| `worn` | 41.9 | 50.6 | 44.8 |
+| `table` | 20.2 | 27.1 | 21.7 |
+| `room` | 29.5 | 39.2 | 35.3 |
+| `accents` | 9.2 | 23.6 | 10.7 |
+| `terms` | 10.1 | 12.7 | 11.2 |
+| **Average, held back** | **24.2** (20.2 to 27.8) | **31.1** (26.8 to 35.0) | **27.5** (22.8 to 31.5) |
+| `held-worn` | 44.9 | 54.9 | 49.4 |
+| `held-table` | 19.8 | 27.4 | 22.9 |
+| `held-room` | 34.4 | 41.9 | 41.2 |
+| `held-accents` | 10.4 | 17.5 | 11.5 |
+| `held-terms` | 11.4 | 13.7 | 12.3 |
 
-Parakeet gets fewer words wrong: 8.2 fewer in 100 on the tuning sets (range 4.8 to 12.9) and 3.9 fewer on the held-back ones (2.4 to 5.9).
+Cohere Nano gets fewer words wrong than Whisper: 8.5 fewer in 100 on the tuning sets (range 6.1 to 12.0) and 6.9 fewer on the held-back ones (6.2 to 7.8). Against Parakeet it is 2.5 fewer (2.0 to 3.1) and 3.3 fewer (2.5 to 3.9).
 
-Whisper sometimes takes English for another language. It wrote Welsh for both stretches of one `table` meeting, recorded in Edinburgh, and began the Nigerian conversation of `accents` in an Indian script. Without these three stretches its `table` would be 28.8 and its `accents` 13.1.
+The large Cohere model has no saved result yet. When we chose between the two, it got 20.9 words in 100 wrong on the tuning sets where Nano got 22.1.
 
-**Whisper is much better at names once they are in the word list:**
+Whisper sometimes takes English for another language. It wrote most of the Nigerian conversation of `accents` in an Indian script. Without that one its `accents` would be 13.8.
 
-| Names right, without the list and with it | Whisper `small` | Parakeet |
-| --- | --- | --- |
-| `people` | 62%, 100% | 66%, 82% |
-| `held-people` | 79%, 96% | 72%, 84% |
-| `terms` | 46%, 89% | 51%, 58% |
-| `held-terms` | 49%, 85% | 46%, 56% |
+**Names, once they are in the word list.** Nano gets them from [a step of its own](transcription.md#how-cohere-transcribe-gets-your-names):
+
+| Names right, without the list and with it | Cohere Nano | Whisper `small` | Parakeet |
+| --- | --- | --- | --- |
+| `people` | 70%, 96% | 61%, 100% | 64%, 82% |
+| `held-people` | 82%, 98% | 76%, 98% | 72%, 84% |
+| `terms` | 57%, 84% | 47%, 90% | 51%, 59% |
+| `held-terms` | 54%, 88% | 48%, 86% | 47%, 59% |
 
 **A list also puts names where nobody said them.** These are the names from a list of 40 that were written in an hour of conversation in which none of them came up:
 
-| Wrong names an hour | Whisper `small` | Parakeet |
-| --- | --- | --- |
-| Tuning, 3.1 hours | 8.0 | 7.1 |
-| Held back, 1.7 hours | 4.2 | 57.7 |
+| Wrong names an hour | Cohere Nano | Whisper `small` | Parakeet |
+| --- | --- | --- | --- |
+| Tuning, 3.1 hours | 0.3 | 1.9 | 10.0 |
+| Held back, 1.7 hours | 0.6 | 4.2 | 58.3 |
 
-The two groups have other names on the list as well as other speech. One name can do most of the harm: Ulrich is 58 of Parakeet's 96 held-back ones. An engine that cannot read a list gets its names from [a step of its own](transcription.md#after-an-engine-that-cannot-read-a-list), which wrote none.
+The two groups have other names on the list as well as other speech. One name can do most of the harm: Ulrich is 61 of Parakeet's 97 held-back ones.
 
-| | Whisper `small` | Parakeet |
-| --- | --- | --- |
-| Words written in 80 minutes without speech | 0 | 1 |
-| Word starts within 0.2 seconds, in the four sets with times | 78% to 81% | 88% to 92% |
-| Processor time for a minute of speech | 17 s | 3 s, and 7 s with a word list |
-| Most memory for a stretch of up to 5 minutes | 1.8 GB | 2.5 GB, and 4.3 GB with a word list |
+| | Cohere Nano | Whisper `small` | Parakeet |
+| --- | --- | --- | --- |
+| Words written in 80 minutes without speech | 0 | 0 | 3 |
+| Word starts within 0.2 seconds, in the four sets with times | 96% to 99% | 77% to 81% | 88% to 92% |
+| Processor time for a minute of speech | 6 s, and 12 s with a word list | 15 s | 3 s, and 7 s with a word list |
+| Most memory for a stretch of up to 5 minutes | 1.3 GB, and 2.3 GB with a word list | 1.8 GB | 2.5 GB, and 4.1 GB with a word list |
 
 Speed and memory are from one thread of a Mac Studio.
+
+### What evening out the loudness changed
+
+Since [the server makes quiet voices louder](transcription.md#quiet-voices-are-made-louder-first), Whisper `small` gets 3.9 fewer words wrong in 100 on the tuning sets (range 0.5 to 8.3). On the held-back sets the 0.7 fewer may be chance (2.0 fewer to 0.4 more). Parakeet gets 1.6 fewer wrong on the tuning sets (0.8 to 2.4), and no clear change on the held-back ones.
+
+It is not better everywhere. For Whisper, `accents` went from 19.9 to 23.6, nearly all of it in the Nigerian conversation, which it had begun in that script before too. `held-terms` with the word list went from 8.2 to 10.6, because it skipped words in a few short clips. Parakeet writes more listed names that nobody said, 10.0 an hour instead of 7.1 on the tuning sets, and three words instead of one in 80 minutes without speech.
 
 ## Use it
 
 | To | Run |
 | --- | --- |
 | Check the default engine | `server/scripts/accuracy` |
-| Check another | `OPENLIMITLESS_TRANSCRIBE_ENGINE=parakeet server/scripts/accuracy` |
+| Check another | `OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper server/scripts/accuracy` |
 | Try a setting while you work on it | `server/scripts/accuracy --only tuning` |
-| See whether a new engine beats the default | `server/scripts/accuracy --against faster-whisper-small` |
+| See whether a new engine beats the default | `server/scripts/accuracy --against cohere-cohere-transcribe-2-0-nano` |
 | Read what it heard | `server/scripts/accuracy --heard heard.json`. With a file that is there, it scores that one again and hears nothing |
-| Go faster | `--workers 8`. Each uses one thread, and up to 2 GB of memory with Whisper `small`, or 4.5 GB with Parakeet |
+| Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, or 4.5 GB with Parakeet |
 | Keep a run as the baseline | `server/scripts/accuracy --save-baseline` |
 
-The settings are the server's own, such as `OPENLIMITLESS_TRANSCRIBE_MODEL`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.
+The settings are the server's own, such as `OPENLIMITLESS_TRANSCRIBE_SIZE`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.
 
 **It ends with an error** when, compared with the baseline:
 

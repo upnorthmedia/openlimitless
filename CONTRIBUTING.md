@@ -13,7 +13,7 @@ OpenLimitless is an iPhone app, a Swift package it is built on, a server in Pyth
 | `PendantKit/Sources/ServerKit` | The app's only client for the server, and the backup to it |
 | `server/src/openlimitless` | The server: `routes/` for the API, `jobs/` for the worker, `commands/` for the `openlimitless` command, `migrations/` for the database |
 | `web` | The web app. The server's image includes it, and [web/README.md](web/README.md) says how to work on it |
-| `compose.yaml` | Runs the server from the published image. `compose.build.yaml` builds it from your checkout, and `compose.gpu.yaml` for an NVIDIA GPU |
+| `compose.yaml` | Runs the server from the published image. `compose.build.yaml` builds it from your checkout. `compose.vulkan.yaml` and `compose.gpu.yaml` are for an NVIDIA GPU |
 | `docs/api` | The API's one description, `openapi.yaml`, its examples and the reference built from it |
 | `contracts` | Cases that both the Swift and the Python tests read |
 | `scripts` | `journey` tests the app and server together, `simulator-line` gives simulator runs their turn, `api-reference` builds the API reference, `move-recordings` moves an iPhone's recordings from one app to another, `release` sends a version to TestFlight |

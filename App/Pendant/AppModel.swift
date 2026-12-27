@@ -37,6 +37,8 @@ final class AppModel {
     /// What iOS names when it starts the app again for its uploads.
     nonisolated static let uploadsIdentifier = "backup"
 
+    /// The files made to play or share a recording. Those of a sample are deleted with it.
+    let copies: TemporaryCopies
     /// Nil when this is the person's own recordings.
     private let samples: SampleRecordings?
     private var store: PageStore?
@@ -50,9 +52,13 @@ final class AppModel {
     /// and without a backup nothing can send them anywhere.
     init(samples: SampleRecordings) {
         self.samples = samples
+        copies = TemporaryCopies(folder: samples.folder)
         setup = nil
         let session = PendantSession(transport: samples.pendant, store: samples.store, history: samples.history)
         store = samples.store
+        followDeletions(Deletions(
+            store: samples.store, server: samples.server, backup: nil, cache: samples.transcripts, copies: copies
+        ))
         follow(session, samples.history)
         pendant.link = .searching
         Task { await session.connect() }
@@ -60,6 +66,7 @@ final class AppModel {
 
     init(server: ServerConnection) {
         samples = nil
+        copies = .app
         setup = Self.makeSetup()
         do {
             let pages = Self.folder.appending(path: "pages.sqlite")
@@ -81,9 +88,7 @@ final class AppModel {
                 }
             )
             self.backup = backup
-            let deletions = Deletions(store: store, server: server, backup: backup, cache: .app)
-            deletions.listChanged = { [weak self] in await self?.reloadRecordings() }
-            self.deletions = deletions
+            followDeletions(Deletions(store: store, server: server, backup: backup, cache: .app, copies: copies))
             follow(session, history)
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
             let reconnects = hasPendant
@@ -122,6 +127,12 @@ final class AppModel {
         await session?.disconnect()
         for task in following { task.cancel() }
         samples?.close()
+    }
+
+    /// Call it before `follow`, which reads the recordings and must not show what is deleted.
+    private func followDeletions(_ deletions: Deletions) {
+        deletions.listChanged = { [weak self] in await self?.reloadRecordings() }
+        self.deletions = deletions
     }
 
     private func follow(_ session: PendantSession, _ history: SyncHistory) {
@@ -230,7 +241,7 @@ final class AppModel {
         // `-AudioTakes 8` makes this take 8 seconds longer, so a UI test can leave the app meanwhile.
         try await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "AudioTakes")))
         #endif
-        try await TemporaryCopies.app.sound(of: recording, packets: opusPackets, open: open)
+        try await copies.sound(of: recording, packets: opusPackets, open: open)
     }
 
     #if targetEnvironment(simulator)

@@ -32,7 +32,8 @@ struct DeleteButton: View {
     /// What goes comes first, in case only the start is read.
     private var consequence: String {
         let (isErased, it) = asked.count == 1 ? ("It's erased", "it") : ("They're erased", "them")
-        let places = server.serverID == nil ? "this iPhone" : "this iPhone and your server"
+        // The samples' server is inside the app and keeps no recordings.
+        let places = model.isSample || server.serverID == nil ? "this iPhone" : "this iPhone and your server"
         return "\(isErased) from \(places) after 30 days. Until then you can put \(it) back, under Recently deleted in Settings."
     }
 

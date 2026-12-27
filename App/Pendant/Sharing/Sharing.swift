@@ -20,7 +20,9 @@ final class Sharing {
     /// - Parameter asksFirst: whether to say what is left out. An open recording says so itself.
     func share(_ recordings: [Recording], asksFirst: Bool, model: AppModel, server: ServerConnection, transcripts: TranscriptCache) {
         guard work == nil else { return }
-        let sharing = RecordingSharing(connection: server, cache: transcripts, hidden: { [model] in model.hidden })
+        let sharing = RecordingSharing(
+            connection: server, cache: transcripts, hidden: { [model] in model.hidden }, copies: model.copies
+        )
         preparing = recordings
         files = sharing
         work = Task {

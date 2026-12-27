@@ -31,14 +31,15 @@ public final class Deletions {
 
     private let store: PageStore
     private let server: ServerConnection
-    private let backup: Backup
+    private let backup: Backup?
     private let cache: TranscriptCache
     private let copies: TemporaryCopies
     private let now: @Sendable () -> Date
     private static let log = Logger(subsystem: "ServerKit", category: "deleting")
 
+    /// - Parameter backup: the only way to the server. Without one, nobody else hears of what is deleted here.
     public init(
-        store: PageStore, server: ServerConnection, backup: Backup, cache: TranscriptCache,
+        store: PageStore, server: ServerConnection, backup: Backup?, cache: TranscriptCache,
         copies: TemporaryCopies = .app, now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
@@ -47,7 +48,7 @@ public final class Deletions {
         self.cache = cache
         self.copies = copies
         self.now = now
-        backup.agreeOnDeletions = { [weak self] in try await self?.agree(as: $0) }
+        backup?.agreeOnDeletions = { [weak self] in try await self?.agree(as: $0) }
         copies.isGone = { [weak self] in await self?.tidy() }
     }
 
@@ -78,7 +79,7 @@ public final class Deletions {
         // What someone deletes leaves the screen first. Erasing can take a while.
         await look()
         await tidy()
-        backup.start()
+        backup?.start()
     }
 
     // MARK: - What follows
@@ -87,7 +88,7 @@ public final class Deletions {
     /// read what was left of the time counts it from when it heard.
     public func timeIsUp() async {
         await tidy()
-        if isWaitingForServer { backup.start() }
+        if isWaitingForServer { backup?.start() }
     }
 
     /// When the first of what can be put back is over. Nil when there is none.
@@ -128,7 +129,7 @@ public final class Deletions {
             try copies.erase(deleted)
             return await cache.keepOut(deleted)
         }
-        try await backup.stopUploadsOfDeletedPages()
+        try await backup?.stopUploadsOfDeletedPages()
         // The server can always send the words of a recording that is put back. Until then they stay
         // readable without it.
         let due = deletions.filter { $0.isDue(at: now) }
@@ -150,9 +151,9 @@ public final class Deletions {
             all = deletions
             hidden = DeletedPages(deletions.filter { $0.undoneAt == nil })
             recentlyDeleted = try await store.recentlyDeleted(at: now())
-            isWaitingForServer = server.serverID != nil && deletions.contains { $0.waitsForServer(at: now()) }
+            isWaitingForServer = backup != nil && server.serverID != nil && deletions.contains { $0.waitsForServer(at: now()) }
             // Asking again helps only once somebody has upgraded it.
-            backup.hasDeletionsToSend = isWaitingForServer && !serverIsTooOld
+            backup?.hasDeletionsToSend = isWaitingForServer && !serverIsTooOld
         } catch {
             Self.log.error("Could not read what is deleted: \(String(describing: error), privacy: .public)")
         }

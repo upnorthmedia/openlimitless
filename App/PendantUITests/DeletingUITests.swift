@@ -374,6 +374,57 @@ final class DeletingUITests: XCTestCase {
         XCTAssertEqual(people.known.names, [])
     }
 
+    /// The samples' plan: every feature works there, and they never mix with the person's own recordings.
+    func testASampleAndARecordingAreDeletedApartFromEachOther() async throws {
+        openWithoutServer()
+        let before = try savedPages()
+        let server = try await StandInServer()
+        let deletions = StandInDeletions(on: server)
+        connect(to: server)
+        app.show("Recordings")
+        delete([short])
+        wait(for: "the server to hear of it") { deletions.statuses == ["waiting"] }
+
+        app.show("Settings")
+        let samples = app.buttons["Try sample recordings"], sample = app.length(seconds: 19), other = app.length(seconds: 12)
+        app.bringIntoView(samples)
+        samples.tap()
+        XCTAssertTrue(app.staticTexts[sample].waitForExistence(timeout: 20))
+        openRecentlyDeleted()
+        XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 5))
+        app.show("Recordings")
+        app.staticTexts[sample].tap()
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 20))
+        app.buttons["Delete"].tap()
+        // The samples have no server, though the person has one.
+        XCTAssertTrue(app.staticTexts[
+            "It's erased from this iPhone after 30 days. Until then you can put it back, under Recently deleted in Settings."
+        ].waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Asking about a sample")
+        confirm("Delete")
+        XCTAssertTrue(app.staticTexts[other].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[sample].waitForNonExistence(timeout: 10))
+        openRecentlyDeleted()
+        XCTAssertTrue(row(of: sample).waitForExistence(timeout: 5))
+        XCTAssertFalse(waitingLine("Waiting for your server").exists)
+        app.attachScreenshot(to: self, named: "Recently deleted samples")
+        button("Delete now").tap()
+        confirm("Delete now")
+        XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 10))
+
+        app.buttons["Leave samples"].tap()
+        XCTAssertTrue(app.buttons["Leave samples"].waitForNonExistence(timeout: 10))
+        openRecentlyDeleted()
+        XCTAssertTrue(row(of: short).waitForExistence(timeout: 5))
+        XCTAssertFalse(row(of: sample).exists)
+        XCTAssertEqual(try savedPages(), before)
+        XCTAssertEqual(try numbers("SELECT first_page FROM deletion"), [SimulatedRecording.short.pages.lowerBound])
+        button("Put back").tap()
+        wait(for: "the server to hear of it") { deletions.statuses == ["undone"] }
+        app.show("Recordings")
+        for length in [short, long] { XCTAssertTrue(app.staticTexts[length].waitForExistence(timeout: 5), length) }
+    }
+
     func testAnAppThatIsOlderThanTheRecordingsSaysSoAndLeavesThemAlone() throws {
         openWithoutServer()
         app.terminate()

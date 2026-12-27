@@ -111,7 +111,7 @@ struct RecordingView: View {
     private func close() {
         guard let player else { return }
         player.close()
-        TemporaryCopies.app.remove(player.url)
+        model.copies.remove(player.url)
         self.player = nil
     }
 }

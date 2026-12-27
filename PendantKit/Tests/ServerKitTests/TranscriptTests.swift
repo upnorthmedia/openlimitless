@@ -1,4 +1,5 @@
 import Foundation
+import PendantKit
 import Testing
 @testable import ServerKit
 
@@ -30,10 +31,12 @@ final class RecordingTranscriptTests {
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
-    private func transcript(on connection: ServerConnection, lastPage: Int = lastPage) -> RecordingTranscript {
+    private func transcript(
+        on connection: ServerConnection, lastPage: Int = lastPage, hidden: @escaping @MainActor () -> DeletedPages = { .init() }
+    ) -> RecordingTranscript {
         RecordingTranscript(
             of: key, lastPage: lastPage, connection: connection, cache: TranscriptCache(folder: folder),
-            retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
+            hidden: hidden, retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }
 
@@ -57,6 +60,38 @@ final class RecordingTranscriptTests {
         #expect(later.summary?.title == "Test recording and three reminders")
         #expect(later.summary?.actionItems.map(\.startMs) == [7320, 8280, 9600])
         #expect(!later.isMissingTheEnd)
+    }
+
+    @MainActor private final class Hidden { var pages = DeletedPages() }
+
+    /// The roadmap's deleting a recording everywhere. Somebody deletes the last pages of a recording, and what
+    /// is left keeps its first page, by which its words are found.
+    @Test func wordsOfAPartThatWasDeletedAreShownNeitherFromThisIPhoneNorFromALateAnswer() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        let hidden = Hidden()
+        let open = transcript(on: connection, lastPage: 106, hidden: { hidden.pages })
+        await open.follow()
+        #expect(text(open) != nil && open.summary != nil)
+
+        hidden.pages = DeletedPages([Deletion(
+            source: .init(deviceID: key.pendantId, storageInstance: key.storageInstance), pages: 107...108, askedAt: .now
+        )])
+        #expect(open.state == .notReady && open.summary == nil && open.isOutdated)
+        // Saved on this iPhone, and then what the server said before it heard.
+        let later = transcript(on: connection, lastPage: 106, hidden: { hidden.pages })
+        let asked = server.requests.count
+        async let _ = later.follow()
+        try await wait { server.requests.count >= asked + 2 }
+        #expect(later.state == .notReady && later.summary == nil)
+
+        var answer = try #require(JSONSerialization.jsonObject(with: example("transcript")) as? [String: Any])
+        var recording = try #require(answer["recording"] as? [String: Any])
+        recording["last_page"] = 106
+        answer["recording"] = recording
+        server.answer("GET /v1/transcript", .json(200, try JSONSerialization.data(withJSONObject: answer)))
+        try await wait { text(later) != nil && later.summary != nil }
+        #expect(!later.isOutdated && !later.isMissingTheEnd)
     }
 
     /// The transcript example, with something else as its summary, which is where the recording's title is from.

@@ -19,6 +19,11 @@ private extension Recording {
     var key: RecordingKey { .init(pendantId: source.deviceID, storageInstance: source.storageInstance, firstPage: pages.lowerBound) }
 }
 
+private extension TranscriptCache {
+    /// Keeps everyone else who needs the cache waiting.
+    func hold(until goOn: DispatchSemaphore) { goOn.wait() }
+}
+
 @MainActor @Suite(.timeLimit(.minutes(1)), LeavesNothingRunning())
 struct DeletingTests {
     private let server = PageServer()
@@ -188,6 +193,55 @@ struct DeletingTests {
         #expect(server.pages == onServer(saved))
     }
 
+    /// The approved 30 days begin at Delete. The server counts from when it heard, and again after a restore.
+    @Test func theServerErasesAtTheEndOfTheDaysThatBeganHere() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server)
+        let recording = phone.recordings[1]
+        await phone.finishBackup()
+        server.isAway = true
+        try await phone.deletions.delete([recording])
+        let deadline = try #require(phone.deletions.nextDeadline)
+        try await phone.pendantHasCleared(before: 10_000)
+
+        // Nothing but the end of the time starts a request.
+        func pass(_ days: Double) async {
+            phone.ahead.withLock { $0 = days * day }
+            server.ahead = days * day
+            await phone.deletions.timeIsUp()
+            await phone.backup.run?.value
+        }
+        await pass(29)
+        server.isAway = false
+        await backUp(phone)
+        #expect(server.deletions.map(\.status) == ["waiting"])
+        #expect(try #require(server.deletions.first).eraseAfter > deadline + 28 * day)
+        #expect(phone.deletions.nextDeadline == deadline)
+        server.restoreFromBeforeDeletions()
+        await pass(29.9)
+        await backUp(phone)
+        #expect(server.deletions.map(\.status) == ["waiting"])
+        #expect(phone.deletions.nextDeadline == deadline)
+        #expect(!phone.deletions.isWaitingForServer)
+
+        await pass(30.1)
+        #expect(server.deletions.map(\.status) == ["erased"])
+        #expect(!phone.deletions.isWaitingForServer)
+        #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(pages(without: recording.pages).map(\.index)))
+    }
+
+    @Test func aServerThatHearsAfterTheDaysAreOverErasesAtOnce() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server)
+        await phone.finishBackup()
+        server.isAway = true
+        try await phone.deletions.delete([phone.recordings[1]])
+        phone.ahead.withLock { $0 = 45 * day }
+        server.ahead = 45 * day
+        server.isAway = false
+        await phone.backup.start().value
+        #expect(server.deletionRequests == ["POST /v1/deletions", "POST /v1/deletions/*/erase"])
+        #expect(server.deletions.map(\.status) == ["erased"])
+    }
+
     @Test func aServerWithoutDeletingStillBacksUpTheRest() async throws {
         server.http.answer("GET /v1/deletions", .json(404, Data(#"{"error":{"code":"not_found","message":"No such page."}}"#.utf8)))
         let phone = try await Phone(Array(saved), pairedWith: server, firstRetry: .milliseconds(1))
@@ -200,8 +254,8 @@ struct DeletingTests {
         #expect(try await phone.store.recordings().count == 2)
     }
 
-    /// A deletion the server trips over holds up neither the pages nor the deletions of later days.
-    @Test func aServerThatRefusesADeletionStillGetsThePagesAndIsAskedAgain() async throws {
+    /// The pages are the only other copy, so a list the server can't give doesn't hold them up.
+    @Test func aServerThatCannotListDeletionsStillGetsThePagesAndIsAskedAgain() async throws {
         server.http.answer("GET /v1/deletions", .json(500, Data("Internal Server Error".utf8)))
         let phone = try await Phone(Array(saved), pairedWith: server)
         try await phone.deletions.delete([phone.recordings[1]])
@@ -222,7 +276,8 @@ struct DeletingTests {
         await backUp(phone)
         #expect(try await phone.store.recordings().isEmpty)
         #expect(phone.deletions.recentlyDeleted.count == 3)
-        #expect(changes == 1)
+        // The list comes in two parts, and each hides something.
+        #expect(changes == 2)
         #expect(server.deletionRequests.isEmpty)
 
         server.changeElsewhere(ids[0], "undo")
@@ -234,6 +289,38 @@ struct DeletingTests {
         try await phone.pendantHasCleared(before: 10_000)
         #expect(try await phone.store.savedPageIndexes(from: source) == IndexSet(pages(without: phone.recordings[2].pages).map(\.index)))
         #expect(server.deletionRequests.isEmpty)
+    }
+
+    /// The list comes in parts, and the link drops after the first.
+    @Test func whatWasHeardBeforeTheLinkDroppedIsHiddenAtOnce() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server)
+        await phone.finishBackup()
+        var shown = phone.recordings
+        phone.deletions.listChanged = { shown = (try? await phone.store.recordings()) ?? [] }
+        for recording in phone.recordings { _ = server.deleteElsewhere(recording.pages) }
+        server.listsLeft = 1
+        await backUp(phone)
+        #expect(shown == [phone.recordings[2]])
+        #expect(phone.deletions.recentlyDeleted.count == 2)
+
+        server.listsLeft = nil
+        await backUp(phone)
+        #expect(shown.isEmpty)
+        #expect(phone.deletions.recentlyDeleted.count == 3)
+    }
+
+    /// It is hidden before the app asks for the rest, which can take long to come.
+    @Test func whatWasHeardIsHiddenWhileTheRestIsOnItsWay() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server)
+        await phone.finishBackup()
+        var shownAtEachAnswer: [Int] = []
+        phone.deletions.listChanged = { [server] in
+            shownAtEachAnswer.append(server.http.requests.count { $0.line == "GET /v1/deletions" })
+        }
+        let asked = server.http.requests.count { $0.line == "GET /v1/deletions" }
+        for recording in phone.recordings { _ = server.deleteElsewhere(recording.pages) }
+        await backUp(phone)
+        #expect(shownAtEachAnswer == [asked + 1, asked + 2])
     }
 
     /// The server erased it for another phone while this one, away, put it back. It may be the only copy left.
@@ -294,7 +381,100 @@ struct DeletingTests {
         #expect(server.http.requests.isEmpty)
     }
 
+    /// The page with "Put back" can be open when the time ends.
+    @Test func puttingBackTooLateSaysSoAndTakesTheRecordingOffTheList() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: nil)
+        try await phone.deletions.delete([phone.recordings[1]])
+        let shown = try #require(phone.deletions.recentlyDeleted.first)
+        #expect(phone.deletions.nextDeadline == shown.eraseAfter)
+        phone.ahead.withLock { $0 = 30.1 * day }
+        await #expect(throws: PageStore.TooLate.self) { try await phone.deletions.putBack(shown) }
+        #expect(phone.deletions.recentlyDeleted.isEmpty && phone.deletions.nextDeadline == nil)
+        #expect(try await phone.store.recordings().count == 2)
+    }
+
     // MARK: Everything made from it
+
+    /// A crash can leave a request's file behind that no upload knows of, and nothing says what is in it.
+    @Test func filesOfUploadsThatNeverBeganAreRemovedBeforeAnythingCountsAsErased() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server, handsOver: true)
+        server.isAway = true
+        let left = phone.uploadsFolder.appending(path: "\(UUID().uuidString).json")
+        try FileManager.default.createDirectory(at: phone.uploadsFolder, withIntermediateDirectories: true)
+        try Data("pages".utf8).write(to: left)
+        func allowRemoving(_ isAllowed: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: isAllowed ? 0o700 : 0o500], ofItemAtPath: phone.uploadsFolder.path)
+        }
+        try allowRemoving(false)
+        try await phone.deletions.delete([phone.recordings[1]])
+        try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first))
+        try await phone.pendantHasCleared(before: 10_000)
+        #expect(FileManager.default.fileExists(atPath: left.path))
+        #expect(try await phone.store.deletions().map(\.erasedAt) == [nil])
+
+        try allowRemoving(true)
+        await phone.deletions.tidy()
+        #expect(!FileManager.default.fileExists(atPath: left.path))
+        #expect(try await phone.store.deletions().allSatisfy { $0.erasedAt != nil })
+    }
+
+    /// The server's answer comes in while the words of another recording are being removed.
+    @Test func aDeletionThatArrivesDuringErasingIsCleanedBeforeItCountsAsErased() async throws {
+        let phone = try await Phone(Array(saved), pairedWith: nil)
+        try await keep(phone, from: "one")
+        try await phone.pendantHasCleared(before: 10_000)
+        try await phone.deletions.delete([phone.recordings[0]])
+        let goOn = DispatchSemaphore(value: 0)
+        let holding = Task { await phone.cache.hold(until: goOn) }
+        let erasing = Task { try await phone.deletions.deleteNow(try #require(phone.deletions.recentlyDeleted.first)) }
+        await phone.wait { phone.deletions.recentlyDeleted.isEmpty }
+        // Until erasing waits for the cache.
+        try await Task.sleep(for: .milliseconds(100))
+        let late = phone.recordings[1]
+        try await phone.store.agree(with: "server")
+        // Due since before erasing began, so only its absence from what was cleaned holds it back.
+        try await phone.store.follow([Deletion(
+            source: source, pages: late.pages, askedAt: .now - 31 * day, eraseAfter: .now - day, serverStatus: .erased
+        )], from: "server")
+        goOn.signal()
+        await holding.value
+        try await erasing.value
+        #expect(try await phone.store.deletions().filter { $0.erasedAt != nil }.map(\.pages) == [phone.recordings[0].pages])
+        #expect(await phone.cache.entry(for: late.key, from: "one") != nil)
+
+        await phone.deletions.tidy()
+        #expect(await phone.cache.entry(for: late.key, from: "one") == nil)
+        #expect(!(try phone.holds(Data("Title of page \(late.pages.lowerBound).".utf8))))
+        #expect(try await phone.store.deletions().allSatisfy { $0.erasedAt != nil })
+    }
+
+    /// What is left of a recording can keep its first page, by which its title is found. Versions before this
+    /// one saved a title without the last page it is about.
+    @Test(arguments: [false, true]) func theTitleOfADeletedPartIsNotShownForTheRest(savedBefore: Bool) async throws {
+        let phone = try await Phone(Array(saved), pairedWith: server)
+        let (whole, other) = (phone.recordings[1], phone.recordings[0])
+        try await keep(phone, from: "server-1")
+        if savedBefore {
+            let titles: [Any] = phone.recordings.flatMap { recording -> [Any] in
+                let key: [String: Any] = ["pendantId": 81, "storageInstance": 7, "firstPage": recording.pages.lowerBound]
+                return [key, "Title of page \(recording.pages.lowerBound)."]
+            }
+            let file = phone.folder.appending(path: "Transcripts/server-server%2D1/overview.json")
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            try JSONSerialization.data(withJSONObject: ["titles": titles, "recaps": []]).write(to: file)
+        }
+        let summaries = RecordingSummaries(cache: phone.cache, pause: .seconds(3600))
+        let following = Task { await summaries.follow(phone.connection) }
+        defer { following.cancel() }
+        await phone.wait { summaries.title(of: whole.key) != nil }
+        let part = DeletedPages([Deletion(source: source, pages: whole.pages.upperBound - 3...whole.pages.upperBound, askedAt: .now)])
+        #expect(summaries.title(of: whole.key, without: part) == nil)
+        #expect(summaries.title(of: other.key, without: part) == "Title of page \(other.pages.lowerBound).")
+
+        try await phone.cache.erase(part)
+        #expect(!(try phone.holds(Data("Title of page \(whole.pages.lowerBound).".utf8))))
+        #expect(try phone.holds(Data("Title of page \(other.pages.lowerBound).".utf8)))
+    }
 
     /// The transcripts, titles and recaps of the API's examples, as if they were about this phone's recordings.
     private func keep(_ phone: Phone, from serverID: String) async throws {
@@ -310,7 +490,9 @@ struct DeletingTests {
                 .replacing("You made one short", with: "Recap of page \(recording.pages.lowerBound),")
             return try #require(try JSONDecoder.server.decode(RecapsAnswer.self, from: Data(text.utf8)).recaps.first)
         }
-        let titles = Dictionary(uniqueKeysWithValues: phone.recordings.map { ($0.key, "Title of page \($0.pages.lowerBound).") })
+        let titles = Dictionary(uniqueKeysWithValues: phone.recordings.map {
+            ($0.key, RecordingSummaries.Title("Title of page \($0.pages.lowerBound).", lastPage: $0.pages.upperBound))
+        })
         try await phone.cache.save(.init(titles: titles, recaps: recaps), from: serverID)
     }
 

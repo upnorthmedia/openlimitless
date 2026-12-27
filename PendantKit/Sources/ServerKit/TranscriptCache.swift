@@ -37,7 +37,7 @@ public actor TranscriptCache {
     }
 
     public func save(_ entry: Entry, for key: RecordingKey) throws {
-        guard !keptOut.overlap(key.firstPage...max(key.firstPage, entry.lastPage), from: key.source) else { return }
+        guard !key.isDeleted(keptOut, through: entry.lastPage) else { return }
         try write(entry, to: file(for: key, from: entry.serverID))
     }
 

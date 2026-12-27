@@ -19,15 +19,20 @@ extension PageStore {
         return deletions
     }
 
+    /// The time to put a recording back is over.
+    public struct TooLate: Error {
+        public init() {}
+    }
+
     /// Shows a recording again. It undoes every deletion that hides a part of it, or that part would
-    /// stay hidden, and leaves alone what is being erased.
+    /// stay hidden. Throws `TooLate`, and changes nothing, once the time of one of them is over.
     public func putBack(_ recording: DeletedRecording, at now: Date = .now) throws {
         try inTransaction {
             for deletion in recording.deletions {
-                try run(
-                    "UPDATE deletion SET undone_at_ms = ? WHERE id = ? AND undone_at_ms IS NULL AND erase_after_ms > ?",
-                    [.date(now), .id(deletion.id), .date(now)]
-                )
+                try run("SELECT 1 FROM deletion WHERE id = ? AND undone_at_ms IS NULL AND erase_after_ms <= ?", [.id(deletion.id), .date(now)]) { _ in
+                    throw TooLate()
+                }
+                try run("UPDATE deletion SET undone_at_ms = ? WHERE id = ? AND undone_at_ms IS NULL", [.date(now), .id(deletion.id)])
             }
         }
     }
@@ -37,7 +42,7 @@ extension PageStore {
         try inTransaction {
             for deletion in recording.deletions {
                 try run(
-                    "UPDATE deletion SET erase_now = 1, erase_after_ms = min(erase_after_ms, ?) WHERE id = ? AND undone_at_ms IS NULL",
+                    "UPDATE deletion SET erase_after_ms = min(erase_after_ms, ?) WHERE id = ? AND undone_at_ms IS NULL",
                     [.date(now), .id(deletion.id)]
                 )
             }
@@ -74,30 +79,27 @@ extension PageStore {
         return found.sorted { order($0) > order($1) }
     }
 
+    /// - Parameter deletions: each overlaps another, so together they have no gap.
     private func recordings(in deletions: [Deletion]) throws -> [Recording] {
         var builder = RecordingBuilder()
-        for pages in Self.merged(deletions.map(\.pages)) {
-            try run("""
-                SELECT page_index, started_at_ms, packet_count, encrypted_count, ifnull(from_ms, 0), ifnull(to_ms, 0),
-                    max(packet_count + encrypted_count)
-                FROM page LEFT JOIN page_times USING (device_id, storage_instance, page_index, sha256)
-                WHERE device_id = ? AND storage_instance = ? AND page_index BETWEEN ? AND ?
-                    AND (packet_count > 0 OR encrypted_count > 0)
-                GROUP BY page_index ORDER BY page_index
-                """, .source(deletions[0].source) + [.integer(pages.lowerBound), .integer(pages.upperBound)]
-            ) {
-                builder.add(RecordingBuilder.Page(
-                    source: deletions[0].source, index: Int(sqlite3_column_int64($0, 0)), startedAt: sqlite3_column_int64($0, 1),
-                    packets: Int(sqlite3_column_int64($0, 2)), encryptedChunks: Int(sqlite3_column_int64($0, 3)),
-                    audio: sqlite3_column_int64($0, 4)..<sqlite3_column_int64($0, 5)
-                ))
-            }
+        guard let source = deletions.first?.source, let first = deletions.map(\.pages.lowerBound).min(),
+              let last = deletions.map(\.pages.upperBound).max() else { return [] }
+        try run("""
+            SELECT page_index, started_at_ms, packet_count, encrypted_count, ifnull(from_ms, 0), ifnull(to_ms, 0),
+                max(packet_count + encrypted_count)
+            FROM page LEFT JOIN page_times USING (device_id, storage_instance, page_index, sha256)
+            WHERE device_id = ? AND storage_instance = ? AND page_index BETWEEN ? AND ?
+                AND (packet_count > 0 OR encrypted_count > 0)
+            GROUP BY page_index ORDER BY page_index
+            """, .source(source) + [.integer(first), .integer(last)]
+        ) {
+            builder.add(RecordingBuilder.Page(
+                source: source, index: Int(sqlite3_column_int64($0, 0)), startedAt: sqlite3_column_int64($0, 1),
+                packets: Int(sqlite3_column_int64($0, 2)), encryptedChunks: Int(sqlite3_column_int64($0, 3)),
+                audio: sqlite3_column_int64($0, 4)..<sqlite3_column_int64($0, 5)
+            ))
         }
         return builder.finish()
-    }
-
-    private static func merged(_ ranges: [ClosedRange<Int>]) -> [ClosedRange<Int>] {
-        IndexSet(ranges.map { IndexSet(integersIn: $0) }.joined()).rangeView.map { $0.lowerBound...$0.upperBound - 1 }
     }
 
     /// The pages nobody may see.
@@ -118,27 +120,30 @@ extension PageStore {
     }
 
     /// Pages that are due, and that the pendant shows are gone from it, or that it has had 30 days to
-    /// clear without being heard. Takes the time now, twice.
-    private static let erasable = """
+    /// clear without being heard. Takes the time now after what `isDue` takes.
+    private static func erasable(_ isDue: String) -> String { """
         SELECT page.rowid FROM deletion
         JOIN page ON page.device_id = deletion.device_id AND page.storage_instance = deletion.storage_instance
             AND page.page_index BETWEEN deletion.first_page AND deletion.last_page
         LEFT JOIN pendant_storage AS pendant ON pendant.device_id = page.device_id
-        WHERE deletion.undone_at_ms IS NULL AND deletion.erase_after_ms <= ? AND (
+        WHERE \(isDue) AND (
             pendant.storage_instance <> page.storage_instance
             OR pendant.oldest_page > page.page_index
             OR max(deletion.erase_after_ms, ifnull(pendant.heard_at_ms, 0)) + \(Int(longestWaitForPendant * 1000)) <= ?
         )
-        """
+        """ }
 
     /// Erases what is due from the page database and its journal, then looks with a connection of its
     /// own. A deletion counts as erased once nothing of it is found there.
     ///
+    /// - Parameter cleaned: the deletions whose words, sound and waiting uploads are gone already. One that
+    ///   came since is left for the next time, or it would count as erased while those are still there.
     /// - Returns: what was found gone. Whatever was not is tried again next time.
     @discardableResult
-    public func eraseDue(at now: Date = .now) throws -> [Deletion] {
+    public func eraseDue(_ cleaned: [Deletion], at now: Date = .now) throws -> [Deletion] {
+        let ids = Value.text("[" + cleaned.map { "\"\($0.id.uuidString.lowercased())\"" }.joined(separator: ",") + "]")
+        let isDue = "deletion.undone_at_ms IS NULL AND deletion.erase_after_ms <= ? AND deletion.id IN (SELECT value FROM json_each(?))"
         try inTransaction {
-            let isDue = "undone_at_ms IS NULL AND erase_after_ms <= ?"
             // Also when a page arrived after the rest of its recording was erased.
             try run("""
                 UPDATE deletion SET erased_at_ms = NULL WHERE erased_at_ms IS NOT NULL AND \(isDue) AND EXISTS (
@@ -146,10 +151,10 @@ extension PageStore {
                         AND page.storage_instance = deletion.storage_instance
                         AND page.page_index BETWEEN deletion.first_page AND deletion.last_page
                 )
-                """, [.date(now)])
-            try run("DELETE FROM page WHERE rowid IN (\(Self.erasable))", [.date(now), .date(now)])
+                """, [.date(now), ids])
+            try run("DELETE FROM page WHERE rowid IN (\(Self.erasable(isDue)))", [.date(now), ids, .date(now)])
         }
-        let waiting = try deletions(where: "undone_at_ms IS NULL AND erase_after_ms <= ? AND erased_at_ms IS NULL", [.date(now)])
+        let waiting = try deletions(where: "\(isDue) AND erased_at_ms IS NULL", [.date(now), ids])
         guard !waiting.isEmpty else { return [] }
         let gone = try waiting.filter { try !hasPages(of: $0) }
         guard !gone.isEmpty else { return [] }
@@ -238,7 +243,7 @@ extension PageStore {
             let isErasing = [.erasing, .erased].contains(said.serverStatus)
             return try insert(Deletion(
                 id: said.id, source: said.source, pages: said.pages, askedAt: said.askedAt,
-                eraseAfter: isErasing ? min(said.eraseAfter, now) : said.eraseAfter, erasesNow: isErasing,
+                eraseAfter: isErasing ? min(said.eraseAfter, now) : said.eraseAfter,
                 undoneAt: said.serverStatus == .undone ? said.undoneAt ?? now : nil, serverStatus: said.serverStatus
             ))
         }
@@ -253,14 +258,15 @@ extension PageStore {
         case .erasing, .erased:
             // What was put back here before the phone heard of this stays: it may be the only copy.
             try run(
-                "UPDATE deletion SET erase_now = 1, erase_after_ms = min(erase_after_ms, ?) WHERE id = ? AND undone_at_ms IS NULL",
+                "UPDATE deletion SET erase_after_ms = min(erase_after_ms, ?) WHERE id = ? AND undone_at_ms IS NULL",
                 [.date(min(said.eraseAfter, now)), .id(said.id)]
             )
         case .waiting, nil:
-            // The server counts from when it heard, which can be days later. Until then it can be undone there.
+            // The server counts from when it heard, which can be days later. The 30 days began when somebody
+            // deleted it, so the earlier end holds, and at that end this phone tells the server to erase it.
             try run(
-                "UPDATE deletion SET erase_after_ms = ? WHERE id = ? AND undone_at_ms IS NULL AND erase_now = 0 AND erase_after_ms > ?",
-                [.date(said.eraseAfter), .id(said.id), .date(now)]
+                "UPDATE deletion SET erase_after_ms = min(erase_after_ms, ?) WHERE id = ? AND undone_at_ms IS NULL",
+                [.date(said.eraseAfter), .id(said.id)]
             )
         }
     }
@@ -277,10 +283,10 @@ extension PageStore {
         try run("""
             INSERT INTO deletion (
                 device_id, storage_instance, first_page, last_page, id, asked_at_ms, erase_after_ms,
-                erase_now, erased_at_ms, undone_at_ms, server_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                erased_at_ms, undone_at_ms, server_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, .pages(of: deletion) + [
-                .id(deletion.id), .date(deletion.askedAt), .date(deletion.eraseAfter), .integer(deletion.erasesNow ? 1 : 0),
+                .id(deletion.id), .date(deletion.askedAt), .date(deletion.eraseAfter),
                 .date(deletion.erasedAt), .date(deletion.undoneAt), .text(deletion.serverStatus?.rawValue),
             ])
     }
@@ -288,7 +294,7 @@ extension PageStore {
     private func deletions(where condition: String, _ values: [Value] = []) throws -> [Deletion] {
         var found: [Deletion] = []
         try run("""
-            SELECT id, device_id, storage_instance, first_page, last_page, asked_at_ms, erase_after_ms, erase_now,
+            SELECT id, device_id, storage_instance, first_page, last_page, asked_at_ms, erase_after_ms,
                 erased_at_ms, undone_at_ms, server_status
             FROM deletion WHERE \(condition) ORDER BY asked_at_ms, id
             """, values) { row in
@@ -301,8 +307,8 @@ extension PageStore {
                 ),
                 pages: Int(sqlite3_column_int64(row, 3))...Int(sqlite3_column_int64(row, 4)),
                 askedAt: Self.date(row, 5) ?? .distantPast, eraseAfter: Self.date(row, 6),
-                erasesNow: sqlite3_column_int(row, 7) != 0, erasedAt: Self.date(row, 8), undoneAt: Self.date(row, 9),
-                serverStatus: Self.text(row, 10).flatMap(Deletion.ServerStatus.init)
+                erasedAt: Self.date(row, 7), undoneAt: Self.date(row, 8),
+                serverStatus: Self.text(row, 9).flatMap(Deletion.ServerStatus.init)
             ))
         }
         return found

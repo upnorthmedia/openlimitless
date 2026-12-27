@@ -20,7 +20,7 @@ public final class Deletions {
     /// What nobody may see, also in an answer the server gave before it heard.
     public private(set) var hidden = DeletedPages()
 
-    /// Runs when recordings may have been hidden or have come back.
+    /// Runs when recordings were hidden or have come back.
     @ObservationIgnored public var listChanged: @MainActor () async -> Void = {}
 
     @ObservationIgnored private var tidying: Task<Void, Never>?
@@ -53,8 +53,14 @@ public final class Deletions {
         await changed()
     }
 
+    /// Throws `PageStore.TooLate` when its time ended while the person looked at it.
     public func putBack(_ recording: DeletedRecording) async throws {
-        try await store.putBack(recording, at: now())
+        do {
+            try await store.putBack(recording, at: now())
+        } catch let error as PageStore.TooLate {
+            await timeIsUp()
+            throw error
+        }
         await changed()
     }
 
@@ -66,12 +72,21 @@ public final class Deletions {
     private func changed() async {
         // What someone deletes leaves the screen first. Erasing can take a while.
         await look()
-        await listChanged()
         await tidy()
         backup.start()
     }
 
     // MARK: - What follows
+
+    /// Call it when a recording can't be put back any longer. The server may count its days from later, so it
+    /// is told.
+    public func timeIsUp() async {
+        await tidy()
+        if isWaitingForServer { backup.start() }
+    }
+
+    /// When the first of what can be put back is over. Nil when there is none.
+    public var nextDeadline: Date? { recentlyDeleted.map(\.eraseAfter).min() }
 
     /// Erases what is due and may go, and looks again at what is left. Call it when time has passed or
     /// the pendant may have said something new.
@@ -110,7 +125,7 @@ public final class Deletions {
         let due = deletions.filter { $0.isDue(at: now) }
         await cache.keepOut(DeletedPages(due))
         try await cache.erase(DeletedPages(due.filter { $0.erasedAt == nil }))
-        try await store.eraseDue(at: now)
+        try await store.eraseDue(due, at: now)
     }
 
     private static func isAboutTheConnection(_ error: any Error) -> Bool {
@@ -119,23 +134,30 @@ public final class Deletions {
 
     /// Reads what is deleted. When the app starts this comes before anything is shown.
     public func look() async {
+        let before = hidden
         do {
             let deletions = try await store.deletions()
             hidden = DeletedPages(deletions.filter { $0.undoneAt == nil })
             recentlyDeleted = try await store.recentlyDeleted(at: now())
             waitingForPendant = try await store.waitingForPendant(at: now())
-            isWaitingForServer = server.serverID != nil && deletions.contains(where: \.waitsForServer)
+            isWaitingForServer = server.serverID != nil && deletions.contains { $0.waitsForServer(at: now()) }
             // Asking again helps only once somebody has upgraded it.
             backup.hasDeletionsToSend = isWaitingForServer && !serverIsTooOld
         } catch {
             Self.log.error("Could not read what is deleted: \(String(describing: error), privacy: .public)")
         }
+        if hidden != before { await listChanged() }
     }
 
     private func agree(as pairing: ServerConnection.Pairing) async throws {
         let before = try await store.deletions()
+        let exchange = DeletionExchange(store: store, server: server, now: now) { [weak self] in await self?.look() }
+        let result: Result<Void, any Error>
+        do { result = .success(try await exchange.run(as: pairing)) } catch { result = .failure(error) }
+        // What was heard before it stopped holds too.
+        if try await store.deletions() != before { await tidy() }
         do {
-            try await DeletionExchange(store: store, server: server).run(as: pairing)
+            try result.get()
             serverIsTooOld = false
         } catch ServerError.notFound {
             serverIsTooOld = true
@@ -145,8 +167,6 @@ public final class Deletions {
             // A server that trips over a deletion can still keep pages, and those are the only other copy.
             Self.log.error("The server did not take a deletion: \(String(describing: error), privacy: .public)")
         }
-        guard try await store.deletions() != before else { return await look() }
-        await tidy()
-        await listChanged()
+        await look()
     }
 }

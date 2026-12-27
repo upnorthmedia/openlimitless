@@ -13,10 +13,8 @@ public struct Deletion: Identifiable, Hashable, Sendable {
     public let source: PageStore.Source
     public let pages: ClosedRange<Int>
     public let askedAt: Date
-    /// It can be undone until then.
+    /// It can be undone until then. "Delete now" moves it forward.
     public let eraseAfter: Date
-    /// Someone ended the time to undo it.
-    public let erasesNow: Bool
     /// When this phone had checked that nothing of it is left here.
     public let erasedAt: Date?
     public let undoneAt: Date?
@@ -28,14 +26,13 @@ public struct Deletion: Identifiable, Hashable, Sendable {
 
     public init(
         id: UUID = UUID(), source: PageStore.Source, pages: ClosedRange<Int>, askedAt: Date, eraseAfter: Date? = nil,
-        erasesNow: Bool = false, erasedAt: Date? = nil, undoneAt: Date? = nil, serverStatus: ServerStatus? = nil
+        erasedAt: Date? = nil, undoneAt: Date? = nil, serverStatus: ServerStatus? = nil
     ) {
         self.id = id
         self.source = source
         self.pages = pages
         self.askedAt = askedAt
         self.eraseAfter = eraseAfter ?? askedAt + Self.timeToUndo
-        self.erasesNow = erasesNow
         self.erasedAt = erasedAt
         self.undoneAt = undoneAt
         self.serverStatus = serverStatus
@@ -43,10 +40,11 @@ public struct Deletion: Identifiable, Hashable, Sendable {
 
     public func isDue(at now: Date) -> Bool { undoneAt == nil && eraseAfter <= now }
 
-    /// Whether the server still has to hear of something that was done to it here.
-    public var waitsForServer: Bool {
+    /// Whether the server still has to hear of something: what was done to it here, or that its time is
+    /// over, because the server may count from a later day.
+    public func waitsForServer(at now: Date) -> Bool {
         if undoneAt != nil { return serverStatus == .waiting }
-        return serverStatus == nil || erasesNow && serverStatus == .waiting
+        return serverStatus == nil || isDue(at: now) && serverStatus == .waiting
     }
 
     public func overlaps(_ other: Deletion) -> Bool { source == other.source && pages.overlaps(other.pages) }

@@ -15,16 +15,22 @@ public final class RecordingSharing {
 
     private let connection: ServerConnection
     private let cache: TranscriptCache
+    private let hidden: @MainActor () -> DeletedPages
     private let folder: URL
     private let timeZone: TimeZone
     private let locale: Locale
 
+    /// A recording was deleted while its files were made.
+    public struct Deleted: Error {}
+
+    /// - Parameter hidden: what is deleted, each time it is asked.
     public init(
-        connection: ServerConnection, cache: TranscriptCache, folder: URL = .shared, timeZone: TimeZone = .current,
-        locale: Locale = .current
+        connection: ServerConnection, cache: TranscriptCache, hidden: @escaping @MainActor () -> DeletedPages, folder: URL = .shared,
+        timeZone: TimeZone = .current, locale: Locale = .current
     ) {
         self.connection = connection
         self.cache = cache
+        self.hidden = hidden
         self.folder = folder
         self.timeZone = timeZone
         self.locale = locale
@@ -35,7 +41,7 @@ public final class RecordingSharing {
     /// - Parameter packets: reads a recording's sound.
     public func files(for recordings: [Recording], packets: (Recording) async throws -> [Data]) async throws -> SharedFiles {
         defer { progress = nil }
-        var files = try SharedFiles(in: folder)
+        var files = try SharedFiles(of: recordings, in: folder)
         do {
             for (done, recording) in recordings.enumerated() {
                 progress = Progress(done: done, total: recordings.count)
@@ -50,6 +56,7 @@ public final class RecordingSharing {
                     files.urls.append(text)
                 }
                 try Task.checkCancellation()
+                guard !files.hasDeleted(hidden()) else { throw Deleted() }
             }
             return files
         } catch {
@@ -86,7 +93,7 @@ public final class RecordingSharing {
         // The person may have connected to another server meanwhile. One server's words are not another's.
         guard connection.serverID == serverID else { return nil }
         if entry == nil { entry = await cache.entry(for: key, from: serverID) }
-        guard let entry else {
+        guard let entry, !key.isDeleted(hidden(), through: entry.lastPage) else {
             files.withoutWords += 1
             return nil
         }

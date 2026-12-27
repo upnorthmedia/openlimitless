@@ -45,6 +45,7 @@ struct PlayerWithTranscript<Player: View>: View {
     @Binding var isCorrecting: Bool
     @ViewBuilder let controls: Player
 
+    @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
     @Environment(RecordingSummaries.self) private var summaries
     @Environment(\.transcripts) private var cache
@@ -132,7 +133,8 @@ struct PlayerWithTranscript<Player: View>: View {
         .correctsWords($isCorrecting, with: correcting)
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
-                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache
+                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache,
+                hidden: { [model] in model.hidden }
             )
             self.transcript = transcript
             people = NamedPeople(connection: server)
@@ -147,7 +149,9 @@ struct PlayerWithTranscript<Player: View>: View {
         }
         .task(id: transcript?.lastChange) {
             // The list shows a title that was corrected here as soon as somebody goes back to it.
-            if let change = transcript?.lastChange { await summaries.corrected(recording.key, title: change.title) }
+            if let change = transcript?.lastChange {
+                await summaries.corrected(recording.key, title: change.title, lastPage: change.lastPage)
+            }
         }
     }
 
@@ -156,11 +160,13 @@ struct PlayerWithTranscript<Player: View>: View {
         let transcript: ObjectIdentifier
         let timesAskedAgain: Int
         let timesCorrected: Int
+        let isOutdated: Bool
 
         @MainActor init(_ transcript: RecordingTranscript) {
             self.transcript = ObjectIdentifier(transcript)
             timesAskedAgain = transcript.timesAskedAgain
             timesCorrected = transcript.timesCorrected
+            isOutdated = transcript.isOutdated
         }
     }
 

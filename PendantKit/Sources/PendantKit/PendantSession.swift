@@ -187,6 +187,16 @@ public actor PendantSession {
         var sent: Request?
     }
 
+    /// The newest time the app asked who the pendant is and what it holds. Only its two answers, in
+    /// either order, belong together. A pendant that was wiped or swapped in between is then never taken
+    /// for the one whose pages are gone.
+    private struct Question {
+        let infoRequest: UInt64
+        let statusRequest: UInt64
+        var info: PendantInfo?
+        var storage: PendantStatus.Storage?
+    }
+
     private enum FreeingPause {
         /// The pendant did not answer about freeing. Each further try would hold a sync up.
         case untilReconnected
@@ -232,8 +242,8 @@ public actor PendantSession {
     private var freedThrough: Int?
     private var freeingPause: FreeingPause?
     private var request: Request?
-    /// Who last answered that it is there, and to which request.
-    private var lastInfo: (info: PendantInfo, request: UInt64)?
+    /// Nil once both answers came, or one that can't be trusted.
+    private var question: Question?
     /// The page the pendant was writing when a sync last heard what it holds, on this
     /// connection. A report that names a later page means pages have finished since.
     private var lastOpenPage: Int?
@@ -310,9 +320,10 @@ public actor PendantSession {
         if trigger != .pendantUpdate { snapshot.sync = .running(done: 0, total: 0) }
         // Both are asked every time: the download begins from the answers to these two
         // requests, not from whatever the pendant said before.
+        let question = ask()
         request = Request(
             trigger: trigger, startedAt: .now, clockStart: .now, inBackground: isInBackground,
-            infoRequest: send(.getDeviceInfo), statusRequest: send(.getDeviceStatus)
+            infoRequest: question.infoRequest, statusRequest: question.statusRequest
         )
         restartWatchdog()
         return snapshot.syncsEnded
@@ -348,7 +359,7 @@ public actor PendantSession {
             // A pendant wiped since the last connection numbers its pages from the start
             // again, so the sync asks who it is before trusting any page number.
             snapshot.info = nil
-            lastInfo = nil
+            question = nil
             snapshot.heldUp = nil
             if !hasLink { connection = linkWasRestored ? nil : Int(now().timeIntervalSince1970 * 1000) }
             hasLink = true
@@ -391,10 +402,11 @@ public actor PendantSession {
             guard !response.isRefusal else { return await stopFreeing("it refused the request") }
             freeing?.sent?.wasAccepted = true
         }
+        if let response { await noteWhatIsGone(message, answering: response) }
+        guard isStarted else { return }
         switch message {
         case .info(let info):
             snapshot.info = info
-            if let response { lastInfo = (info, response.requestID) }
             request?.hear(info, answering: response)
             if let response, response.requestID == freeing?.infoRequest { freeing?.info = info }
             if let response, response.requestID == download?.stop?.infoRequest {
@@ -403,8 +415,6 @@ public actor PendantSession {
             }
             await beginDownloadIfPossible()
         case .status(let status):
-            await noteWhatIsGone(status, answering: response)
-            guard isStarted else { return }
             // Unprompted updates can leave parts out, so keep what is already known.
             snapshot.storage = status.storage ?? snapshot.storage
             if let battery = status.battery { note(battery) }
@@ -430,15 +440,26 @@ public actor PendantSession {
     }
 
     /// Tells the store what the pendant holds, so that it can erase deleted pages which are gone from there.
-    ///
-    /// Who the pendant is and what it holds are always asked one right after the other. Only two answers
-    /// to such a pair belong together, so a pendant that was wiped or swapped in between is never taken
-    /// for the one whose pages are gone. A report that names no request counts for nothing here.
-    private func noteWhatIsGone(_ status: PendantStatus, answering response: PendantResponse?) async {
-        guard let response, !response.isRefusal, let storage = status.storage,
-              let lastInfo, response.requestID == lastInfo.request + 1 else { return }
+    /// A report that names no request counts for nothing here.
+    private func noteWhatIsGone(_ message: PendantMessage, answering response: PendantResponse) async {
+        guard var asked = question, [asked.infoRequest, asked.statusRequest].contains(response.requestID) else { return }
+        // An answer that is refused, or that contradicts the one before it, shows nothing.
+        guard !response.isRefusal else { return question = nil }
+        switch message {
+        case .info(let info) where response.requestID == asked.infoRequest:
+            guard asked.info == nil || asked.info == info else { return question = nil }
+            asked.info = info
+        case .status(let status) where response.requestID == asked.statusRequest:
+            guard let storage = status.storage, asked.storage == nil || asked.storage == storage else { return question = nil }
+            asked.storage = storage
+        default:
+            return question = nil
+        }
+        question = asked
+        guard let info = asked.info, let storage = asked.storage else { return }
+        question = nil
         do {
-            try await store.heard(storage, from: .init(deviceID: lastInfo.info.deviceID, storageInstance: lastInfo.info.storageInstance))
+            try await store.heard(storage, from: .init(deviceID: info.deviceID, storageInstance: info.storageInstance))
         } catch {
             // Deleted pages stay hidden until a later answer is noted.
             Self.syncLog.error("Could not note what the pendant holds: \(error.localizedDescription, privacy: .public)")
@@ -676,7 +697,8 @@ public actor PendantSession {
     }
 
     private func askWhatThePendantHolds(after sent: FreeingRound.Request? = nil) -> FreeingRound {
-        FreeingRound(infoRequest: send(.getDeviceInfo), statusRequest: send(.getDeviceStatus), sent: sent)
+        let question = ask()
+        return FreeingRound(infoRequest: question.infoRequest, statusRequest: question.statusRequest, sent: sent)
     }
 
     /// The pendant answered both questions of the round. Checks that the last request did
@@ -839,8 +861,8 @@ public actor PendantSession {
             freeingPause = freeingPause ?? .untilReconnected
             await endDownload(download.outcome)
         } else if let download, download.hasStarted, download.nextPage != nil, download.stop == nil {
-            let stop = Stop(infoRequest: send(.getDeviceInfo), statusRequest: send(.getDeviceStatus))
-            self.download?.stop = stop
+            let question = ask()
+            self.download?.stop = Stop(infoRequest: question.infoRequest, statusRequest: question.statusRequest)
             restartWatchdog()
         } else if let download, !download.received.isEmpty {
             await finishDownload()
@@ -854,6 +876,12 @@ public actor PendantSession {
         } else {
             await endDownload(.failed("The pendant stopped responding. Try syncing again."))
         }
+    }
+
+    private func ask() -> Question {
+        let asked = Question(infoRequest: send(.getDeviceInfo), statusRequest: send(.getDeviceStatus))
+        question = asked
+        return asked
     }
 
     /// Returns the request's ID, which the pendant repeats in its answer.

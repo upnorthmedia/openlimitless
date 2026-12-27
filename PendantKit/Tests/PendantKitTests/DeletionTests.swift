@@ -25,6 +25,10 @@ private extension PageStore {
         try delete([recording], at: now)
     }
 
+    /// Nothing but pages is kept here, so every deletion counts as cleaned.
+    @discardableResult
+    func eraseDue(at now: Date = .now) throws -> [Deletion] { try eraseDue(deletions(), at: now) }
+
     func eraseNow(at now: Date = .now) throws {
         for recording in try recentlyDeleted(at: now) { try eraseSoon(recording, at: now) }
         try eraseDue(at: now)
@@ -156,8 +160,53 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         let shown = try #require(try await store.recentlyDeleted(at: now + 29.9 * day).first)
 
         #expect(try await store.recentlyDeleted(at: now + 30 * day).isEmpty)
-        try await store.putBack(shown, at: now + 30 * day)
+        await #expect(throws: PageStore.TooLate.self) { try await store.putBack(shown, at: now + 30 * day) }
         #expect(try await store.recordings().map(\.pages) == [secondConversation])
+        try await store.putBack(shown, at: now + 29.9 * day)
+        #expect(try await store.recordings().count == 2)
+    }
+
+    /// A server can list pages that no phone ever had. Going through them one by one would take hours.
+    @Test func aDeletionOfVeryManyPagesIsListedByThoseThatAreHere() async throws {
+        let store = try PageStore(url: nil)
+        try await store.save(twoConversations().map(stored), from: source)
+        try await store.agree(with: "server")
+        try await store.follow([
+            Deletion(source: source, pages: 14...4_000_000_000, askedAt: .now, serverStatus: .waiting),
+            Deletion(source: source, pages: 3_000_000_000...(.max), askedAt: .now, serverStatus: .waiting),
+        ], from: "server")
+
+        let deleted = try #require(try await store.recentlyDeleted().first)
+        #expect(deleted.startedAt == start.addingTimeInterval(3600))
+        #expect(deleted.deletions.count == 2)
+        #expect(try await store.recordings().map(\.pages) == [firstConversation])
+    }
+
+    // MARK: Agreeing with a server
+
+    /// The approved 30 days begin at Delete, whenever the server hears of it.
+    @Test func theServersLaterDeadlineDoesNotMoveTheFirstOne() async throws {
+        let store = try PageStore(url: nil)
+        try await store.save(twoConversations().map(stored), from: source)
+        // The database keeps whole milliseconds.
+        let now = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded())
+        try await store.delete(firstConversation, at: now)
+        try await store.agree(with: "server")
+        func heard(_ days: Double, _ status: Deletion.ServerStatus = .waiting) async throws -> Deletion {
+            let asked = try #require(try await store.deletions().first)
+            try await store.follow([Deletion(
+                id: asked.id, source: source, pages: firstConversation, askedAt: now + (days - 30) * day, eraseAfter: now + days * day,
+                serverStatus: status
+            )], from: "server", at: now + 29 * day)
+            return try #require(try await store.deletions().first)
+        }
+        let late = try await heard(59)
+        #expect(late.eraseAfter == now + 30 * day)
+        #expect(!late.waitsForServer(at: now + 29.9 * day))
+        #expect(late.waitsForServer(at: now + 30 * day))
+        // One that the server erases sooner is over sooner.
+        #expect(try await heard(29.5).eraseAfter == now + 29.5 * day)
+        #expect(!(try await heard(29, .erasing).waitsForServer(at: now + 90 * day)))
     }
 
     // MARK: Erasing, and what the pendant still holds
@@ -309,6 +358,74 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(9...22))
     }
 
+    /// What the pendant holds counts only beside its answer to who it is, whichever comes first.
+    @Test func bothAnswersToAQuestionCountInEitherOrder() async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(firstConversation)
+        faults.answersInfoLast = true
+        harness.pendant.setFaults(faults)
+        harness.pendant.setPages(Array(twoConversations().suffix(9)))
+        _ = await harness.reconnect()
+        try await harness.store.eraseNow()
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(9...22))
+    }
+
+    /// Who it is, or what it holds, in an answer that says it failed.
+    @Test(arguments: [SimulatedPendant.Reply.info, .status]) func aFailedAnswerShowsNothing(reply: SimulatedPendant.Reply) async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(firstConversation)
+        faults.refusedReplies = [reply]
+        harness.pendant.setFaults(faults)
+        let left = Array(twoConversations().suffix(9))
+        if reply == .info { harness.pendant.wipe(leaving: left) } else { harness.pendant.setPages(left) }
+        _ = await harness.outcome { await harness.session.sync() }
+        try await harness.store.eraseNow()
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
+    @Test func anAnswerThatComesAgainShowsNothing() async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(firstConversation)
+        harness.pendant.setPages(Array(twoConversations().suffix(9)))
+        harness.pendant.answerAgain(.status)
+        try await Task.sleep(for: .milliseconds(100))
+        try await harness.store.eraseNow()
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
+    /// It says twice what it holds, each time something else, before it says who it is.
+    @Test func answersThatDoNotAgreeShowNothing() async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(firstConversation)
+        faults.unansweredRequests = [.info]
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.sync() }
+        faults.unansweredRequests = []
+        harness.pendant.setFaults(faults)
+        harness.pendant.setPages(Array(twoConversations().suffix(9)))
+        harness.pendant.answerAgain(.status)
+        harness.pendant.answerAgain(.info)
+        try await Task.sleep(for: .milliseconds(100))
+        try await harness.store.eraseNow()
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
+    }
+
     /// What the pendant holds counts only beside its answer to who it is, asked just before.
     @Test func aPendantWipedWhileConnectedIsNotTakenForTheOneWhosePagesAreGone() async throws {
         let harness = try Harness(twoConversations())
@@ -385,14 +502,15 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         var lastHeard: [UInt64: Date] = [:]
         var onPhone: [PageStore.Source: [Int: Data]] = [:]
         var erased = 0
+        /// What was asked for, as it was asked. What the store noted of it is part of what is tested.
+        var asked: [UUID: (source: PageStore.Source, pages: ClosedRange<Int>, due: Date, isUndone: Bool)] = [:]
 
         /// Right after erasing, while the pendants and the clock are what they were.
         func checkWhatIsGone() async throws {
-            let deletions = try await store.deletions()
             for (source, pages) in onPhone {
                 let left = try await store.savedPageIndexes(from: source)
                 for index in pages.keys where !left.contains(index) {
-                    let due = deletions.filter { $0.source == source && $0.pages.contains(index) && $0.undoneAt == nil }.map(\.eraseAfter).min()
+                    let due = asked.values.filter { $0.source == source && $0.pages.contains(index) && !$0.isUndone }.map(\.due).min()
                     let pendant = pendants[source.deviceID]!
                     let isHeld = pendant.instance == source.storageInstance && index >= pendant.oldest
                     try #require(due.map { $0 <= now } == true, "page \(index) was erased without a deletion that was due")
@@ -430,7 +548,6 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
                     Array(SimulatedPendant.speech.prefix(60 + chance.below(300))), firstIndex: pendant.next, startingAt: now
                 )
                 pendant.next = pages.last!.index + 1
-                // The older of them can have been saved before, and arrive again.
                 try await store.save(pages.map(stored), from: source, finishedBefore: pendant.next)
                 for page in pages { onPhone[source, default: [:]][page.index] = page.body }
             case 3:
@@ -441,10 +558,15 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
             case 5:
                 if chance.below(4) == 0 { pendant = (pendant.instance + 1, 0, 0) }
             case 6:
-                if let recording = try await store.recordings().randomElement(using: &chance) { try await store.delete([recording], at: now) }
+                if let recording = try await store.recordings().randomElement(using: &chance) {
+                    let id = try #require(try await store.delete([recording], at: now).first).id
+                    asked[id] = (recording.source, recording.pages, now + 30 * day, false)
+                }
             case 7:
                 if let deleted = try await store.recentlyDeleted(at: now).randomElement(using: &chance) {
-                    if chance.below(2) == 0 { try await store.putBack(deleted, at: now) } else { try await store.eraseSoon(deleted, at: now) }
+                    let isPutBack = chance.below(2) == 0
+                    if isPutBack { try await store.putBack(deleted, at: now) } else { try await store.eraseSoon(deleted, at: now) }
+                    for id in deleted.deletions.map(\.id) { if isPutBack { asked[id]?.isUndone = true } else { asked[id]?.due = now } }
                 }
             default:
                 if chance.below(4) == 0 { store = try PageStore(url: folder.database) }
@@ -460,9 +582,8 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         try await store.eraseDue(at: now)
         try await checkWhatIsGone()
         try checkWhatIsLeft()
-        let deleted = try await store.deletedPages()
-        for (source, ranges) in deleted.ranges {
-            for index in try await store.savedPageIndexes(from: source) { #expect(!ranges.contains { $0.contains(index) }) }
+        for (source, pages, _, _) in asked.values.filter({ !$0.isUndone }) {
+            #expect(try await store.savedPageIndexes(from: source).isDisjoint(with: IndexSet(pages)))
         }
         #expect(erased > 0)
     }

@@ -7,15 +7,36 @@ import PendantKit
 @MainActor @Observable
 public final class RecordingSummaries {
     struct Overview: Codable, Equatable, Sendable {
-        var titles: [RecordingKey: String] = [:]
+        var titles: [RecordingKey: Title] = [:]
         /// Newest first.
         var recaps: [Recap] = []
 
         func without(_ deleted: DeletedPages) -> Overview {
             Overview(
-                titles: titles.filter { !deleted.overlap($0.key.firstPage...$0.key.firstPage, from: $0.key.source) },
+                titles: titles.filter { !$0.key.isDeleted(deleted, through: $0.value.lastPage) },
                 recaps: recaps.filter { !$0.isAbout(deleted) }
             )
+        }
+    }
+
+    struct Title: Codable, Equatable, Sendable {
+        let text: String
+        /// The last page of what it was written from. `Int.max` when an earlier version saved it without:
+        /// any page from the first on may have been part of it.
+        let lastPage: Int
+
+        init(_ text: String, lastPage: Int) {
+            self.text = text
+            self.lastPage = lastPage
+        }
+
+        init(from decoder: any Decoder) throws {
+            if let text = try? decoder.singleValueContainer().decode(String.self) {
+                self.init(text, lastPage: .max)
+            } else {
+                let saved = try decoder.container(keyedBy: CodingKeys.self)
+                self.init(try saved.decode(String.self, forKey: .text), lastPage: try saved.decode(Int.self, forKey: .lastPage))
+            }
         }
     }
 
@@ -32,13 +53,16 @@ public final class RecordingSummaries {
         self.pause = pause
     }
 
-    public func title(of key: RecordingKey) -> String? { overview.titles[key] }
+    /// One that was written from a deleted recording stays away until the server has written another.
+    public func title(of key: RecordingKey, without deleted: DeletedPages = .init()) -> String? {
+        overview.titles[key].flatMap { key.isDeleted(deleted, through: $0.lastPage) ? nil : $0.text }
+    }
 
     /// Shows and keeps the title of a recording in which something was just corrected, instead of waiting for the next
     /// answer.
-    public func corrected(_ key: RecordingKey, title: String?) async {
+    public func corrected(_ key: RecordingKey, title: String?, lastPage: Int) async {
         timesCorrected += 1
-        overview.titles[key] = title
+        overview.titles[key] = title.map { Title($0, lastPage: lastPage) }
         if let serverID { try? await cache.save(overview, from: serverID) }
     }
 
@@ -87,7 +111,7 @@ public final class RecordingSummaries {
 
     private func all(on connection: ServerConnection) async throws -> Overview {
         var all = Overview()
-        for recording in try await connection.allRecordings() { all.titles[recording.key] = recording.title }
+        for recording in try await connection.allRecordings() { all.titles[recording.key] = recording.writtenTitle }
         var before: String?
         repeat {
             let day = before
@@ -101,13 +125,17 @@ public final class RecordingSummaries {
     private func newest(on connection: ServerConnection) async throws -> Overview {
         var current = overview
         for recording in try await connection.perform({ try await $0.recordings() }).recordings {
-            current.titles[recording.key] = recording.title
+            current.titles[recording.key] = recording.writtenTitle
         }
         let newest = try await connection.perform { try await $0.recaps(limit: 7) }
         let older = newest.nextBefore.map { oldest in current.recaps.filter { $0.day < oldest } }
         current.recaps = newest.recaps + (older ?? [])
         return current
     }
+}
+
+extension ServerRecording {
+    fileprivate var writtenTitle: RecordingSummaries.Title? { title.map { .init($0, lastPage: lastPage) } }
 }
 
 extension Recap {

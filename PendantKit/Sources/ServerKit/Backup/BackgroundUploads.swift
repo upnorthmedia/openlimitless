@@ -23,6 +23,8 @@ public final class BackgroundUploads: Sendable {
     let events: AsyncStream<Event>
     private let session: URLSession
     private let folder: URL
+    /// Held from writing a request's file until iOS has it, so that no listing of the folder falls between.
+    private let handingOver = OSAllocatedUnfairLock()
 
     /// - Parameters:
     ///   - configuration: from `configuration(identifier:)`. There may be only one session with an identifier.
@@ -55,11 +57,25 @@ public final class BackgroundUploads: Sendable {
         let delivery = Delivery(rows: batch.rows, deviceId: deviceId, file: "\(UUID().uuidString).json")
         let file = folder.appending(path: delivery.file)
         try createFolder()
-        try (request.httpBody ?? Data()).write(to: file)
+        let body = request.httpBody ?? Data()
         request.httpBody = nil
-        let task = session.uploadTask(with: request, fromFile: file)
-        task.taskDescription = String(decoding: try JSONEncoder().encode(delivery), as: UTF8.self)
-        task.resume()
+        let description = String(decoding: try JSONEncoder().encode(delivery), as: UTF8.self)
+        try handingOver.withLock { [request] in
+            try body.write(to: file)
+            let task = session.uploadTask(with: request, fromFile: file)
+            task.taskDescription = description
+            task.resume()
+        }
+    }
+
+    private func files() throws -> [URL] {
+        try handingOver.withLock {
+            do {
+                return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            } catch CocoaError.fileReadNoSuchFile {
+                return []
+            }
+        }
     }
 
     private func createFolder() throws {
@@ -71,14 +87,25 @@ public final class BackgroundUploads: Sendable {
         try folder.setResourceValues(values)
     }
 
-    /// Stops these uploads and removes the pages written for them.
+    /// Stops these uploads and removes the pages written for them. Files that belong to no upload go too:
+    /// a crash or a removal that failed can leave one behind, and nothing says which pages are in it.
     func cancel(where isUnwanted: @Sendable (Delivery) async throws -> Bool) async throws {
+        // Listed before the uploads, so a file that is handed over meanwhile isn't taken for left behind.
+        var unwanted = Set(try files().map(\.lastPathComponent))
         for task in await session.allTasks {
-            guard let delivery = Self.delivery(of: task), try await isUnwanted(delivery) else { continue }
-            task.cancel()
-            // The cancelled task removes it too, but the app may not live until then.
-            do { try FileManager.default.removeItem(at: folder.appending(path: delivery.file)) } catch CocoaError.fileNoSuchFile {}
+            guard let delivery = Self.delivery(of: task) else { continue }
+            if try await isUnwanted(delivery) {
+                task.cancel()
+                unwanted.insert(delivery.file)
+            } else {
+                unwanted.remove(delivery.file)
+            }
         }
+        for file in unwanted {
+            // A task that ends removes its own.
+            do { try FileManager.default.removeItem(at: folder.appending(path: file)) } catch CocoaError.fileNoSuchFile {}
+        }
+        guard unwanted.isDisjoint(with: try files().map(\.lastPathComponent)) else { throw CocoaError(.fileWriteUnknown) }
     }
 
     func cancelAll() async {

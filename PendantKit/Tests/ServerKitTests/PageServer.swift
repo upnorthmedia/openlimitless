@@ -57,6 +57,10 @@ final class PageServer: Sendable {
         var uploads: [[Page]] = []
         var checks: [[Page]] = []
         var isAway = false
+        /// How far its clock is ahead.
+        var ahead: TimeInterval = 0
+        /// How many times the list of deletions is answered before the link drops. Nil for always.
+        var listsLeft: Int?
         var isRevoked = false
         var fault: @Sendable (_ upload: Int, _ pages: [Page]) -> Fault? = { _, _ in nil }
     }
@@ -102,6 +106,16 @@ final class PageServer: Sendable {
     var isAway: Bool {
         get { state.withLock { $0.isAway } }
         set { state.withLock { $0.isAway = newValue } }
+    }
+
+    var ahead: TimeInterval {
+        get { state.withLock { $0.ahead } }
+        set { state.withLock { $0.ahead = newValue } }
+    }
+
+    var listsLeft: Int? {
+        get { state.withLock { $0.listsLeft } }
+        set { state.withLock { $0.listsLeft = newValue } }
     }
 
     func revoke() { state.withLock { $0.isRevoked = true } }
@@ -213,6 +227,8 @@ final class PageServer: Sendable {
     private func list(_ request: StandInServer.Request) -> StandInServer.Answer {
         let after = request.query.flatMap { $0.split(separator: "=").last }.flatMap { Int($0) } ?? 0
         return state.withLock { state in
+            if state.listsLeft == 0 { return .failure(.networkConnectionLost) }
+            state.listsLeft = state.listsLeft.map { $0 - 1 }
             // Two at a time, so that the app has to ask again.
             let changed = state.deletions.filter { $0.change > after }.sorted { $0.change < $1.change }
             let page = changed.prefix(2)
@@ -251,6 +267,7 @@ final class PageServer: Sendable {
         state.lastChange += 1
         state.deletions.append(deletion)
         state.deletions[state.deletions.count - 1].change = state.lastChange
+        state.deletions[state.deletions.count - 1].eraseAfter += state.ahead
     }
 
     /// - Returns: the code of why not.

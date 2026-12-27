@@ -62,8 +62,10 @@ struct AnswerView: View {
             // iOS cuts the connection off when the app is out of sight for more than a few seconds.
             if scenePhase == .active, question.state == .failed(.notReachable) { attempts += 1 }
         }
-        .onChange(of: question.state) { _, new in
+        .onChange(of: shown) { old, new in
             switch new {
+            // Part of it went, because a recording was deleted.
+            case .answered where old.isAnswered: break
             case .answered: extras.lock.announce("Answer ready")
             case .nothing: extras.lock.announce("No answer found")
             case .needsPermission(let host): extras.lock.announce("Send your questions to \(host)?")
@@ -132,6 +134,10 @@ private struct AnswerHeader: View {
         }
         .padding(.bottom, question.notice == nil ? 0 : 8)
     }
+}
+
+private extension RecordingQuestion.State {
+    var isAnswered: Bool { if case .answered = self { true } else { false } }
 }
 
 /// A moment that a part of the answer is based on. Pressing it plays the recording from there.

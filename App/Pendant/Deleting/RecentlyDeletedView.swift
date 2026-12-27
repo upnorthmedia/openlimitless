@@ -6,13 +6,15 @@ import SwiftUI
 /// holds a copy of it.
 struct RecentlyDeletedView: View {
     @Environment(AppModel.self) private var model
+    /// Why a press did nothing. Kept here, because the row it was in can be gone by then.
+    @State private var problem: Problem?
 
     var body: some View {
         List {
             if let deletions = model.deletions {
                 WaitingCopies(deletions: deletions)
                 Section {
-                    ForEach(deletions.recentlyDeleted) { DeletedRow(recording: $0, deletions: deletions) }
+                    ForEach(deletions.recentlyDeleted) { DeletedRow(recording: $0, deletions: deletions, problem: $problem) }
                 }
                 if deletions.recentlyDeleted.isEmpty {
                     MiddleOfPage {
@@ -27,8 +29,30 @@ struct RecentlyDeletedView: View {
         .measuresPage()
         .navigationTitle("Recently deleted")
         .navigationBarTitleDisplayMode(.inline)
-        // Time may have run out for some since the app was opened.
-        .task { await model.deletions?.tidy() }
+        .alert(problem?.title ?? "", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in
+            Button("Close") {}
+        } message: {
+            Text($0.detail)
+        }
+        // Time may have run out for some since the app was opened, and can run out while they are shown.
+        .task(id: model.deletions?.nextDeadline) {
+            await model.deletions?.timeIsUp()
+            guard let deadline = model.deletions?.nextDeadline else { return }
+            try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            if !Task.isCancelled { await model.deletions?.timeIsUp() }
+        }
+    }
+}
+
+private enum Problem {
+    case tooLate, failed
+
+    var title: String { self == .tooLate ? "Too late to put it back" : "That didn't work" }
+
+    var detail: String {
+        self == .tooLate
+            ? "The 30 days are over, or someone chose Delete now."
+            : "The recording is still here. Close the app and open it again, then try once more."
     }
 }
 
@@ -76,12 +100,11 @@ private struct WaitingCopies: View {
 private struct DeletedRow: View {
     let recording: DeletedRecording
     let deletions: Deletions
+    @Binding var problem: Problem?
 
-    @Environment(ServerConnection.self) private var server
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var isConfirming = false
     @State private var isBusy = false
-    @State private var failed = false
 
     var body: some View {
         let beside = textSize.isAccessibilitySize
@@ -115,12 +138,11 @@ private struct DeletedRow: View {
                 Button("Delete now", role: .destructive) { isConfirming = true }
                     .accessibilityLabel("Delete now \(title)")
                     .accessibilityInputLabels(["Delete now"])
-                    .confirmationDialog("Delete this recording now?", isPresented: $isConfirming, titleVisibility: .visible) {
-                        Button("Delete now", role: .destructive) { change { try await deletions.deleteNow(recording) } }
-                    } message: {
-                        // iOS 18 asks at the bottom of the screen, away from the row.
-                        Text("\(title)\nNobody can put it back after this.")
-                    }
+                    // iOS 18 asks at the bottom of the screen, away from the row, so the words name the recording.
+                    .confirms(
+                        "Delete this recording now?", "\(title)\nNobody can put it back after this.", button: "Delete now",
+                        isPresented: $isConfirming
+                    ) { change { try await deletions.deleteNow(recording) } }
             }
             .fontWeight(.semibold)
             // Otherwise a press anywhere in the row presses both.
@@ -128,11 +150,6 @@ private struct DeletedRow: View {
             .disabled(isBusy)
         }
         .padding(.vertical, 4)
-        .alert("That didn't work", isPresented: $failed) {
-            Button("Close") {}
-        } message: {
-            Text("The recording is still here. Close the app and open it again, then try once more.")
-        }
     }
 
     private var title: String {
@@ -148,7 +165,7 @@ private struct DeletedRow: View {
     private func change(_ change: @escaping () async throws -> Void) {
         isBusy = true
         Task {
-            do { try await change() } catch { failed = true }
+            do { try await change() } catch { problem = error is PageStore.TooLate ? .tooLate : .failed }
             isBusy = false
         }
     }

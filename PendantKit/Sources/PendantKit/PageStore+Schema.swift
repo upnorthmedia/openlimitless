@@ -102,7 +102,6 @@ enum PageSchema {
                 reason TEXT NOT NULL DEFAULT 'person',
                 asked_at_ms INTEGER NOT NULL,
                 erase_after_ms INTEGER NOT NULL,
-                erase_now INTEGER NOT NULL DEFAULT 0,
                 erased_at_ms INTEGER,
                 undone_at_ms INTEGER,
                 server_status TEXT

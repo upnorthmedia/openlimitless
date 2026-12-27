@@ -12,6 +12,7 @@ final class Sharing {
     fileprivate var shareFailed = false
     private var work: Task<Void, Never>?
     private var files: RecordingSharing?
+    private var preparing: [Recording] = []
 
     var isPreparing: Bool { work != nil }
     var progress: RecordingSharing.Progress? { files?.progress }
@@ -19,7 +20,10 @@ final class Sharing {
     /// - Parameter asksFirst: whether to say what is left out. An open recording says so itself.
     func share(_ recordings: [Recording], asksFirst: Bool, model: AppModel, server: ServerConnection, transcripts: TranscriptCache) {
         guard work == nil else { return }
-        let sharing = RecordingSharing(connection: server, cache: transcripts, folder: model.sharedFolder)
+        let sharing = RecordingSharing(
+            connection: server, cache: transcripts, hidden: { [model] in model.hidden }, folder: model.sharedFolder
+        )
+        preparing = recordings
         files = sharing
         work = Task {
             do {
@@ -31,7 +35,7 @@ final class Sharing {
                 } else {
                     offered = files
                 }
-            } catch where Task.isCancelled {
+            } catch where Task.isCancelled || error is RecordingSharing.Deleted {
             } catch {
                 shareFailed = true
             }
@@ -40,6 +44,14 @@ final class Sharing {
     }
 
     func cancel() { work?.cancel() }
+
+    /// Takes back what holds a deleted recording and wasn't given to anything yet.
+    fileprivate func takeBack(_ deleted: DeletedPages) {
+        if preparing.contains(where: { deleted.overlap($0.pages, from: $0.source) }) { cancel() }
+        for files in [questioned, offered].compactMap(\.self) where files.hasDeleted(deleted) { files.remove() }
+        if questioned?.hasDeleted(deleted) == true { questioned = nil }
+        if offered?.hasDeleted(deleted) == true { offered = nil }
+    }
 
     fileprivate func answer(_ files: SharedFiles, share: Bool) {
         questioned = nil
@@ -60,8 +72,11 @@ private struct SharePresentation: ViewModifier {
     @Bindable var sharing: Sharing
     let whenShared: () -> Void
 
+    @Environment(AppModel.self) private var model
+
     func body(content: Content) -> some View {
         content
+            .onChange(of: model.hidden) { sharing.takeBack(model.hidden) }
             .background {
                 ShareSheet(files: sharing.offered) { shared in
                     sharing.offered = nil
@@ -111,7 +126,13 @@ private struct ShareSheet: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
-        guard let files, controller.presentedViewController == nil else { return }
+        let shown = controller.presentedViewController
+        guard let files else {
+            // The files were taken back while it was open. When it closes by itself it is on its way out.
+            if let shown, !shown.isBeingDismissed { shown.dismiss(animated: true) }
+            return
+        }
+        guard shown == nil else { return }
         let sheet = UIActivityViewController(activityItems: files.urls, applicationActivities: nil)
         sheet.completionWithItemsHandler = { activity, completed, _, _ in
             // Leaving one app's form goes back to the sheet, which still needs the files.

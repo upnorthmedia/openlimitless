@@ -140,7 +140,8 @@ final class AppModel {
             },
             Task {
                 await deletions?.look()
-                await reloadRecordings()
+                // It has read them already if something is deleted.
+                if !hasReadRecordings { await reloadRecordings() }
                 await deletions?.tidy()
             },
         ]

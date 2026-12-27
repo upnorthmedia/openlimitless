@@ -372,6 +372,8 @@ public final class Backup {
         for _ in deliveries.count..<max(deliveries.count, Self.batchesInBackground) {
             guard let batch = try await store.nextBatch(skipping: rows) else { return }
             try await uploads.send(batch, with: client, for: pairing.device.id)
+            // Somebody can have deleted some of it since it was read.
+            if try await store.hasDeleted(batch.rows) { try await stopUploadsOfDeletedPages() }
             rows.formUnion(batch.rows)
         }
     }

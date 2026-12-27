@@ -239,7 +239,7 @@ private struct RecordingRow: View {
                     }
                 }
             }
-            if let title = summaries.title(of: recording.key) { Text(title) }
+            if let title = summaries.title(of: recording.key, without: model.hidden) { Text(title) }
             if let backup, backup != .backedUp { BackupLabel(state: backup) }
         }
     }

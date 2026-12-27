@@ -13,11 +13,18 @@ public struct SharedFiles: Identifiable, Sendable {
     /// Why the server gave no words, when it could not be asked.
     public internal(set) var serverProblem: ServerError?
 
+    private let recordings: [Recording]
     private let folder: URL
 
-    init(in root: URL) throws {
+    init(of recordings: [Recording], in root: URL) throws {
+        self.recordings = recordings
         folder = root.appending(path: id.uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    /// Whether one of the recordings is deleted by now, so that nobody may be offered these.
+    public func hasDeleted(_ deleted: DeletedPages) -> Bool {
+        recordings.contains { deleted.overlap($0.pages, from: $0.source) }
     }
 
     public func remove() {

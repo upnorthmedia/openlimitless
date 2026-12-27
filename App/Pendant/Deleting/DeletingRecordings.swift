@@ -14,11 +14,7 @@ struct DeleteButton: View {
 
     var body: some View {
         Button("Delete", systemImage: "trash") { isConfirming = true }
-            .confirmationDialog(title, isPresented: $isConfirming, titleVisibility: .visible) {
-                Button("Delete", role: .destructive, action: delete)
-            } message: {
-                Text(consequence)
-            }
+            .confirms(title, consequence, button: "Delete", isPresented: $isConfirming, action: delete)
             .alert("Can't delete this now", isPresented: $failed) {
                 Button("Close") {}
             } message: {
@@ -28,10 +24,11 @@ struct DeleteButton: View {
 
     private var title: String { recordings.count == 1 ? "Delete this recording?" : "Delete \(recordings.count) recordings?" }
 
+    /// What goes comes first, in case only the start is read.
     private var consequence: String {
-        let (it, isErased) = recordings.count == 1 ? ("it", "it's erased") : ("them", "they're erased")
+        let (isErased, it) = recordings.count == 1 ? ("It's erased", "it") : ("They're erased", "them")
         let places = server.serverID == nil ? "this iPhone" : "this iPhone and your server"
-        return "For 30 days you can put \(it) back, under Recently deleted in Settings. Then \(isErased) from \(places)."
+        return "\(isErased) from \(places) after 30 days. Until then you can put \(it) back, under Recently deleted in Settings."
     }
 
     private func delete() {
@@ -44,5 +41,63 @@ struct DeleteButton: View {
                 failed = true
             }
         }
+    }
+}
+
+extension View {
+    /// Asks before something is deleted.
+    func confirms(
+        _ title: String, _ consequence: String, button: String, isPresented: Binding<Bool>, action: @escaping () -> Void
+    ) -> some View {
+        modifier(DeletingQuestion(title: title, consequence: consequence, button: button, isPresented: isPresented, action: action))
+    }
+}
+
+/// At accessibility sizes iOS's own question is as narrow as ever and cuts the words off, while its button
+/// already works. There a page asks, and its button comes after the words.
+private struct DeletingQuestion: ViewModifier {
+    let title: String
+    let consequence: String
+    let button: String
+    @Binding var isPresented: Bool
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(title, isPresented: isPresented(onAPage: false), titleVisibility: .visible) {
+                Button(button, role: .destructive, action: action)
+            } message: {
+                Text(consequence)
+            }
+            .sheet(isPresented: isPresented(onAPage: true)) {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            Text(consequence)
+                            Button(role: .destructive) {
+                                isPresented = false
+                                action()
+                            } label: {
+                                Text(button).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .padding(.top, 8)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { isPresented = false } }
+                    }
+                }
+            }
+    }
+
+    private func isPresented(onAPage: Bool) -> Binding<Bool> {
+        Binding { isPresented && textSize.isAccessibilitySize == onAPage } set: { isPresented = $0 }
     }
 }

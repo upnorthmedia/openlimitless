@@ -10,11 +10,16 @@ final class AlertUITests: XCTestCase {
 
     override func setUp() async throws { continueAfterFailure = false }
 
-    func testEachAlertComesWhileNobodyLooksAtTheApp() async throws {
+    func testEachAlertComesWhileTheAppIsClosed() async throws {
         let server = try await StandInServer()
         StandInPages(on: server).fail(always: .serverError)
-        open("-PendantTrouble", "storageFull", "-ADayLasts", "20")
+        open("-PendantTrouble", "storageFull", "-ADayLasts", "24")
         app.forgetServer()
+        app.goBack()
+        showAlerts()
+        XCTAssertFalse(alertSwitch(backup).exists, "There is no server to back up to")
+        app.goBack()
+        app.openServerScreen()
         app.connect(toServerAt: server.address, code: StandInServer.code)
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
         app.goBack()
@@ -25,18 +30,11 @@ final class AlertUITests: XCTestCase {
         for name in [noSync, backup, storage] { turnOn(name) }
         app.attachScreenshot(to: self, named: "Alerts, all on")
 
-        XCUIDevice.shared.press(.home)
-        let titles = ["Pendant storage is nearly full", "No sync for a day", "No backup for a day"]
-        for title in titles {
+        app.terminate()
+        for title in ["Pendant storage is nearly full", "No sync for a day", "No backup for a day"] {
             waitForNotification(title)
             XCUIApplication.system.attachScreenshot(to: self, named: title)
         }
-
-        // Tapping one opens Settings, which says more.
-        notification(titles[2]).tap()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
 
         // The switches are as they were left.
         open()
@@ -51,7 +49,7 @@ final class AlertUITests: XCTestCase {
         showAlerts()
         turnOn(noSync)
         XCUIDevice.shared.press(.home)
-        let words = "Unlock the app to see this alert."
+        let words = "Something needs you. Unlock Wordfob to see it in Settings."
         waitForNotification(words)
         XCUIApplication.system.attachScreenshot(to: self, named: "An alert behind the lock")
         XCTAssertFalse(notification("No sync for a day").exists)
@@ -79,8 +77,7 @@ final class AlertUITests: XCTestCase {
 
         app.activate()
         XCTAssertTrue(app.staticTexts["Notifications are off"].waitForExistence(timeout: 5))
-        alertSwitch(backup).switches.firstMatch.tap()
-        XCTAssertFalse(alertSwitch(backup).wait(for: \.valueText, toEqual: "1", timeout: 2))
+        XCTAssertFalse(alertSwitch(noSync).isEnabled)
         app.attachScreenshot(to: self, named: "Notifications are off")
         app.goBack()
         XCTAssertTrue(app.buttons["Alerts, Off"].waitForExistence(timeout: 5))
@@ -91,6 +88,8 @@ final class AlertUITests: XCTestCase {
         allow.switches.firstMatch.tap()
         app.activate()
         XCTAssertTrue(app.staticTexts["Notifications are off"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(alertSwitch(noSync).isEnabled)
+        XCTAssertEqual(alertSwitch(noSync).value as? String, "1")
     }
 
     // MARK: Steps

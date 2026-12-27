@@ -37,7 +37,7 @@ final class ShortcutUITests: XCTestCase {
         let server = try await StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
-        app.staticTexts["2 min, 56 sec"].firstMatch.tap()
+        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         app.goBack()
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
@@ -58,6 +58,16 @@ final class ShortcutUITests: XCTestCase {
         // The newest demo recording is the only one this long.
         XCTAssertTrue(app.staticTexts["2:56"].exists)
         app.attachScreenshot(to: self, named: "Play the latest")
+    }
+
+    func testWithoutAPendantOrARecordingTheySaySo() {
+        app.terminate()
+        app.launchArguments = ["-SavedIn", UUID().uuidString]
+        app.launch()
+        run("Play the latest recording")
+        assertShortcutsSay("There is no recording to play yet.", picture: "No recording")
+        run("Sync now")
+        assertShortcutsSay("Your pendant isn't connected. Keep it near this iPhone, then try again.", picture: "No pendant")
     }
 
     func testBehindTheLockTheyWaitOrSayNothing() {

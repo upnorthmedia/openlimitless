@@ -44,10 +44,15 @@ final class WidgetUITests: XCTestCase {
         app.bringIntoView(toggle)
         toggle.switches.firstMatch.tap()
         XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 5))
+        app.show("Recordings")
         XCUIDevice.shared.press(.home)
-        assertWidgetSays("Widget is off in Wordfob's Settings")
+        assertWidgetSays("Turned off in Wordfob's Settings")
         XCTAssertFalse(widget(saying: "Battery").exists)
         system.attachScreenshot(to: self, named: "Widget, off")
+
+        widget(saying: "Turned off").tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
     // MARK: Steps

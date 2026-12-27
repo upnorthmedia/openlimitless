@@ -7,7 +7,7 @@ import XCTest
 final class LockUITests: XCTestCase {
     private let app = XCUIApplication()
     private let folder = UUID().uuidString
-    private var recording: XCUIElement { app.staticTexts["2 min, 56 sec"].firstMatch }
+    private var recording: XCUIElement { app.staticTexts[app.length(seconds: 176)].firstMatch }
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -28,6 +28,16 @@ final class LockUITests: XCTestCase {
         try assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(recording.waitForExistence(timeout: 5))
+
+        // The keyboard, and what somebody was typing.
+        app.forgetServer()
+        app.textFields["Address"].tap()
+        app.typeText("my-computer")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        try assertOnlyTheCoverShows()
+        app.unlock()
+        XCTAssertEqual(app.textFields["Address"].valueText, "my-computer")
 
         app.terminate()
         app.launch()
@@ -97,12 +107,19 @@ final class LockUITests: XCTestCase {
         app.unlock()
         XCTAssertTrue(app.navigationBars["Pairing link"].exists)
 
-        // The link itself can also be what starts the app.
-        app.terminate()
-        app.open(link)
+        // The link itself can also be what starts the app. The second one is as a reminder keeps it.
+        let moment = URL(string: "wordfob://recording/1/1/1/0/")!
+        for (link, page) in [(link, app.navigationBars["Pairing link"]), (moment, app.alerts["This recording isn't on this iPhone"])] {
+            app.terminate()
+            app.open(link)
+            try assertOnlyTheCoverShows()
+            app.unlock()
+            XCTAssertTrue(page.waitForExistence(timeout: 5), link.absoluteString)
+        }
+        // The same with a dialog open.
+        XCUIDevice.shared.press(.home)
+        app.activate()
         try assertOnlyTheCoverShows()
-        app.unlock()
-        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
     }
 
     /// iOS can't tell anyone apart without a passcode, so neither can the app.

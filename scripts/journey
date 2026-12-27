@@ -14,11 +14,11 @@ import hashlib
 import os
 import re
 import secrets
+import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +26,8 @@ APP = "com.upnorthmedia.wordfob"
 DEVICE = "iPhone 17 Pro"
 NAME = f"openlimitless-journey-{secrets.token_hex(4)}"
 IMAGE = os.environ.get("OPENLIMITLESS_IMAGE")
-PORT_WAIT = 10  # seconds to ask Docker again for the server's port
+PORT_TRIES = 3  # ports to choose, should another program take each one first
+TAKEN = ("port is already allocated", "address already in use")  # what Docker says then
 
 # Whisper's smallest model, as the server's own tests use: 75 MB, and it hears this speech well enough.
 SETTINGS = """
@@ -64,9 +65,9 @@ def main() -> None:
                    *(part for file in files for part in ("--file", file))]  # fmt: skip
         phone = None
         try:
-            run(*compose, "up", *([] if IMAGE else ["--build"]), "--detach", "--wait", "--wait-timeout", "300",
-                shown=True, OPENLIMITLESS_PORT="0")  # fmt: skip
-            address = f"http://localhost:{server_port(compose)}"
+            if not IMAGE:
+                run(*compose, "build", shown=True)
+            address = f"http://localhost:{start(compose)}"
             phone = run("xcrun", "simctl", "create", NAME, DEVICE).strip()
             # A phone that xcodebuild has to boot is shut down again by it, and then its pages can't be found.
             run("xcrun", "simctl", "bootstatus", phone, "-b")
@@ -93,16 +94,33 @@ def main() -> None:
             subprocess.run([*compose, *down], cwd=ROOT, check=False)
 
 
-def server_port(compose: list[str]) -> int:
-    """The port Docker gave the server. On a busy computer it can answer 0 or nothing at first."""
-    until = time.monotonic() + PORT_WAIT
-    while True:
-        port = run(*compose, "port", "api", "8080").strip().rpartition(":")[2]
-        if port.isdecimal() and int(port):
-            return int(port)
-        if time.monotonic() >= until:
-            sys.exit(f"Docker named no port for the server in {PORT_WAIT} seconds of asking")
-        time.sleep(0.5)
+def start(compose: list[str]) -> int:
+    """Starts the server on a free port of this computer's, and gives that port.
+
+    Docker is not left to choose one and then asked for it: it has published a port and not named it.
+    """
+    command = [*compose, "up", "--detach", "--wait", "--wait-timeout", "300"]
+    for _ in range(PORT_TRIES):
+        port = free_port()
+        environment = os.environ | {"OPENLIMITLESS_PORT": str(port)}
+        said = ""
+        with subprocess.Popen(command, cwd=ROOT, env=environment, text=True, stderr=subprocess.PIPE) as up:
+            for line in up.stderr:
+                print(line, end="", file=sys.stderr, flush=True)
+                said += line
+        if not up.returncode:
+            return port
+        if not any(words in said for words in TAKEN):
+            sys.exit(f"Failed: {' '.join(command)}")
+        print(f"Port {port} was taken before Docker had it.", file=sys.stderr)
+    sys.exit(f"The server found its port taken {PORT_TRIES} times")
+
+
+def free_port() -> int:
+    """A port that nothing on 127.0.0.1 has now."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
 
 
 def build(phone: str) -> list[str]:

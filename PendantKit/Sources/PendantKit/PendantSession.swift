@@ -300,8 +300,11 @@ public actor PendantSession {
     // MARK: - Events
 
     private func handle(_ event: TransportEvent) async {
-        // Events already queued when the person disconnected.
-        guard isStarted else { return }
+        guard isStarted else {
+            // Already queued when the person disconnected. A page has come all the same.
+            if case .received(let data) = event, case .page(let page) = read(data)?.message { store.pageCame(page.index, from: nil) }
+            return
+        }
         switch event {
         case .searching: snapshot.link = .searching
         case .connecting: snapshot.link = .connecting
@@ -336,12 +339,23 @@ public actor PendantSession {
             sync(linkWasRestored ? .restored : .connected)
             linkWasRestored = false
         case .received(let data):
-            guard let packet = try? PendantPacket(data) else { return undecodable += 1 }
-            guard let payload = assembler.add(packet) else { return }
-            guard let message = try? PendantMessage(payload) else { return undecodable += 1 }
-            var response: PendantResponse?
-            do { response = try PendantResponse(payload) } catch { undecodable += 1 }
+            guard let (message, response) = read(data) else { return }
             await handle(message, answering: response)
+        }
+    }
+
+    /// The message that a packet completes, if it does.
+    private func read(_ data: Data) -> (message: PendantMessage, response: PendantResponse?)? {
+        do {
+            guard let payload = assembler.add(try PendantPacket(data)) else { return nil }
+            let message = try PendantMessage(payload)
+            do { return (message, try PendantResponse(payload)) } catch {
+                undecodable += 1
+                return (message, nil)
+            }
+        } catch {
+            undecodable += 1
+            return nil
         }
     }
 
@@ -474,9 +488,12 @@ public actor PendantSession {
     private func receive(_ page: StoredPage) async {
         // A page is proof for one pendant only, and only until that pendant is erased.
         guard let source = (download ?? endedDownload)?.source, isConnected(to: source) else {
-            return await store.noteTurnedAway(page.index)
+            return store.pageCame(page.index, from: nil)
         }
-        guard var current = download, !current.isCopied else { return await receiveLate(page) }
+        guard var current = download, !current.isCopied else {
+            store.pageCame(page.index, from: source)
+            return await receiveLate(page)
+        }
         restartWatchdog()
         current.hasStarted = true
         download = current
@@ -711,7 +728,7 @@ public actor PendantSession {
         do {
             snapshot.heldUp = try await store.noteMisses(of: DownloadReport(
                 offered: current.offered, arrived: current.received, stoppedAt: current.stoppedAt,
-                isConclusive: isFinished && broken == 0, lostArrivals: lost,
+                isConclusive: isFinished && broken == 0, lostArrivals: lost, arrivals: store.arrivalCount,
                 connection: connection, endedAt: now()
             ), from: current.source)
             lostArrivals[current.source]?.subtract(lost)

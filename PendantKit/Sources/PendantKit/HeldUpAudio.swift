@@ -48,6 +48,8 @@ struct DownloadReport: Sendable {
     let isConclusive: Bool
     /// Pages that came since the last report without anything about them being written.
     let lostArrivals: IndexSet
+    /// How many pages `PageStore.pageCame` had been told of.
+    let arrivals: Int
     /// Numbers the link. Nil for one iOS handed back, which can be the one before.
     let connection: Int?
     let endedAt: Date

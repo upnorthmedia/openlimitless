@@ -14,7 +14,7 @@ Both ways need Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.co
 docker compose --file compose.yaml --file compose.vulkan.yaml up --detach --wait
 ```
 
-Use the same two files after `git pull` to update, and put `pull` before `up` once to fetch the new image. No line in `.env` is needed: without one for the engine, the server uses Cohere Transcribe, and `compose.vulkan.yaml` tells it to use the GPU.
+Use the same two files after `git pull` to update, and put `pull` before `up` once to fetch the new image. No line in `.env` is needed: without one for the engine or a Whisper model, the server uses Cohere Transcribe, and `compose.vulkan.yaml` tells it to use the GPU. If yours names Whisper or Parakeet, that engine stays and runs on the CPU, because neither can use Vulkan. For Whisper on the GPU, start with [`compose.gpu.yaml`](#whisper) instead.
 
 If the worker finds no GPU, transcripts fail and say `Vulkan finds no graphics card here`. Mend it, or start the server without `compose.vulkan.yaml`, and run `docker compose exec worker openlimitless retry-transcripts`.
 

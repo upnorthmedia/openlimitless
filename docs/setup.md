@@ -213,6 +213,12 @@ To run the version before again, without losing a recording: [Go back to the ver
 
 A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached. So do speaker labels.
 
+**Another engine or model starts an unfinished transcript over.** That also happens once with the update that makes Cohere Transcribe the default, if your `.env` names no engine and no Whisper model. Finished transcripts stay as they are. To keep Whisper, add this line to `.env` before `docker compose up`:
+
+```sh
+OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper
+```
+
 If you transcribe on a GPU, start the server with the same files as before: [gpu.md](gpu.md) has the command. With Whisper it also builds the image on your computer, so there it takes the place of the last two commands.
 
 For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay as long as the bundle identifier does.

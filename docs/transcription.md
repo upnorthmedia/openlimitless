@@ -15,7 +15,7 @@ The server turns speech into text itself, with one of three engines. You choose 
 | Processor time for a minute of speech | 6 s, and 12 s with a [vocabulary](#tell-it-names) | 15 s with `small` | 3 s, and 7 s with a vocabulary |
 | Most memory for 5 minutes of speech | 1.3 GB, and 2.3 GB with a vocabulary | 1.8 GB with `small` | 2.5 GB, and 4.1 GB with a vocabulary |
 | Reads your [list of names](#tell-it-names) | No, a step after it does | Yes | Yes |
-| Says which language it heard | No. `language` is null in the API | Yes | No |
+| Says which language it heard | No. `language` in the API is the one [you named](#languages), or null | Yes, or the one you named | No. `language` is null |
 | Says how sure it is of a word | No. `p` is always 1 in the API | Yes | Yes |
 
 **Cohere Transcribe is the default because it gets the fewest words wrong**, and it is quicker than Whisper `small`. [How accurate the transcripts are](accuracy.md) has all the scores. They are for English. Nobody has compared the engines on a real pendant's recordings, or in another language.
@@ -28,7 +28,7 @@ After changing the line in `.env`:
 docker compose up --detach --wait
 ```
 
-New recordings use the engine you chose. Older ones keep their transcripts until you [ask for them again](#transcribe-older-recordings-again).
+New recordings use the engine you chose, and a transcript that was not finished starts over with it. Older ones keep their transcripts until you [ask for them again](#transcribe-older-recordings-again).
 
 If an engine cannot start, recordings still appear and play, and everything else goes on. After 5 tries a transcript says why it failed, such as `The parakeet engine did not load`. Mend it, start the server again, and run `docker compose exec worker openlimitless retry-transcripts`.
 

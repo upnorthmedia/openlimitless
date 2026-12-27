@@ -42,6 +42,22 @@ public actor TranscriptCache {
         try write(overview, to: overviewFile(from: serverID))
     }
 
+    /// Puts somebody's new name in every saved transcript, or takes the old one out for nil.
+    func replace(_ person: Person.ID, with new: Person?, from serverID: String) {
+        let folder = folder(for: serverID)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            let file = folder.appending(path: name)
+            // The overview isn't an entry, so it can't be read as one.
+            guard let entry: Entry = read(file), entry.transcript.speakers?.contains(where: { $0.person?.id == person }) == true
+            else { continue }
+            // One that can't be written keeps the old name until the server is asked again.
+            try? write(Entry(
+                serverID: entry.serverID, lastPage: entry.lastPage,
+                transcript: entry.transcript.replacing(person, with: new), summary: entry.summary
+            ), to: file)
+        }
+    }
+
     private func read<Saved: Decodable>(_ file: URL) -> Saved? {
         guard let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(Saved.self, from: data)

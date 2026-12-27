@@ -33,7 +33,7 @@ final class RecordingTranscriptTests {
     private func transcript(on connection: ServerConnection, lastPage: Int = lastPage) -> RecordingTranscript {
         RecordingTranscript(
             of: key, lastPage: lastPage, connection: connection, cache: TranscriptCache(folder: folder),
-            retryDelay: .milliseconds(10), summaryDelay: .milliseconds(10)
+            retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }
 
@@ -558,6 +558,17 @@ struct RecordingQuestionTests {
         try server.answer("POST /v1/ask", example: "ask-nothing-found")
         await question.ask(on: connection).value
         #expect(question.state == .nothing)
+        #expect(question.notice == "You haven't marked a speaker as yourself, so I searched everyone's lines.")
+    }
+
+    /// docs/api, `POST /v1/ask`: the server "searches everyone's lines that day and says so in `notice`".
+    @Test func passesOnWhatTheServerSaysAboutHowItLooked() async throws {
+        let connection = try await pairedConnection(to: server)
+        let answer = String(decoding: try example("ask"), as: UTF8.self).replacing(#""notice": null"#, with: #""notice": "I searched everyone's lines.""#)
+        server.answer("POST /v1/ask", .json(200, Data(answer.utf8)))
+        await question.ask(on: connection).value
+        guard case .answered = question.state else { throw ServerError.notFound }
+        #expect(question.notice == "I searched everyone's lines.")
     }
 
     /// The server itself is fine, and Settings must not say otherwise.

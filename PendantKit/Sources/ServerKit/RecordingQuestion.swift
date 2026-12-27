@@ -18,6 +18,8 @@ public final class RecordingQuestion {
 
     public let text: String
     public private(set) var state = State.asking
+    /// What the server has to say about how it looked. Without an answer it can be the reason.
+    public private(set) var notice: String?
 
     /// The server that was asked last.
     @ObservationIgnored private var serverID: String?
@@ -47,9 +49,11 @@ public final class RecordingQuestion {
         serverID = asked
         // While the same company still needs a yes, the page goes on asking for it.
         if case .needsPermission(let host) = state, connection.questionsHost != host {} else { state = .asking }
+        notice = nil
         let text = text
         let request = Task { [weak self] in
             let outcome: State
+            var notice: String?
             do {
                 let company = try await connection.refresh().hostThatGetsWords()
                 // Without this check, a server the person changed to meanwhile would be sent the question.
@@ -62,8 +66,9 @@ public final class RecordingQuestion {
                     outcome = .needsPermission(host: company)
                 } else {
                     self?.state = .asking
-                    let claims = try await connection.perform { try await $0.ask(text) }.claims
-                    outcome = claims.isEmpty ? .nothing : .answered(claims)
+                    let answer = try await connection.perform { try await $0.ask(text) }
+                    outcome = answer.claims.isEmpty ? .nothing : .answered(answer.claims)
+                    notice = answer.notice
                 }
             } catch let error as ServerError {
                 outcome = .failed(error)
@@ -76,6 +81,7 @@ public final class RecordingQuestion {
                 self?.request = nil
                 return
             }
+            self?.notice = notice
             self?.state = outcome
         }
         self.request = request

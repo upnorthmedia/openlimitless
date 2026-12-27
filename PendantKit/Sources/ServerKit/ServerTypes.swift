@@ -243,6 +243,8 @@ public struct Transcript: Codable, Hashable, Sendable {
         public let endMs: Int
         public let text: String
         public let words: [Word]
+        /// A `number` in `speakers`. Nil until they are known, and when too little was heard to tell.
+        public let speaker: Int?
     }
 
     public struct Word: Codable, Hashable, Sendable {
@@ -265,6 +267,16 @@ public struct Transcript: Codable, Hashable, Sendable {
         case failed
     }
 
+    /// A voice in this recording. Two of them can be the same person.
+    public struct Speaker: Codable, Hashable, Sendable {
+        /// Counts within the recording, from 1.
+        public let number: Int
+        /// Nil until somebody names this voice.
+        public let person: Person?
+    }
+
+    public enum SpeakersStatus: String, Codable, Sendable { case none, queued, ready, failed }
+
     public let status: TranscriptStatus
     // Nil until the transcript is ready.
     public let language: String?
@@ -274,8 +286,29 @@ public struct Transcript: Codable, Hashable, Sendable {
     /// Nil when nobody asked, when this is the new one, and from a server older than that.
     public let again: Again?
     public let segments: [Segment]
+    // Nil from a server, or in a saved copy, that is older than these.
+    public let speakersStatus: SpeakersStatus?
+    /// In the order they first speak.
+    public let speakers: [Speaker]?
 
     public var isBeingReplaced: Bool { again == .queued || again == .running }
+}
+
+/// Somebody whose voice was given a name.
+public struct Person: Codable, Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+}
+
+public struct PeopleAnswer: Decodable, Sendable {
+    /// By name.
+    public let people: [Person]
+    /// Who is marked as the person using the app.
+    public let selfId: Person.ID?
+}
+
+struct PersonAnswer: Decodable, Sendable {
+    let person: Person
 }
 
 public struct TranscriptAnswer: Decodable, Sendable {
@@ -386,6 +419,8 @@ public struct AskAnswer: Decodable, Sendable {
         public let match: SearchAnswer.Match
     }
 
+    /// What the server has to say about how it looked, for people. It comes with and without an answer.
+    public let notice: String?
     /// Empty when nothing that was said answers the question.
     public let claims: [Claim]
 }

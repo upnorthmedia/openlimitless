@@ -6,20 +6,25 @@ import SwiftUI
 /// scrolls. Playing again, or pressing a word, picks it up again.
 struct TranscriptScroller<Content: View, Controls: View>: View {
     let player: RecordingPlayer
-    let transcript: Transcript?
+    let state: RecordingTranscript.State?
     /// What stands above the words. It can arrive after them.
     let summary: Summary?
-    @ViewBuilder let content: Content
+    @ViewBuilder let content: (RecordingTranscript.State?) -> Content
     @ViewBuilder let controls: Controls
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isFollowing = true
+    /// `state`, one step later. In between, the old lines still say where they are.
+    @State private var shown: RecordingTranscript.State?
+    @State private var linesOnScreen = LinesOnScreen()
+    /// The line somebody was reading when `shown` changed.
+    @State private var read: LinesOnScreen.Place?
 
     var body: some View {
         ScrollViewReader { scroller in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) { content }
+                LazyVStack(alignment: .leading, spacing: 16) { content(shown) }
                     .padding()
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { controls.floatingPlayer() }
@@ -37,12 +42,24 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
                 show(new, in: scroller, animated: old != new && old != nil)
             }
             .onChange(of: summary) { show(place, in: scroller, animated: false) }
+            .onChange(of: state, initial: true) {
+                read = isFollowing ? nil : transcript.flatMap(linesOnScreen.firstReadable)
+                shown = state
+            }
+            .onChange(of: shown) {
+                // Names take up room between the lines, and must not push away the words somebody is reading.
+                if let read { scroller.scrollTo(TranscriptLines.Top(line: read.line), anchor: UnitPoint(x: 0.5, y: read.depth)) }
+                show(place, in: scroller, animated: false)
+            }
             .environment(\.followsPlayback, $isFollowing)
+            .environment(\.linesOnScreen, linesOnScreen)
         }
     }
 
+    private var transcript: Transcript? { if case .ready(let transcript) = shown { transcript } else { nil } }
+
     private struct Place: Equatable {
-        let line: Int
+        let line: TranscriptLines.ID
         /// How far down the line, from 0 to 1.
         var depth = 0.5
     }
@@ -50,18 +67,18 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
     /// Nil at the very start, where the top of the page is the right place to be.
     private var place: Place? {
         guard player.milliseconds > 0, let transcript, let line = transcript.line(at: player.milliseconds) else { return nil }
-        let segment = transcript.segments[line]
+        let segment = transcript.segments[line], id = TranscriptLines.ID(of: line, in: transcript)
         // At the largest sizes a long line is taller than the screen, so it is followed a row or two at a time.
         let steps = Double(segment.text.count / 20)
-        guard typeSize.isAccessibilitySize, steps > 3 else { return Place(line: line) }
+        guard typeSize.isAccessibilitySize, steps > 3 else { return Place(line: id) }
         let spoken = Double(player.milliseconds - segment.startMs) / Double(max(segment.endMs - segment.startMs, 1))
-        return Place(line: line, depth: (min(spoken, 1) * steps).rounded() / steps)
+        return Place(line: id, depth: (min(spoken, 1) * steps).rounded() / steps)
     }
 
     private func show(_ place: Place?, in scroller: ScrollViewProxy, animated: Bool = true) {
         guard isFollowing, let place else { return }
         withAnimation(animated && !reduceMotion ? .default : nil) {
-            scroller.scrollTo(TranscriptLines.ID(line: place.line), anchor: UnitPoint(x: 0.5, y: place.depth))
+            scroller.scrollTo(place.line, anchor: UnitPoint(x: 0.5, y: place.depth))
         }
     }
 }
@@ -85,20 +102,84 @@ private extension View {
 extension EnvironmentValues {
     /// Whether the page moves along with playback.
     @Entry fileprivate(set) var followsPlayback: Binding<Bool> = .constant(true)
+    @Entry fileprivate var linesOnScreen: LinesOnScreen?
+}
+
+/// Where the lines near the screen are. Not observed, because it changes with every step of a scroll.
+@MainActor private final class LinesOnScreen {
+    struct Place {
+        let line: TranscriptLines.ID
+        /// How far down the page its words start, from 0 to 1.
+        let depth: CGFloat
+    }
+
+    var depths: [TranscriptLines.ID: CGFloat] = [:]
+
+    /// The first line whose start can be seen. Nil at the top of the words, where the first name should be seen too.
+    func firstReadable(in transcript: Transcript) -> Place? {
+        guard let (line, depth) = depths.filter({ 0..<1 ~= $0.value }).min(by: { $0.value < $1.value }),
+              !transcript.segments.isEmpty, line != TranscriptLines.ID(of: 0, in: transcript) else { return nil }
+        return Place(line: line, depth: depth)
+    }
 }
 
 struct TranscriptLines: View {
-    struct ID: Hashable { let line: Int }
+    /// Stays with a line when others are cut where the speaker changes, unlike its place among them.
+    struct ID: Hashable {
+        private let startMs: Int
+        /// Engines sometimes give a word no length, and then two lines can start at the same time.
+        private let earlier: Int
+
+        init(of line: Int, in transcript: Transcript) {
+            let startMs = transcript.segments[line].startMs
+            self.startMs = startMs
+            earlier = transcript.segments[..<line].reversed().prefix { $0.startMs == startMs }.count
+        }
+    }
+
+    /// Where the words of a line start.
+    fileprivate struct Top: Hashable { let line: ID }
 
     let transcript: Transcript
     let recording: Recording
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
+    let ask: (Transcript.Speaker) -> Void
+
+    @Environment(\.linesOnScreen) private var linesOnScreen
+
+    private struct Line: Identifiable {
+        let id: ID
+        let index: Int
+    }
 
     var body: some View {
-        ForEach(transcript.segments.indices, id: \.self) { index in
-            TranscriptLine(segment: transcript.segments[index], recording: recording, player: player, matches: matches).id(ID(line: index))
+        ForEach(transcript.segments.indices.map { Line(id: ID(of: $0, in: transcript), index: $0) }) { line in
+            VStack(alignment: .leading, spacing: 0) {
+                if let turn = transcript.turn(startingAt: line.index) { SpeakerName(turn: turn, recording: recording, ask: ask) }
+                TranscriptLine(segment: transcript.segments[line.index], recording: recording, player: player, matches: matches)
+                    // Without a height, so the page can be put back to the point, however long the line has become.
+                    .overlay(alignment: .top) { Color.clear.frame(height: 0).id(Top(line: line.id)) }
+                    .onGeometryChange(for: CGFloat?.self) { line in
+                        line.bounds(of: .scrollView).map { -$0.minY / $0.height }
+                    } action: {
+                        linesOnScreen?.depths[line.id] = $0
+                    }
+                    .onDisappear { linesOnScreen?.depths[line.id] = nil }
+            }
         }
+    }
+}
+
+/// Keeps room for the widest time, so that every line starts at the same place, and a name where the words do.
+struct TimeColumn: View {
+    let recording: Recording
+
+    var body: some View {
+        Text(recording.widestTime).hidden()
+            .font(.subheadline)
+            .monospacedDigit()
+            .frame(minWidth: 44, alignment: .leading)
     }
 }
 
@@ -123,12 +204,9 @@ struct TimedLine<Words: View>: View {
         let start = recording.time(at: startMs)
         layout {
             Button { play(from: startMs) } label: {
-                // As wide as the widest time, so every line starts at the same place.
-                Text(recording.widestTime).hidden()
-                    .overlay(alignment: .leading) { Text(start).underline().fixedSize() }
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                TimeColumn(recording: recording)
+                    .overlay(alignment: .leading) { Text(start).font(.subheadline).monospacedDigit().underline().fixedSize() }
+                    .frame(minHeight: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.borderless)

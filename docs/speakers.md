@@ -2,7 +2,7 @@
 
 A transcript appears first. Then the worker works out who said each line, and cuts a line where the speaker changes. Until somebody says who they are, speakers are "Speaker 1", "Speaker 2" and so on, in the order they first speak.
 
-Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. A question such as "What did Sam say yesterday?" is then [answered from Sam's lines](summaries.md#questions). In the web app, press "Speaker 1" above what they said and type the name. The iPhone app does not show speakers yet. `docs/api/openapi.yaml` describes the calls for your own tools.
+Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. A question such as "What did Sam say yesterday?" is then [answered from Sam's lines](summaries.md#questions). In the iPhone app or the web app, press "Speaker 1" above what they said and type the name. `docs/api/openapi.yaml` describes the calls for your own tools.
 
 All of it runs on your server's processor, without a GPU, a key or an account. The first recording downloads two models from Hugging Face, 33 MB together. After that this part sends nothing to anyone. If you ask questions with a [hosted model](summaries.md#a-hosted-model-with-your-own-key), it is sent the names of the people whose lines it reads.
 
@@ -53,7 +53,7 @@ If a recording gets more pages after it was labeled, its new part is transcribed
 
 ## Which speaker is you
 
-For [questions](summaries.md#questions) such as "What did I say yesterday?", name your voice as you would anyone else's. Then press your name above something you said in the web app, and check "This is me".
+For [questions](summaries.md#questions) such as "What did I say yesterday?", name your voice as you would anyone else's. Then press your name above something you said, in either app, and check "This is me".
 
 The choice applies to all your devices. Check it for another person to switch, or uncheck it to clear it. Renaming the person keeps the choice. Removing them clears it. No speaker labels change.
 

@@ -285,7 +285,7 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 
 - **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
 - **Names and other words it should know** go in a list, and older recordings can be transcribed again: [transcription.md](transcription.md).
-- **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Give a name in the web app, by pressing "Speaker 1" above what they said. The iPhone app does not show names yet. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
+- **Speaker labels** say who said each line, and the server learns the voice of anyone you name. Give a name in the iPhone app or the web app, by pressing "Speaker 1" above what they said. [speakers.md](speakers.md) says how well it works and what is kept about a voice.
 - **Titles, summaries, a daily recap and answers to your questions** need a language model you choose. It is off until then: [summaries.md](summaries.md). A local model keeps the words of your transcripts on your own computers. A hosted model is sent them. To ask, type the question into the search on the iPhone or in the browser, then press Ask above the results.
 - **Claude and other tools** can search your recordings and read them, each with a token you make for it: [mcp.md](mcp.md). They can change nothing. The words a tool reads go to the company that runs its model, unless that runs on your own computer.
 - **Your recordings as files**, all of them or some days: [export.md](export.md).

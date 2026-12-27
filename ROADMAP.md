@@ -72,7 +72,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Admin page for devices, storage, jobs and backups. *Admin page*
 - [x] Speaker labels and named people on the server and in its API. *Speaker labels*
 - [x] Speakers and their names in the web app. *Speaker labels*
-- [ ] Speakers and their names in the iPhone app. *Speaker labels*
+- [x] Speakers and their names in the iPhone app. *Speaker labels*
 - [x] Custom vocabulary, and a choice of two local engines. *Vocabulary and engines*
 - [x] A repeatable check of how accurate the transcripts are. *Accuracy check*
 - [x] Names from the word list spelled right after an engine that cannot read a list. *Names step*

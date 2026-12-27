@@ -93,7 +93,7 @@ enum Examples {
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
-    /// The example's answer to its question, and none to any other.
+    /// The example's answer to its question, and none to any other. Each with the example's notice.
     /// - Parameter transcriptRequest: the app's request for the transcript of the recording to answer from.
     static func answer(to request: Request, from transcriptRequest: String) -> Data {
         var answer = example("ask")
@@ -103,6 +103,7 @@ enum Examples {
         citations[0]["recording"] = recording(citations[0]["recording"], for: query(of: transcriptRequest))
         claims[0]["citations"] = citations
         answer["claims"] = claims
+        answer["notice"] = example("ask-nothing-found")["notice"]
         return try! JSONSerialization.data(withJSONObject: answer)
     }
 
@@ -122,6 +123,28 @@ enum Examples {
         }
         answer["results"] = query["q"] == words ?? answer["query"] as? String ? results : []
         return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
+    /// The words of the speech, said by two people. Every sixth line is too short to tell whose it is.
+    /// - Parameter names: of those who have one, by the speaker's number. Nil while nobody knows who speaks.
+    static func conversation(for query: [String: String], names: [Int: Person]?) -> Data? {
+        var answer = try! JSONSerialization.jsonObject(with: transcript(for: query)!) as! [String: Any]
+        var transcript = answer["transcript"] as! [String: Any]
+        let turns: [Int?] = [1, 1, 2, 1, nil, 2]
+        transcript["segments"] = (transcript["segments"] as! [[String: Any]]).enumerated().map { index, segment in
+            segment.merging(["speaker": names == nil ? NSNull() : turns[index % turns.count] as Any? ?? NSNull()]) { $1 }
+        }
+        transcript["speakers_status"] = names == nil ? "queued" : "ready"
+        transcript["speakers"] = names.map { names in
+            [1, 2].map { ["number": $0, "person": names[$0].map { ["id": $0.id, "name": $0.name] } ?? NSNull()] as [String: Any] }
+        } ?? []
+        answer["transcript"] = transcript
+        return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
+    struct Person: Sendable {
+        let id: String
+        var name: String
     }
 
     static func query(of request: String) -> [String: String] {

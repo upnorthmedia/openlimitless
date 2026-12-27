@@ -40,11 +40,14 @@ struct PlayerWithTranscript<Player: View>: View {
 
     @Environment(ServerConnection.self) private var server
     @State private var transcript: RecordingTranscript?
+    @State private var people: NamedPeople?
+    /// Who the person is asked about.
+    @State private var asked: Transcript.Speaker?
     /// The times in `matches` belong to the transcript of the server that was searched.
     @State private var hasLeftSearchedServer = false
 
     var body: some View {
-        TranscriptScroller(player: player, transcript: readyTranscript, summary: transcript?.summary) {
+        TranscriptScroller(player: player, state: transcript?.state, summary: transcript?.summary) { state in
             if recording.hasEncryptedAudio {
                 Label("Part of this recording is encrypted and left out.", systemImage: "lock").font(.subheadline)
             }
@@ -60,7 +63,7 @@ struct PlayerWithTranscript<Player: View>: View {
                 EmptyView()
             }
             SummarySection(summary: transcript?.summary, recording: recording, player: player)
-            switch transcript?.state {
+            switch state {
             case nil, .loading:
                 ProgressView("Opening transcript").frame(maxWidth: .infinity).padding(.top, 40)
             case .ready(let words) where words.segments.isEmpty:
@@ -69,7 +72,7 @@ struct PlayerWithTranscript<Player: View>: View {
                     description: Text("Your server didn't hear anyone speak. You can still play the recording.")
                 )
             case .ready(let words):
-                TranscriptLines(transcript: words, recording: recording, player: player, matches: hasLeftSearchedServer ? [] : matches)
+                TranscriptLines(transcript: words, recording: recording, player: player, matches: hasLeftSearchedServer ? [] : matches) { asked = $0 }
             case .notReady:
                 ContentUnavailableView(
                     "Transcript not ready", systemImage: "clock",
@@ -103,14 +106,26 @@ struct PlayerWithTranscript<Player: View>: View {
             }
         }
         .offersTranscribingAgain(transcript)
-        .onChange(of: server.serverID) { hasLeftSearchedServer = true }
+        .onChange(of: server.serverID) {
+            hasLeftSearchedServer = true
+            asked = nil
+        }
+        .sheet(item: $asked) { speaker in
+            if let transcript, let people { SpeakerSheet(speaker: speaker, transcript: transcript, people: people) }
+        }
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
                 of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: .app
             )
             self.transcript = transcript
+            people = NamedPeople(connection: server)
         }
         .task(id: transcript.map(Followed.init)) { await transcript?.follow() }
+        // Before anybody presses a name, so that the sheet opens with the people in it. Then once more, because
+        // another device can have changed them.
+        .task(id: NameAsked(speakers: speakers, isAsking: asked != nil)) {
+            if !speakers.isEmpty { await people?.refresh() }
+        }
     }
 
     /// What ends one wait for the server and starts the next.
@@ -124,9 +139,16 @@ struct PlayerWithTranscript<Player: View>: View {
         }
     }
 
+    private struct NameAsked: Equatable {
+        let speakers: [Transcript.Speaker]
+        let isAsking: Bool
+    }
+
     private var readyTranscript: Transcript? {
         if case .ready(let words) = transcript?.state { words } else { nil }
     }
+
+    private var speakers: [Transcript.Speaker] { readyTranscript?.speakers ?? [] }
 }
 
 /// What is true of the words on this page, above or below them.

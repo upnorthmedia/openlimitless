@@ -137,6 +137,31 @@ extension XCUIApplication {
         Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 
+    struct Line: Equatable {
+        let words: String
+        let middle: CGFloat
+    }
+
+    /// Every line that is drawn, all at the same moment, so a page that moves can't mix two places.
+    func linesNow() throws -> [Line] {
+        func lines(in element: any XCUIElementSnapshot) -> [Line] {
+            let own = element.elementType == .button && element.label.contains(" ") ? [Line(words: element.label, middle: element.frame.midY)] : []
+            return own + element.children.flatMap(lines)
+        }
+        return lines(in: try snapshot())
+    }
+
+    /// Scrolls into a transcript, as somebody who reads it does.
+    /// - Returns: what is said in the middle of the screen, once the page has come to rest.
+    func scrollToSomeLine() throws -> Line {
+        swipeUp(velocity: .slow)
+        // The page slides on after a finger leaves it.
+        var before = try linesNow()
+        while case let now = try linesNow(), now != before { before = now }
+        let middle = windows.firstMatch.frame.midY
+        return try XCTUnwrap(before.min { abs($0.middle - middle) < abs($1.middle - middle) })
+    }
+
     /// "2:41" as seconds.
     func seconds(_ clock: String) throws -> Int {
         try clock.split(separator: ":").map { try XCTUnwrap(Int($0)) }.reduce(0) { $0 * 60 + $1 }

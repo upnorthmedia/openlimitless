@@ -91,21 +91,23 @@ struct TranscriptLines: View {
     struct ID: Hashable { let line: Int }
 
     let transcript: Transcript
+    let recording: Recording
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
 
     var body: some View {
         ForEach(transcript.segments.indices, id: \.self) { index in
-            TranscriptLine(segment: transcript.segments[index], player: player, matches: matches).id(ID(line: index))
+            TranscriptLine(segment: transcript.segments[index], recording: recording, player: player, matches: matches).id(ID(line: index))
         }
     }
 }
 
-/// A time in the recording, and beside it what was said then. Pressing the time plays from it.
+/// The time something was said, and beside it the words. Pressing the time plays from it.
 struct TimedLine<Words: View>: View {
     /// For VoiceOver, which reads the whole line as one.
     let text: String
     let startMs: Int
+    let recording: Recording
     let player: RecordingPlayer
     var isBeingSpoken = false
     /// Gets what plays from a time, in milliseconds.
@@ -118,11 +120,11 @@ struct TimedLine<Words: View>: View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        let start = RecordingPlayer.text(for: startMs, in: player)
+        let start = recording.time(at: startMs)
         layout {
             Button { play(from: startMs) } label: {
-                // As wide as the last time in the recording, so every line starts at the same place.
-                Text(RecordingPlayer.text(for: Int(player.duration * 1000), in: player)).hidden()
+                // As wide as the widest time, so every line starts at the same place.
+                Text(recording.widestTime).hidden()
                     .overlay(alignment: .leading) { Text(start).underline().fixedSize() }
                     .font(.subheadline)
                     .monospacedDigit()
@@ -148,11 +150,12 @@ struct TimedLine<Words: View>: View {
 
 private struct TranscriptLine: View {
     let segment: Transcript.Segment
+    let recording: Recording
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
 
     var body: some View {
-        TimedLine(text: segment.text, startMs: segment.startMs, player: player, isBeingSpoken: isBeingSpoken) { play in
+        TimedLine(text: segment.text, startMs: segment.startMs, recording: recording, player: player, isBeingSpoken: isBeingSpoken) { play in
             Text(words)
                 .lineSpacing(6)
                 .environment(\.openURL, OpenURLAction { link in
@@ -208,13 +211,34 @@ extension AttributedStringProtocol {
     }
 }
 
-extension RecordingPlayer {
-    /// A time in a recording, with hours only when the recording is that long.
-    static func text(for milliseconds: Int, in player: RecordingPlayer) -> String {
-        text(for: Double(milliseconds) / 1000, showsHours: player.duration >= 3600)
+extension Recording {
+    /// When something was said, such as "6:15 PM", or how far into the recording if its date is unknown.
+    func time(at milliseconds: Int) -> String {
+        date(at: milliseconds)?.formatted(date: .omitted, time: .shortened)
+            ?? RecordingPlayer.text(for: Double(milliseconds) / 1000, showsHours: duration >= 3600)
     }
 
-    static func text(for seconds: TimeInterval, showsHours: Bool) -> String {
+    /// With two digits for the hour, which a recording can reach half way.
+    fileprivate var widestTime: String {
+        guard startedAt != nil else { return time(at: Int(duration * 1000)) }
+        return Date(timeIntervalSince1970: 22 * 3600).formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: .gmt))
+    }
+}
+
+extension ServerRecording {
+    /// - Parameter recording: the same one on this iPhone, if it is there. Without its pages nothing says how
+    ///   long the pauses were that the pendant skipped, so the time is then too early by those before it.
+    func time(at milliseconds: Int, in recording: Recording?) -> String {
+        if let recording { return recording.time(at: milliseconds) }
+        let seconds = Double(milliseconds) / 1000
+        return startedAt?.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened)
+            ?? RecordingPlayer.text(for: seconds, showsHours: durationMs >= 3_600_000)
+    }
+}
+
+extension RecordingPlayer {
+    /// How far into a recording, with hours only when the recording is that long.
+    nonisolated static func text(for seconds: TimeInterval, showsHours: Bool) -> String {
         // Rounded down, as a clock does: a line at 0:08.7 starts at 0:08.
         Duration.seconds(seconds).formatted(.time(pattern: showsHours
             ? .hourMinuteSecond(padHourToLength: 1, fractionalSecondsLength: 0, roundFractionalSeconds: .down)

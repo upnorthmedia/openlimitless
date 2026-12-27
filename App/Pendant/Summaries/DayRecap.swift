@@ -29,9 +29,7 @@ struct DayRecap: View {
         .listRowSeparator(items.isEmpty ? .automatic : .hidden, edges: .bottom)
         if !items.isEmpty {
             let onThisIPhone = Dictionary(recordings.map { ($0.key, $0) }) { first, _ in first }
-            let times = items.map { recording, _ in
-                onThisIPhone[recording.key]?.title ?? recording.startedAt?.formatted(date: .omitted, time: .shortened) ?? ""
-            }
+            let times = items.map { recording, item in recording.time(at: item.startMs, in: onThisIPhone[recording.key]) }
             let widest = times.max { $0.count < $1.count } ?? ""
             DisclosureGroup(isExpanded: $isOpen) {
                 ForEach(items.indices, id: \.self) { index in
@@ -51,7 +49,6 @@ struct DayRecap: View {
 
 private struct ActionItemRow: View {
     let text: String
-    /// Its recording's, as in the list below.
     let time: String
     let widestTime: String
 

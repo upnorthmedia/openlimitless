@@ -160,10 +160,8 @@ private struct SearchResultRow: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
-                if recording != nil, let match = result.matches.first {
-                    let time = RecordingPlayer.text(
-                        for: Double(match.startMs) / 1000, showsHours: result.recording.durationMs >= 3_600_000
-                    )
+                if let recording, let match = result.matches.first {
+                    let time = recording.time(at: match.startMs)
                     Text(time).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).accessibilityLabel("At \(time)")
                 }
                 Text(snippet)

@@ -17,12 +17,17 @@ public final class RecordingSharing {
     private let cache: TranscriptCache
     private let folder: URL
     private let timeZone: TimeZone
+    private let locale: Locale
 
-    public init(connection: ServerConnection, cache: TranscriptCache, folder: URL = .shared, timeZone: TimeZone = .current) {
+    public init(
+        connection: ServerConnection, cache: TranscriptCache, folder: URL = .shared, timeZone: TimeZone = .current,
+        locale: Locale = .current
+    ) {
         self.connection = connection
         self.cache = cache
         self.folder = folder
         self.timeZone = timeZone
+        self.locale = locale
     }
 
     /// If it throws or the task is cancelled, nothing is left behind.
@@ -86,7 +91,7 @@ public final class RecordingSharing {
             return nil
         }
         return entry.transcript.text(
-            of: recording, isMissingTheEnd: entry.lastPage < recording.pages.upperBound, timeZone: timeZone
+            of: recording, isMissingTheEnd: entry.lastPage < recording.pages.upperBound, timeZone: timeZone, locale: locale
         )
     }
 }

@@ -317,7 +317,7 @@ What happened on a day and what's left to do, between the day's name and its rec
 - On iPhone it's a group of its own under the day's name, and the recordings are the next one. In one group, an unfolded action item reads as one more recording.
 - The text is in the open, in the body style. What's left to do is folded under its count, "3 action items", because a full day can have dozens and the recordings come after it. On iPhone that's a `DisclosureGroup`. On the web a small chevron says it folds, because the browser's own triangle looks like a play button.
 - They run from the newest recording to the oldest, as the list below does, and in spoken order within a recording.
-- Pressing one opens its recording and plays the moment it was said. The time beside it is the recording's own, so you can find it in the list below. One whose recording isn't on this iPhone can't be pressed.
+- Pressing one opens its recording and plays the moment it was said. The time beside it is when it was said. One whose recording isn't on this iPhone can't be pressed.
 - A recap stands with the recordings it's about, even when the server's days end at another hour than yours.
 - A day without a recap has nothing in its place.
 
@@ -342,8 +342,9 @@ The recording's title, a few sentences and "Action items", above the transcript.
 
 ### Transcript
 
-Lines with a start time at the left. Pressing a word plays from it. Pressing a time plays from the start of its line.
+Lines with the time they were said at the left. Pressing a word plays from it. Pressing a time plays from the start of its line.
 
+- **The time is the clock's**, such as "6:15 PM", the way the iPhone writes times, because that's how people remember a conversation. Pauses the pendant skipped count. A moment has the same time everywhere: beside its line, in a summary, a recap, a search result, an answer and shared text. Only the player counts from the start, and so does everything in a recording whose date is unknown. On the web, times still count from the start.
 - **The word being spoken** gets a pale slate background and an underline in the text color. The underline carries it without color.
 - **The time** is underlined, always, because it can be pressed and its color hardly differs from the words beside it.
 - **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
@@ -370,7 +371,7 @@ A name above the first line of each turn, in the headline style, over the words 
 
 A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, with the field in the menu from iOS 26 on and in the navigation bar on iOS 18.
 
-- A result is the recording's day and time, the words around the match, and where in the recording it is: beside the words on iPhone, under them on the web. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
+- A result is the recording's day and time, the words around the match, and when it was said: beside the words on iPhone. The web has where in the recording it is, under them. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
 - On the web, "Clear search" ends the label's line while there is a search, because not every browser puts a clear button in the field.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.
 

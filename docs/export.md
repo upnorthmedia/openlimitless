@@ -12,7 +12,7 @@ You can copy your recordings out of OpenLimitless at any time, in formats other 
 The iPhone's own share sheet opens. From there you can save the files, send them with AirDrop or hand them to another app.
 
 - The audio is an M4A file, which nearly any device plays.
-- The transcript is a text file with a time at each line. You get one if your server has made it, or if the iPhone has kept a copy from when you last read it. Without a server you get the audio alone.
+- The transcript is a text file that says when each line was said, in the time zone your iPhone is in. You get one if your server has made it, or if the iPhone has kept a copy from when you last read it. Without a server you get the audio alone.
 - A part that is encrypted is left out, and the app says so. Only Limitless had the key.
 
 The app makes these files when you press Share and removes them when you are done with the share sheet. If the app was stopped before that, it removes them the next time it starts.

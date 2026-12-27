@@ -45,20 +45,25 @@ extension SimulatedPendant {
         }
     }
 
-    /// Three conversations today and yesterday, with idle pages between them.
+    /// Three conversations today and yesterday, with idle pages between them. The newest one has a pause.
     public static func demo(now: Date = .now, totalPages: Int = 95_232) -> SimulatedPendant {
         var pages: [Page] = []
-        func add(_ repeats: Int, _ hoursAgo: Double) {
+        /// - Parameter parts: how often the speech is repeated before and after each pause of 4 minutes.
+        func add(_ parts: [Int], _ hoursAgo: Double) {
             let start = now.addingTimeInterval(-hoursAgo * 3600)
-            let audio = Array(repeatElement(speech, count: repeats).joined())
-            pages += audioPages(audio, firstIndex: 100 + pages.count, startingAt: start)
+            var next = start
+            for repeats in parts {
+                let audio = Array(repeatElement(speech, count: repeats).joined())
+                pages += audioPages(audio, firstIndex: 100 + pages.count, startingAt: next)
+                next += Double(audio.count) * 0.02 + 240
+            }
             for minute in 0..<20 {
                 pages.append(telemetryPage(100 + pages.count, at: start.addingTimeInterval(600 + Double(minute) * 60)))
             }
         }
-        add(9, 26)
-        add(3, 5)
-        add(15, 1)
+        add([9], 26)
+        add([3], 5)
+        add([5, 10], 1)
         pages.append(telemetryPage(100 + pages.count, at: now))
         return SimulatedPendant(pages: pages, pageInterval: 0.03, totalPages: totalPages)
     }

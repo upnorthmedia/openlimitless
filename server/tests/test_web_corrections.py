@@ -556,8 +556,14 @@ def test_a_correction_stays_when_an_answer_from_before_it_comes_with_its_own(hea
         refresh(heard)
     with heard.expect_request("**/lines"):
         field.press("Enter")
-    before()
+    # Both come before the page draws its next frame.
+    heard.clock.install(time=0)
+    heard.clock.pause_at(1)
+    with heard.expect_response(TRANSCRIPT):
+        before()
     own()
+    expect(field).to_have_count(0)
+    heard.clock.resume()
     # The line gets the focus once everything that came is drawn.
     expect(heard.get_by_role("button", name=f"Correct {MAKING}")).to_be_focused()
     expect(line(heard, MISHEARD)).to_have_count(0)

@@ -16,8 +16,11 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates postgresql-common \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && apt-get install --yes --no-install-recommends postgresql-client-18 \
-    # What finds a graphics card for Cohere Transcribe, and what NVIDIA's part of it asks for.
-    && apt-get install --yes --no-install-recommends libvulkan1 libxext6 \
+    # What finds a graphics card for Cohere Transcribe, and what NVIDIA's part of it opens. Without
+    # libEGL.so.1 that part finds no card. Its package brings Mesa, 208 MB that nothing here uses, so
+    # only its files are taken.
+    && apt-get install --yes --no-install-recommends libvulkan1 libxext6 libglvnd0 \
+    && apt-get download libegl1 && dpkg-deb --extract libegl1_*.deb / && rm libegl1_*.deb \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /usr/local/bin/uv

@@ -114,7 +114,8 @@ def test_a_client_finds_the_dentist_and_the_second_it_was_said(
     served: str, conn: Connection, owner: str, dentist: str, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", ADDRESS)
-    add(conn, owner, 1, CAR)
+    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    car = add(conn, owner, 1, CAR)
     claude = Tool(served, make_token(conn, owner, "Claude")[0], mode)
     offered = claude.list().tools
     assert {tool.name for tool in offered} == {
@@ -122,24 +123,32 @@ def test_a_client_finds_the_dentist_and_the_second_it_was_said(
     }  # fmt: skip
     assert all(tool.annotations.read_only_hint for tool in offered)
 
-    [found] = claude.ask("search_recordings", query="dentist")["results"]
+    answer = claude.ask("search_recordings", query="dentist")
+    assert answer["time_zone"] == "America/Chicago"
+    [found] = answer["results"]
     assert found["recording"]["id"] == dentist
     [moment] = found["moments"]
     assert "dentist" in moment["text"]
     # The word is said from 8.68 seconds.
     assert moment["start_ms"] == pytest.approx(8680, abs=250)
-    assert moment["at"] == "0:08"
+    # The owner asked for actual local times. Existing clients still get elapsed time and a seek link.
+    assert (moment["at"], moment["clock_time"]) == ("0:08", "9:04 AM")
     assert moment["link"] == f"{ADDRESS}/recordings/{dentist}?t={moment['start_ms']}"
 
     read = claude.ask("get_transcript", recording_id=dentist, start_ms=moment["start_ms"])
     assert "dentist" in read["lines"][0]["text"]
+    assert read["lines"][0]["clock_time"] == "9:04 AM"
     assert read["line_link"] == f"{ADDRESS}/recordings/{dentist}?t={{start_ms}}"
 
     summary = claude.ask("get_summary", recording_id=dentist)
     assert (summary["summary_status"], summary["recording"]["title"]) == ("ready", "Reminders")
     [item] = summary["action_items"]
     assert item["text"] == "Call the dentist"
+    assert item["clock_time"] == "9:04 AM"
     assert item["link"] == f"{ADDRESS}/recordings/{dentist}?t={item['start_ms']}"
+
+    undated = claude.ask("get_transcript", recording_id=car)["lines"][0]
+    assert (undated["at"], undated["clock_time"]) == ("0:00", None)
 
 
 def test_a_recording_without_a_summary_says_so(served: str, conn: Connection, owner: str) -> None:

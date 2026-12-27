@@ -27,6 +27,7 @@ from openlimitless.auth import token_hash
 from openlimitless.db import Connection, connect
 from openlimitless.export import find, zipped
 from openlimitless.jobs import transcribe
+from openlimitless.recordings.engine import Segment, Word
 
 type Work = Callable[..., None]
 type Export = Callable[..., str]
@@ -110,9 +111,37 @@ def test_an_exported_recording_has_the_sound_and_the_words_of_the_recording(
     assert exported == {part: source[part] for part in ("recording", "transcript", "summary")}
     assert len([word for segment in exported["transcript"]["segments"] for word in segment["words"]]) > 25
     text = files[f"{CHRISTMAS_EVE}.txt"].decode()
-    assert text.startswith("2026-12-24 15:04:05, UTC\nLength 0:00:12\n\n[0:00:00] Robin: Hello")
-    spoken = " ".join(re.sub(r"^\[[\d:]+\] Robin: ", "", line) for line in text.split("\n\n")[1].splitlines())
+    assert text.startswith("2026-12-24 15:04:05, UTC\nLength 0:00:12\n\n[3:04 PM] Robin: Hello")
+    spoken = " ".join(re.sub(r"^\[[^\]]+\] Robin: ", "", line) for line in text.split("\n\n")[1].splitlines())
     assert spoken.split() == source["transcript"]["text"].split()
+
+
+def test_text_uses_the_spoken_time_after_a_pause_or_elapsed_without_one(
+    conn: Connection, owner: str, work: Work, tmp_path: Path, export: Export, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The owner's request for actual times in the set timezone, not time into the audio.
+    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    segment = Segment(" Remember", 5000, 5500, [Word("Remember", 5000, 5500, 0.9)])
+    monkeypatch.setattr(transcribe, "load_engine", lambda: StandIn(lambda: segment))
+    packets = speech()
+    store(conn, owner, {100: page(STARTED, packets[:72])})
+    # The pendant leaves these two quiet minutes out of playback.
+    store(conn, owner, audio_pages(packets[72:], first=101, started_at_ms=STARTED + 121_440))
+    store(conn, owner, audio_pages(packets, first=200, started_at_ms=1000))
+    work("derive_recordings", "transcribe")
+
+    out = tmp_path / "out"
+    dated = out / "2026-12-24/2026-12-24_09-04-05.txt"
+    export(out)
+    assert dated.read_text().splitlines() == [
+        "2026-12-24 09:04:05, America/Chicago", "Length 0:00:12", "", "[9:06 AM] Remember",
+    ]  # fmt: skip
+    assert (out / "unknown-date/recording-200.txt").read_text().endswith("[0:00:05] Remember\n")
+
+    # A dated recording not yet rebuilt with the pendant's clock still has usable playback times.
+    conn.execute("UPDATE recording SET clock = NULL WHERE owner_id = %s AND first_page = 100", [owner])
+    export(out)
+    assert dated.read_text().endswith("[0:00:05] Remember\n")
 
 
 def test_a_range_takes_the_days_of_the_servers_time_zone(

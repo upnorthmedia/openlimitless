@@ -1,5 +1,6 @@
 """How a recording is read for the API and written in its JSON."""
 
+from collections.abc import Iterable
 from typing import Any
 
 from openlimitless.db import Connection
@@ -26,6 +27,21 @@ def with_times(row: dict[str, Any], said: dict[str, Any]) -> dict[str, Any]:
     """Something said in the recording of this row, with the times that stand for its start_ms and end_ms."""
     began, ended = times_of(row["clock"] or [], said["start_ms"], said["end_ms"])
     return said | {"said_at": wire_time(began), "said_until": wire_time(ended)}
+
+
+def local_clock_times(conn: Connection, zone: str, times: Iterable[str | None]) -> dict[str | None, str]:
+    """Write `said_at` times like 6:15 PM, using the same clock as the server's local days."""
+    known = list({time for time in times if time is not None})
+    if not known:
+        return {}
+    rows = conn.execute(
+        """
+        SELECT said_at, to_char(said_at::timestamptz AT TIME ZONE %s, 'FMHH12:MI AM') AS clock_time
+        FROM unnest(%s::text[]) AS said(said_at)
+        """,
+        [zone, known],
+    ).fetchall()
+    return {row["said_at"]: row["clock_time"] for row in rows}
 
 
 def restore_id(conn: Connection) -> str:

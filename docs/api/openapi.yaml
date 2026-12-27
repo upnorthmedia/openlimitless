@@ -756,8 +756,10 @@ paths:
         for each day, in the time zone set on the server. For each recording there is the audio as
         recorded (`.opus`), the transcript as text once there is one (`.txt`), and a `.json` with
         what [GET /v1/recordings/{id}/transcript](#get-v1recordingsidtranscript) answers, word
-        times included. `SHA256SUMS` lists each file's SHA-256. If something had to be left out,
-        such as audio that is encrypted, `MISSING.txt` says what.
+        times included. The `.txt` header names the time zone for dated recordings, and its lines
+        show when the words were spoken, or their elapsed playback time if that is not known.
+        `SHA256SUMS` lists each file's SHA-256. If something had to be left out, such as audio
+        that is encrypted, `MISSING.txt` says what.
 
         The zip is made while it is sent, so its size is not known before. If the server has to
         stop on the way, the connection breaks off and what arrived does not open as a zip.
@@ -966,7 +968,9 @@ paths:
 
         The tools are `search_recordings`, `list_recordings`, `get_transcript` and `get_summary`.
         They describe themselves in the answer to `tools/list`, and `docs/mcp.md` says how to let a
-        program use them. None of them changes anything.
+        program use them. Search moments, transcript lines and action items include `clock_time`
+        in the server's `time_zone`, or null if the spoken time is unknown. `at` remains the
+        elapsed playback time. None of the tools changes anything.
       security:
         - tool: []
       requestBody:

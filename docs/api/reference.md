@@ -4909,8 +4909,10 @@ One recording, those of some days, or without parameters all of them. The zip ha
 for each day, in the time zone set on the server. For each recording there is the audio as
 recorded (`.opus`), the transcript as text once there is one (`.txt`), and a `.json` with
 what [GET /v1/recordings/{id}/transcript](#get-v1recordingsidtranscript) answers, word
-times included. `SHA256SUMS` lists each file's SHA-256. If something had to be left out,
-such as audio that is encrypted, `MISSING.txt` says what.
+times included. The `.txt` header names the time zone for dated recordings, and its lines
+show when the words were spoken, or their elapsed playback time if that is not known.
+`SHA256SUMS` lists each file's SHA-256. If something had to be left out, such as audio
+that is encrypted, `MISSING.txt` says what.
 
 The zip is made while it is sent, so its size is not known before. If the server has to
 stop on the way, the connection breaks off and what arrived does not open as a zip.
@@ -5749,7 +5751,9 @@ Each request is one JSON-RPC message, and nothing is kept between them.
 
 The tools are `search_recordings`, `list_recordings`, `get_transcript` and `get_summary`.
 They describe themselves in the answer to `tools/list`, and `docs/mcp.md` says how to let a
-program use them. None of them changes anything.
+program use them. Search moments, transcript lines and action items include `clock_time`
+in the server's `time_zone`, or null if the spoken time is unknown. `at` remains the
+elapsed playback time. None of the tools changes anything.
 
 #### Request
 
@@ -5796,7 +5800,7 @@ Body: [RpcAnswer](#rpcanswer).
     "content": [
       {
         "type": "text",
-        "text": "{\"results\":[{\"recording\":{\"id\":\"019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"title\":\"Test recording and three reminders\",\"started_at\":\"2026-12-24T15:04:05Z\",\"duration_ms\":11740,\"transcript_status\":\"ready\"},\"moments\":[{\"text\":\"Remember to buy coffee, call the dentist, and send the project notes on Friday.\",\"at\":\"0:08\",\"start_ms\":8680,\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4?t=8680\"}],\"more_moments\":false}],\"time_zone\":\"America/Chicago\"}"
+        "text": "{\"results\":[{\"recording\":{\"id\":\"019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4\",\"title\":\"Test recording and three reminders\",\"started_at\":\"2026-12-24T15:04:05Z\",\"duration_ms\":11740,\"transcript_status\":\"ready\"},\"moments\":[{\"text\":\"Remember to buy coffee, call the dentist, and send the project notes on Friday.\",\"at\":\"0:08\",\"clock_time\":\"9:04 AM\",\"start_ms\":8680,\"link\":\"https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4?t=8680\"}],\"more_moments\":false}],\"time_zone\":\"America/Chicago\"}"
       }
     ],
     "isError": false,
@@ -5815,6 +5819,7 @@ Body: [RpcAnswer](#rpcanswer).
             {
               "text": "Remember to buy coffee, call the dentist, and send the project notes on Friday.",
               "at": "0:08",
+              "clock_time": "9:04 AM",
               "start_ms": 8680,
               "link": "https://recorder.example.com/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4?t=8680"
             }

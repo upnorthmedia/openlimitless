@@ -11,6 +11,8 @@ A tool you let in can:
 
 It can change nothing.
 
+Search hits, transcript lines and action items include `clock_time`, such as `6:15 PM`, in the server's `time_zone`. When the spoken time is unknown, `clock_time` is null and `at` still gives the elapsed playback time.
+
 Every moment comes with a link such as `https://recorder.example.com/recordings/<id>?t=8680`. In a browser [signed in to your server](setup.md#use-it-in-a-browser), it opens the recording and sets the playback position to that moment. The `t` value is in milliseconds. To find the same moment in the iPhone app, use the title, date and time in the answer.
 
 ## What leaves your server

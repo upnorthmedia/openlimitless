@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 from conftest import Command, Ears
+from huggingface_hub.constants import HF_HUB_CACHE
 from pendant import STARTED, audio_pages, conversation, page_read_aloud, store
 
 from openlimitless.commands import read_aloud
@@ -102,12 +103,33 @@ def test_each_reading_is_found_in_a_longer_recording() -> None:
     assert find_readings(spoken(CHAT)) == []
 
 
+@pytest.fixture
+def small_is_tiny(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], None]:
+    """From when it is called, the Whisper that spells names for Cohere Transcribe is the smallest one too.
+
+    It has a process of its own here, which only the folder of models can reach. The tests on GitHub do
+    not keep the real one.
+    """
+
+    def link() -> None:
+        name, models = "models--Systran--faster-whisper-", tmp_path / "models"
+        models.mkdir()
+        for model in Path(HF_HUB_CACHE).glob("models--*"):
+            if model.name != f"{name}small":
+                (models / model.name).symlink_to(model)
+        (models / f"{name}small").symlink_to(Path(HF_HUB_CACHE) / f"{name}tiny")
+        monkeypatch.setenv("HF_HUB_CACHE", str(models))
+
+    return link
+
+
 def test_every_engine_is_scored_on_the_page_and_no_word_is_shown_or_kept(
     conn: Connection,
     owner: str,
     data_dir: Path,
     work: Callable[..., None],
     command: Command,
+    small_is_tiny: Callable[[], None],
 ) -> None:
     """The only test here with the real engines, and Whisper is its smallest model."""
     packets = [*conversation("kitchen")[0], *page_read_aloud(), *conversation("garage")[0]]
@@ -115,7 +137,8 @@ def test_every_engine_is_scored_on_the_page_and_no_word_is_shown_or_kept(
     work("derive_recordings", "transcribe")
     before = everything(conn, data_dir)
 
-    shown = command("read-aloud", AT)
+    small_is_tiny()
+    shown = command("read-aloud", "--download", AT)
     assert "The page was read once." in shown
     rows = re.findall(
         r"^(\w\S*) \S+ +([\d.]+)( +\d+){3} +(\d) of 6\n  with the names .* (\d) of 6$", shown, re.M

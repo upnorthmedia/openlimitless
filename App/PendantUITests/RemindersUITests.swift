@@ -36,8 +36,10 @@ final class RemindersUITests: XCTestCase {
         let form = app.navigationBars["Reminders"]
         choice.tap()
         XCTAssertTrue(form.waitForExistence(timeout: 10))
+        // Leaving the form goes back to the sheet, which goes on from there.
         form.buttons["Cancel"].tap()
         XCTAssertTrue(form.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
 
         // It isn't said a second time, also after the app was closed.
         app.terminate()
@@ -52,25 +54,24 @@ final class RemindersUITests: XCTestCase {
         XCTAssertTrue(form.waitForExistence(timeout: 10))
         let words = app.textFields["Title"].firstMatch
         XCTAssertTrue(try XCTUnwrap(words.value as? String).hasPrefix("Call the dentist"))
-        // Before the first letter, in words that no earlier run has left in this simulator.
-        let own = "Ask \(Int.random(in: 1000...9999)) "
-        words.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 1, dy: 8)).tap()
+        // Reminders puts the cursor right behind the link, where what is typed may not break it. The words
+        // are some that no earlier run has left in this simulator.
+        let own = "Ask \(Int.random(in: 1000...9999))"
+        words.tap()
         app.typeText(own)
         app.attachScreenshot(to: self, named: "Words changed in Reminders")
         form.buttons["Done"].tap()
         XCTAssertTrue(form.waitForNonExistence(timeout: 10))
 
         reminders.activate()
+        // Asks for iCloud, now that there is something to sync.
+        if reminders.alerts.buttons["Not Now"].waitForExistence(timeout: 10) { reminders.alerts.buttons["Not Now"].tap() }
         let made = reminders.cells.matching(NSPredicate(format: "label CONTAINS %@", own)).firstMatch
-        if !made.waitForExistence(timeout: 5) {
-            attachTree(of: reminders, named: "Reminders")
-            reminders.cells.matching(NSPredicate(format: "label BEGINSWITH 'Reminders'")).firstMatch.tap()
-        }
-        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        XCTAssertTrue(made.waitForExistence(timeout: 10))
         XCTAssertTrue(made.label.contains("Call the dentist"), made.label)
-        // The one whose form was closed without adding it is not there.
-        XCTAssertFalse(reminders.cells.matching(NSPredicate(format: "label BEGINSWITH 'Call the dentist'")).firstMatch.exists)
-        attachTree(of: reminders, named: "Reminders with it")
+        // Closing the form added nothing: what it held began the same and had no words of its own.
+        let others = reminders.cells.matching(NSPredicate(format: "label BEGINSWITH 'Call the dentist' AND NOT label CONTAINS 'Ask '"))
+        XCTAssertFalse(others.firstMatch.exists)
         let picture = XCTAttachment(screenshot: reminders.screenshot())
         (picture.name, picture.lifetime) = ("The reminder", .keepAlways)
         add(picture)
@@ -89,7 +90,7 @@ final class RemindersUITests: XCTestCase {
             let key = try ["pendant_id", "storage_instance", "first_page"].map { name in
                 try XCTUnwrap(asked.first { $0.name == name }?.value)
             }
-            return URL(string: "wordfob://recording/\(key[0])/\(key[1])/\(page.map(String.init) ?? key[2])?at=\(milliseconds)")!
+            return URL(string: "wordfob://recording/\(key[0])/\(key[1])/\(page.map(String.init) ?? key[2])/\(milliseconds)/")!
         }
 
         // From another recording's place in the app, and again after somebody has moved on.
@@ -123,12 +124,6 @@ final class RemindersUITests: XCTestCase {
 
     /// Reminders, in the share sheet.
     private var choice: XCUIElement { app.cells["Reminders"].firstMatch }
-
-    private func attachTree(of app: XCUIApplication, named name: String) {
-        let tree = XCTAttachment(string: app.debugDescription)
-        (tree.name, tree.lifetime) = (name, .keepAlways)
-        add(tree)
-    }
 
     /// Ends in the long recording, with its summary.
     /// - Returns: the page's title.

@@ -9,7 +9,7 @@ struct MomentLinkTests {
     private let link = MomentLink(
         recording: RecordingKey(pendantId: .max, storageInstance: 9_223_372_036_854_775_808, firstPage: 100), milliseconds: 8280
     )
-    private let text = "wordfob://recording/18446744073709551615/9223372036854775808/100?at=8280"
+    private let text = "wordfob://recording/18446744073709551615/9223372036854775808/100/8280/"
 
     /// Typed out, because reminders made by earlier versions hold it like this.
     @Test func keepsTheFormThatRemindersHold() {
@@ -17,14 +17,17 @@ struct MomentLinkTests {
         #expect(MomentLink(URL(string: text)!) == link)
     }
 
+    /// What Reminders opened after "Ask 7264" was typed where it puts the cursor.
+    @Test func leadsToTheSameMomentWithWordsTypedBehindIt() {
+        #expect(MomentLink(URL(string: text + "Ask")!) == link)
+    }
+
     @Test(arguments: [
         "wordfob://pair?server=https%3A%2F%2Frecorder.example.com&code=Kx_7-Qw",
-        "https://recording/81/7/100?at=8280",
-        "wordfob://recording/81/7?at=8280",
-        "wordfob://recording/81/7/100/5?at=8280",
-        "wordfob://recording/81/7/first?at=8280",
+        "https://recording/81/7/100/8280/",
         "wordfob://recording/81/7/100",
-        "wordfob://recording/81/7/100?at=-1",
+        "wordfob://recording/81/7/first/8280/",
+        "wordfob://recording/81/7/100/-1/",
     ])
     func leavesOtherLinksAlone(text: String) {
         #expect(MomentLink(URL(string: text)!) == nil)

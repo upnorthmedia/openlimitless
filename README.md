@@ -1,17 +1,77 @@
-# OpenLimitless
+<img src="design/logo/app-icon.svg" alt="" width="72">
+
+# Wordfob
 
 Keep using a Limitless Pendant without Limitless.
 
-- An iPhone app moves recordings off the pendant over Bluetooth, stores them on the phone and plays them back. It works on its own.
-- A server you run yourself backs the recordings up, turns the speech into text and lets you search it from the app or a browser. It is optional.
+Wordfob is an iPhone app. It moves the recordings off your pendant over Bluetooth, stores them on the phone and plays them back. It works on its own.
 
-Neither needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions, or let a tool such as Claude read them, and their audio only if you choose to keep it in a bucket somewhere else. `ROADMAP.md` says what works and what comes next.
+Add a server that you run yourself, and it backs the recordings up and turns the speech into text. You can then read, search and ask about them, on the iPhone or in a browser. The server is optional.
+
+**You can't download Wordfob yet.** It is not in the App Store, and there is no public TestFlight. For now you put it on your iPhone from a Mac with Xcode.
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 
+<img src="docs/images/iphone.webp" alt="Two iPhone screens. The first lists recordings by day, under a recap of the day. The second shows one recording's summary, action items and transcript, with the player below." width="560">
+
+*Wordfob with made-up recordings.*
+
+**Why you still see `openlimitless`:** that was this project's first name. Its address, the server's commands and settings, and the server's image still have it, because servers that already run depend on them. They will get the new name together. Until then, type them as they are written here.
+
+## What works today
+
+**With the iPhone app alone**
+
+- Recordings come over from the pendant by themselves, also while the app is in the background.
+- Once a recording is [proven to be saved](#safety) on the phone, the app frees its space on the pendant.
+- You can play recordings and share them as files.
+
+**With your own server**
+
+- **Backup.** The app sends every saved page to the server, which checks each one. The server backs its database up once a day, tries every backup, and can [lock them with a key](docs/backups.md#lock-backups-with-a-recovery-key).
+- **Transcripts.** Tap a word to hear it. You choose between [two engines](docs/transcription.md), which both run on your server, and can list the names they should know.
+- **Speakers.** The server works out [who said what](docs/speakers.md). You name people in the browser. The iPhone app doesn't show speakers yet.
+- **Search** by words and by meaning.
+- **Titles, summaries, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said.
+- **A web app** for Safari, Chrome and Firefox.
+- **Claude and other tools** can [search and read](docs/mcp.md) your recordings if you let them. They can change nothing.
+- **Export** of [everything, or of some days](docs/export.md).
+
+<img src="docs/images/web.webp" alt="The web app. Recordings are listed by day on the left. On the right is one recording, with its player, summary, action items and transcript." width="760">
+
+*The web app with made-up recordings. It still shows the name OpenLimitless.*
+
+**Transcripts have mistakes.** We test both engines on public recordings that are hard on purpose, such as dinner parties and meetings where people talk at once. Whisper `small`, the default, got 32 to 35 of every 100 words wrong there, and Parakeet 26 to 28. One person speaking near the microphone comes out much better. None of these recordings came from a pendant, and all are in English. [How this is measured](docs/accuracy.md).
+
+## Where your recordings go
+
+Neither the app nor the server needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions, or let a tool such as Claude read them, and their audio only if you choose to keep it in a bucket somewhere else.
+
+The pendant records everyone near it, not only you.
+
+## What comes next
+
+Next is a version of Wordfob that anyone can install:
+
+1. Sample recordings, so that you can try the app without a pendant or a server.
+2. Screens in the app that say what is recorded and where the words go. The app will also ask before your first question goes to a hosted model.
+3. The name Wordfob for the server, its commands and this project. Servers that already run will keep their recordings.
+4. A privacy policy, and guidance on asking the people you record.
+5. TestFlight for more people, then the App Store.
+
+These are planned too:
+
+- Deleting a recording everywhere, and keeping audio only as long as you choose.
+- Managing devices, storage and backups in the browser.
+- Speakers' names on the iPhone.
+- Transcripts with fewer mistakes.
+- Alerts, widgets, Siri shortcuts and a Face ID lock.
+
+The [roadmap](ROADMAP.md) has the whole list.
+
 ## Quick start
 
-First put the app on your iPhone, which takes a Mac with Xcode: [the steps](docs/setup.md#1-put-the-app-on-your-iphone).
+First put the app on your iPhone, with iOS 18 or later. That takes a Mac with Xcode: [the steps](docs/setup.md#1-put-the-app-on-your-iphone).
 
 Then start the server on a Mac or Linux computer with [Docker](https://docs.docker.com/get-started/get-docker/) that stays on:
 
@@ -21,6 +81,8 @@ cd openlimitless
 server/scripts/setup
 docker compose up --detach --wait
 ```
+
+Keep the folder's name, `openlimitless`. Docker names the server's storage after it, so the same server started from a folder with another name comes up empty.
 
 The iPhone reaches it over a private https address. If you use Tailscale, `server/scripts/setup` finds the address itself, and `tailscale serve --bg 8080` turns it on. [Reach your server privately](docs/private-access.md) covers that and your own HTTPS proxy. Then connect the phone:
 
@@ -41,7 +103,7 @@ docker compose exec api openlimitless devices revoke <id>
 
 Your recordings on the server are only as private as the disks they are on. `server/scripts/setup` says whether those are encrypted, and [Encrypt the disks](docs/encryption.md) says how to encrypt them. It also makes a [recovery key](docs/backups.md#lock-backups-with-a-recovery-key) that locks each backup, so that nobody without the key can read one.
 
-[Set up OpenLimitless](docs/setup.md) goes through all of it, with backups, upgrading and troubleshooting.
+[The setup guide](docs/setup.md) goes through all of it, with backups, upgrading and troubleshooting.
 
 ## Safety
 
@@ -67,7 +129,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 
 ## Documentation
 
-- [Set up OpenLimitless](docs/setup.md): the app, the server, private access, pairing, backups, upgrading and troubleshooting.
+- [Setup](docs/setup.md): the app, the server, private access, pairing, backups, upgrading and troubleshooting.
 - [The server's API](docs/api/README.md), with its [reference](docs/api/reference.md).
 - [Engines and vocabulary](docs/transcription.md): what turns speech into text, and the names it should know.
 - [How accurate the transcripts are](docs/accuracy.md): both engines on hours of public speech, and the check that keeps them from getting worse.

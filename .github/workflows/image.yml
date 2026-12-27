@@ -23,7 +23,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
 
 env:
-  IMAGE: ghcr.io/${{ github.repository }}
+  # The name compose.yaml pulls, not the repository's: renaming the repository must not move the image.
+  IMAGE: ghcr.io/${{ github.repository_owner }}/openlimitless
 
 jobs:
   build:

@@ -98,10 +98,13 @@ class Cohere:
         except self._cut_off as error:
             heard, whole = error.partial_result, False
         text = heard.text.strip() if heard else ""
-        if language is None and (written := _unspaced(text)):
-            # Without the language, it takes a text that has no spaces for one long word.
-            return self._run(samples, written)
         words = [Word(word.text, word.t0_ms, word.t1_ms, 1.0) for word in heard.words] if heard else []
+        if language is None and (written := _unspaced(text)):
+            # Without the language, it takes a text that has no spaces for one long word. Japanese
+            # without kana is asked for as Chinese, which may give nothing.
+            timed = self._run(samples, written)
+            if timed[0]:
+                return timed
         return text, words, whole
 
 
@@ -116,7 +119,8 @@ def _unspaced(text: str) -> str | None:
 
 
 def _circles(text: str) -> bool:
-    words = list(text) if _unspaced(text) else text.lower().split()
+    # Without the marks between them, which can change from copy to copy.
+    words = re.findall(r"\w" if _unspaced(text) else r"\w+", text.lower())
     return any(
         words[first : first + length] * _COPIES == words[first : first + length * _COPIES]
         for length in range(1, len(words) // _COPIES + 1)
@@ -126,9 +130,9 @@ def _circles(text: str) -> bool:
 
 def _quietest_middle(samples: np.ndarray) -> int:
     """The quietest tenth of a second in the middle half."""
-    quarter = len(samples) // 4
-    loudness = np.convolve(np.square(samples[quarter : 3 * quarter]), np.ones(RATE // 10), "same")
-    return quarter + int(loudness.argmin())
+    quarter, tenth = len(samples) // 4, RATE // 10
+    loudness = np.convolve(np.square(samples[quarter : 3 * quarter]), np.ones(tenth), "valid")
+    return quarter + int(loudness.argmin()) + tenth // 2
 
 
 def _sentences(text: str, heard: list[Word], start_ms: int, length_ms: int) -> Iterator[Segment]:

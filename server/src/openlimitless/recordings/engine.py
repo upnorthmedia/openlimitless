@@ -155,14 +155,12 @@ def _setting(name: str) -> str:
 
 
 def _faster_whisper() -> Engine:
-    return _whisper(_setting("MODEL") or "small", _setting("DEVICE") or "cpu")
+    return _whisper(_setting("MODEL") or "small")
 
 
 def _second_listen() -> Engine:
-    # Vulkan is not for Whisper.
-    device = _setting("DEVICE").replace("vulkan", "") or "cpu"
     try:
-        return _whisper(_NAMES_MODEL, device)
+        return _whisper(_NAMES_MODEL)
     except Exception as error:
         raise EngineUnavailable(
             f"Whisper {_NAMES_MODEL}, which spells the names on the word list, did not load. "
@@ -170,7 +168,11 @@ def _second_listen() -> Engine:
         ) from error
 
 
-def _whisper(model: str, device: str) -> Engine:
+def _whisper(model: str) -> Engine:
+    device = _setting("DEVICE")
+    if device in ("", "vulkan"):
+        # Whisper cannot use Vulkan.
+        device = "cpu"
     return FasterWhisper(
         model=model,
         device=device,

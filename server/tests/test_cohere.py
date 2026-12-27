@@ -49,16 +49,21 @@ def in_circles(heard: transcribe_cpp.Result) -> transcribe_cpp.Result:
 
 
 class GoesWrong:
-    """The real model, with a wrong answer to every piece that is longer than this."""
+    """The real model, with a wrong answer to every piece that is longer than this.
+
+    It notes how long each piece is and which language it is asked for.
+    """
 
     def __init__(self, engine: Cohere, wrong: Callable, longest_s: float) -> None:
         self._session, engine._session = engine._session, self
         self._wrong = wrong
         self._longest_s = longest_s
         self.lengths: list[float] = []
+        self.languages: list[str | None] = []
 
     def run(self, samples: np.ndarray, **asked: Any) -> transcribe_cpp.Result:
         self.lengths.append(len(samples) / RATE)
+        self.languages.append(asked["language"])
         heard = self._session.run(samples, **asked)
         return self._wrong(heard) if self.lengths[-1] > self._longest_s else heard
 
@@ -72,6 +77,27 @@ def test_a_piece_that_goes_wrong_is_heard_again_in_halves(cohere: Cohere, wrong:
     assert times(heard) == sorted(times(heard))
     [dentist] = [word for segment in heard.segments for word in segment.words if "dentist" in word.text]
     assert dentist.start_ms == pytest.approx(8680, abs=300)
+
+
+@pytest.mark.parametrize(("again", "last"), [("No, ", "no."), ("\u4e0d,", "\u4e0d\u3002")])
+@pytest.mark.parametrize(("copies", "is_cut"), [(7, False), (8, True)])
+def test_the_same_words_count_as_copies_whatever_marks_are_between_them(
+    cohere: Cohere, copies: int, is_cut: bool, again: str, last: str
+) -> None:
+    """The plan says "repeats itself 8 times". Here the last copy ends with another mark than the rest."""
+    said = again * (copies - 1) + last
+    model = GoesWrong(cohere, lambda heard: replace(heard, text=said, words=()), longest_s=7)
+    cohere._hear(stretch(speech(), 0), 0, 1)
+    assert (min(model.lengths) < model.lengths[0]) == is_cut
+
+
+def test_a_piece_is_cut_in_its_quietest_tenth_of_a_second(cohere: Cohere) -> None:
+    """A hum of 12 seconds with one tenth of a second that is a little quieter."""
+    hum = 0.1 * np.sin(np.arange(12 * RATE) * 2 * np.pi * 200 / RATE).astype(np.float32)
+    hum[int(7.5 * RATE) : int(7.6 * RATE)] *= 0.8
+    model = GoesWrong(cohere, cut_off, longest_s=11)
+    cohere._hear(hum, 0, 1)
+    assert model.lengths == [12, pytest.approx(7.55, abs=0.01), pytest.approx(4.45, abs=0.01)]
 
 
 def test_a_piece_that_stays_wrong_is_cut_three_times_and_no_more(cohere: Cohere) -> None:
@@ -115,6 +141,33 @@ def test_chinese_gets_a_time_for_each_word_and_keeps_every_character(cohere: Coh
     # A second later than in the piece, which starts there. The model left the 牙 out of its list.
     second = [(word.text, word.start_ms) for word in heard.segments[0].words]
     assert second[-2:] == [("看牙", 3720), ("医。", 4120)]
+
+
+def test_a_text_stays_when_hearing_it_again_for_its_times_gives_nothing(cohere: Cohere) -> None:
+    """Japanese without kana looks like Chinese, and is asked for as Chinese."""
+    answers = {
+        None: SimpleNamespace(
+            text="\u6771\u4eac", words=[SimpleNamespace(text="\u6771\u4eac", t0_ms=80, t1_ms=960)]
+        ),
+        "zh": SimpleNamespace(text="", words=[]),
+    }
+    cohere._session = SimpleNamespace(run=lambda samples, language, **_: answers[language])
+    heard = Transcription(None, cohere._hear(np.zeros(RATE, np.float32), RATE, 3))
+    assert written(heard) == "\u6771\u4eac"
+    assert times(heard) == [1080, 1960]
+
+
+@pytest.mark.parametrize("language", ["de", None])
+def test_the_model_is_told_the_language_that_is_set_and_no_other(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: Callable[..., None], language: str | None
+) -> None:
+    """The plan the owner approved: it finds the language itself, and the language can be set."""
+    choose_engine("cohere")
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_LANGUAGE", language or "")
+    model = GoesWrong(load_engine().engine._engine, cut_off, longest_s=60)
+    load_engine().transcribe(stretch(speech(), 0))
+    assert model.languages
+    assert set(model.languages) == {language}
 
 
 def test_a_text_without_word_times_is_spread_over_its_piece(cohere: Cohere) -> None:

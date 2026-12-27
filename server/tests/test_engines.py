@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import transcribe_cpp
 from description import described
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, invoice, speech, store
@@ -156,7 +157,6 @@ def test_cohere_is_the_default_and_a_server_that_chose_an_engine_keeps_it(
     [
         ("SIZE", "small", "SIZE is 'small', and it can be nano or large"),
         ("LANGUAGE", "ru", "LANGUAGE is 'ru', and Cohere Transcribe writes ar, de, el, en, es, .* or zh"),
-        # Neither a Mac nor GitHub's computers have a card that Vulkan finds.
         ("DEVICE", "vulkan", "Vulkan finds no graphics card here"),
     ],
 )
@@ -164,6 +164,8 @@ def test_a_setting_cohere_cannot_follow_is_named_as_the_reason(
     monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine, setting: str, value: str, reason: str
 ) -> None:
     choose_engine("cohere")
+    # Also on a computer that has a graphics card.
+    monkeypatch.setattr(transcribe_cpp, "backend_available", lambda name: False)
     monkeypatch.setenv(f"OPENLIMITLESS_TRANSCRIBE_{setting}", value)
     with pytest.raises(EngineUnavailable, match=f"^The cohere engine did not load. .*{reason}"):
         load_engine()
@@ -176,6 +178,18 @@ def test_the_language_can_be_set(
     choose_engine(engine)
     monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_LANGUAGE", "de")
     assert load_engine().transcribe(stretch(invoice(), 0)).language == "de"
+
+
+def test_whisper_listens_on_the_processor_where_the_card_is_for_vulkan(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine
+) -> None:
+    """A server that chose Whisper keeps it, also when it starts with compose.vulkan.yaml."""
+    choose_engine("", "tiny")
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_DEVICE", "vulkan")
+    engine = load_engine()
+    assert (engine.name, engine.model) == ("faster-whisper", "tiny")
+    heard = engine.transcribe(stretch(invoice(), 0))
+    assert "invoice" in "".join(segment.text for segment in heard.segments)
 
 
 @pytest.mark.parametrize(("engine", "loudness"), [("cohere", 3), ("parakeet", 3), ("faster-whisper", 30)])

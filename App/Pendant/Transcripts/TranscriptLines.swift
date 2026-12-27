@@ -226,13 +226,13 @@ extension Recording {
 }
 
 extension ServerRecording {
-    /// - Parameter recording: the same one on this iPhone, if it is there. Without its pages nothing says how
-    ///   long the pauses were that the pendant skipped, so the time is then too early by those before it.
-    func time(at milliseconds: Int, in recording: Recording?) -> String {
+    /// - Parameters:
+    ///   - saidAt: the server's time for it, which counts when the recording isn't on this iPhone.
+    ///   - recording: the same one on this iPhone, if it is there.
+    func time(at milliseconds: Int, saidAt: Date?, in recording: Recording?) -> String {
         if let recording { return recording.time(at: milliseconds) }
-        let seconds = Double(milliseconds) / 1000
-        return startedAt?.addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened)
-            ?? RecordingPlayer.text(for: seconds, showsHours: durationMs >= 3_600_000)
+        return date(at: milliseconds, saidAt: saidAt)?.formatted(date: .omitted, time: .shortened)
+            ?? RecordingPlayer.text(for: Double(milliseconds) / 1000, showsHours: durationMs >= 3_600_000)
     }
 }
 

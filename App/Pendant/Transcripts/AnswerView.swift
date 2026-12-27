@@ -145,7 +145,9 @@ private struct CitationRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var time: String { citation.recording.time(at: citation.match.startMs, in: recording) }
+    private var time: String {
+        citation.recording.time(at: citation.match.startMs, saidAt: citation.match.saidAt, in: recording)
+    }
 }
 
 private struct AnswerProblem: View {

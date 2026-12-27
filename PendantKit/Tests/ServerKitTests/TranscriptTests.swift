@@ -232,7 +232,7 @@ struct TranscriptWordsTests {
             {"w":"dentist","s":600,"e":900,"p":1},{"w":"today","s":900,"e":1200,"p":1}]}
             """#
         let segment = try JSONDecoder.server.decode(Transcript.Segment.self, from: Data(line.utf8))
-        let found = SearchAnswer.Match(startMs: start, endMs: end, text: "")
+        let found = SearchAnswer.Match(startMs: start, endMs: end, saidAt: nil, text: "")
         #expect(segment.words.filter { segment.isPart($0, of: found) }.map(\.text) == expected)
     }
 
@@ -244,7 +244,7 @@ struct TranscriptWordsTests {
     ])
     func marksTheWordsThatWereFound(snippet: String, match: String, expected: [String]) throws {
         let example = try JSONDecoder.server.decode(SearchAnswer.self, from: example("search")).results[0]
-        let found = SearchAnswer.Match(startMs: 0, endMs: 300, text: match)
+        let found = SearchAnswer.Match(startMs: 0, endMs: 300, saidAt: nil, text: match)
         let answer = SearchAnswer.Result(recording: example.recording, snippet: snippet, matches: [found])
         #expect(answer.snippetMatches.map { String(snippet[$0]) } == expected)
     }
@@ -360,6 +360,23 @@ struct RecordingQuestionTests {
         let asked = server.requests.count
         await question.ask(on: connection).value
         #expect(server.requests.count == asked)
+    }
+
+    /// The owner's ask: words show the actual time they were said, "6:15pm". Here 4 minutes of quiet came
+    /// before them, which the audio leaves out.
+    @Test(arguments: [("2026-12-24T15:08:13Z", "2026-12-24T15:08:13Z"), (nil, "2026-12-24T15:04:13Z")])
+    func saysWhenAMomentOnlyOnTheServerWasSaid(saidAt: String?, shown: String) async throws {
+        let connection = try await pairedConnection(to: server)
+        var answer = String(decoding: try example("ask"), as: UTF8.self)
+        // A server older than these times leaves them out.
+        answer.replace(#""said_at": "2026-12-24T15:04:13Z","#, with: saidAt.map { #""said_at": "\#($0)","# } ?? "")
+        server.answer("POST /v1/ask", .json(200, Data(answer.utf8)))
+        await question.ask(on: connection).value
+        guard case .answered(let claims) = question.state else { throw ServerError.notFound }
+        let citation = try #require(claims.first?.citations.first)
+        let date = try #require(citation.recording.date(at: citation.match.startMs, saidAt: citation.match.saidAt))
+        // Times are shown to the minute.
+        #expect(abs(date.timeIntervalSince(try Date(shown, strategy: .iso8601))) < 1)
     }
 
     /// Leaving the page for another screen of the menu and coming back must not bill for it twice.

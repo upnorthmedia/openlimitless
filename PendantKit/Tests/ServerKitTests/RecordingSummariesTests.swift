@@ -40,6 +40,8 @@ final class RecordingSummariesTests {
         #expect(recap.text?.hasPrefix("You made one short test recording") == true)
         #expect(recap.newestFirst.map(\.item.startMs) == [7320, 8280, 9600])
         #expect(recap.newestFirst.allSatisfy { $0.recording.key == key })
+        // The owner's ask is the actual time something was said. The example's are 7, 8 and 9 seconds in.
+        #expect(try recap.newestFirst.map(\.item.saidAt) == [12, 13, 14].map { try Date("2026-12-24T15:04:\($0)Z", strategy: .iso8601) })
     }
 
     /// Over years there are thousands of recordings, and only the newest are asked for while the app is open.

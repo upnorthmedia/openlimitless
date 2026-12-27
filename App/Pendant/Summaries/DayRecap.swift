@@ -52,6 +52,8 @@ struct DayRecap: View {
                         } label: {
                             row.offersToReminders(item.text, saidAt: item.startMs, in: recording)
                         }
+                        // On iOS 18, VoiceOver's press on the row would otherwise land on its Reminders button.
+                        .accessibilityActivationPoint(UnitPoint(x: 0.3, y: 0.3))
                     } else {
                         row
                     }

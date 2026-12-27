@@ -157,7 +157,7 @@ final class Extras {
         remember {
             let news = AlertNews(
                 pendant: facts.pendant, lastSync: facts.lastSync, hasPendant: facts.hasPendant,
-                backup: facts.backup, server: facts.server
+                backup: facts.backup, lastBackup: facts.lastBackup, server: facts.server
             )
             $0.hear(news, at: .now)
         }
@@ -235,6 +235,7 @@ final class Extras {
         let hasPendant: Bool
         let lastSync: Date?
         let backup: BackupStatus?
+        let lastBackup: Date?
         let server: ServerConnection.State
         let hasReadRecordings: Bool
         let isLockOn: Bool
@@ -248,6 +249,7 @@ final class Extras {
             hasReadRecordings = model.hasReadRecordings
             // Before the recordings are read, none of them would count as waiting.
             backup = hasReadRecordings ? model.backup?.status(of: model.recordings) : nil
+            lastBackup = model.backup?.confirmedAt
             self.server = server.state
             self.isLockOn = isLockOn
         }

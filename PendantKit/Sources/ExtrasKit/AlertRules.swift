@@ -14,8 +14,7 @@ public struct AlertNews: Equatable, Sendable {
         case unknown
         case noServer
         case done
-        /// The server has confirmed something since this backup began.
-        case moving
+        /// Not all of it is confirmed, whether or not a backup runs.
         case waiting
     }
 
@@ -24,12 +23,15 @@ public struct AlertNews: Equatable, Sendable {
     public var lastSync: Date?
     public var hasPendant: Bool
     public var backup: Backup
+    /// When the server last confirmed something. Others can still wait then.
+    public var lastBackup: Date?
     /// Whether the server stopped accepting this iPhone, with or without something to back up. Nil when that
     /// can't be read.
     public var isRefused: Bool?
 
     public init(
-        pendant: PendantSnapshot, lastSync: Date?, hasPendant: Bool, backup: BackupStatus?, server: ServerConnection.State
+        pendant: PendantSnapshot, lastSync: Date?, hasPendant: Bool, backup: BackupStatus?, lastBackup: Date?,
+        server: ServerConnection.State
     ) {
         if pendant.link == .connected, let storage = pendant.storage {
             isStorageNearlyFull = switch pendant.sync {
@@ -42,9 +44,9 @@ public struct AlertNews: Equatable, Sendable {
         self.backup = switch backup {
         case nil: server == .notPaired ? .noServer : .unknown
         case .backedUp: .done
-        case .backingUp(_, _, let progress): progress > 0 ? .moving : .unknown
-        case .waiting, .serverNotReachable: .waiting
+        case .backingUp, .waiting, .serverNotReachable: .waiting
         }
+        self.lastBackup = lastBackup
         isRefused = switch server {
         case .refused: true
         case .paired, .notPaired: false
@@ -103,10 +105,10 @@ public struct AlertRules: Codable, Equatable, Sendable {
         switch news.backup {
         case .unknown: break
         case .noServer, .done: notBackedUpSince = nil
-        case .moving:
-            // A running backup says so many times a second, and each new time makes a new notification.
-            if notBackedUpSince.map({ now.timeIntervalSince($0) > 60 }) ?? true { notBackedUpSince = now }
-        case .waiting: notBackedUpSince = notBackedUpSince ?? now
+        case .waiting:
+            let since = notBackedUpSince ?? now, confirmed = news.lastBackup ?? since
+            // A running backup confirms many times a second, and each new time makes a new notification.
+            notBackedUpSince = confirmed.timeIntervalSince(since) > 60 ? confirmed : since
         }
         if let isRefused = news.isRefused { refusedSince = isRefused ? refusedSince ?? now : nil }
     }

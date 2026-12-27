@@ -493,7 +493,7 @@ struct BackupTests {
         let other = PageServer(id: id, owner: owner)
         let address = try other.http.address
         try await phone.connection.pair(with: PairingLink(address: address, code: "Kx7Qw9Tb"))
-        #expect(phone.status == nil)
+        #expect(phone.status == nil && phone.backup.confirmedAt == nil)
         other.isAway = true
         phone.backup.start()
         await phone.backup.run?.value
@@ -645,6 +645,21 @@ struct BackupTests {
         #expect(await uploads.deliveries().isEmpty)
         #expect(phone.filesOnTheirWay == [])
         #expect(server.pages == onServer(threeConversations.dropLast()))
+    }
+
+    /// "Backup failing" is a day without a confirmation, and iOS hands these over while no backup runs.
+    @Test func saysWhenTheServerLastConfirmedAPageWhileOthersWait() async throws {
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        server.fail { _, _ in .noAnswer }
+        await phone.backup.start().value
+        #expect(phone.backup.confirmedAt == nil)
+
+        let before = Date.now
+        try await phone.getLateAnswer(.stored, to: [threeConversations[0]])
+        await phone.backup.run?.value
+        #expect(!isBackedUp(phone.status))
+        let confirmed = try #require(phone.backup.confirmedAt)
+        #expect((before...Date.now).contains(confirmed))
     }
 
     /// iOS would follow the redirect and take the recordings along, which nobody asked for.

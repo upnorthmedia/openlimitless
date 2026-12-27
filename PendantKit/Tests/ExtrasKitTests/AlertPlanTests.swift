@@ -102,10 +102,22 @@ struct AlertPlanTests {
         #expect(plan.follow(news(backup: .backedUp(at: Self.hours(21))), isLocked: false, at: Self.hours(21)) == [.remove(.backupFailing)])
     }
 
-    @Test mutating func aBackupThatMovesIsNotFailing() {
-        _ = plan.follow(news(backup: .waiting(recordings: 40, for: nil)), isLocked: false, at: Self.nine)
-        let steps = plan.follow(news(backup: .backingUp(done: 1, total: 40, progress: 0.02)), isLocked: false, at: Self.hours(23))
-        #expect(told(steps) == ["No backup for a day": Self.hours(47)])
+    /// "Backup failing" is a day without one confirmed, whatever else the app hears of in between. In the background
+    /// some recordings are confirmed while others go on waiting.
+    @Test(arguments: [BackupStatus.waiting(recordings: 39, for: nil), .backingUp(done: 1, total: 40, progress: 0.02)])
+    mutating func theDayStartsOverWhenTheServerConfirmsSomething(status: BackupStatus) {
+        _ = plan.follow(news(backup: .waiting(recordings: 40, for: nil), lastBackup: Self.nine), isLocked: false, at: Self.hours(1))
+        let confirmed = news(backup: status, lastBackup: Self.hours(22))
+        #expect(told(plan.follow(confirmed, isLocked: false, at: Self.hours(23))) == ["No backup for a day": Self.hours(46)])
+        // The pendant's news comes with the same confirmation, not with another one.
+        #expect(plan.follow(confirmed, isLocked: false, at: Self.hours(40)).isEmpty)
+    }
+
+    /// The last backup can be days old by the time there is something new to back up.
+    @Test mutating func aRecordingThatStartsToWaitGetsADayOfItsOwn() {
+        _ = plan.follow(news(backup: .backedUp(at: Self.nine), lastBackup: Self.nine), isLocked: false, at: Self.nine)
+        let steps = plan.follow(news(backup: .waiting(recordings: 1, for: nil), lastBackup: Self.nine), isLocked: false, at: Self.hours(50))
+        #expect(told(steps) == ["No backup for a day": Self.hours(74)])
     }
 
     /// The switch promises this alert "when … your server refuses this iPhone", which needs nothing left to back up.
@@ -200,7 +212,7 @@ struct AlertPlanTests {
 
     private func news(
         full percent: Int? = nil, sync: PendantSnapshot.Sync = .idle, lastSync: Date? = nil, backup: BackupStatus? = nil,
-        server: ServerConnection.State = .unreadable
+        lastBackup: Date? = nil, server: ServerConnection.State = .unreadable
     ) -> AlertNews {
         var pendant = PendantSnapshot()
         pendant.link = .connected
@@ -208,7 +220,9 @@ struct AlertPlanTests {
         pendant.storage = percent.map {
             PendantStatus.Storage(oldestPage: 0, newestPage: $0 * 10 - 1, freePages: 1000 - $0 * 10, totalPages: 1000)
         }
-        return AlertNews(pendant: pendant, lastSync: lastSync, hasPendant: true, backup: backup, server: server)
+        return AlertNews(
+            pendant: pendant, lastSync: lastSync, hasPendant: true, backup: backup, lastBackup: lastBackup, server: server
+        )
     }
 
     /// When each notification comes, by the first thing it says.

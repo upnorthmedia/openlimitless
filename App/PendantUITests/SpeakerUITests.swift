@@ -104,19 +104,19 @@ final class SpeakerUITests: XCTestCase {
         open(on: server)
         nameBoth()
 
-        let mark = app.buttons["This is me"]
+        let mark = app.switches["This is me"]
         name("Emma").tap()
         XCTAssertTrue(mark.waitForExistence(timeout: 5))
-        XCTAssertFalse(mark.isSelected)
+        XCTAssertEqual(mark.value as? String, "0")
         mark.tap()
         wait(for: "the mark") { people.known.me == "Emma" }
-        XCTAssertTrue(mark.isSelected)
+        XCTAssertEqual(mark.value as? String, "1")
         app.buttons["Close"].tap()
 
         name("Adam").tap()
         let other = app.staticTexts["You're marked as Emma now."]
         XCTAssertTrue(other.waitForExistence(timeout: 5))
-        XCTAssertFalse(mark.isSelected)
+        XCTAssertEqual(mark.value as? String, "0")
         app.attachScreenshot(to: self, named: "Somebody else is you")
         mark.tap()
         wait(for: "the other mark") { people.known.me == "Adam" }
@@ -124,7 +124,7 @@ final class SpeakerUITests: XCTestCase {
         XCTAssertTrue(mark.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         mark.tap()
         wait(for: "no mark") { people.known.me == nil }
-        XCTAssertFalse(mark.isSelected)
+        XCTAssertEqual(mark.value as? String, "0")
 
         // DESIGN.md: "An error that blocks one thing sits where that thing would be."
         XCTAssertTrue(mark.wait(for: \.isEnabled, toEqual: true, timeout: 5))
@@ -132,7 +132,7 @@ final class SpeakerUITests: XCTestCase {
         mark.tap()
         let problem = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your server didn't answer.")).firstMatch
         XCTAssertTrue(problem.waitForExistence(timeout: 20))
-        XCTAssertFalse(mark.isSelected)
+        XCTAssertEqual(mark.value as? String, "0")
     }
 
     /// DESIGN.md, Speakers: "Names that arrive while you read don't move the words you're reading."

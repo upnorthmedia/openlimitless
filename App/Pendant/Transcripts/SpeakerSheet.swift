@@ -230,15 +230,17 @@ private struct NamedSpeaker: View {
 
     private var thisIsMe: some View {
         let isMe = people.selfID == person.id
+        let toggle = { change.run(.mark) { try await people.markSelf(isMe ? nil : person) } }
         return Section {
-            Button { change.run(.mark) { try await people.markSelf(isMe ? nil : person) } } label: {
+            Button(action: toggle) {
                 Label {
                     Text("This is me").foregroundStyle(Color(.label))
                 } icon: {
                     Image(systemName: isMe ? "checkmark.square.fill" : "square")
                 }
             }
-            .accessibilityAddTraits(isMe ? [.isToggle, .isSelected] : .isToggle)
+            // VoiceOver says whether it is on, which a button can't tell it.
+            .accessibilityRepresentation { Toggle("This is me", isOn: Binding { isMe } set: { _ in toggle() }) }
             if let problem = change.problem(with: .mark) { ProblemLabel(text: problem) }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {

@@ -12,13 +12,19 @@ extension View {
 private struct ReminderOffer: ViewModifier {
     let button: AddToReminders
 
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
 
     func body(content: Content) -> some View {
+        // The link in the reminder would lead nowhere once the samples are deleted.
+        if model.isSample { content } else { withButton(content) }
+    }
+
+    private func withButton(_ content: Content) -> some View {
         let layout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-        layout {
+        return layout {
             content.frame(maxWidth: .infinity, alignment: .leading)
             // What makes it easy to press reaches into the space around the row, so the row stays as tall as it was.
             button.padding(.vertical, textSize.isAccessibilitySize ? 0 : -11)

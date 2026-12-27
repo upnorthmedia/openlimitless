@@ -32,6 +32,7 @@ final class SampleUITests: XCTestCase {
         app.staticTexts["3 action items"].tap()
         let item = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Call the plumber about the kitchen sink'")).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: patience))
+        assertOffersNoReminder()
         app.attachScreenshot(to: self, named: "Sample recordings")
         // "call the plumber" is said at 14.38 seconds.
         let pressed = Date.now
@@ -51,7 +52,15 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Engine light, and a time at the garage"].exists)
         XCTAssertTrue(line("Bring the car in tomorrow at nine").exists)
         assertSaysTheyAreSamples()
+        assertOffersNoReminder()
         app.attachScreenshot(to: self, named: "Sample transcript")
+        app.buttons["Speaker 1"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: patience))
+        app.textFields["Name"].tap()
+        app.typeText("Emma")
+        app.buttons["Save name"].tap()
+        XCTAssertTrue(app.buttons["Emma"].firstMatch.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["Speaker 1"].exists)
         // "driving" is said at 3.92 seconds, and the line it is in starts at 0.3. The summary doesn't have the word.
         let word = try app.coordinate(ofWord: "driving")
         let tapped = Date.now
@@ -105,6 +114,8 @@ final class SampleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Try sample recordings"].exists)
         // Nothing here leads to the real server's pairing.
         XCTAssertFalse(app.buttons["Server"].exists)
+        // It would be kept on that server.
+        XCTAssertFalse(app.buttons["Word list"].exists)
         assertSaysTheyAreSamples()
         app.attachScreenshot(to: self, named: "Sample settings")
 
@@ -188,6 +199,15 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["recorder.example.com"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["Leave samples"].exists)
         app.buttons["Cancel"].tap()
+
+        // So is a link from a reminder, to a recording that only the real app can have.
+        open.tap()
+        XCTAssertTrue(app.buttons["Leave samples"].waitForExistence(timeout: patience))
+        XCUIDevice.shared.system.open(URL(string: "wordfob://recording/81/1/99999/8280/")!)
+        XCTAssertTrue(app.alerts["This recording isn't on this iPhone"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["Leave samples"].exists)
+        app.alerts.buttons["Close"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Recordings"].isSelected)
     }
 
     private var elapsed: XCUIElement { app.staticTexts["elapsed"] }
@@ -197,6 +217,11 @@ final class SampleUITests: XCTestCase {
             // On a busy Mac the page before can still be sliding away, and nothing can be pressed until it has.
             XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: patience), "\(element) can't be reached", line: line)
         }
+    }
+
+    /// Its link would lead nowhere once the samples are deleted.
+    private func assertOffersNoReminder(line: UInt = #line) {
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'to Reminders'")).firstMatch.exists, line: line)
     }
 
     /// The first line that starts with these words.

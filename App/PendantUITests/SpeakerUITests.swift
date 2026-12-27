@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class SpeakerUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let long = "2 min, 56 sec"
+    private var long: String { app.length(seconds: 176) }
 
     override func setUp() async throws {
         continueAfterFailure = false

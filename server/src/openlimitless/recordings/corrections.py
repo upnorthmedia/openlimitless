@@ -7,7 +7,7 @@ again, and the correction table is what stays.
 
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
@@ -194,10 +194,18 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     said = stream(line.heard_words for line in lines)
     made: defaultdict[int, list[Change]] = defaultdict(list)
     taken: set[tuple[int, int]] = set()
-    placed: set[UUID] = set()
+    placed: dict[UUID, set[tuple[int, int]]] = {}
     for one in sorted(corrections, key=_turn):
-        if one["held_by"] in placed:
-            placed.add(one["id"])
+        # One that is held stays so while the one that holds it is there with all of the owner's words.
+        by = placed.get(one["held_by"], set())
+        there = (
+            {(at, number) for number in numbers}
+            for at in {at for at, _ in by}
+            for numbers in _written(lines[at], made.get(at, []), one)
+        )
+        if words := next((words for words in there if words & by), None):
+            taken |= words
+            placed[one["id"]] = words
             continue
         moment, place = _find(said, one), {}
         if moment:
@@ -218,7 +226,7 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
             place = {}
         else:
             taken |= words
-            placed.add(one["id"])
+            placed[one["id"]] = words
         conn.execute(
             """
             UPDATE correction SET state = %(state)s, held_by = NULL, page_index = %(page_index)s,
@@ -259,40 +267,30 @@ def _fit(
     return Change(moment[0].number, moment[-1].number + 1, wanted), "applied"
 
 
-def _is_there(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> bool:
-    """Whether the line has the owner's words, once the changes are made, when they corrected something."""
+def _written(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> Iterator[range]:
+    """Wherever the line has the owner's words, once the changes are made: the heard words they stand for."""
     text, words = reword(line.heard_text, line.heard_words, changes)
-    times: list[tuple[int, int]] = []
-    at = 0
-    for change in sorted(changes, key=lambda change: change.first):
-        heard = line.heard_words[change.first : change.last]
-        each = timed(change.text, heard)
-        if len(each) != len(heard):
-            # Nobody knows when each of them was said, only when all of them were.
-            start, end = time_of(heard)
-            each = [{"s": start, "e": end}] * len(each)
-        times += [(word["s"], word["e"]) for word in [*line.heard_words[at : change.first], *each]]
-        at = change.last
-    times += [(word["s"], word["e"]) for word in line.heard_words[at:]]
-    return any(
-        _covers(one, [(times[run[0]][0], max(times[number][1] for number in run))])
-        for run in written_in(text, words, one["heard"], one["corrected"])
+    stand_for = [range(number, number + 1) for number in range(len(line.heard_words))]
+    for change in sorted(changes, key=lambda change: change.first, reverse=True):
+        count = len(change.text.split())
+        if count != change.last - change.first:
+            # Nobody knows which of them each is for, only what all of them are for.
+            stand_for[change.first : change.last] = [range(change.first, change.last)] * count
+    for run in written_in(text, words, one["heard"], one["corrected"]):
+        yield range(stand_for[run[0]].start, stand_for[run[-1]].stop)
+
+
+def _written_then(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> range:
+    """The same where those were said when the owner corrected something. Empty if the words are not there."""
+    found = _written(line, changes, one)
+    return next(
+        (run for run in found if _covers(one, [time_of(line.heard_words[run.start : run.stop])])), range(0)
     )
 
 
 def _is_changed(line: _Line, changes: Sequence[Change], one: dict[str, Any]) -> bool:
     """Whether the changes are for what was said when the owner corrected something."""
     return _covers(one, [time_of(line.heard_words[change.first : change.last]) for change in changes])
-
-
-def _is_touched(line: _Line, change: Change, one: dict[str, Any]) -> bool:
-    """Whether the change is for any word that was said when the owner corrected something."""
-    start_ms, end_ms = one["start_ms"], one["end_ms"]
-    return any(
-        shared_ms(word["s"], word["e"], start_ms, end_ms) * 2
-        >= max(min(word["e"] - word["s"], end_ms - start_ms), 1)
-        for word in line.heard_words[change.first : change.last]
-    )
 
 
 def _covers(one: dict[str, Any], times: Sequence[tuple[int, int]]) -> bool:
@@ -308,7 +306,7 @@ def _by_line(
     """The corrections by the number of the line they are in.
 
     One without words of its own there is in every line that has most of its time, because the owner can write
-    them in any.
+    them in any. Once they did, it is where they are.
     """
     # The lines by what is saved of their changes. Each change is one correction's.
     made: defaultdict[tuple[Any, ...], list[int]] = defaultdict(list)
@@ -327,9 +325,12 @@ def _by_line(
     starts = np.array([line.start_ms for line in lines])
     ends = np.array([time_of(line.heard_words)[1] for line in lines])
     found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
-    for one in corrections:
+    where: dict[UUID, list[int]] = {}
+    for one in sorted(corrections, key=_turn):
         if one["id"] in own:
             numbers = [own[one["id"]]]
+        elif one["held_by"]:
+            numbers = where.get(one["held_by"], [])
         else:
             shared = np.minimum(ends, one["end_ms"]) - np.maximum(starts, one["start_ms"])
             numbers = np.flatnonzero(shared * 2 >= one["end_ms"] - one["start_ms"]).tolist()
@@ -338,6 +339,7 @@ def _by_line(
             # One that has words of its own is only where those are.
             if one["state"] in ("applied", "covered") and len(numbers) > 1 and (moment := _find(said, one)):
                 numbers = [moment[0].line]
+        where[one["id"]] = numbers
         one["is_tied"] = len(numbers) > 1
         # The line can have its words beside one that it took away. The next transcript would do that again.
         one["is_right"] = one["held_by"] and _fit(one, _find(said, one), lines)[1] == "covered"
@@ -477,12 +479,19 @@ def _make_room(
         known, key=lambda one: (1, -one["id"].int) if one["held_by"] else (0, -len(one["corrected"]))
     ):
         is_held = one["held_by"] is not None
-        if is_held and one["held_by"] not in gone:
-            continue
         if not is_held and one["is_tied"] and has_answered:
             continue
-        had, has = _is_there(line, before, one), _is_there(line, now, one)
-        by = next((id for id, change in zip(added, now, strict=True) if _is_touched(line, change, one)), None)
+        had, has = _written_then(line, before, one), _written_then(line, now, one)
+        if is_held and one["held_by"] not in gone and (has or not had):
+            continue
+        by = next(
+            (
+                id
+                for id, change in zip(added, now, strict=True)
+                if change.first < has.stop and has.start < change.last
+            ),
+            None,
+        )
         state, held_by = one["state"], None
         if state == "applied":
             if one["is_tied"] and not had:

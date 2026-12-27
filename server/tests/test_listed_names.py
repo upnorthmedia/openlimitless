@@ -26,6 +26,7 @@ from openlimitless.recordings.engine import (
     load_engine,
 )
 from openlimitless.recordings.listed_names import ListedNames
+from openlimitless.recordings.loudness import even
 from openlimitless.recordings.parakeet import Parakeet
 from openlimitless.recordings.samples import RATE, stretch
 
@@ -192,7 +193,16 @@ def test_whisper_is_not_loaded_unless_something_sounds_like_an_entry(
 
     monkeypatch.setattr(engines, "FasterWhisper", whisper)
     samples = stretch(invoice(), 0)
-    assert load_engine().transcribe(samples, vocabulary) == no_list.transcribe(samples)
+    assert load_engine().transcribe(samples, vocabulary) == no_list.transcribe(even(samples))
+
+
+@pytest.mark.usefixtures("chosen")
+def test_names_are_spelled_right_when_the_engine_uses_a_graphics_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whisper knows no Vulkan, so it listens on the processor then."""
+    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_DEVICE", "vulkan")
+    assert "Tavrin" in written(load_engine().transcribe(stretch(invoice(), 0), ["Tavrin"]))
 
 
 @pytest.mark.usefixtures("chosen")
@@ -207,4 +217,4 @@ def test_an_engine_that_reads_the_list_itself_has_no_second_listen(
     choose_engine: Callable[..., None], name: str, kind: type
 ) -> None:
     choose_engine(name)
-    assert type(load_engine()) is kind
+    assert type(load_engine().engine) is kind

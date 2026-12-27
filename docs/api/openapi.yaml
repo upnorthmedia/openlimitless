@@ -1655,7 +1655,7 @@ components:
             - `none`: no backup has finished yet.
             - `ok`: the newest backup was written and proven to restore.
             - `failed`: the newest backup could not be written, or failed its restore check.
-            - `late`: the newest backup is good, but the next one is long overdue.
+            - `late`: the next backup is long overdue, or the clock moved back and a new backup is due.
           enum: [none, ok, failed, late, null]
         last_backup_at:
           description: When the last good backup finished. Null before the first.

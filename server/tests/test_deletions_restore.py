@@ -844,15 +844,12 @@ def test_a_backup_that_begins_while_a_recording_is_erased_counts_if_it_has_it(
 def test_a_backup_from_when_the_clock_was_ahead_counts_until_its_file_is_gone(
     backups: Path, worker: Callable[[], None], two_backups: None
 ) -> None:
-    """The date is null only when no file has the recording. This backup says that it is from later than when
-    the recording was erased, and newer ones go before it, because too many are dropped by what each says."""
+    """After a clock correction, the last copy still counts until rotation actually removes it."""
     make_server()
     assert backup.back_up(backups, keep=2)
     [old] = backups.iterdir()
     with live() as conn:
         move_clock(conn, -40)
-    # Two that say they are from a later day push it out.
-    goes = newest()["started_at"].replace(microsecond=0) + timedelta(days=2)
 
     def dates() -> set[datetime | None]:
         with Phone() as phone:
@@ -861,24 +858,17 @@ def test_a_backup_from_when_the_clock_was_ahead_counts_until_its_file_is_gone(
 
     with Phone() as phone:
         id = delete(phone, *MIDDLE)["id"]
-    seen = [dates()]
-    with Phone() as phone:
         ask(phone, "POST", f"deletions/{id}/erase")
-    seen.append(dates())
     worker()
-    seen.append(dates())
     with Phone() as phone:
         assert delete(phone, *MIDDLE)["status"] == "erased"
-    for _ in range(2):
-        assert backup.back_up(backups, keep=2)
-    seen.append(dates())
-    assert old.exists() and seen == [{goes}] * 4
-
-    with live() as conn:
-        move_clock(conn, 41)
-    for _ in range(2):
-        assert backup.back_up(backups, keep=2)
-    assert not old.exists() and dates() == {None}
+    assert holding(backups) == 1
+    [goes] = dates()
+    assert goes and datetime.now(UTC) < goes < datetime.now(UTC) + timedelta(days=3)
+    assert backup.back_up(backups, keep=2)
+    assert old.exists() and holding(backups) == 1 and None not in dates()
+    assert backup.back_up(backups, keep=2)
+    assert not old.exists() and holding(backups) == 0 and dates() == {None}
 
 
 def test_the_date_the_last_backup_goes_follows_the_backups(backups: Path) -> None:

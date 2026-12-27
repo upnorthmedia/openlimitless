@@ -8245,7 +8245,7 @@ String (date-time), matches `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]
 | `server_id` | [Id](#id) or null | yes | Null unless `database` is `ok`. |
 | `restore_id` | [Id](#id) or null | yes | Null unless `database` is `ok`. |
 | `database` | one of `ok`, `upgrading`, `not_upgraded`, `unreachable` | yes | - `ok`: it can be used.<br>- `upgrading`: it is being backed up and upgraded for this version of the server.<br>- `not_upgraded`: an older version ran it last, and no upgrade is running. It has not begun yet, or it failed and changed nothing. The backup service's log says why.<br>- `unreachable`: it does not answer. |
-| `backups` | one of `none`, `ok`, `failed`, `late`, `null` | yes | How the server's own backups are doing. Null unless `database` is `ok`.<br>- `none`: no backup has finished yet.<br>- `ok`: the newest backup was written and proven to restore.<br>- `failed`: the newest backup could not be written, or failed its restore check.<br>- `late`: the newest backup is good, but the next one is long overdue. |
+| `backups` | one of `none`, `ok`, `failed`, `late`, `null` | yes | How the server's own backups are doing. Null unless `database` is `ok`.<br>- `none`: no backup has finished yet.<br>- `ok`: the newest backup was written and proven to restore.<br>- `failed`: the newest backup could not be written, or failed its restore check.<br>- `late`: the next backup is long overdue, or the clock moved back and a new backup is due. |
 | `last_backup_at` | [Time](#time) or null | yes | When the last good backup finished. Null before the first. |
 | `last_restore_check_at` | [Time](#time) or null | yes | When a backup was last proven to restore. Null before the first. |
 

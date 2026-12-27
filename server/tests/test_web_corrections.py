@@ -1,14 +1,14 @@
 """Correcting words and titles in the web app, in the browsers people use and against the real server.
 
-The intent is OPEN-162: "The owner corrects a wrong transcript line or a recording's title, in the web app
-[...]. Fix one line, or every line with the same wrong word. Offer undo. [...] list any that no longer
-fits, never dropping one silently. [...] Playback from a word still works on a corrected line."
+A correction is kept until its owner takes it back: no answer that comes late, no other device and no new
+transcript takes one off without saying so.
 
 web/scripts/test runs these with the other browser tests. What the server keeps and gives to everything
 that reads a transcript is in test_corrections.py.
 """
 
 import re
+from collections.abc import Callable
 
 import pytest
 from pendant import store
@@ -23,9 +23,11 @@ from test_web_app import (
     engine,
     heard_at,
     model,
+    named,
     refresh,
     server,
     still_network,
+    talk,
     until,
 )
 
@@ -42,6 +44,7 @@ __all__ = [
     "model",
     "server",
     "still_network",
+    "talk",
 ]
 
 pytestmark = pytest.mark.browser
@@ -81,9 +84,28 @@ def press(tab: Page, text: str, word: str) -> Locator:
     return tab.get_by_role("textbox", name="What was said")
 
 
+def hold(tab: Page, path: str) -> Callable[[], None]:
+    """Keeps the next answer from there away from the page. Calling what this returns lets it through."""
+    held: list[tuple[Route, APIResponse]] = []
+
+    def ask(route: Route) -> None:
+        # Chromium writes this header after a test could read it, and the server refuses a change without it.
+        headers = {**route.request.headers, "sec-fetch-site": "same-origin"}
+        held.append((route, route.fetch(headers=headers)))
+
+    tab.route(path, ask, times=1)
+
+    def let_go() -> None:
+        while not held:
+            tab.wait_for_timeout(10)
+        [(route, answer)] = held
+        route.fulfill(response=answer)
+
+    return let_go
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_a_wrong_word_is_corrected_in_one_line_then_in_all_and_undone(heard: Page, width: int) -> None:
-    """ "Fix one line, or every line with the same wrong word. Offer undo." """
     heard.set_viewport_size({"width": width, "height": 844})
     if width == 390:
         heard.get_by_role("link", name="9:04 AM").click()
@@ -121,7 +143,6 @@ def test_a_wrong_word_is_corrected_in_one_line_then_in_all_and_undone(heard: Pag
 
 
 def test_a_corrected_word_plays_from_where_it_was_said(heard: Page) -> None:
-    """ "Playback from a word still works on a corrected line." """
     start(heard)
     press(heard, MISHEARD, "coughing")
     # One word more than was heard there, so the two share its time.
@@ -159,10 +180,7 @@ def entitled(
     work()
     refresh(app)
     start(app)
-    app.get_by_role("button", name="Correct Coughing for breakfast").click()
-    expect(app.get_by_role("textbox", name="Title")).to_be_focused()
-    app.keyboard.type("Monday morning")
-    app.keyboard.press("Enter")
+    entitle(app, "Coughing for breakfast", "Monday morning")
     expect(heading(app, "Monday morning")).to_be_visible()
     return app
 
@@ -174,7 +192,6 @@ def heading(tab: Page, title: str) -> Locator:
 def test_a_title_is_corrected_and_the_model_does_not_write_over_it(
     entitled: Page, conn: Connection, work: Work
 ) -> None:
-    """ "A corrected title is never overwritten by the model." """
     app, main = entitled, entitled.get_by_role("main")
     row = app.get_by_role("navigation").get_by_role("link", name="9:04 AM")
     expect(main.get_by_text('Your server wrote "Coughing for breakfast"')).to_be_visible()
@@ -201,7 +218,6 @@ def test_a_title_is_corrected_and_the_model_does_not_write_over_it(
 def test_a_corrected_title_stays_without_a_model(
     entitled: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ "the correction is kept", also when the model was turned off and the transcript is made again."""
     monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
     hear_again(conn, owner, work)
     entitled.reload()
@@ -219,7 +235,6 @@ def hear_again(conn: Connection, owner: str, work: Work) -> None:
 def test_a_correction_that_no_longer_fits_is_listed_until_it_is_removed(
     heard: Page, conn: Connection, owner: str, work: Work, ears: Ears
 ) -> None:
-    """ "list any that no longer fits, never dropping one silently" """
     start(heard)
     press(heard, MISHEARD, "coughing")
     heard.keyboard.type("coffee")
@@ -246,8 +261,7 @@ def test_a_correction_that_no_longer_fits_is_listed_until_it_is_removed(
 
 
 def test_what_the_server_did_not_save_stays_in_the_field(heard: Page, server: Server) -> None:
-    """DESIGN.md, Empty and error states: "An error that blocks one thing sits where that thing would be."
-    And "the correction is kept", so nothing that somebody typed gets lost on the way."""
+    """DESIGN.md, Empty and error states: "An error that blocks one thing sits where that thing would be." """
     start(heard)
     field = press(heard, MISHEARD, "coughing")
     heard.keyboard.type("coffee")
@@ -264,43 +278,162 @@ def test_what_the_server_did_not_save_stays_in_the_field(heard: Page, server: Se
     expect(line(heard, MAKING)).to_be_visible()
 
 
-def test_a_line_that_changed_on_another_device_is_shown_and_not_written_over(
-    heard: Page, browser: BrowserContext
+@pytest.mark.parametrize("learns", ["when it saves", "by itself"])
+def test_a_line_that_changed_on_another_device_is_shown_before_it_is_written_over(
+    entitled: Page, browser: BrowserContext, learns: str
 ) -> None:
-    """ "the correction is kept", also when two people or two tabs correct the same line."""
-    other = browser.new_page()
-    other.goto(heard.url)
+    app, other = entitled, browser.new_page()
+    other.goto(app.url)
     start(other)
+    field = press(app, MISHEARD, "coughing")
+    app.keyboard.type("copy")
     press(other, MISHEARD, "coughing")
+    other.keyboard.type("coffee")
+    other.keyboard.press("Enter")
+    expect(line(other, MAKING)).to_be_visible()
+
+    if learns == "by itself":
+        # A page looks at the transcript again when its recording has another title.
+        entitle(other, "Monday morning", "Tuesday")
+        expect(heading(other, "Tuesday")).to_be_visible()
+        refresh(app)
+        expect(heading(app, "Tuesday")).to_be_visible()
+        app.get_by_role("button", name="Done").click()
+    else:
+        app.keyboard.press("Enter")
+    expect(app.get_by_role("alert").filter(has_text=f'It now says "{MAKING}"')).to_be_visible()
+    # Leaving is no yes to that.
+    app.get_by_role("button", name="Done").click()
+    copy = MAKING.replace("coffee", "copy")
+    expect(field).to_have_value(copy)
+    other.reload()
+    expect(line(other, MAKING)).to_be_visible()
+
+    app.get_by_role("button", name="Save words").click()
+    expect(line(app, copy)).to_contain_text('Your server heard "coughing"')
+
+
+def entitle(tab: Page, title: str, corrected: str) -> None:
+    tab.get_by_role("button", name=f"Correct {title}").click()
+    expect(tab.get_by_role("textbox", name="Title")).to_be_focused()
+    tab.keyboard.type(corrected)
+    tab.keyboard.press("Enter")
+
+
+def test_a_title_that_changed_on_another_device_is_shown_and_not_written_over(
+    entitled: Page, browser: BrowserContext
+) -> None:
+    app, other = entitled, browser.new_page()
+    other.goto(app.url)
+    start(other)
+    expect(heading(other, "Monday morning")).to_be_visible()
+    entitle(app, "Monday morning", "Tuesday")
+    expect(heading(app, "Tuesday")).to_be_visible()
+    entitle(other, "Monday morning", "Breakfast")
+    expect(other.get_by_role("alert").filter(has_text='It now says "Tuesday"')).to_be_visible()
+    expect(other.get_by_role("textbox", name="Title")).to_have_value("Breakfast")
+    other.get_by_role("button", name="Cancel").click()
+    expect(heading(other, "Tuesday")).to_be_visible()
+
+    entitle(app, "Tuesday", "Wednesday")
+    expect(heading(app, "Wednesday")).to_be_visible()
+    other.get_by_role("button", name="Undo the title").click()
+    expect(other.get_by_role("alert").filter(has_text="Nothing was saved")).to_be_visible()
+    expect(heading(other, "Wednesday")).to_be_visible()
+
+
+def test_nothing_is_typed_or_canceled_while_the_server_saves(heard: Page) -> None:
+    """Words typed then would go with the field, and a correction that was canceled would come anyway."""
+    start(heard)
+    field = press(heard, MISHEARD, "coughing")
+    let_go = hold(heard, "**/lines")
+    heard.keyboard.type("coffee")
+    with heard.expect_request("**/lines"):
+        heard.keyboard.press("Enter")
+    heard.keyboard.type(" for two")
+    heard.keyboard.press("Escape")
+    heard.get_by_role("button", name="Cancel").dispatch_event("click")
+    expect(field).to_have_value(MAKING)
+    let_go()
+    expect(field).to_have_count(0)
+    expect(line(heard, MAKING)).to_be_visible()
+
+
+@pytest.mark.parametrize("first", ["another line", "a speaker's name"])
+def test_a_correction_waits_for_the_change_before_it(
+    app: Page, work: Work, talk: Callable[..., None], first: str
+) -> None:
+    """Every answer has the whole transcript, so an older one that comes last takes the newer change away."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    start(app)
+    if first == "another line":
+        let_go = hold(app, "**/lines")
+        press(app, GREAT, "Coffee")
+        app.keyboard.type("Tea")
+        with app.expect_request("**/lines"):
+            app.keyboard.press("Enter")
+    else:
+        let_go = hold(app, TRANSCRIPT)
+        named(app, "Speaker 1").click()
+        app.get_by_label("Who is this?").fill("Emma")
+        with app.expect_request(TRANSCRIPT):
+            app.keyboard.press("Enter")
+    # Nothing on the page shows that something waits, and a request can reach the test late.
+    app.evaluate("""() => {
+        const send = window.fetch;
+        window.sent = [];
+        window.fetch = (path, question) => {
+            sent.push(path);
+            return send(path, question);
+        };
+    }""")
+    press(app, MAKING, "coffee")
+    app.keyboard.type("tea")
+    app.keyboard.press("Enter")
+    assert not app.evaluate("sent.some((path) => path.endsWith('/lines'))")
+    let_go()
+    expect(line(app, "I am making tea now")).to_be_visible()
+    changed = line(app, "Tea sounds great.") if first == "another line" else named(app, "Emma")
+    expect(changed).to_be_visible()
+
+
+def test_an_open_search_looks_again_after_a_correction_and_after_undo(heard: Page) -> None:
+    heard.get_by_role("searchbox", name="Search recordings").fill("coughing")
+    result = heard.get_by_role("navigation").get_by_role("link", name="9:04 AM")
+    expect(result).to_contain_text("coughing")
+    result.click()
+    found = heard.get_by_role("main").locator("mark")
+    expect(found).to_have_text(["coughing", "Coughing"])
+
     start(heard)
     press(heard, MISHEARD, "coughing")
     heard.keyboard.type("coffee")
     heard.keyboard.press("Enter")
-    expect(line(heard, MAKING)).to_be_visible()
+    expect(found).to_have_text(["Coughing"])
+    heard.get_by_role("button", name="Correct 1 line").click()
+    expect(found).to_have_count(0)
+    expect(result).to_have_count(0)
 
-    other.keyboard.type("copy")
-    other.keyboard.press("Enter")
-    expect(other.get_by_role("alert").filter(has_text="Nothing was saved")).to_be_visible()
-    other.get_by_role("button", name="Cancel").click()
-    expect(line(other, MAKING)).to_be_visible()
+    heard.get_by_role("button", name=re.compile('^Undo "Coffee sounds great')).click()
+    expect(result).to_contain_text("Coughing")
+    expect(found).to_have_text(["Coughing"])
 
 
 def test_a_correction_stays_when_an_answer_from_before_it_comes_late(heard: Page) -> None:
-    """ "the correction is kept". While the server works on a recording, the page asks for it again every so
-    often, and a day of talk takes a phone seconds to load."""
-    held: list[tuple[Route, APIResponse]] = []
+    """While the server works on a recording, the page asks for it again every so often, and a day of talk
+    takes a phone seconds to load."""
     start(heard)
     field = press(heard, MISHEARD, "coughing")
     field.fill(MAKING)
-    heard.route(TRANSCRIPT, lambda route: held.append((route, route.fetch())), times=1)
+    let_go = hold(heard, TRANSCRIPT)
     with heard.expect_request(TRANSCRIPT):
         refresh(heard)
     with heard.expect_request(TRANSCRIPT):
         field.press("Enter")
     expect(line(heard, MAKING)).to_be_visible()
-    route, before = held[0]
-    assert "coughing" in before.text()
-    route.fulfill(response=before)
+    let_go()
     expect(line(heard, MAKING)).to_be_visible()
     expect(line(heard, MISHEARD)).to_have_count(0)
 

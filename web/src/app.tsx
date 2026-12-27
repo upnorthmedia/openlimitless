@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AnswerPage } from "./answer.tsx";
 import { questions } from "./asking.ts";
 import { Icon, Mark } from "./icon.tsx";
@@ -56,6 +56,13 @@ function Home({ me }: { me: Me }) {
   const timeline = useTimeline();
   const recaps = useRecaps(timeline.recordings);
   const search = useSearch(here.query);
+  const [, searchAgain] = search;
+  const { askAgain: listAgain } = timeline;
+  // An answer that is on its way then can still have the old title or the old words.
+  const onCorrected = useCallback(() => {
+    listAgain();
+    searchAgain();
+  }, [listAgain, searchAgain]);
 
   const hasList = Boolean(timeline.recordings?.length);
   // Stays the same when a newer one arrives, so that nobody loses what they are listening to.
@@ -119,6 +126,7 @@ function Home({ me }: { me: Me }) {
               matches={matches ?? result?.matches ?? NO_MATCHES}
               here={here}
               onAnswer={timeline.update}
+              onCorrected={onCorrected}
               back={asked ? <Back to="Answer" /> : isAlone && toList}
               notice={!isInList && notice}
             />

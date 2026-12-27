@@ -206,7 +206,7 @@ export const session = new Store<Session>({ state: "asking" });
 /** Whether the server is out of reach. Whoever waits for an answer asks again once this is false. */
 export const away = new Store(false);
 
-interface Question {
+export interface Question {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
@@ -321,6 +321,21 @@ export async function signOut(): Promise<void> {
 
 export type Answer<T> =
   { state: "asking" } | { state: "ready"; value: T } | { state: "refused"; error: Refused };
+
+export type InTurn = <T>(doing: () => Promise<T>) => Promise<T>;
+
+/**
+ * Does one thing after the other. Two changes to one recording that are sent together can be answered in the
+ * other order, and the older answer would then take the newer change off the page.
+ */
+export function useInTurn(): InTurn {
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  return useCallback((doing) => {
+    const next = last.current.then(doing);
+    last.current = next.catch(() => {});
+    return next;
+  }, []);
+}
 
 /**
  * The answer to one question, asked again when the server is back or `about` changes. The last answer stays

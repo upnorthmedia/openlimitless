@@ -18,6 +18,7 @@ import {
   type Transcript,
   useAnswer,
   useEvery,
+  useInTurn,
 } from "./server.ts";
 import { NamingProvider, useNaming } from "./speaker.tsx";
 import { useStore } from "./store.ts";
@@ -32,13 +33,15 @@ interface Properties {
   matches: Match[];
   here: Place;
   onAnswer: (recording: Recording) => void;
+  /** After the owner corrected something in it. */
+  onCorrected: () => void;
   /** The way back to the list, where the list is on a page of its own. */
   back: ComponentChildren;
   /** What the app has to say, where the list isn't there to say it. */
   notice: ComponentChildren;
 }
 
-export function RecordingPage({ id, known, matches, here, onAnswer, back, notice }: Properties) {
+export function RecordingPage({ id, known, matches, here, onAnswer, onCorrected, back, notice }: Properties) {
   const [answer, askAgain] = useAnswer<{ recording: Recording }>(`/v1/recordings/${encodeURIComponent(id)}`);
   const recording = answer.state === "ready" ? answer.value.recording : known;
   const isDone = recording && ["ready", "failed"].includes(recording.transcript_status);
@@ -47,6 +50,10 @@ export function RecordingPage({ id, known, matches, here, onAnswer, back, notice
   useEffect(() => {
     if (answer.state === "ready") onAnswer(answer.value.recording);
   }, [answer, onAnswer]);
+  const onChange = useCallback(() => {
+    askAgain();
+    onCorrected();
+  }, [askAgain, onCorrected]);
 
   if (recording && answer.state !== "refused")
     return (
@@ -56,7 +63,7 @@ export function RecordingPage({ id, known, matches, here, onAnswer, back, notice
         here={here}
         back={back}
         notice={notice}
-        onChange={askAgain}
+        onChange={onChange}
       />
     );
   return (
@@ -201,12 +208,25 @@ function Playable({
   );
   // Only a server with a language model writes summaries.
   const has = { hasSpeakers: Boolean(transcript?.speakers.length), canAsk: summary !== null };
-  const naming = useNaming(id, has, showTranscript);
+  const inTurn = useInTurn();
+  const naming = useNaming(
+    id,
+    has,
+    inTurn,
+    useCallback(
+      (transcript: Transcript) => {
+        showTranscript(transcript);
+        forgetOld();
+      },
+      [showTranscript, forgetOld],
+    ),
+  );
 
   const [isCorrecting, setCorrecting] = useState(false);
   const correcting = useCorrecting(
     id,
     isCorrecting,
+    inTurn,
     useCallback(
       (opened: OpenedAnswer) => {
         show(opened);

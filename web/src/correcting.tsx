@@ -14,8 +14,10 @@ import type { Player } from "./player.ts";
 import {
   ask,
   type CorrectedLine,
+  type InTurn,
   NoAnswer,
   type Opened,
+  type Question,
   Refused,
   type SameWords,
   type Segment,
@@ -31,12 +33,12 @@ interface Correcting {
   isOn: boolean;
   /** Each of these is done once the page shows it, and throws when the server did not do it. */
   correct: (lines: CorrectedLine[]) => Promise<SameWords>;
-  /** Null gives the recording the model's title again. */
-  entitle: (title: string | null) => Promise<void>;
+  /** Null gives the recording the model's title again. `was` is the owner's title that is on the page. */
+  entitle: (title: string | null, was: string | null) => Promise<void>;
   forget: (correction: UnplacedCorrection) => Promise<void>;
   /** What can be done next about the line that was corrected last. */
   next: Store<Next | null>;
-  /** Saves what was typed in one open field. False if the server didn't take it. */
+  /** Saves what was typed in one open field, to leave it. False if that didn't work. */
   fields: Set<() => Promise<boolean>>;
   /** Saves every open field, so that leaving loses nothing. False if one couldn't be saved. */
   finish: () => Promise<boolean>;
@@ -61,24 +63,30 @@ function useCorrectingContext(): Correcting {
 export const useIsCorrecting = () => useCorrectingContext().isOn;
 
 /** What can be corrected in one recording. `show` puts the server's answer on the page. */
-export function useCorrecting(id: string, isOn: boolean, show: (opened: Opened) => void): Correcting {
+export function useCorrecting(
+  id: string,
+  isOn: boolean,
+  inTurn: InTurn,
+  show: (opened: Opened) => void,
+): Correcting {
   const [next] = useState(() => new Store<Next | null>(null));
   const [fields] = useState(() => new Set<() => Promise<boolean>>());
   useEffect(() => next.set(null), [isOn, next]);
   return useMemo(() => {
     const recording = `/v1/recordings/${encodeURIComponent(id)}`;
-    const change = async <T extends Opened>(doing: Promise<T>): Promise<T> => {
-      try {
-        const answer = await doing;
-        show(answer);
-        return answer;
-      } catch (error) {
-        // Changed on another device, or transcribed again.
-        if (error instanceof Refused && [404, 409].includes(error.status))
-          show(await ask<Opened>(`${recording}/transcript`));
-        throw error;
-      }
-    };
+    const change = <T extends Opened>(path: string, question: Question): Promise<T> =>
+      inTurn(async () => {
+        try {
+          const answer = await ask<T>(`${recording}/${path}`, question);
+          show(answer);
+          return answer;
+        } catch (error) {
+          // Changed on another device, or transcribed again.
+          if (error instanceof Refused && [404, 409].includes(error.status))
+            show(await ask<Opened>(`${recording}/transcript`));
+          throw error;
+        }
+      });
     return {
       isOn,
       next,
@@ -88,21 +96,17 @@ export function useCorrecting(id: string, isOn: boolean, show: (opened: Opened) 
         return true;
       },
       correct: async (lines) => {
-        const body = { lines };
-        const answer = await change(
-          ask<Opened & { same_words: SameWords }>(`${recording}/lines`, { method: "PUT", body }),
-        );
-        return answer.same_words;
+        const question: Question = { method: "PUT", body: { lines } };
+        return (await change<Opened & { same_words: SameWords }>("lines", question)).same_words;
       },
-      entitle: async (title) => {
-        await change(ask<Opened>(`${recording}/title`, { method: "PUT", body: { title } }));
+      entitle: async (title, was) => {
+        await change("title", { method: "PUT", body: { was, title } });
       },
       forget: async (correction) => {
-        const path = `${recording}/corrections/${encodeURIComponent(correction.id)}`;
-        await change(ask<Opened>(path, { method: "DELETE" }));
+        await change(`corrections/${encodeURIComponent(correction.id)}`, { method: "DELETE" });
       },
     };
-  }, [id, isOn, show, next, fields]);
+  }, [id, isOn, inTurn, show, next, fields]);
 }
 
 function problemOf(error: unknown): string {
@@ -160,7 +164,8 @@ function Field({
   maxLength: number;
   isBusy: boolean;
   problem: string | null;
-  onSave: (text: string) => Promise<boolean>;
+  /** False if it stays open. `isLeaving` is for a press on Done, and not on this field's own button. */
+  onSave: (text: string, isLeaving: boolean) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const { fields } = useCorrectingContext();
@@ -183,15 +188,16 @@ function Field({
     addEventListener("resize", fit);
     return () => removeEventListener("resize", fit);
   }, []);
-  const save = async () => {
+  const save = async (isLeaving = false) => {
     const text = tidy(field.current?.value ?? "");
-    if (text) return onSave(text);
+    if (text) return onSave(text, isLeaving);
     field.current?.focus();
     return false;
   };
   useEffect(() => {
-    fields.add(save);
-    return () => fields.delete(save);
+    const leave = () => save(true);
+    fields.add(leave);
+    return () => fields.delete(leave);
   });
   return (
     <form
@@ -215,6 +221,8 @@ function Field({
         rows={1}
         defaultValue={now}
         maxLength={maxLength}
+        // What is typed while the server saves would go with the field when it closes.
+        readOnly={isBusy}
         autocomplete="off"
         enterkeyhint="done"
         aria-label={label}
@@ -230,7 +238,7 @@ function Field({
         <button type="submit" class="button primary" aria-disabled={isBusy}>
           {verb}
         </button>
-        <button type="button" class="button" onClick={onCancel}>
+        <button type="button" class="button" aria-disabled={isBusy} onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -266,6 +274,7 @@ function Note({
 /** Words that open a field when they are pressed. */
 function Editable({
   text,
+  version = text,
   words,
   selectedIn,
   label,
@@ -277,6 +286,8 @@ function Editable({
   children,
 }: {
   text: string;
+  /** What another device can have changed, which nobody may write over unseen. */
+  version?: string | null;
   words: ComponentChildren;
   /** The word that was pressed, as a place in the text. */
   selectedIn: (event: MouseEvent) => Selected;
@@ -292,6 +303,11 @@ function Editable({
 }) {
   const [isOpen, setOpen] = useState(false);
   const { isBusy, problem, send, forgive } = useSending();
+  // While somebody types, the page can get a newer version than the one they opened. The field is over it, so
+  // it says what is there now, before a save takes its place.
+  const [opened, setOpened] = useState({ text, version });
+  const [isTold, setTold] = useState(false);
+  const isNewer = version !== opened.version;
   const [selected, setSelected] = useState<Selected>(null);
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -309,15 +325,26 @@ function Editable({
       <Field
         label={label}
         verb={verb}
-        now={text}
+        now={opened.text}
         selected={selected}
         maxLength={maxLength}
         isBusy={isBusy}
-        problem={problem}
-        onCancel={close}
-        onSave={async (typed) => {
-          const isSaved = typed === text || (await send(() => onSave(typed)));
+        problem={
+          isNewer && isTold
+            ? `This has changed on your server. It now says "${text}". Save to replace that, or cancel to keep it.`
+            : problem
+        }
+        onCancel={() => !isBusy && close()}
+        onSave={async (typed, isLeaving) => {
+          const isSame = [opened.text, text].includes(typed);
+          if (!isSame && isNewer && (isLeaving || !isTold)) {
+            setTold(true);
+            return false;
+          }
+          const isSaved = isSame || (await send(() => onSave(typed)));
           if (isSaved) close();
+          // Refused for a version that this page didn't have yet, and has now.
+          else setTold(true);
           return isSaved;
         }}
       />
@@ -330,6 +357,8 @@ function Editable({
       onClick={(event) => {
         setSelected(selectedIn(event));
         forgive();
+        setOpened({ text, version });
+        setTold(false);
         setOpen(true);
       }}
     >
@@ -442,17 +471,20 @@ function placeOf(event: MouseEvent, segment: Segment): Selected {
 export function Title({ title, written }: { title: string; written: string | null }) {
   const { isOn, entitle } = useCorrectingContext();
   if (!isOn) return <h2>{title}</h2>;
+  const own = written === null ? null : title;
   return (
     <div>
       <Editable
         isTitle
         text={title}
+        // The model's title can become another at any time, and gives way to the owner's.
+        version={own}
         words={title}
         selectedIn={() => [0, title.length]}
         label="Title"
         verb="Save title"
         maxLength={200}
-        onSave={entitle}
+        onSave={(typed) => entitle(typed, own)}
         before={written !== null && `Your server wrote "${written}"`}
       />
     </div>

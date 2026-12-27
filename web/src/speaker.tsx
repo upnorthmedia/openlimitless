@@ -4,9 +4,11 @@ import { Icon } from "./icon.tsx";
 import {
   type Answer,
   ask,
+  type InTurn,
   NoAnswer,
   type People,
   type Person,
+  type Question,
   Refused,
   type Speaker,
   type Transcript,
@@ -44,6 +46,7 @@ export function NamingProvider({ value, children }: { value: Naming; children: C
 export function useNaming(
   id: string,
   { hasSpeakers, canAsk }: { hasSpeakers: boolean; canAsk: boolean },
+  inTurn: InTurn,
   show: (transcript: Transcript) => void,
 ): Naming {
   // Asked for with the transcript, so that a form opens with the names in it and doesn't grow under a finger.
@@ -56,25 +59,26 @@ export function useNaming(
       askAgain();
       show((await ask<{ transcript: Transcript }>(`${recording}/transcript`)).transcript);
     };
-    const change = async (doing: Promise<unknown>) => {
-      try {
-        await doing;
-      } catch (error) {
-        // Somebody removed them on another device, or the recording was labeled again.
-        if (error instanceof Refused && error.status === 404) await look();
-        throw error;
-      }
-      await look();
-    };
+    const change = (path: string, question: Question) =>
+      inTurn(async () => {
+        try {
+          await ask(path, question);
+        } catch (error) {
+          // Somebody removed them on another device, or the recording was labeled again.
+          if (error instanceof Refused && error.status === 404) await look();
+          throw error;
+        }
+        await look();
+      });
     const personAt = ({ id }: Person) => `/v1/people/${encodeURIComponent(id)}`;
     return {
       people,
       selfId: marked === undefined && people.state === "ready" ? people.value.self_id : (marked ?? null),
       canAsk,
       call: ({ number }, name) =>
-        change(ask(`${recording}/speakers/${number}`, { method: "PUT", body: { name } })),
-      rename: (person, name) => change(ask(personAt(person), { method: "PATCH", body: { name } })),
-      remove: (person) => change(ask(personAt(person), { method: "DELETE" })),
+        change(`${recording}/speakers/${number}`, { method: "PUT", body: { name } }),
+      rename: (person, name) => change(personAt(person), { method: "PATCH", body: { name } }),
+      remove: (person) => change(personAt(person), { method: "DELETE" }),
       markSelf: async (person) => {
         const person_id = person?.id ?? null;
         setMarked(person_id);
@@ -88,7 +92,7 @@ export function useNaming(
         }
       },
     };
-  }, [people, marked, canAsk, askAgain, recording, show]);
+  }, [people, marked, canAsk, askAgain, recording, inTurn, show]);
 }
 
 /** On one line, as the server takes it. */

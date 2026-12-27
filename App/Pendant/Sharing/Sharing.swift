@@ -53,6 +53,14 @@ final class Sharing {
         if offered?.hasDeleted(deleted) == true { offered = nil }
     }
 
+    /// SwiftUI ends the question when a button is pressed, and also by itself, such as when the list behind
+    /// it changes. It can do so before the button's action runs, so the files go a moment later.
+    fileprivate func endQuestion() {
+        guard let files = questioned else { return }
+        questioned = nil
+        Task { if offered?.id != files.id { files.remove() } }
+    }
+
     fileprivate func answer(_ files: SharedFiles, share: Bool) {
         questioned = nil
         if share { offered = files } else { files.remove() }
@@ -84,7 +92,7 @@ private struct SharePresentation: ViewModifier {
                 }
                 .accessibilityHidden(true)
             }
-            .alert("Something is left out", isPresented: isPresented(\.questioned), presenting: sharing.questioned) { files in
+            .alert("Something is left out", isPresented: isAsking, presenting: sharing.questioned) { files in
                 Button("Share anyway") { sharing.answer(files, share: true) }
                 Button("Cancel", role: .cancel) { sharing.answer(files, share: false) }
             } message: {
@@ -98,8 +106,8 @@ private struct SharePresentation: ViewModifier {
             .onDisappear { sharing.cancel() }
     }
 
-    private func isPresented<Value>(_ value: ReferenceWritableKeyPath<Sharing, Value?>) -> Binding<Bool> {
-        Binding { sharing[keyPath: value] != nil } set: { if !$0 { sharing[keyPath: value] = nil } }
+    private var isAsking: Binding<Bool> {
+        Binding { sharing.questioned != nil } set: { if !$0 { sharing.endQuestion() } }
     }
 }
 

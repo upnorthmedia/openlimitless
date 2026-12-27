@@ -62,8 +62,6 @@ private struct DeletingQuestion: ViewModifier {
     @Binding var isPresented: Bool
     let action: () -> Void
 
-    @Environment(\.dynamicTypeSize) private var textSize
-
     func body(content: Content) -> some View {
         content
             .confirmationDialog(title, isPresented: isPresented(onAPage: false), titleVisibility: .visible) {
@@ -84,6 +82,7 @@ private struct DeletingQuestion: ViewModifier {
                                 Text(button).frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
+                            .tint(.red)
                             .controlSize(.large)
                             .padding(.top, 8)
                         }
@@ -94,8 +93,13 @@ private struct DeletingQuestion: ViewModifier {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { isPresented = false } }
                     }
                 }
+                .dynamicTypeSize(textSize)
             }
     }
+
+    /// The size the person chose. In a bar, where the trash can is, the environment names a smaller one,
+    /// because iOS lets a bar's own words grow only so far.
+    private var textSize: DynamicTypeSize { .init(UIApplication.shared.preferredContentSizeCategory) ?? .large }
 
     private func isPresented(onAPage: Bool) -> Binding<Bool> {
         Binding { isPresented && textSize.isAccessibilitySize == onAPage } set: { isPresented = $0 }

@@ -3,7 +3,7 @@
 import argparse
 from datetime import date
 
-from openlimitless.db import connect
+from openlimitless.commands import ready_connection
 from openlimitless.pairing import server_owner
 from openlimitless.recordings.again import transcribe_again
 from openlimitless.summaries.store import time_zone
@@ -16,7 +16,7 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace) -> None:
-    with connect() as conn:
+    with ready_connection() as conn:
         owner_id = server_owner(conn)
         recordings = conn.execute(
             """

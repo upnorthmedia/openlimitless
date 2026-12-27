@@ -74,6 +74,12 @@ def is_upgrading(conn: Connection) -> bool:
     ).fetchone()["found"]
 
 
+def not_ready_message(running: bool) -> str:
+    if running:
+        return "The server is being upgraded. Try again shortly."
+    return "The server has not upgraded its database yet. The log of its backup service says why."
+
+
 def applied(conn: Connection) -> set[int]:
     """The numbers of the migrations this database has had."""
     if not _exists(conn, "schema_migration"):

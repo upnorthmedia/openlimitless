@@ -5,7 +5,7 @@ import sys
 import uuid
 from datetime import UTC, datetime
 
-from openlimitless.db import connect
+from openlimitless.commands import ready_connection
 from openlimitless.pairing import server_owner
 
 
@@ -23,7 +23,7 @@ def run(args: argparse.Namespace) -> None:
 
 
 def show(args: argparse.Namespace) -> None:
-    with connect() as conn:
+    with ready_connection() as conn:
         devices = conn.execute(
             """
             SELECT id::text, name, platform, created_at, last_seen_at, revoked_at FROM device
@@ -44,7 +44,7 @@ def show(args: argparse.Namespace) -> None:
 
 
 def revoke(args: argparse.Namespace) -> None:
-    with connect() as conn:
+    with ready_connection() as conn:
         device = conn.execute(
             """
             UPDATE device SET revoked_at = coalesce(revoked_at, now()) WHERE owner_id = %s AND id = %s

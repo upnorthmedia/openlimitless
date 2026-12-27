@@ -11,7 +11,7 @@ A tool you let in can:
 
 It can change nothing.
 
-Every moment comes with a link such as `https://recorder.example.com/recordings/<id>?t=8680`, where `t` is in milliseconds. It opens the web app at that moment, in a browser that you [signed in](setup.md#use-it-in-a-browser). The title, the date and the time in the answer say where to listen in the iPhone app.
+Every moment comes with a link such as `https://recorder.example.com/recordings/<id>?t=8680`. In a browser [signed in to your server](setup.md#use-it-in-a-browser), it opens the recording and sets the playback position to that moment. The `t` value is in milliseconds. To find the same moment in the iPhone app, use the title, date and time in the answer.
 
 ## What leaves your server
 

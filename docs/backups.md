@@ -175,6 +175,8 @@ Afterwards:
 - A tool's token made after the backup has to be made again. A token you revoked stays revoked.
 - The worker makes any missing audio files again, which takes a while.
 
+Keep `revoked-tokens.json` with the backups if the server has made it. It records the IDs and revocation times of phones and tools, even if their rows are gone. It holds no credentials or recordings. Use a version that keeps this record when restoring a backup after going back; older restore commands do not read it.
+
 If the live database was itself damaged, so that its fresh backup fails the check, the command keeps the old database and says what it is called.
 
 ## What an update does first
@@ -185,7 +187,7 @@ When a new version has to change the database, the backup service gets it ready 
 2. It makes the change in that second database, and checks every page in it again.
 3. Only then does it change the live database.
 
-That takes a little longer than a daily backup and needs the same room. Until it is done, `/healthz` says `upgrading`, and phones keep what they could not send and try again. `docker compose logs --follow backup` shows how far it is.
+That takes a little longer than a daily backup and needs the same room. Until it is done, `/healthz` says `upgrading`, and phones keep what they could not send and try again. If a command such as `openlimitless tokens` or `openlimitless vocabulary` says the server is being upgraded, try again after the update. `docker compose logs --follow backup` shows how far it is.
 
 If a step fails or the computer stops half way, the live database is as it was. `/healthz` says `not_upgraded`, and `docker compose logs backup` says why, such as a full disk or a lost recovery key. It tries again every hour. To try at once, run `docker compose restart backup`. The version before still runs too: put its name in `.env`, as below.
 
@@ -243,4 +245,4 @@ docker tag <id> openlimitless:before
 3. Start the server with `docker compose up --detach --wait`, then [put the backup back](#put-a-backup-back). If you made a new key, it asks for the old computer's.
 4. Give it a [private address](private-access.md). If it isn't the old one, connect each phone again.
 
-A phone you revoked after that backup was made is let in again on the new computer. Revoke it there too, with `docker compose exec api openlimitless devices revoke <id>`. The same goes for a tool's token, with `docker compose exec api openlimitless tokens revoke <id>`.
+If the old backups folder has a `revoked-tokens.json` file, copy it with the backup before restoring. If the backup predates a revocation that the new server has no record of, revoke that phone or tool again using `docker compose exec api openlimitless devices revoke <id>` or `docker compose exec api openlimitless tokens revoke <id>`.

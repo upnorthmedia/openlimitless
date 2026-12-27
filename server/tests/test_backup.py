@@ -410,7 +410,8 @@ def test_a_restore_brings_back_what_was_lost(folder: Path) -> None:
     # The replaced database was backed up first, and the history still knows both files.
     fresh = newest()
     assert (fresh["status"], fresh["restore_check_status"]) == ("ok", "passed")
-    assert {file.name for file in folder.iterdir()} == {chosen, fresh["file"]}
+    assert {file.name for file in folder.iterdir()} == {chosen, fresh["file"], "revoked-tokens.json"}
+    assert len(backup.listing(folder)) == 2
     # What must not go back in time with the rest.
     assert one("SELECT array_agg(name) AS names FROM device WHERE revoked_at IS NULL")["names"] == ["Kept"]
     assert one("SELECT array_agg(name) AS names FROM tool_token WHERE revoked_at IS NULL")["names"] == [

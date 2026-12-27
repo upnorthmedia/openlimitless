@@ -205,12 +205,12 @@ def test_only_what_is_still_to_be_erased_is_listed_as_waiting(
         return sum(one["waiting"] for one in jobs if one["kind"] == "erase_deleted")
 
     first, middle = delete(api, 100, 108), delete(api, *MIDDLE)
-    # Another phone, which had not heard of it.
+    # The same pages once more, as a deletion of its own.
     delete(api, *MIDDLE)
     assert waiting() == 3
     ask(api, "POST", f"deletions/{first['id']}/undo")
     assert waiting() == 2
-    # Its pages are those of the other phone's deletion too.
+    # The other deletion of these pages is over with it.
     ask(api, "POST", f"deletions/{middle['id']}/erase")
     work("erase_deleted")
     assert waiting() == 0

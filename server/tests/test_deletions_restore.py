@@ -733,7 +733,7 @@ def test_the_last_backup_with_a_recording_goes_when_the_list_says(
     with live() as conn:
         try_again(conn)
     worker()
-    # Another phone deletes it too, long after. No backup made since has it either.
+    # It is deleted once more, long after. No backup made since has it either.
     with Phone() as phone:
         assert status_of(phone, id) == "erased"
         delete(phone, *MIDDLE)

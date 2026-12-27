@@ -773,12 +773,12 @@ def test_a_deletion_is_erased_once_others_have_erased_all_its_pages(
 
 
 @pytest.mark.parametrize("when", ["before the worker came", "while the bucket is away", "once it was erased"])
-def test_undoing_brings_back_the_pages_that_another_phone_had_not_erased(
+def test_undoing_brings_back_the_pages_that_another_deletion_had_not_erased(
     api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, monkeypatch: pytest.MonkeyPatch,
     when: str,
 ) -> None:  # fmt: skip
-    """The plan gives 30 days to undo. Another phone's Delete now ends that for its own pages, and they are
-    never taken twice. It does not end it for the rest of the recording."""
+    """The plan gives 30 days to undo. Another deletion's Delete now ends that for its own pages, and they
+    are never taken twice. It does not end it for the rest of the recording."""
     ears.words = SAID[100]
     pages = audio_pages(speech() * 2)
     store(conn, owner, pages)

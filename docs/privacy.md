@@ -42,7 +42,7 @@ A server you connect gets every recording, always over https. It turns them into
 - speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
 - titles, summaries, action items and recaps, if you chose [a language model](summaries.md)
 - the words you taught it to know
-- a list of what you deleted, without its words or audio. With it, no phone sends a recording back, and a backup that you [put back on this server](backups.md#recordings-you-deleted) doesn't return it. [A new computer](backups.md#move-to-another-computer) knows only the deletions in the backup you give it.
+- a list of what you deleted, without its words or audio. With it, the server refuses a recording you deleted even if a phone sends it again, and a backup that you [put back on this server](backups.md#recordings-you-deleted) doesn't return it. [A new computer](backups.md#move-to-another-computer) knows only the deletions in the backup you give it.
 - the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token
 - a daily [backup](backups.md) of the database, the newest 7 unless you change that
 - once you put a backup back, the ID of each phone, browser and tool you took access from, and when, in a file beside the backups

@@ -229,6 +229,9 @@ You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and free space fo
    ```
 
 6. Open Wordfob and look for your recordings. Then run the `load` command again. It finds the recordings there, compares them once more and changes nothing.
+
+   If you want Wordfob from TestFlight, change to it now, before the pendant is connected. TestFlight didn't install it over one from Xcode with the same version, so that one has to go first. Delete it only if this second `load` said that Wordfob holds all pages, and no pendant was ever connected to it. Otherwise stop, because it may have recordings that are nowhere else. Don't delete Pendant. Then install the one from TestFlight, open it once, look at the server as in step 3, and repeat steps 5 and 6.
+
 7. [Connect Wordfob to your server](#4-connect-the-phone) with a new code. The connection doesn't move, because the iPhone keeps it where only the old app can read it. Wordfob then sends every page again, because it doesn't know what Pendant sent. The server keeps one copy of each.
 8. Turn Bluetooth on again if you turned it off, and tap **Connect pendant** in Wordfob.
 
@@ -238,8 +241,6 @@ If your apps have other bundle identifiers, add `--app` and the identifier to ea
 
 - If no `load` got that far, nothing was written. Don't delete Wordfob: what it has may be nowhere else.
 - If one did and then stopped, Wordfob may have only a part of your recordings. As long as no pendant was connected to it since, everything in it is also in the folder on your Mac. Then delete Wordfob, repeat step 3, with its look at the server, and run `load` again.
-
-TestFlight didn't install Wordfob over one from Xcode with the same version. Deleting that one deletes its recordings, so first make sure that they are all in the folder on your Mac. Then install the one from TestFlight, open it once, look at the server as in step 3, and run `load` again.
 
 Keep Pendant until Wordfob has synced and says **Backed up**. **Deleting Pendant deletes its recordings, and iOS may then forget the pendant for Wordfob too.** This has not been tried. If it happens, connect the pendant again, and if that fails, see [the pendant didn't pair](#the-pendant-didnt-pair). Once Pendant is gone, delete the folder on your Mac, because anyone who can read it can hear your recordings, and [revoke the old phone](#4-connect-the-phone) on the server.
 

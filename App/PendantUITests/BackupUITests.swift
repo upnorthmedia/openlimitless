@@ -249,7 +249,17 @@ final class BackupUITests: XCTestCase {
 
     private func reopen() {
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        if !app.wait(for: .runningBackground, timeout: 10) {
+            let state = app.state
+            // XCTest can still report Wordfob in front after its Home Screen icon is tappable.
+            let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let homeIsInFront = state == .runningForeground
+                && home.state == .runningForeground
+                && home.icons["Wordfob"].isHittable
+            guard state == .runningBackground || state == .runningBackgroundSuspended || homeIsInFront else {
+                return XCTFail("Wordfob did not leave the screen after Home (last app state: \(state)).")
+            }
+        }
         app.activate()
     }
 

@@ -24,13 +24,15 @@ Every run that uses a simulator on a Mac goes through `scripts/simulator-line <m
 
 `server/scripts/accuracy` measures the transcripts on hours of public speech and fails when they got worse. Run it before a release and with every change to an engine, the silence filter, the word list or the sound an engine gets. It takes 25 to 50 minutes on our own computers and never runs in GitHub Actions. `docs/accuracy.md` says what it needs and when a new baseline may be saved.
 
-The app's simulator tests also run on a Mac on GitHub, so that nobody has to wait for the simulator on their own. Push your branch, then start the [Simulator](.github/workflows/simulator.yml) workflow on it:
+The app's simulator tests also run on a Mac at Avrea. A finished iPhone change runs its whole suite there instead of with the `xcodebuild test` line above, so it does not wait for the simulator. Push your branch, then start the [Simulator](.github/workflows/simulator.yml) workflow on it:
 
 ```sh
 gh workflow run simulator.yml --ref <branch>
 ```
 
-`-f tests="ServerUITests LayoutUITests"` runs only those classes or tests, and `-f rounds=10` repeats each one. A start that names no runner takes one of GitHub's own Macs, which is free and takes about 40 minutes for the whole suite. `-f runner=avrea-macos-26-8-vcpu` takes a Mac at Avrea instead, which takes about 10 minutes, or $0.80. Those cost $0.08 a minute, so start one once, for the finished change, and not after every edit. The free credit covers about 150 minutes a month for all repositories together. `scripts/journey` runs on neither, because it needs Docker.
+That runs the whole suite in about 10 minutes, for about $0.80. Run it once for each finished version, not after every edit, and do not repeat it once a result is clear. Avrea costs $0.08 a minute: its free credit covers about 150 minutes a month for all repositories together, and minutes past that are paid for, up to $30 a month.
+
+`-f tests="ServerUITests LayoutUITests"` runs only those classes or tests, and `-f rounds=10` repeats each one. For long repeats, name one of GitHub's own Macs with `-f runner=macos-26`: it is free and takes about 40 minutes for the whole suite. `scripts/journey` runs on neither, because it needs Docker, so run it on a Mac that has Docker.
 
 CI runs the server and web app tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey by itself, so start those yourself. A push to `main` that changes the server or the web app also publishes the server's image as `latest` and under its commit, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
 

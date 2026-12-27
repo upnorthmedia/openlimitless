@@ -1,6 +1,6 @@
 name: Simulator
 
-# The app's simulator tests on GitHub's own Mac, or on one at Avrea, where each minute costs $0.08. Started
+# The app's simulator tests on a Mac at Avrea, where each minute costs $0.08, or on GitHub's own Mac. Started
 # by hand and never by a pull request. AGENTS.md says how to start one.
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         description: GitHub's own macos-26 is free, and several times slower
         type: choice
         options: [avrea-macos-26-8-vcpu, macos-26]
-        default: macos-26
+        default: avrea-macos-26-8-vcpu
 
 permissions:
   contents: read

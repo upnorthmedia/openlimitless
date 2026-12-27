@@ -1,5 +1,6 @@
-"""Run the server suite on one runner. Each pytest process has its own Postgres and Docker projects."""
+"""Run the server suite in parallel. Each process has its own Postgres and Docker projects."""
 
+import argparse
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -23,7 +24,14 @@ def run(name: str, paths: list[str]) -> int:
 # Let pytest discover everything else as usual, including new files and subdirectories.
 groups = {name: [f"tests/test_{module}.py" for module in modules] for name, modules in GROUPS.items()}
 groups["rest"] = [f"--ignore={path}" for paths in groups.values() for path in paths]
-with ThreadPoolExecutor(len(groups)) as workers:
-    jobs = [workers.submit(run, name, paths) for name, paths in groups.items()]
+
+# GitHub runs the two pairs on separate machines. Without a suite name run both pairs locally.
+pairs = {"speech": ("speech", "restores"), "general": ("containers", "rest")}
+parser = argparse.ArgumentParser()
+parser.add_argument("suite", nargs="?", choices=pairs)
+suite = parser.parse_args().suite
+selected = pairs[suite] if suite else groups.keys()
+with ThreadPoolExecutor(len(selected)) as workers:
+    jobs = [workers.submit(run, name, groups[name]) for name in selected]
     statuses = [job.result() for job in as_completed(jobs)]
 sys.exit(int(any(statuses)))

@@ -53,7 +53,11 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
 
   server:
-    name: Server
+    name: Server (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [speech, general]
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
@@ -63,11 +67,18 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The tests use Whisper's smallest model, Parakeet, the one for search by meaning and two for voices,
       # 950 MB together.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Only the speech suite loads all the models, so only it can fill a cold cache.
+      - if: matrix.suite == 'speech'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
           key: &models whisper-tiny-parakeet-v3-bekko-a8m-voices
-      - run: server/scripts/test --parallel
+      - if: matrix.suite == 'general'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: *models
+      - run: server/scripts/test --parallel ${{ matrix.suite }}
 
   web:
     name: Web app

@@ -121,6 +121,8 @@ On GitHub:
 
 **The simulator tests and the journey do not run there.** Run them yourself and say in the pull request what you ran and what you saw. For a change people can see, add screenshots.
 
+When splitting simulator checks across GitHub's Macs, leave room for the Swift package. Five long jobs at once have kept it waiting more than half an hour. Set `strategy.max-parallel: 4` at most on a temporary Mac matrix, and use fewer if other simulator jobs are running. This queues the remaining jobs without dropping any tests. Changing the macOS version does not give the job a separate [Mac limit](https://docs.github.com/en/actions/reference/limits).
+
 The subject of a commit is a plain sentence in the imperative, with a capital and no period, prefix or scope, such as `Free pendant storage once pages are verified on disk`. The body says why, wrapped at 72 columns. Pull requests are squashed, so the title follows the same style. No em dashes, and no credit lines for tools.
 
 When a change settles a note in `todo.md`, remove the note in that change. When it completes an item in `ROADMAP.md`, tick it.

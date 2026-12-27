@@ -198,8 +198,8 @@ final class CorrectingTests {
         #expect(correcting.offer?.line == ids[1])
     }
 
-    /// The first of two that start together by now is not the one that started alone.
-    @Test func keepsWhatWasTypedForALineThatAnotherStartsWithByNow() async throws {
+    /// The first of two that start together by now is not the one that started alone, which every attempt is for.
+    @Test func asksForTheLineAsItWasOpenedAlsoWhenAnotherStartsWithItByNow() async throws {
         let transcript = try await read(misheard())
         let correcting = Correcting(transcript)
         correcting.open(try firstLine(transcript), id: first, at: 3)

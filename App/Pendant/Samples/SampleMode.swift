@@ -68,7 +68,10 @@ private struct SamplePresenter: ViewModifier {
             // samples, and `accessibilityHidden` has no effect on a TabView.
             .onChange(of: samples.shown != nil) { _, isCovered in
                 for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                    for window in scene.windows { window.rootViewController?.view.accessibilityElementsHidden = isCovered }
+                    // The lock's cover is a window of its own, above these. Hidden, nobody could unlock with VoiceOver.
+                    for window in scene.windows where window.windowLevel == .normal {
+                        window.rootViewController?.view.accessibilityElementsHidden = isCovered
+                    }
                 }
             }
             .fullScreenCover(item: Binding(get: { samples.shown }, set: { if $0 == nil { samples.leave() } }), onDismiss: samples.hasLeft) {

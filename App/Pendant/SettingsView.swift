@@ -33,7 +33,8 @@ struct SettingsView: View {
                 } header: {
                     SectionTitle("Server")
                 }
-                ExtrasSection()
+                // Its choices are about the person's own recordings, and would outlive the samples.
+                if !model.isSample { ExtrasSection() }
                 PrivacySection()
                 if !model.isSample {
                     Section {

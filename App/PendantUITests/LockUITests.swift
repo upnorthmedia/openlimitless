@@ -139,6 +139,45 @@ final class LockUITests: XCTestCase {
         try app.assertOnlyTheCoverShows()
     }
 
+    /// The samples are a page over the whole app, and a link is always about what lies under them.
+    func testCoversTheSamplesAndLeavesThemForALink() throws {
+        app.turnOnLock()
+        // The cover's window stays from here on, and the samples hide the app's from VoiceOver.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        app.unlock()
+
+        let open = app.buttons["Try sample recordings"]
+        let leave = app.buttons["Leave samples"]
+        app.bringIntoView(open)
+        open.tap()
+        XCTAssertTrue(leave.waitForExistence(timeout: 15))
+        app.show("Settings")
+        XCTAssertTrue(app.buttons["Who gets your words"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.lockSwitch.exists)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        try app.assertOnlyTheCoverShows()
+        app.unlock()
+        XCTAssertTrue(leave.exists)
+
+        // As a tap on the widget opens the app.
+        app.open(URL(string: "wordfob://settings")!)
+        try app.assertOnlyTheCoverShows()
+        app.unlock()
+        XCTAssertTrue(leave.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
+
+        app.bringIntoView(open)
+        open.tap()
+        XCTAssertTrue(leave.waitForExistence(timeout: 15))
+        app.open(pairingLink)
+        try app.assertOnlyTheCoverShows()
+        app.unlock()
+        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 15))
+        XCTAssertFalse(leave.exists)
+    }
+
     /// iOS can't tell anyone apart without a passcode, so neither can the app.
     func testWithoutAPasscodeItCannotBeTurnedOnAndDoesNotOpen() throws {
         open("-NoPasscode")

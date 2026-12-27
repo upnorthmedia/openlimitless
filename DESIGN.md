@@ -247,8 +247,9 @@ Someone without a pendant or a server can open made-up recordings, with a button
 - Leaving needs no confirmation. Nothing of yours is in there.
 - Settings has no server there, only a sentence on where transcripts come from.
 - What the app can do works there: asking, sharing and saying who speaks too. The titles, summaries, recap and answers are written in advance.
-- What would do nothing there, or outlive the samples, is left out: "Add to Reminders", whose link would lead nowhere, "Transcribe again" and the word list.
-- A link to a moment in a recording, or to a server's pairing, is about the real app. It leaves the samples first.
+- What would do nothing there, or outlive the samples, is left out: "Add to Reminders", whose link would lead nowhere, "Transcribe again", the word list, and the switches under This iPhone.
+- A link, a tapped alert, the widget and a shortcut are about the real app. They leave the samples first.
+- The lock covers the samples too.
 
 ### The lock
 

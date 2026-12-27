@@ -17,6 +17,8 @@ extension View {
 private struct OpeningWhatWasAsked: ViewModifier {
     @Environment(Extras.self) private var extras
     @Environment(Navigation.self) private var navigation
+    @Environment(AppModel.self) private var model
+    @Environment(SampleMode.self) private var samples
 
     func body(content: Content) -> some View {
         content
@@ -26,17 +28,20 @@ private struct OpeningWhatWasAsked: ViewModifier {
     }
 
     private func open() {
-        guard let wanted = extras.wanted, !extras.lock.isLocked else { return }
-        switch wanted {
-        case .settings: navigation.openSettings()
-        case .search(let words):
-            navigation.wantedSearch = words
-            navigation.place = .search
-        case .recording(let recording):
-            navigation.wantedRecording = recording
-            navigation.place = .recordings
-        }
+        // The samples' tabs, over the real ones, hear of it as well, and it is always about the real ones.
+        guard !model.isSample, let wanted = extras.wanted, !extras.lock.isLocked else { return }
         extras.wanted = nil
+        samples.leave {
+            switch wanted {
+            case .settings: navigation.openSettings()
+            case .search(let words):
+                navigation.wantedSearch = words
+                navigation.place = .search
+            case .recording(let recording):
+                navigation.wantedRecording = recording
+                navigation.place = .recordings
+            }
+        }
     }
 }
 

@@ -102,7 +102,7 @@ final class StandInServer: Sendable {
     func letIn(_ tools: String...) { state.withLock { $0.tools = tools } }
 
     /// - Parameters:
-    ///   - line: the method and path, such as `POST /v1/pages`.
+    ///   - line: the method and path, such as `POST /v1/pages`. One that ends in `*` is for every path that starts so.
     ///   - answer: nil when there is no such thing.
     func answer(_ line: String, _ answer: @escaping @Sendable (Request) -> Answer?) { state.withLock { $0.answers[line] = answer } }
 
@@ -159,7 +159,9 @@ final class StandInServer: Sendable {
     private func answer(_ request: Request, on connection: NWConnection) {
         let (state, added) = state.withLock {
             $0.requests.append(request.line)
-            return ($0, $0.answers[request.path])
+            let answers = $0.answers
+            let general = answers.keys.first { $0.hasSuffix("*") && request.path.hasPrefix($0.dropLast()) }
+            return ($0, answers[request.path] ?? general.flatMap { answers[$0] })
         }
         let who = #"""
             "device": {"id": "d1", "name": "iPhone"}, "owner": {"id": "o1", "name": "Owner"},

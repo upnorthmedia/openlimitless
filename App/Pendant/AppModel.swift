@@ -17,8 +17,14 @@ final class AppModel {
     private(set) var syncs: [SyncRecord] = []
     /// Set when saved recordings cannot be read or written.
     private(set) var storageProblem: String?
+    /// The saved recordings are from a newer version of the app, and this one leaves them alone.
+    private(set) var needsNewerApp = false
     /// Nil when saved recordings cannot be opened.
     private(set) var backup: Backup?
+    /// Nil when saved recordings cannot be opened.
+    private(set) var deletions: Deletions?
+    /// What was deleted, which nothing on screen may show.
+    var hidden: DeletedPages { deletions?.hidden ?? DeletedPages() }
     /// Nil on the simulator, which has no accessory setup, unless a test stands in for it, and for the
     /// samples, whose "Connect pendant" would otherwise set up the real one.
     let setup: PendantSetup?
@@ -63,7 +69,7 @@ final class AppModel {
                 transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing, now: Self.now
             )
             self.store = store
-            backup = Backup(
+            let backup = Backup(
                 pages: pages, ledger: Self.folder.appending(path: "backup.sqlite"), server: server,
                 uploads: BackgroundUploads(
                     configuration: BackgroundUploads.configuration(identifier: Self.uploadsIdentifier),
@@ -74,6 +80,10 @@ final class AppModel {
                     return time.end
                 }
             )
+            self.backup = backup
+            let deletions = Deletions(store: store, server: server, backup: backup, cache: .app)
+            deletions.listChanged = { [weak self] in await self?.reloadRecordings() }
+            self.deletions = deletions
             follow(session, history)
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
             let reconnects = hasPendant
@@ -102,6 +112,7 @@ final class AppModel {
     private func storageFailed(_ error: any Error) {
         Logger(subsystem: "Pendant", category: "storage").error("\(error.localizedDescription, privacy: .public)")
         storageProblem = error.localizedDescription
+        needsNewerApp = error as? StorageError == .newerApp
     }
 
     var isSample: Bool { samples != nil }
@@ -127,7 +138,10 @@ final class AppModel {
             Task { [weak self] in
                 for await records in history.changes { self?.syncs = records }
             },
-            Task { await reloadRecordings() },
+            Task {
+                await reloadRecordings()
+                await deletions?.tidy()
+            },
         ]
     }
 
@@ -199,6 +213,7 @@ final class AppModel {
             await session?.sync(.opened)
             await setup?.forgetIfRemoved()
         }
+        Task { await deletions?.tidy() }
     }
 
     func wentToTheBackground() {
@@ -216,11 +231,11 @@ final class AppModel {
         // `-AudioTakes 8` makes this take 8 seconds longer, so a UI test can leave the app meanwhile.
         try await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "AudioTakes")))
         #endif
-        return try await Self.writeAudio(opusPackets(in: recording), in: samples?.folder ?? .temporaryDirectory)
+        let sounds = SoundFiles(folder: (samples?.folder ?? .temporaryDirectory).appending(path: "Sound"))
+        return try await Self.writeAudio(opusPackets(in: recording), to: sounds.newFile(for: recording))
     }
 
-    @concurrent private static func writeAudio(_ packets: [Data], in folder: URL) async throws -> URL {
-        let url = folder.appending(path: "\(UUID().uuidString).caf")
+    @concurrent private static func writeAudio(_ packets: [Data], to url: URL) async throws -> URL {
         try OpusFile.write(packets, to: url)
         return url
     }
@@ -340,6 +355,8 @@ final class AppModel {
         if hasNewPages {
             await reloadRecordings()
             backup?.start()
+            // The pendant may have shown that it no longer has what was deleted.
+            await deletions?.tidy()
         } else if case .running = snapshot.sync, case .backedUp = backup?.status(of: recordings) {
             // The first page this sync saves ends "Backed up", not the last.
             await backup?.refresh()

@@ -13,6 +13,7 @@ struct PendantApp: App {
 
     init() {
         SharedFiles.removeAll()
+        SoundFiles().removeAll()
         let server = ServerConnection(
             storage: KeychainPairingStorage(),
             deviceName: UIDevice.current.name,

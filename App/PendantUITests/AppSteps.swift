@@ -94,6 +94,16 @@ extension XCUIApplication {
         buttons["Connect to server"].firstMatch.tap()
     }
 
+    /// Where an app that was started with `-NothingSaved -EmptyStoreID` keeps its pages. The simulator
+    /// keeps every app's folder beside this test's own.
+    static func temporaryPageStore(id: UUID) throws -> URL {
+        let manager = FileManager.default
+        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
+        let folders = try manager.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
+        return try XCTUnwrap(folders.lazy.map { $0.appending(path: "tmp/\(id.uuidString)/pages.sqlite") }
+            .first { manager.fileExists(atPath: $0.path) })
+    }
+
     func goBack() { navigationBars.buttons.firstMatch.tap() }
 
     var shareSheet: XCUIElement { otherElements["ActivityListView"].firstMatch }

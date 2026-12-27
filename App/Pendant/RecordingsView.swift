@@ -13,7 +13,7 @@ struct RecordingsView: View {
     @State private var openRecaps: Set<String> = []
 
     var body: some View {
-        let recaps = summaries.recaps(for: model.recordings.map(\.key))
+        let recaps = summaries.recaps(for: model.recordings.map(\.key), without: model.hidden)
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.recordingsPath) {
             List(selection: $selecting.picked) {
@@ -133,11 +133,15 @@ extension Date {
 }
 
 private struct StorageProblemRow: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         IconColumn {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Could not save recordings").font(.headline)
-                Text("Your pendant keeps what isn't saved yet. Check that this iPhone has free space, then close the app and open it again.")
+                Text(model.needsNewerApp ? "Update Wordfob" : "Could not save recordings").font(.headline)
+                Text(model.needsNewerApp
+                    ? "A newer version saved your recordings, and this one can't open them. They're still on this iPhone, and your pendant keeps what isn't saved yet."
+                    : "Your pendant keeps what isn't saved yet. Check that this iPhone has free space, then close the app and open it again.")
                     .font(.subheadline)
             }
         } icon: {
@@ -219,7 +223,9 @@ extension Recording {
         startedAt?.formatted(date: .omitted, time: .shortened) ?? "Recording \(pages.lowerBound)"
     }
 
-    var durationText: String {
+    var durationText: String { Self.text(for: duration) }
+
+    static func text(for duration: TimeInterval) -> String {
         Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 }

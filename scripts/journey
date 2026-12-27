@@ -2,8 +2,9 @@
 """The first version's journey, with the real app and the real server together.
 
 Starts the server in Docker, makes a pairing code and drives the app in an iPhone simulator of its
-own: pair, sync the simulated pendant, back up, read the transcript, search and tap a word. Then it
-compares the pages on the phone with those on the server. Everything it starts is removed again.
+own: pair, sync the simulated pendant, back up, read the transcript, search, tap a word and delete a
+recording for good. Then it compares the pages on the phone with those on the server, and looks for the
+deleted ones on both. Everything it starts is removed again.
 
 Needs Docker, uv and Xcode. A checkout's .env is not read. It waits for its turn in scripts/simulator-line,
 so several checkouts can start it at once.
@@ -20,6 +21,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,7 +92,8 @@ def main() -> None:
                 # xcodebuild hands these to the test without the prefix.
                 TEST_RUNNER_JOURNEY_ADDRESS=address, TEST_RUNNER_JOURNEY_CODE=code,
             )  # fmt: skip
-            compare(pages_on(phone), pages_in(compose))
+            erased = erased_on(phone)
+            compare(pages_on(phone), without(erased, compose), erased)
         finally:
             if phone:
                 subprocess.run(["xcrun", "simctl", "shutdown", phone], check=False)
@@ -131,14 +135,33 @@ def build(phone: str) -> list[str]:
     return ["-project", "Pendant.xcodeproj", "-scheme", "Pendant", "-destination", f"id={phone}"]
 
 
+def saved_on(phone: str, query: str) -> list[tuple]:
+    data = run("xcrun", "simctl", "get_app_container", phone, APP, "data").strip()
+    with closing(sqlite3.connect(Path(data) / "Library/Application Support/pages.sqlite")) as database:
+        return database.execute(query).fetchall()
+
+
+def erased_on(phone: str) -> range:
+    """The pages of the one recording that was deleted, once the app has checked that it erased them."""
+    rows = saved_on(phone, "SELECT first_page, last_page FROM deletion WHERE erased_at_ms IS NOT NULL")
+    if len(rows) != 1:
+        sys.exit(f"The phone erased {len(rows)} recordings and not 1")
+    return range(rows[0][0], rows[0][1] + 1)
+
+
+def without(erased: range, compose: list[str]) -> list[Page]:
+    """The server's pages, once its worker has erased these, or as they are after a minute."""
+    end = time.monotonic() + 60
+    pages = pages_in(compose)
+    while any(page[2] in erased for page in pages) and time.monotonic() < end:
+        time.sleep(1)
+        pages = pages_in(compose)
+    return pages
+
+
 def pages_on(phone: str) -> list[Page]:
     """Every page the app saved, with the hash of the bytes that are there now."""
-    data = run("xcrun", "simctl", "get_app_container", phone, APP, "data").strip()
-    database = sqlite3.connect(Path(data) / "Library/Application Support/pages.sqlite")
-    try:
-        rows = database.execute("SELECT device_id, storage_instance, page_index, body FROM page").fetchall()
-    finally:
-        database.close()
+    rows = saved_on(phone, "SELECT device_id, storage_instance, page_index, body FROM page")
     # SQLite's numbers are signed, so the app keeps an id's upper half as negative ones.
     return sorted(
         (pendant % 2**64, storage % 2**64, index, hashlib.sha256(body).hexdigest())
@@ -154,16 +177,22 @@ def pages_in(compose: list[str]) -> list[Page]:
     return sorted((int(pendant), int(storage), int(index), sha256) for pendant, storage, index, sha256 in fields)
 
 
-def compare(phone: list[Page], server: list[Page]) -> None:
+def compare(phone: list[Page], server: list[Page], erased: range) -> None:
     if not phone:
         sys.exit("The phone has no pages")
+    for name, pages in (("phone", phone), ("server", server)):
+        if left := [page[2] for page in pages if page[2] in erased]:
+            sys.exit(f"The {name} still has {len(left)} pages of the deleted recording: {left[:5]}")
     if phone != server:
         only_phone, only_server = set(phone) - set(server), set(server) - set(phone)
         sys.exit(
             f"The phone has {len(phone)} pages and the server {len(server)}.\n"
             f"Only on the phone: {sorted(only_phone)[:5]}\nOnly on the server: {sorted(only_server)[:5]}"
         )
-    print(f"The phone and the server hold the same {len(phone)} pages, by hash.")
+    print(
+        f"The phone and the server hold the same {len(phone)} pages, by hash, "
+        f"and none of the {len(erased)} of the deleted recording."
+    )
 
 
 if __name__ == "__main__":

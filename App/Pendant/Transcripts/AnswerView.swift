@@ -38,7 +38,7 @@ struct AnswerView: View {
 
     var body: some View {
         List {
-            switch question.state {
+            switch shown {
             case .answered(let claims):
                 answer(claims)
             case .needsPermission(let host):
@@ -72,8 +72,15 @@ struct AnswerView: View {
         }
     }
 
+    /// Without what rests on a recording that has been deleted since, whose words the text repeats.
+    private var shown: RecordingQuestion.State {
+        guard case .answered(let claims) = question.state else { return question.state }
+        let left = claims.filter { !$0.citations.contains { $0.recording.isDeleted(model.hidden) } }
+        return left.isEmpty ? .nothing : .answered(left)
+    }
+
     @ViewBuilder private var whyThereIsNone: some View {
-        switch question.state {
+        switch shown {
         case .answered, .needsPermission: EmptyView()
         case .asking:
             VStack(spacing: 8) {

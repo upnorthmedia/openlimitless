@@ -100,6 +100,8 @@ In practice:
 - Only a change about freeing edits `PageStore.swift`, `PendantCommand.swift` or the freeing rounds in `PendantSession.swift`.
 - The tests in `FreeingTests.swift` are not loosened to make a change pass.
 - Nobody removes a rule from the README's Safety section.
+- A page leaves the phone only through `PageStore.eraseDue`, by the rules in [Erasing what you deleted](README.md#erasing-what-you-deleted). `DeletionTests.swift` has a case for each.
+- An older app may not open pages that a newer one saved. A change to their tables raises `PageSchema.version`.
 
 ## Server rules
 

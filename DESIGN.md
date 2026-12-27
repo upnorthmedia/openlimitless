@@ -49,6 +49,8 @@ Use one word for each thing:
 | transcript | the words of a recording | text, notes |
 | cleared | removed from the pendant after a verified copy | deleted, freed |
 | held up | recorded, but the pendant keeps leaving it out of its syncs | stuck, lost |
+| deleted | hidden everywhere, and can be put back for 30 days | removed, archived, in the trash |
+| erased | gone, and nobody can put it back | purged, wiped |
 | backup | the copy your server makes of everything it has | snapshot, dump |
 | device | a phone or a browser that your server lets in | client, session |
 | correct | put other words in place of what was heard | edit, fix, change |
@@ -201,7 +203,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 | Screen | Holds | Icon |
 | --- | --- | --- |
 | Recordings, first | one row when the pendant needs you, then the days, each with its recap | `waveform` |
-| Settings | the pendant and Sync history, then the server, its backup and the word list, then this iPhone, then privacy | `gearshape` |
+| Settings | the pendant and Sync history, then the server, its backup and the word list, then this iPhone, then privacy with what was deleted | `gearshape` |
 | Search, with the `.search` role | the field, what it found and the offer to ask | `magnifyingglass` |
 
 - **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
@@ -209,7 +211,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 - **Rows never show through the clock.** With no bar, a strip in the page's color lies behind the status bar. iOS 26's soft edge alone leaves both the clock and the row unreadable. Over a transcript, the bar gets iOS 26's hard edge for the same reason.
 - **Pages opened from there** have a small title in the bar, never a large one.
 - **A recording hides the menu.** The player takes its place.
-- **Picking recordings starts at the first day.** With no bar to hold it, Select is at the end of that day's line. While you pick, a bar takes the menu's place: Cancel, how many are picked, and Share. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.15:1 on the accent.
+- **Picking recordings starts at the first day.** With no bar to hold it, Select is at the end of that day's line. While you pick, a bar takes the menu's place: Cancel, how many are picked, the trash can and Share. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.15:1 on the accent.
 - Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.
 
 ### The row that needs you
@@ -516,6 +518,13 @@ Only on the web. It has a part each for devices, tools, storage, backups and job
 - What a button did is said under the part's heading, and the focus goes to that heading when the button is gone. When the server doesn't answer, the part says so where the button is, and what that means: "Your server didn't answer. Kitchen iPad may still have access."
 - After a failed backup the line says "Last good backup", because that's the one to count on.
 - Restoring a backup isn't offered. One line says that it's a command and leads to the guide.
+
+### Deleting
+
+- **The trash can asks first**, in an open recording and in the bar while you pick several. The question says that you can put it back, for how long and where, and names every place it is then erased from: "this iPhone", or "this iPhone and your server". Its button is red.
+- An open recording closes when it is deleted, also when that happened on another device.
+- **Recently deleted** is a page in Settings, under Privacy, and its row is always there, so that people find it when they need it. Each recording has its day and time, its length and how many days are left. Under them are "Put back" and "Delete now", which are words so that nobody has to guess at a gesture. Only "Delete now" asks again.
+- **What still has a copy leads that page**: "Waiting for your server", "Your server can't delete yet" or "Waiting for your pendant". Each says what happens next. When nobody is waited for, there is nothing in its place.
 
 ### Empty and error states
 

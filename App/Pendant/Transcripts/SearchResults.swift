@@ -115,23 +115,30 @@ struct SearchResults: View {
         switch search.state {
         case .searching:
             ProgressView("Searching").frame(maxWidth: .infinity).listRowBackground(Color.clear)
-        case .found(let results):
+        case .found(let all):
+            // The server may have answered before it heard of a deletion.
+            let results = all.filter { !$0.recording.isDeleted(model.hidden) }
             let recordings = Dictionary(model.recordings.map { ($0.key, $0) }) { first, _ in first }
-            Section {
-                ForEach(results, id: \.recording.id) { result in
-                    SearchResultRow(result: result, recording: recordings[result.recording.key])
+            if results.isEmpty { nothing(for: search.query, untranscribed: nil) } else {
+                Section {
+                    ForEach(results, id: \.recording.id) { result in
+                        SearchResultRow(result: result, recording: recordings[result.recording.key])
+                    }
+                } header: {
+                    SectionTitle(search.isUpToDate ? Self.count(results) : "Searching")
                 }
-            } header: {
-                SectionTitle(search.isUpToDate ? Self.count(results) : "Searching")
             }
-        case .nothing(let query, let untranscribed):
-            ContentUnavailableView(
-                "No results for “\(query)”", systemImage: "magnifyingglass", description: Text(Self.advice(untranscribed))
-            )
-            .listRowBackground(Color.clear)
+        case .nothing(let query, let untranscribed): nothing(for: query, untranscribed: untranscribed)
         case .failed(let error):
             ServerProblem(error: error, title: "Can't search").listRowBackground(Color.clear)
         }
+    }
+
+    private func nothing(for query: String, untranscribed: Int?) -> some View {
+        ContentUnavailableView(
+            "No results for “\(query)”", systemImage: "magnifyingglass", description: Text(Self.advice(untranscribed))
+        )
+        .listRowBackground(Color.clear)
     }
 
     private static func count(_ results: [SearchAnswer.Result]) -> String {

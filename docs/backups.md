@@ -190,7 +190,7 @@ A deleted recording is hidden at once: from lists, search, transcripts, summarie
 
 **Backups made before then still hold it, until newer ones replace them.** With the settings above, that is 7 days after it was erased, so 37 days after you deleted it. If backups stop working, the old ones stay longer. `GET /v1/deletions` gives the date for each deletion, and says how backups are doing.
 
-Putting a backup back does not bring back what you deleted since. The server keeps a list of deletions, and applies it to the backup before anything can connect to it. The same goes for a person you removed, and their voice. [A new computer](#move-to-another-computer) has only the list in the backup itself. Going back to the version before an update [keeps to the list too](#go-back-to-the-version-before).
+Putting a backup back does not bring back what you deleted since. The server keeps a list of deletions, and applies it to the backup before anything can connect to it. The same goes for a person you removed, and their voice. [A new computer](#move-to-another-computer) has only the list in the backup itself, until an iPhone that deleted more connects and sends its own list again. Going back to the version before an update [keeps to the list too](#go-back-to-the-version-before).
 
 The server knows nothing of copies made outside it, such as [an export](export.md), backups in a folder you used before, one you copied or a snapshot of the disk. Delete those yourself.
 

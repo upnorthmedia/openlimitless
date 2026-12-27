@@ -15,6 +15,7 @@ struct RecordingView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(\.transcripts) private var transcripts
     @Environment(Extras.self) private var extras
+    @Environment(\.dismiss) private var dismiss
     @State private var player: RecordingPlayer?
     /// The app can have been locked again while the audio was being prepared, and nobody may hear it start then.
     @State private var isYetToPlay = false
@@ -52,6 +53,7 @@ struct RecordingView: View {
         // The player takes the menu's place.
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { DeleteButton(recordings: [recording]) }
             // All of a recording that is only encrypted is left out, so it has nothing to share.
             if recording.duration > 0, !isCorrecting {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -71,6 +73,12 @@ struct RecordingView: View {
             guard isDue else { return }
             isYetToPlay = false
             player?.play()
+        }
+        // Someone may also delete it on another phone or in the web app while it plays here.
+        .onChange(of: model.hidden.overlap(recording.pages, from: recording.source), initial: true) { _, isDeleted in
+            guard isDeleted else { return }
+            close()
+            dismiss()
         }
         .onDisappear(perform: close)
     }

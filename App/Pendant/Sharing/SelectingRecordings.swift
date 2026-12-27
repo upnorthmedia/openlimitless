@@ -2,7 +2,7 @@ import PendantKit
 import ServerKit
 import SwiftUI
 
-/// Which recordings are being picked to share, if any are.
+/// Which recordings are being picked to share or delete, if any are.
 @MainActor @Observable
 final class Selecting {
     var editMode = EditMode.inactive
@@ -23,7 +23,7 @@ final class Selecting {
 }
 
 extension View {
-    /// Lets several recordings be picked in this list and shared. The bar for it takes the menu's place.
+    /// Lets several recordings be picked in this list, and shared or deleted. The bar for it takes the menu's place.
     func selects(_ selecting: Selecting, from recordings: [Recording]) -> some View {
         modifier(SelectingBar(selecting: selecting, recordings: recordings))
     }
@@ -84,6 +84,10 @@ private struct SelectingBar: ViewModifier {
                         Text(status).font(.subheadline).monospacedDigit().fixedSize()
                             // iOS 26 draws glass around it, close to the words.
                             .padding(.horizontal, 12)
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        DeleteButton(recordings: picked) { selecting.stop() }
+                            .disabled(picked.isEmpty || sharing.isPreparing)
                     }
                     ToolbarItem(placement: .bottomBar) {
                         Button("Share") {

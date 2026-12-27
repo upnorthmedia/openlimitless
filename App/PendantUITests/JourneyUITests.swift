@@ -98,6 +98,37 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
         // The smallest model puts "and" from 8.7 to 9.7 seconds into a repeat.
         try assertClock(elapsed.label, isAtAWordSaid: 9.0)
+        app.goBack()
+
+        // The owner's answer on deleting: Delete now erases a recording everywhere.
+        app.show("Recordings")
+        app.staticTexts["35 sec"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.sheets.buttons["Delete"].waitForExistence(timeout: 5))
+        app.sheets.buttons["Delete"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["35 sec"].exists)
+        app.show("Settings")
+        let recentlyDeleted = app.buttons["Recently deleted"]
+        app.bringIntoView(recentlyDeleted)
+        recentlyDeleted.tap()
+        let now = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete now '")).firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "7 Recently deleted")
+        now.tap()
+        XCTAssertTrue(app.sheets.buttons["Delete now"].waitForExistence(timeout: 5))
+        app.sheets.buttons["Delete now"].tap()
+        XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 10))
+        // The pendant was cleared in the first sync, and says so in the next.
+        app.goBack()
+        app.buttons["Sync now"].tap()
+        recentlyDeleted.tap()
+        let waiting = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for'"))
+        let deadline = Date.now + 60
+        while waiting.firstMatch.exists, .now < deadline { usleep(200_000) }
+        XCTAssertEqual(waiting.count, 0)
+        app.attachScreenshot(to: self, named: "8 Erased")
 
         // The pages are compared next, and none may arrive meanwhile.
         app.terminate()

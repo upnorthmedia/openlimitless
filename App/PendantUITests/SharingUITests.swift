@@ -130,7 +130,7 @@ final class SharingUITests: XCTestCase {
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
 
-        let store = try temporaryPageStore(id: storeID)
+        let store = try XCUIApplication.temporaryPageStore(id: storeID)
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         XCTAssertEqual(sqlite3_open_v2(store.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
@@ -148,14 +148,6 @@ final class SharingUITests: XCTestCase {
         alert.buttons["Close"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1 selected"].exists)
-    }
-
-    private func temporaryPageStore(id: UUID) throws -> URL {
-        let manager = FileManager.default
-        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
-        let folders = try manager.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
-        return try XCTUnwrap(folders.lazy.map { $0.appending(path: "tmp/\(id.uuidString)/pages.sqlite") }
-            .first { manager.fileExists(atPath: $0.path) })
     }
 
     private var sheet: XCUIElement { app.shareSheet }

@@ -310,13 +310,16 @@ def find_moment(
     whole = {run for runs in (again, right) for run, count in runs.items() if len(run) <= count}
     same = right.keys() | {run for run in again if run in whole or min(map(shared, run)) > 0}
 
-    def is_same_words(run: range) -> bool:
-        return [word for at in run for word in _words(said[at].text)] == _words(heard)
+    def is_timed_or_same(run: range) -> bool:
+        """An engine can say that a word took no time. How much of it was said then nobody can tell, so then
+        each word has to be the same: "an ice" is not "a nice".
+        """
+        if start_ms < end_ms and all(said[at].start_ms < said[at].end_ms for at in run):
+            return True
+        return [word for at in run for word in _words(said[at].text)] in (_words(heard), _words(corrected))
 
-    # The same was heard then and there, so it is that, whatever else was said. A word that took no time where
-    # that ends shares none of it, so then each word has to be the same: "an ice" is not "a nice".
-    exact = [run for run in again if off_by(run) == (0, 0) and all(sides(run))]
-    exact = [run for run in exact if min(map(shared, run)) > 0 or is_same_words(run)]
+    # The same was heard then and there, so it is that, whatever else was said.
+    exact = [run for run in again if off_by(run) == (0, 0) and all(sides(run)) and is_timed_or_same(run)]
     if len(exact) == 1:
         return said[exact[0].start : exact[0].stop]
 
@@ -351,6 +354,8 @@ def find_moment(
         if not then or then != list(range(then[0], then[-1] + 1)):
             return None
         best = without_sides(range(then[0], then[-1] + 1))
+    if not is_timed_or_same(best):
+        return None
     if best not in same and not (all(sides(best)) and max(off_by(best)) <= _OFF_BY_MS):
         return None
 

@@ -275,6 +275,7 @@ def test_a_short_wrong_word_is_not_taken_for_the_same_word_beside_it() -> None:
 
 CALL = ("Call", 1000, 1300)
 AL = ("Al", 1300, 1700)
+LATER = ("later", 1700, 2300)
 
 
 @pytest.mark.parametrize(
@@ -347,6 +348,35 @@ def test_only_what_was_said_at_the_moment_is_taken_for_it(
 ) -> None:
     """The words before and after it can say a part of what was wrong or right."""
     moment = find_moment(stream([words(*now)]), 1300, 1700, was, became, *beside)
+    assert (moment and " ".join(word.text for word in moment)) == found
+
+
+@pytest.mark.parametrize(
+    ("time", "was", "became", "now", "found"),
+    [
+        # As many words with the same letters, between the same two, but not the same words.
+        ((1300, 1700), "a nice", "an", [CALL, ("an", 1300, 1700), ("ice", 1699, 1699), LATER], None),
+        ((1300, 1700), "a nice", "an", [CALL, ("an", 1300, 1300), ("ice", 1300, 1300), LATER], None),
+        ((1300, 1300), "a nice", "an", [CALL, ("an", 1300, 1300), ("ice", 1300, 1300), LATER], None),
+        ((1300, 1300), "a nice", "an", [CALL, ("an", 1290, 1310), ("ice", 1300, 1320), LATER], None),
+        # Another word that stands where it stood.
+        ((1300, 1300), "Onna", "Anna", [CALL, ("Una", 1300, 1300), LATER], None),
+        # The word that was too many can be this one.
+        ((1300, 1700), "about the", "about", [CALL, ("about", 1300, 1700), ("a", 1699, 1699), LATER], None),
+        # The owner's word, heard right.
+        ((1300, 1300), "Onna", "Anna", [CALL, ("Anna", 1300, 1300), LATER], "Anna"),
+        # The same words, also with another word after them.
+        ((1300, 1300), "a nice", "an", [CALL, ("a", 1300, 1300), ("nice", 1300, 1300), LATER], "a nice"),
+        ((1300, 1700), "a nice", "an", [CALL, ("a", 1300, 1700), ("nice", 1699, 1699), LATER], "a nice"),
+        ((1300, 1700), "a nice", "an", [CALL, ("a", 1300, 1400), ("nice", 1690, 1690), ("hour", 1700, 1900)],
+         "a nice"),
+    ],
+)  # fmt: skip
+def test_a_word_that_took_no_time_is_from_then_only_if_it_is_the_same(
+    time: tuple[int, int], was: str, became: str, now: list[tuple[str, int, int]], found: str | None
+) -> None:
+    """An engine can say that a word ends where it begins, and then nobody knows how long it was said."""
+    moment = find_moment(stream([words(*now)]), *time, was, became, "Call", "later")
     assert (moment and " ".join(word.text for word in moment)) == found
 
 

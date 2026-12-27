@@ -368,7 +368,7 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 - Play is the one filled control, and the largest.
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
 - Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
-- It stays in view while a long transcript scrolls under it. On the web so do the recording's time and day above it, and on a narrow page the way back beside them. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so there it's in the middle of the page.
+- It stays in view while a long transcript scrolls under it. On the web so do the recording's time and day above it, and on a narrow page the way back above them. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so there it's in the middle of the page.
 
 ### Summary
 
@@ -419,7 +419,7 @@ A name above the first line of each turn, in the headline style, over the words 
 
 ### Corrections
 
-"Correct words" stands at the end of the recording's heading, or of its bar on iPhone, so it's in view beside any line. Until "Done", pressing a word corrects it instead of playing from it. Times play as before.
+"Correct words" stands at the end of the recording's heading, across from the way back on a narrow page, or in its bar on iPhone. So it's in view beside any line. Until "Done", pressing a word corrects it instead of playing from it. Times play as before.
 
 - **Every line and the title get the edges of a field**, so it shows what a press does now. The words don't move when the edges appear or go. The line being spoken is still marked.
 - Pressing a word opens its line with that word selected, so typing replaces it. On the web the field takes the line's place. On iPhone it's a sheet, because the keyboard would cover most lines. Return saves, and so does "Save words" or "Save title".

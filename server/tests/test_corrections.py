@@ -620,6 +620,7 @@ def test_what_is_written_around_a_word_that_was_heard_right_does_not_put_its_cor
     made_again(api, work)
     for text in written:
         rewrite(api, 2, text)
+        assert listed(api) == []
         assert [line["text"] for line in made_again(api, work)] == ["Tom", "Anna", text]
         assert listed(api) == []
     # A word that was changed beside it is not its own, so it is not hidden behind the other line's.
@@ -633,14 +634,44 @@ def test_what_the_owner_wrote_there_themselves_is_on_the_list_when_that_is_gone_
 ) -> None:
     said((1000, "Call Onna now"))
     rewrite(api, 0, "Call Anna now")
-    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Tom later")))
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Hanna later")))
     made_again(api, work)
-    rewrite(api, 0, "Text Anna later")
-    assert [line["text"] for line in made_again(api, work)] == ["Text Anna later"]
+    rewrite(api, 0, "Test Anna later")
+    assert [line["text"] for line in made_again(api, work)] == ["Test Anna later"]
     assert listed(api) == []
-    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Nobody is here")))
-    assert [line["text"] for line in made_again(api, work)] == ["Nobody is here"]
-    assert listed(api) == [("Onna", "Anna"), ("Tom", "Anna")]
+    # The other word that they changed with it is still there, and has nothing to do with it.
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text nobody here")))
+    assert [line["text"] for line in made_again(api, work)] == ["Test nobody here"]
+    assert listed(api) == [("Onna", "Anna"), ("Hanna", "Anna")]
+
+
+def test_what_the_next_transcript_would_change_is_on_the_list_when_the_owner_takes_their_words_back(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((1000, "Call Anna Onna now"))
+    rewrite(api, 0, "Call Anna now")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Tom Onna later")))
+    made_again(api, work)
+    rewrite(api, 0, "Text Anna Lind Onna later")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Anna Onna now")))
+    assert [line["text"] for line in made_again(api, work)] == ["Text Anna Lind Onna now"]
+    assert listed(api) == []
+    # The line has the first correction's word like this too, but with the one that it took away.
+    rewrite(api, 0, "Text Anna Onna now")
+    assert listed(api) == [("Anna Onna", "Anna")]
+
+
+def test_words_that_the_owner_writes_for_two_said_at_once_take_their_correction_off_the_list(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said(INSIDE)
+    rewrite(api, 0, "on a bus Bob")
+    other = [("in", 1000, 1400), ("my", 1400, 1800), ("about", 1410, 1450), ("Tom", 1800, 2200)]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(other))
+    made_again(api, work)
+    assert listed(api) == [("the about", "a bus")]
+    rewrite(api, 0, "in a bus Tom")
+    assert listed(api) == []
 
 
 @pytest.mark.parametrize(

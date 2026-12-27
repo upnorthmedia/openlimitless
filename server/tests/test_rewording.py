@@ -365,6 +365,8 @@ def test_only_what_was_said_at_the_moment_is_taken_for_it(
         # One was said then, and the other stands where it stood.
         ((1300, 1400), ("Call", "about"),
          [("Alan", 1290, 1390), ("Call", 1390, 1420), ("Alan", 1420, 1500), ("about", 1500, 1700)], None),
+        ((1300, 1400), ("Call", "about"),
+         [("Alan", 1300, 1400), ("Call", 1400, 1420), ("Alan", 1420, 1500), ("about", 1500, 1700)], None),
         # That one is somewhere else.
         ((1300, 1700), ("Call", "about"),
          [("Alan", 1300, 1700), ("Call", 1700, 1900), ("Alan", 1900, 2200), ("about", 2200, 2500)], "Alan"),

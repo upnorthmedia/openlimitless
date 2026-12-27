@@ -308,7 +308,7 @@ def _by_line(
     """The corrections by the number of the line they are in.
 
     One without words of its own there is in every line that has most of its time, because the owner can write
-    them in any. Once they did, it is where they are.
+    them in any.
     """
     # The lines by what is saved of their changes. Each change is one correction's.
     made: defaultdict[tuple[Any, ...], list[int]] = defaultdict(list)
@@ -327,12 +327,9 @@ def _by_line(
     starts = np.array([line.start_ms for line in lines])
     ends = np.array([time_of(line.heard_words)[1] for line in lines])
     found: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
-    where: dict[UUID, list[int]] = {}
-    for one in sorted(corrections, key=_turn):
+    for one in corrections:
         if one["id"] in own:
             numbers = [own[one["id"]]]
-        elif one["held_by"]:
-            numbers = where.get(one["held_by"], [])
         else:
             shared = np.minimum(ends, one["end_ms"]) - np.maximum(starts, one["start_ms"])
             numbers = np.flatnonzero(shared * 2 >= one["end_ms"] - one["start_ms"]).tolist()
@@ -341,8 +338,9 @@ def _by_line(
             # One that has words of its own is only where those are.
             if one["state"] in ("applied", "covered") and len(numbers) > 1 and (moment := _find(said, one)):
                 numbers = [moment[0].line]
-        where[one["id"]] = numbers
         one["is_tied"] = len(numbers) > 1
+        # The line can have its words beside one that it took away. The next transcript would do that again.
+        one["is_right"] = one["held_by"] and _fit(one, _find(said, one), lines)[1] == "covered"
         for number in numbers:
             found[number].append(one)
     return found
@@ -475,7 +473,9 @@ def _make_room(
     has_answered = False
     gone: set[UUID] = set()
     # One that is held stays as it is while the one that holds it does, so it comes after that.
-    for one in sorted(known, key=lambda one: (1, 0) if one["held_by"] else (0, -len(one["corrected"]))):
+    for one in sorted(
+        known, key=lambda one: (1, -one["id"].int) if one["held_by"] else (0, -len(one["corrected"]))
+    ):
         is_held = one["held_by"] is not None
         if is_held and one["held_by"] not in gone:
             continue
@@ -491,9 +491,9 @@ def _make_room(
         elif has and by and (is_held or not (had if state == "unplaced" else one["is_tied"])):
             # The owner wrote them, alone or with more, and that correction holds this one now.
             state, held_by = "unplaced", by
-        elif has and is_held:
+        elif has and one["is_right"]:
             state = "covered"
-        elif not has and (is_held or (state == "covered" and had)):
+        elif is_held or (state == "covered" and had and not has):
             state = "unplaced" if one["is_tied"] or not _is_changed(line, now, one) else None
         else:
             continue

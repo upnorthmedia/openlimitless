@@ -13,7 +13,11 @@ final class RemindersUITests: XCTestCase {
     /// Uses Apple's own app, because only that shows what it makes of the words and the link.
     func testAnActionItemBecomesAReminderThatLeadsBack() async throws {
         reminders.launch()
-        if reminders.buttons["Continue"].waitForExistence(timeout: 3) { reminders.buttons["Continue"].tap() }
+        // Its first start in a simulator shows a welcome, and the button on it only some seconds later.
+        if reminders.staticTexts["Welcome to Reminders"].waitForExistence(timeout: 3) {
+            XCTAssertTrue(reminders.buttons["Continue"].waitForExistence(timeout: 30))
+            reminders.buttons["Continue"].tap()
+        }
         // As on an iPhone where nobody has read yet where the words go.
         app.launchArguments = ["-KnowsWhereRemindersGo", "NO"]
         let server = try await StandInServer()

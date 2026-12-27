@@ -645,6 +645,24 @@ def test_what_the_owner_wrote_there_themselves_is_on_the_list_when_that_is_gone_
     assert listed(api) == [("Onna", "Anna"), ("Hanna", "Anna")]
 
 
+def test_what_the_owner_wrote_over_their_own_words_stands_for_all_of_those(
+    api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said((1000, "Call Onna now"))
+    rewrite(api, 0, "Call Anna now")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Tom later")))
+    made_again(api, work)
+    rewrite(api, 0, "Text Anna later")
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said((1000, "Text Anna later")))
+    made_again(api, work)
+    rewrite(api, 0, "Text Anna Lind later")
+    assert [line["text"] for line in made_again(api, work)] == ["Text Anna Lind later"]
+    assert listed(api) == []
+    rewrite(api, 0, "Text Hanna later")
+    assert [line["text"] for line in made_again(api, work)] == ["Text Hanna later"]
+    assert listed(api) == []
+
+
 def test_what_the_next_transcript_would_change_is_on_the_list_when_the_owner_takes_their_words_back(
     api: TestClient, work: Work, said: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:

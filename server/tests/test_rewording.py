@@ -259,9 +259,9 @@ def test_of_two_lines_said_at_once_it_is_the_one_with_the_same_words_beside_it()
 
 
 def test_what_two_people_said_at_once_is_not_one_moment() -> None:
-    """The rest of the first line was said much later than both words."""
+    """The first line goes on for a moment after both words."""
     lines = [
-        words(("Call", 1000, 1300), ("Una", 1300, 1700), ("tomorrow", 1700, 2400)),
+        words(("Call", 1000, 1300), ("Una", 1300, 1700), ("then", 1700, 1900)),
         words(("I", 1200, 1300), ("know", 1300, 1700), ("about", 1700, 2000)),
     ]
     assert find_moment(stream(lines), 1300, 1700, "Onna", "Anna", "Call", "about") is None

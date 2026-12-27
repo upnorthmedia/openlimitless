@@ -488,7 +488,7 @@ def _make_room(
             if one["is_tied"] and not had:
                 continue
             state = None
-        elif has and by and (is_held or not (had if state == "unplaced" else one["is_tied"])):
+        elif has and by and (is_held or state == "covered" or not had):
             # The owner wrote them, alone or with more, and that correction holds this one now.
             state, held_by = "unplaced", by
         elif has and one["is_right"]:

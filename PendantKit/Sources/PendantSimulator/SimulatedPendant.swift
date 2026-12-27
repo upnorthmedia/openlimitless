@@ -41,6 +41,13 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         case info, status, freeing
     }
 
+    public enum Moment: Sendable {
+        /// Asked to free storage, before it answers.
+        case freeing
+        /// Told that the download is over.
+        case afterDownload
+    }
+
     public struct Faults: Sendable {
         /// Loses one notification of each of these pages.
         public var damagedPages: Set<Int> = []
@@ -48,11 +55,22 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var disconnectBeforePage: Int?
         /// Goes quiet just before this page.
         public var stallBeforePage: Int?
+        /// Leaves these pages out of every download and goes on with the next.
+        public var withheldPages: Set<Int> = []
+        /// Ends every download at this page and still answers what it is asked. Unlike a stall at
+        /// its oldest page, it has sent the start of its newest page by then.
+        public var stopsAtPage: Int?
+        /// Sends the page it stops at after all, once.
+        public var sendsStoppedPage: Moment?
         public var freeing: FreeingFault?
         /// Replies that leave out which request they answer.
         public var unnamedReplies: Set<Reply> = []
         /// Requests it hears and never answers.
         public var unansweredRequests: Set<Reply> = []
+        /// Says who it is only after it has said what it holds, though the app asks first.
+        public var answersInfoLast = false
+        /// Numbers its messages from the start again in every download.
+        public var numbersMessagesAgain = false
         /// Starts writing a new page just before sending each of these, and says so unasked.
         public var newPageBeforePages: Set<Int> = []
         /// Someone has held its button to turn recording off.
@@ -77,6 +95,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     private var instance: UInt64
     private var isConnected = false
     private var restoresLink: Bool
+    /// The request it has yet to say who it is for.
+    private var infoRequest: UInt64?
     private var messageIndex: UInt64 = 0
     private var transfer = 0
     private var received: [Data] = []
@@ -151,6 +171,21 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         }
     }
 
+    /// Sends the page it stops at after all, at a moment when nobody asked for it.
+    public func sendStoppedPage() {
+        queue.sync {
+            if let page = pages.first(where: { $0.index == faults.stopsAtPage }) { send(page, sequence: 0) }
+        }
+    }
+
+    /// The app sets the link up again without losing it, as after a write that failed.
+    public func startOver() {
+        queue.sync {
+            guard isConnected else { return }
+            for event in [TransportEvent.startingOver, .connecting, .ready] { continuation.yield(event) }
+        }
+    }
+
     /// Goes on recording: every `interval` it finishes the page it is writing, starts the
     /// next and, while connected, reports its status without being asked.
     public func keepRecording(every interval: TimeInterval) {
@@ -194,17 +229,30 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
                   let command = try? ProtobufMessage(packet.payload) else { return }
             received.append(packet.payload)
             let request = (try? command.message(30))?.varint(1)
-            if command.bytes(14) != nil { reply(.info, to: request) { $0.message(1, self.writeInfo) } }
-            if command.bytes(21) != nil { reply(.status, to: request) { $0.message(5) { self.writeStatus(&$0) } } }
-            if let freeing = try? command.message(7) { free(through: freeing.int(1) ?? 0, request: request) }
+            if command.bytes(14) != nil {
+                if faults.answersInfoLast { infoRequest = request } else { reply(.info, to: request) { $0.message(1, self.writeInfo) } }
+            }
+            if command.bytes(21) != nil {
+                reply(.status, to: request) { $0.message(5) { self.writeStatus(&$0) } }
+                if let infoRequest { reply(.info, to: infoRequest) { $0.message(1, self.writeInfo) } }
+                infoRequest = nil
+            }
+            if let freeing = try? command.message(7) {
+                sendStoppedPage(at: .freeing)
+                free(through: freeing.int(1) ?? 0, request: request)
+            }
             if let mode = try? command.message(8) {
                 transfer += 1
                 if mode.varint(1) == 1 {
-                    if faults.stallBeforePage != pages.first?.index, pages.count > 1, let newest = pages.last {
+                    if faults.numbersMessagesAgain { messageIndex = 0 }
+                    if faults.stallBeforePage != pages.first?.index, pages.count > 1, let newest = pages.last,
+                       !faults.withheldPages.contains(newest.index) {
                         // An unfinished page holds only its start time so far.
                         send(Page(index: newest.index, body: Data(newest.body.prefix(7))), sequence: 0)
                     }
                     sendPage(after: nil, sequence: 0, transfer: transfer)
+                } else {
+                    sendStoppedPage(at: .afterDownload)
                 }
             }
         }
@@ -268,8 +316,10 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     /// download in step when pages are freed while it runs.
     private func sendPage(after previous: Int?, sequence: Int, transfer: Int) {
         guard isConnected, transfer == self.transfer,
-              let page = pages.dropLast().first(where: { $0.index > previous ?? .min }) else { return }
-        if faults.stallBeforePage == page.index { return }
+              let page = pages.dropLast().first(where: {
+                  $0.index > previous ?? .min && !faults.withheldPages.contains($0.index)
+              }) else { return }
+        if faults.stallBeforePage == page.index || faults.stopsAtPage == page.index { return }
         if faults.newPageBeforePages.remove(page.index) != nil { startNewPage() }
         if faults.disconnectBeforePage == page.index {
             faults.disconnectBeforePage = nil
@@ -281,6 +331,12 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + pageInterval) { [self] in
             sendPage(after: page.index, sequence: sequence + 1, transfer: transfer)
         }
+    }
+
+    private func sendStoppedPage(at moment: Moment) {
+        guard faults.sendsStoppedPage == moment, let page = pages.first(where: { $0.index == faults.stopsAtPage }) else { return }
+        faults.sendsStoppedPage = nil
+        send(page, sequence: 0)
     }
 
     private func send(_ page: Page, sequence: Int) {

@@ -180,6 +180,20 @@ struct PacketAssemblerTests {
         #expect(assembler.add(packet(1, 0, 2, 4)) == Data([4, 5]))
     }
 
+    /// "No message in the download lacked a fragment", from the plan for a page the pendant never
+    /// delivers, also when the next message has the same number and as many fragments.
+    @Test func countsAMessageThatAnotherWithItsIndexCutOff() {
+        var assembler = PacketAssembler()
+        #expect(assembler.add(packet(1, 0, 3, 1)) == nil)
+        #expect(assembler.add(packet(1, 1, 3, 2)) == nil)
+        #expect(assembler.add(packet(1, 0, 3, 4)) == nil)
+        #expect(assembler.dropped == 1)
+        #expect(assembler.add(packet(1, 2, 3, 6)) == nil)
+        #expect(assembler.add(packet(1, 1, 3, 5)) == Data([4, 5, 6]))
+        #expect(assembler.dropped == 1)
+        #expect(assembler.unfinished == 0)
+    }
+
     @Test func ignoresImpossibleFragments() {
         var assembler = PacketAssembler()
         #expect(assembler.add(packet(1, 0, 0, 1)) == nil)

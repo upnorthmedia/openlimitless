@@ -38,6 +38,16 @@ struct PendantAlertTests {
         #expect(pendant.alert == .storageNearlyFull(storage(full: 81)))
         pendant.storage = storage(full: 3)
         #expect(pendant.alert == .audioMissing)
+        // From the stuck page plan: a counted miss says more, and red stays for storage above 80%.
+        let heldUp = HeldUpAudio(
+            oldestPage: 3, pages: 1, shape: .passedOver, syncs: 2, connections: 1,
+            firstMissedAt: .now, lastMissedAt: .now, isEverythingElseSaved: true
+        )
+        pendant.heldUp = heldUp
+        #expect(pendant.alert == .audioHeldUp(heldUp))
+        pendant.storage = storage(full: 81)
+        #expect(pendant.alert == .storageNearlyFull(storage(full: 81)))
+        pendant.storage = storage(full: 3)
         pendant.sync = .failed("The pendant stopped responding.")
         #expect(pendant.alert == .syncFailed("The pendant stopped responding."))
         // Trying again takes the row away until there is an answer.

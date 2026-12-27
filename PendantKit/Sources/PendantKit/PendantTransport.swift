@@ -19,6 +19,8 @@ public enum TransportEvent: Equatable, Sendable {
     /// Connected and paired. Commands can be sent.
     case ready
     case received(Data)
+    /// The link is up and has to be set up again, which is not another connection. `ready` follows.
+    case startingOver
     case disconnected
     case problem(LinkProblem)
     /// Whether iOS keeps telling this app that Bluetooth is off while it is on, which ends the

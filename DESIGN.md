@@ -48,6 +48,7 @@ Use one word for each thing:
 | your server | the computer you run | the cloud, backend |
 | transcript | the words of a recording | text, notes |
 | cleared | removed from the pendant after a verified copy | deleted, freed |
+| held up | recorded, but the pendant keeps leaving it out of its syncs | stuck, lost |
 | backup | the copy your server makes of everything it has | snapshot, dump |
 | device | a phone or a browser that your server lets in | client, session |
 
@@ -216,7 +217,7 @@ Recordings opens on your recordings, so the pendant's state is one tap away in S
 2. No pendant is connected or being looked for, or Bluetooth or pairing has a problem.
 3. Recording is off.
 4. The pendant's storage is over 80%.
-5. Some audio didn't arrive, or the last sync stopped early.
+5. Some audio hasn't arrived, or the last sync stopped early.
 
 - It uses the words and the button of the status card. Pressing the rest of the row opens Settings.
 - There's never a second row. Settings has the rest.
@@ -311,6 +312,8 @@ An icon and a title, one line of detail, progress if something is running, then 
 - On iPhone it's in Settings, and every line starts at the title's left edge, with the icon in a column of its own (`IconColumn`). At accessibility sizes the icon goes above the title.
 - Battery sits at the end of the title line, and under the title at accessibility sizes. Its icon turns red at 15% or less when it isn't charging.
 - Storage over 80% adds "It stops recording when it's full." in the act-now style.
+- Audio the pendant leaves out of a sync gets a plain triangle and says how much it is, in how many syncs, and whether everything else is saved: "About 1 second, missed in 2 syncs. The app keeps trying. Everything else is saved on this iPhone." After three misses over two connections and a day it says "The pendant isn't sending some audio", since another sync probably won't bring it. If the pendant ends every sync there, it says "The pendant stops sending at one point" and what can't be copied: audio recorded after it, or only audio recorded from now on when everything else is saved. When more than one part is held up, the count is the first one's and the line says so: "About 3 seconds, the first part missed in 2 syncs." Red stays for the storage this can fill.
+- "Some audio didn't arrive. Sync again to retry." is for a sync that lost something on the way, which says nothing about the pendant.
 - When the app connects without the iPhone's accessory setup, the card ends with what that costs, and "Finish setup".
 - The web app has no Bluetooth link to the pendant. It uses the same card for your server. Phones and browsers are rows on the Server page, because there can be many and each has its own button.
 - On the web, "Server not reachable" sits between the search field and the days. On a narrow page with a recording open it's under the player instead, where it stays in view. It has no button, because the page tries again by itself.

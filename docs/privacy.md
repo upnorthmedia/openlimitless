@@ -25,6 +25,7 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | --- | --- |
 | The audio exactly as the pendant recorded it, with its times and the pendant's number | In the app's own storage. It is part of the iPhone's backups, so iCloud has it if you use iCloud Backup. |
 | When each sync ran and what it copied | The same |
+| Which parts of the audio did not arrive, when and over which connection to the pendant, and which of them may have come late | The same |
 | Transcripts you opened with their summaries and action items, and the title of every recording and recap of every day, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
 | The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
 

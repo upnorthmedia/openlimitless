@@ -6,6 +6,8 @@ public enum PendantAlert: Equatable, Sendable {
     case recordingOff
     case storageNearlyFull(PendantStatus.Storage)
     case audioMissing
+    /// A sync that ran to its end missed audio, so trying again may not bring it.
+    case audioHeldUp(HeldUpAudio)
     /// The last sync stopped early, with what it said about that.
     case syncFailed(String)
 }
@@ -25,6 +27,7 @@ extension PendantSnapshot {
         }
         if isListening == false { return .recordingOff }
         if let storage, storage.isNearlyFull { return .storageNearlyFull(storage) }
+        if case .finished = sync, let heldUp { return .audioHeldUp(heldUp) }
         return switch sync {
         case .finished(let summary) where summary.missingPages > 0: .audioMissing
         case .failed(let message): .syncFailed(message)

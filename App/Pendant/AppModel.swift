@@ -41,7 +41,7 @@ final class AppModel {
             let store = try PageStore(url: pages)
             let history = SyncHistory(url: Self.folder.appending(path: "sync-history.json"))
             let session = PendantSession(
-                transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing
+                transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing, now: Self.now
             )
             self.store = store
             self.session = session
@@ -172,12 +172,31 @@ final class AppModel {
     /// test can watch one happen.
     private static let pendantKeepsRecording = ProcessInfo.processInfo.arguments.contains("-PendantKeepsRecording")
     /// `-PendantTrouble storageFull`, or another of these, for a pendant that needs somebody.
-    private enum Trouble: String { case storageFull, recordingOff, audioMissing, pairingRefused, bluetoothOff, interrupted }
+    /// Two at once are written `audioHeldUp,storageFull`.
+    private enum Trouble: String {
+        case storageFull, recordingOff, audioMissing, audioHeldUp, moreAudioHeldUp, audioStops, audioComesLate, audioUnreadable
+        case pairingRefused, bluetoothOff, interrupted
+    }
+    /// `-SavedIn <name>` starts with nothing saved, and what is saved is there again at the next
+    /// launch with the same name.
+    private static let savedIn = UserDefaults.standard.string(forKey: "SavedIn").map { URL.temporaryDirectory.appending(path: $0) }
     #endif
+
+    /// The time missed audio is noted at and shown by. `-Now 2026-03-14T10:00:00Z` stops it there for a UI test.
+    nonisolated static let now: @Sendable () -> Date = {
+        #if targetEnvironment(simulator)
+        if let time = UserDefaults.standard.string(forKey: "Now").flatMap({ try? Date($0, strategy: .iso8601) }) { return { time } }
+        #endif
+        return { .now }
+    }()
 
     /// Where everything the app saves is.
     private static let folder: URL = {
         #if targetEnvironment(simulator)
+        if let savedIn {
+            try? FileManager.default.createDirectory(at: savedIn, withIntermediateDirectories: true)
+            return savedIn
+        }
         // For a UI test that needs the app as it is before anything was ever synced.
         if ProcessInfo.processInfo.arguments.contains("-NothingSaved") {
             let id = UserDefaults.standard.string(forKey: "EmptyStoreID").flatMap(UUID.init(uuidString:)) ?? UUID()
@@ -197,17 +216,28 @@ final class AppModel {
 
     private static func makeTransport() -> any PendantTransport {
         #if targetEnvironment(simulator)
-        let trouble = UserDefaults.standard.string(forKey: "PendantTrouble").flatMap(Trouble.init)
+        let troubles = (UserDefaults.standard.string(forKey: "PendantTrouble") ?? "")
+            .split(separator: ",").compactMap { Trouble(rawValue: String($0)) }
+        // The same recordings at every launch, as a real pendant's would be.
+        let firstLaunch = try? savedIn?.resourceValues(forKeys: [.creationDateKey]).creationDate
         // Room for little more than the pages a pendant always keeps.
-        let pendant = SimulatedPendant.demo(totalPages: trouble == .storageFull ? 11 : 95_232)
+        let pendant = SimulatedPendant.demo(now: firstLaunch ?? .now, totalPages: troubles.contains(.storageFull) ? 11 : 95_232)
         var faults = SimulatedPendant.Faults()
-        switch trouble {
-        case .recordingOff: faults.isRecordingOff = true
-        case .audioMissing: faults.damagedPages = [110]
-        case .pairingRefused: faults.linkProblem = .pairingRefused
-        case .bluetoothOff: faults.linkProblem = .bluetoothOff
-        case .interrupted: faults.isInterrupted = true
-        case .storageFull, nil: break
+        for trouble in troubles {
+            switch trouble {
+            case .recordingOff: faults.isRecordingOff = true
+            case .audioMissing: faults.damagedPages = [110]
+            case .audioHeldUp: faults.withheldPages = [110]
+            case .moreAudioHeldUp: faults.withheldPages = [110, 130]
+            case .audioStops: faults.stopsAtPage = 110
+            case .audioComesLate: (faults.stopsAtPage, faults.sendsStoppedPage) = (110, .afterDownload)
+            // An empty copy of a page counts only once it has come twice.
+            case .audioUnreadable: pendant.setPages(pendant.storedPages.map { $0.index == 110 ? .init(index: 110, body: Data()) : $0 })
+            case .pairingRefused: faults.linkProblem = .pairingRefused
+            case .bluetoothOff: faults.linkProblem = .bluetoothOff
+            case .interrupted: faults.isInterrupted = true
+            case .storageFull: break
+            }
         }
         pendant.setFaults(faults)
         if pendantKeepsRecording { pendant.keepRecording(every: 4) }
@@ -240,8 +270,8 @@ final class AppModel {
         var snapshot = snapshot
         // The link ends for the system's sheet and comes back after it, so nobody has to connect anything.
         if snapshot.link == .stopped, let setup, setup.isRunning, setup.hasPendant { snapshot.link = .searching }
-        let syncEnded = switch (pendant.sync, snapshot.sync) {
-        case (let old, .finished), (let old, .failed): old != snapshot.sync
+        let hasNewPages = switch (pendant.sync, snapshot.sync) {
+        case (let old, .finished), (let old, .failed): old != snapshot.sync || pendant.pagesSavedLate != snapshot.pagesSavedLate
         default: false
         }
         if snapshot.link == .connected, pendant.link != .connected { setup?.refresh() }
@@ -250,7 +280,7 @@ final class AppModel {
             for waiter in syncWaiters { waiter.resume() }
             syncWaiters = []
         }
-        if syncEnded {
+        if hasNewPages {
             await reloadRecordings()
             backup?.start()
         } else if case .running = snapshot.sync, case .backedUp = backup?.status(of: recordings) {

@@ -63,9 +63,17 @@ struct PendantCard: View {
         switch pendant.sync {
         case .idle: EmptyView()
         case .running(let done, let total): SyncProgress(done: done, total: total)
-        case .finished(let summary) where summary.missingPages > 0:
-            StatusLine("Some audio didn't arrive. Sync again to retry.", systemImage: "exclamationmark.triangle")
-        case .finished: Text("Up to date").font(.subheadline).foregroundStyle(.secondary)
+        case .finished(let summary):
+            if let audio = pendant.heldUp {
+                VStack(alignment: .leading, spacing: 4) {
+                    StatusLine(audio.title, systemImage: "exclamationmark.triangle")
+                    Text(audio.detail).font(.footnote)
+                }
+            } else if summary.missingPages > 0 {
+                StatusLine("Some audio didn't arrive. Sync again to retry.", systemImage: "exclamationmark.triangle")
+            } else {
+                Text("Up to date").font(.subheadline).foregroundStyle(.secondary)
+            }
         case .failed(let message): StatusLine(FailureWords(message).sentence, systemImage: "exclamationmark.triangle")
         }
     }

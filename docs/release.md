@@ -6,7 +6,7 @@
 
 Run these in a clean checkout of `main`, after `git fetch`. `3` stands for the new build number, higher than every one sent before, and `My iPhone` for the iPhone's name. Raise `MARKETING_VERSION` in the project first if people should see a new version.
 
-1. **Build it.** This needs no key and signs nothing.
+1. **Build it.** This needs no key and no certificate.
 
    ```sh
    scripts/release build 3
@@ -24,6 +24,8 @@ Run these in a clean checkout of `main`, after `git fetch`. `3` stands for the n
    ```sh
    scripts/release upload
    ```
+
+   It stops before Apple's check if the app or its widget came out without the app group, because the widget would stay empty then.
 
    `scripts/release upload --dry-run` stops after Apple's check and sends nothing. What both print is also in `.build/release/release.log`.
 
@@ -50,11 +52,13 @@ Keep it in a password manager or a secret store that hands it to the script, as 
 {"key_id": "...", "issuer_id": "...", "key": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"}
 ```
 
-### The certificate and the profile
+### The certificate, the identifiers and the profiles
 
-Without a certificate on the Mac, Xcode has Apple sign the app, and developers report that this takes a key with **Admin** access. So the Mac signs it with its own. Someone with the Account Holder or Admin role makes both at [developer.apple.com](https://developer.apple.com/account/resources/certificates/list):
+Without a certificate on the Mac, Xcode has Apple sign the app, and developers report that this takes a key with **Admin** access. So the Mac signs it with its own. The app and its widget are signed one by one and share a folder, the app group, so each has an identifier and a profile of its own. Someone with the Account Holder or Admin role makes all of this at [developer.apple.com](https://developer.apple.com/account/resources/certificates/list), in one team:
 
 1. A certificate of the kind **Apple Distribution**, in the Mac's login keychain together with its private key. Xcode > Settings > Accounts > Manage Certificates makes one too.
-2. A profile of the kind **App Store Connect** for `com.upnorthmedia.wordfob` with that certificate. Put the downloaded file into `~/Library/Developer/Xcode/UserData/Provisioning Profiles`.
+2. An **App Group** with the identifier `group.com.upnorthmedia.wordfob`.
+3. Two **App IDs**, `com.upnorthmedia.wordfob` and `com.upnorthmedia.wordfob.widget`, each with the capability **App Groups** and that group chosen.
+4. Two profiles of the kind **App Store Connect** with that certificate, one for each App ID. Put the downloaded files into `~/Library/Developer/Xcode/UserData/Provisioning Profiles`.
 
-Both expire after a year. A new certificate also needs a new profile. Versions already sent keep working.
+The certificate and the profiles expire after a year. A new certificate also needs new profiles, and so does an App ID whose capabilities changed: a profile from before the widget doesn't have the group. Versions already sent keep working.

@@ -1,0 +1,148 @@
+import Foundation
+import PendantKit
+import ServerKit
+
+/// What a notification can be about while nobody looks at the app.
+public enum AppAlert: String, Codable, CaseIterable, Sendable {
+    case storageNearlyFull, noSync, backupFailing
+}
+
+/// What the app knows at one moment, as far as the alerts care.
+public struct AlertNews: Equatable, Sendable {
+    public enum Backup: Equatable, Sendable {
+        /// Not known yet, such as right after the app started.
+        case unknown
+        case noServer
+        case done
+        /// The server has confirmed something since this backup began.
+        case moving
+        case waiting
+        case refused
+    }
+
+    /// Nil while a sync may still make room, and without a link.
+    public var isStorageNearlyFull: Bool?
+    public var lastSync: Date?
+    public var hasPendant: Bool
+    public var backup: Backup
+
+    public init(pendant: PendantSnapshot, lastSync: Date?, hasPendant: Bool, backup: BackupStatus?, hasServer: Bool) {
+        if pendant.link == .connected, let storage = pendant.storage {
+            isStorageNearlyFull = switch pendant.sync {
+            case .finished, .failed: storage.isNearlyFull
+            case .idle, .running: storage.isNearlyFull ? nil : false
+            }
+        }
+        self.lastSync = lastSync
+        self.hasPendant = hasPendant
+        self.backup = switch backup {
+        case nil: hasServer ? .unknown : .noServer
+        case .backedUp: .done
+        case .backingUp(_, _, let progress): progress > 0 ? .moving : .unknown
+        case .waiting(_, .server(.deviceRefused)): .refused
+        case .waiting, .serverNotReachable: .waiting
+        }
+    }
+}
+
+/// When each alert is due. It remembers what the next launch of the app can't see for itself.
+///
+/// Every alert gets its time ahead, so iOS shows it even when the app isn't running by then, which is
+/// when nothing syncs or backs up.
+public struct AlertRules: Codable, Equatable, Sendable {
+    public struct Waits: Sendable {
+        public var day: TimeInterval
+        /// The pendant can take minutes to report the room that a sync made.
+        public var storage: TimeInterval
+
+        public init(day: TimeInterval = 24 * 3600, storage: TimeInterval = 10 * 60) {
+            self.day = day
+            self.storage = storage
+        }
+    }
+
+    public struct Due: Codable, Equatable, Sendable {
+        public let at: Date
+        public let words: AlertWords
+    }
+
+    private var lastSync: Date?
+    private var nearlyFullSince: Date?
+    /// When the pendant's storage was last nearly full long enough for an alert.
+    private var nearlyFullTold: Date?
+    private var notBackedUpSince: Date?
+    private var refusedSince: Date?
+
+    public init() {}
+
+    public mutating func hear(_ news: AlertNews, at now: Date, waits: Waits = Waits()) {
+        if !news.hasPendant {
+            (lastSync, nearlyFullSince, nearlyFullTold) = (nil, nil, nil)
+        } else {
+            lastSync = [lastSync, news.lastSync].compactMap(\.self).max()
+            hear(isStorageNearlyFull: news.isStorageNearlyFull, at: now, waits)
+        }
+        switch news.backup {
+        case .unknown: break
+        case .noServer, .done: (notBackedUpSince, refusedSince) = (nil, nil)
+        case .moving:
+            // A running backup says so many times a second, and each new time makes a new notification.
+            if notBackedUpSince.map({ now.timeIntervalSince($0) > waits.day / 1440 }) ?? true { notBackedUpSince = now }
+            refusedSince = nil
+        case .waiting: (notBackedUpSince, refusedSince) = (notBackedUpSince ?? now, nil)
+        case .refused: (notBackedUpSince, refusedSince) = (notBackedUpSince ?? now, refusedSince ?? now)
+        }
+    }
+
+    private mutating func hear(isStorageNearlyFull: Bool?, at now: Date, _ waits: Waits) {
+        guard let isStorageNearlyFull else { return }
+        if isStorageNearlyFull {
+            // Never twice within a day, however often the pendant fills up and is cleared.
+            if nearlyFullSince == nil { nearlyFullSince = max(now, nearlyFullTold.map { $0 + waits.day } ?? now) }
+        } else {
+            if let told = nearlyFullSince.map({ $0 + waits.storage }), told <= now { nearlyFullTold = told }
+            nearlyFullSince = nil
+        }
+    }
+
+    /// Nil while there is nothing to say. A time that has passed stands for an alert already given.
+    /// - Parameter on: when the person turned this alert on. What went on before then counts from there.
+    public func due(_ alert: AppAlert, on: Date, waits: Waits = Waits()) -> Due? {
+        switch alert {
+        case .storageNearlyFull:
+            nearlyFullSince.map { Due(at: max($0, on) + waits.storage, words: .storageNearlyFull) }
+        case .noSync:
+            lastSync.map { Due(at: max($0, on) + waits.day, words: .noSync) }
+        case .backupFailing:
+            if let refusedSince {
+                Due(at: max(refusedSince, on), words: .serverRefuses)
+            } else {
+                notBackedUpSince.map { Due(at: max($0, on) + waits.day, words: .noBackup) }
+            }
+        }
+    }
+}
+
+public struct AlertWords: Codable, Equatable, Sendable {
+    public let title: String?
+    public let body: String
+
+    static let storageNearlyFull = AlertWords(
+        title: "Pendant storage is nearly full",
+        body: "It stops recording when it's full. Open Wordfob to see what to do."
+    )
+    static let noSync = AlertWords(
+        title: "No sync for a day",
+        body: "Anything your pendant recorded since is only there. Keep it near this iPhone and open Wordfob."
+    )
+    static let noBackup = AlertWords(
+        title: "No backup for a day",
+        body: "Anything recorded since is only on this iPhone. Open Wordfob to see why."
+    )
+    static let serverRefuses = AlertWords(
+        title: "Your server no longer accepts this iPhone",
+        body: "New recordings stay only on this iPhone. Connect again with a new code."
+    )
+    /// All that a notification says while the app's lock is on. iOS puts the app's name above it.
+    static let locked = AlertWords(title: nil, body: "Unlock the app to see this alert.")
+}

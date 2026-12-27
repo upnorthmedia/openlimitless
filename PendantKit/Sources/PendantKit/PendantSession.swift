@@ -34,6 +34,8 @@ public struct PendantSnapshot: Equatable, Sendable {
     public var pagesSavedLate = 0
     /// iOS keeps ending the link, and only restarting the iPhone stops that.
     public var isInterrupted = false
+    /// When a sync last finished, or the pendant last had nothing new since then, which the history leaves out.
+    public var lastSyncedAt: Date?
 
     public init() {}
 }
@@ -408,7 +410,11 @@ public actor PendantSession {
     /// pendant holds. It only makes the app send its own request.
     private func pendantSpoke(holding storage: PendantStatus.Storage?) {
         guard snapshot.link == .connected, request == nil, download == nil else { return }
-        if let storage, !hasFinishedPages(storage) { return }
+        if let storage, !hasFinishedPages(storage) {
+            // A sync that failed can have left pages behind that this report says nothing about.
+            if case .finished = snapshot.sync { snapshot.lastSyncedAt = now() }
+            return
+        }
         if let lastSync, ContinuousClock.now - lastSync.endedAt < pacing.rest(after: lastSync.took) { return }
         Self.syncLog.notice("The pendant's own update starts a sync")
         sync(.pendantUpdate)
@@ -433,6 +439,7 @@ public actor PendantSession {
         guard hasNews || waiting.trigger != .pendantUpdate else {
             watchdog?.cancel()
             request = nil
+            snapshot.lastSyncedAt = now()
             return syncEnded(since: waiting.clockStart)
         }
         request?.isBeginning = true
@@ -450,6 +457,7 @@ public actor PendantSession {
             guard !needed.isEmpty || (offered.count > PageStore.pagesKeptOnPendant && freeingPause == nil) else {
                 watchdog?.cancel()
                 snapshot.heldUp = nil
+                snapshot.lastSyncedAt = now()
                 // A look the pendant's own update started that found nothing is not a sync.
                 if waiting.trigger == .pendantUpdate { return syncEnded(since: waiting.clockStart) }
                 snapshot.sync = .finished(SyncSummary(newPages: 0, missingPages: 0))
@@ -700,6 +708,7 @@ public actor PendantSession {
         endedDownload = download
         download = nil
         if snapshot.link == .connected { send(.setTransferMode(.record)) }
+        if case .finished = outcome { snapshot.lastSyncedAt = now() }
         snapshot.sync = outcome
         syncEnded(since: current.clockStart)
         if let record = current.record {

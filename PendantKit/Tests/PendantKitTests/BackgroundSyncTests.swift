@@ -123,6 +123,30 @@ private final class App {
 /// recordings keep moving to the phone. A sync starts by itself when the pendant has new
 /// finished pages, and the app comes back for the pendant after the system ends it.
 @Suite(.timeLimit(.minutes(1))) struct BackgroundSyncTests {
+    /// The approved plan's "no sync for a day" would be a false alarm about a pendant that lies next to the
+    /// iPhone with nothing new on it.
+    @Test func aLookThatFindsNothingNewCountsAsASyncAndAFailedSyncDoesNot() async throws {
+        let app = try App(twoConversations())
+        await app.session.connect()
+        _ = try await app.endedSync()
+        var last: Date?
+        try await app.shows { last = $0.lastSyncedAt; return last != nil }
+        // With what it holds, a report says by itself that nothing is new. Without, the app has to ask.
+        for withStorage in [true, false] {
+            let before = try #require(last)
+            app.pendant.reportStatus(withStorage: withStorage)
+            try await app.shows { last = $0.lastSyncedAt; return last ?? before > before }
+        }
+        #expect(app.history.records.count == 1)
+        let before = last
+        var faults = SimulatedPendant.Faults()
+        faults.unansweredRequests = [.info]
+        app.pendant.setFaults(faults)
+        await app.session.sync(.manual)
+        try await app.shows { last = $0.lastSyncedAt; if case .failed = $0.sync { return true } else { return false } }
+        #expect(last == before)
+    }
+
     @Test func aPendantUpdateCopiesNewPagesInTheBackground() async throws {
         let app = try App(twoConversations())
         await app.session.connect()

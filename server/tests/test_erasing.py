@@ -19,7 +19,7 @@ from conftest import Ears, others, until_stopped
 from deleting import SOURCE, ask, delete
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
-from stand_in_model import Reply, StandInModel
+from stand_in_model import Reply, StandInModel, said
 from test_deletions import (
     HOUR,
     MIDDLE,
@@ -323,26 +323,29 @@ class LongTalk(Ears):
 
 
 @pytest.mark.parametrize("then", ["erased", "undone"])
-@pytest.mark.parametrize("busy", ["summarize", "recap"])
+@pytest.mark.parametrize("busy", ["summarize", "recap", "a reply that is too long"])
 def test_nothing_more_of_a_recording_goes_to_the_model_once_it_is_deleted(
     api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: StandInModel,
     choose: Callable[..., None], monkeypatch: pytest.MonkeyPatch, busy: str, then: str,
 ) -> None:  # fmt: skip
-    """What the model cannot read at once goes there in several requests, and the job has all of it in memory
-    from the first one on. The server shows a deleted recording to nobody, a model on it included."""
+    """What the model cannot read at once goes there in several requests, and what a local model writes too
+    much about goes there a second time. The job has all of it in memory from the first request on. The server
+    shows a deleted recording to nobody, a model on it included."""
     choose(context_tokens="2048")
     deleted: list[str] = []
     since: list[str] = []
 
     def reply(text: str) -> Reply:
         since.append(text)
-        if not deleted and re.match(r"\[1\] " if busy == "summarize" else r"\d\d:\d\d, ", text):
+        if not deleted and re.match(r"\d\d:\d\d, " if busy == "recap" else r"\[1\] ", text):
             if then == "erased":
                 deleted.append(erase(api, *MIDDLE))
                 work("erase_deleted")
             else:
                 deleted.append(delete(api, *MIDDLE)["id"])
             since.clear()
+            if busy == "a reply that is too long":
+                return 200, said('{"title": "', "length")
         last = text.split()[-1]
         # The notes for a recap hold these. Two of them fit in one request, and three do not.
         written = {
@@ -353,7 +356,7 @@ def test_nothing_more_of_a_recording_goes_to_the_model_once_it_is_deleted(
         return {name: written[name] for name in asked}
 
     model.reply = reply
-    if busy == "summarize":
+    if busy != "recap":
         ears = LongTalk()
         ears.words = SAID[109]
         monkeypatch.setattr(transcribe, "load_engine", lambda: ears)
@@ -369,7 +372,7 @@ def test_nothing_more_of_a_recording_goes_to_the_model_once_it_is_deleted(
     work()
     assert "summary" in tables_that_say(conn, "unicorn")
     [recap] = ask(api, "GET", "recaps")["recaps"]
-    assert (recap["status"], len(recap["recordings"])) == ("ready", 1 if busy == "summarize" else 3)
+    assert (recap["status"], len(recap["recordings"])) == ("ready", 3 if busy == "recap" else 1)
 
 
 @pytest.mark.parametrize("busy", ["transcribe", "label_speakers", "summarize", "recap"])

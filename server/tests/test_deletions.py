@@ -17,7 +17,7 @@ from conftest import Ears, until_stopped
 from deleting import SOURCE, ask, delete, move_clock
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
-from stand_in_model import Reply, StandInModel
+from stand_in_model import Reply, StandInModel, said
 from test_asking import AskedModel
 from test_export import unzipped
 from test_pages import page
@@ -204,10 +204,12 @@ def test_a_recording_deleted_before_it_was_transcribed_goes_on_once_that_is_undo
     assert (recording["transcript_status"], recording["title"]) == ("ready", "About a unicorn")
 
 
+@pytest.mark.parametrize("wrote", ["an answer", "too much"])
 def test_an_answer_says_nothing_of_a_recording_that_was_deleted_while_the_model_wrote(
-    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: AskedModel
+    api: TestClient, conn: Connection, owner: str, work: Work, ears: Ears, model: AskedModel, wrote: str
 ) -> None:
-    """A sentence can be from two recordings, and only one of them has to go for it to say too much."""
+    """A sentence can be from two recordings, and only one of them has to go for it to say too much. A model
+    that wrote too much is asked for a shorter answer, and is not sent what was deleted a second time."""
     three_recordings(conn, owner, work, ears)
     model.requests.clear()
 
@@ -221,12 +223,14 @@ def test_an_answer_says_nothing_of_a_recording_that_was_deleted_while_the_model_
         ]
         if len(model.texts) == 1:
             delete(api, *MIDDLE)
+            if wrote == "too much":
+                return 200, said('{"claims": [', "length")
         words = " and ".join(source["quote"] for source in sources)
         return {"claims": [{"text": f"It was about a {words}.", "sources": sources}]}
 
     model.reply = reply
     [claim] = ask(api, "POST", "ask", question="What about the dentist?")["claims"]
-    assert "unicorn" in model.texts[0]
+    assert ["unicorn" in text for text in model.texts] == [True, False]
     assert claim["text"] == "It was about a bill."
     assert [citation["recording"]["first_page"] for citation in claim["citations"]] == [118]
 

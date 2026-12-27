@@ -16,7 +16,7 @@ from openlimitless.errors import ApiError
 from openlimitless.people import named_people
 from openlimitless.recordings.wire import RECORDING, wire_recording, with_times
 from openlimitless.summaries.store import time_zone
-from openlimitless.summaries.writing import most_bytes
+from openlimitless.summaries.writing import Gone, WhileThere, most_bytes
 
 log = logging.getLogger("openlimitless.ask")
 
@@ -76,12 +76,21 @@ def ask(
                 left = _MOST_SECONDS - (time.monotonic() - asked_at)
                 if left <= 0:
                     raise llm.ModelError("The time it has for an answer was over.")
-                claims = answer(model, asked.question, now["written"], passages, left, scope)
                 read = {passage.recording_id for passage in passages}
-                with pool.connection() as conn:
-                    recordings = _recordings(conn, caller.owner_id, read)
+
+                def all_there(read: set[str] = read) -> bool:
+                    with pool.connection() as conn:
+                        return _recordings(conn, caller.owner_id, read).keys() == read
+
                 # A recording can go while the model writes, and any sentence can say something of it,
                 # whatever the model says it is from. So the question is asked again, of what is left.
+                try:
+                    asked_now = WhileThere(model, all_there)
+                    claims = answer(asked_now, asked.question, now["written"], passages, left, scope)
+                except Gone:
+                    continue
+                with pool.connection() as conn:
+                    recordings = _recordings(conn, caller.owner_id, read)
                 if recordings.keys() == read:
                     break
     except llm.ModelAway as error:

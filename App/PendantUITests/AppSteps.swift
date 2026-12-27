@@ -99,9 +99,17 @@ extension XCUIApplication {
     var shareSheet: XCUIElement { otherElements["ActivityListView"].firstMatch }
 
     func closeShareSheet() {
-        // From iOS 26 on it has no button for it, and closes when something beside it is pressed.
         let close = buttons["Close"].firstMatch
-        if close.exists { close.tap() } else { coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
+        if close.exists {
+            close.tap()
+        } else {
+            // From iOS 26 on it has no button for it, and closes when something beside it is pressed. It is
+            // another process's, so XCTest doesn't wait until it has slid in, and a press before that does nothing.
+            func place() -> CGFloat? { try? coordinate(ofWord: "Copy").screenPoint.y.rounded() }
+            var (before, now) = (place(), place())
+            for _ in 0..<20 where now == nil || now != before { (before, now) = (now, place()) }
+            coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        }
         XCTAssertTrue(shareSheet.waitForNonExistence(timeout: 5))
     }
 

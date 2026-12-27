@@ -1,0 +1,184 @@
+#!/usr/bin/python3
+"""Brings a version of the app to TestFlight, from this checkout's folder.
+
+    scripts/release build NUMBER              builds it from a commit on main. Needs no key and signs nothing
+    scripts/release upload --dry-run          signs it and has Apple check it, and sends nothing
+    scripts/release upload                    the same, then sends it and waits until Apple has processed it
+    scripts/release installed PHONE NUMBER    asks the iPhone itself which version it runs
+
+NUMBER is the build number, higher than every one sent before. `upload` needs APPLE_KEY in its environment.
+docs/release.md says what that holds, what to set up once, and the order for a release. Needs Xcode.
+"""
+# It runs with the Python that comes with Xcode, because a tool that keeps the key can check that one.
+
+import argparse
+import json
+import os
+import plistlib
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+APP = "com.upnorthmedia.wordfob"
+FOLDER = Path(".build/release")
+ARCHIVE, LOG = FOLDER / "App.xcarchive", FOLDER / "release.log"
+PROFILES = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+# How long TestFlight offers a version after it was sent.
+TESTFLIGHT_DAYS = 90
+
+
+class Stop(Exception):
+    """Something isn't right, or can't be done. Its text is all the person gets to see."""
+
+
+def run(tool, *arguments):
+    with LOG.open("a") as log:
+        if subprocess.run(["xcrun", tool, *arguments], stdout=log, stderr=subprocess.STDOUT).returncode:
+            raise Stop(f"'{tool} {arguments[0]}' failed. {LOG} says why.")
+
+
+def say(text):
+    """A tool that hands over the key may show no output, so the log has these lines too."""
+    print(text, flush=True)
+    if LOG.parent.is_dir():
+        with LOG.open("a") as log:
+            print(text, file=log)
+
+
+def git(*command):
+    return subprocess.run(["git", *command], capture_output=True, text=True, check=False)
+
+
+def built():
+    """The version in the archive, such as 1.0 (3)."""
+    apps = list((ARCHIVE / "Products/Applications").glob("*.app"))
+    if not apps:
+        raise Stop("There is no build. Run 'scripts/release build NUMBER' first.")
+    info = plistlib.loads((apps[0] / "Info.plist").read_bytes())
+    if info["CFBundleIdentifier"] != APP:
+        raise Stop(f"The build is {info['CFBundleIdentifier']}, not {APP}.")
+    return f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})"
+
+
+def build(args):
+    if git("status", "--porcelain").stdout:
+        raise Stop("This checkout has changes that are not committed.")
+    if git("merge-base", "--is-ancestor", "HEAD", "origin/main").returncode:
+        raise Stop("This commit is not on origin/main.")
+    shutil.rmtree(FOLDER, ignore_errors=True)
+    FOLDER.mkdir(parents=True)
+    run(
+        "xcodebuild", "archive", "-quiet", "-project", "Pendant.xcodeproj", "-scheme", "Pendant",
+        "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", str(ARCHIVE),
+        "-derivedDataPath", str(FOLDER / "DerivedData"),
+        f"CURRENT_PROJECT_VERSION={args.number}", "CODE_SIGNING_ALLOWED=NO",
+    )  # fmt: skip
+    commit = git("rev-parse", "--short", "HEAD").stdout.strip()
+    say(f"Built {built()} from {commit}. Nothing was signed or sent.")
+
+
+def store_profile():
+    """The App Store profile made for this app by hand. Xcode's own one only works with signing at Apple."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for file in PROFILES.glob("*.mobileprovision"):
+        data = file.read_bytes()
+        profile = plistlib.loads(data[data.index(b"<?xml") : data.index(b"</plist>") + len(b"</plist>")])
+        if (
+            profile["Entitlements"]["application-identifier"].endswith(f".{APP}")
+            and "ProvisionedDevices" not in profile
+            and not profile.get("IsXcodeManaged")
+            and profile["ExpirationDate"] > now
+        ):
+            return profile
+    raise Stop("This Mac has no valid App Store profile for the app. docs/release.md says how to make one.")
+
+
+def upload(args):
+    # Taken out, so that no other program started here gets it.
+    kept = os.environ.pop("APPLE_KEY", None)
+    if not kept:
+        raise Stop("APPLE_KEY is not set. docs/release.md says what it holds.")
+    version, profile = built(), store_profile()
+    with tempfile.TemporaryDirectory() as temporary:
+        options, key = Path(temporary, "options.plist"), Path(temporary, "key.p8")
+        options.write_bytes(
+            plistlib.dumps(
+                {
+                    "method": "app-store-connect",
+                    "signingStyle": "manual",
+                    "signingCertificate": "Apple Distribution",
+                    "teamID": profile["TeamIdentifier"][0],
+                    "provisioningProfiles": {APP: profile["Name"]},
+                    # Otherwise Xcode may send another number than the one asked for.
+                    "manageAppVersionAndBuildNumber": False,
+                }
+            )
+        )
+        run(
+            "xcodebuild", "-exportArchive", "-archivePath", str(ARCHIVE), "-exportPath", temporary,
+            "-exportOptionsPlist", str(options),
+        )  # fmt: skip
+        signed = str(next(Path(temporary).glob("*.ipa")))
+        # Apple's tool takes the key only as a file. This folder is private and goes when this ends.
+        account = json.loads(kept)
+        key.write_text(account["key"])
+        login = (
+            "--api-key", account["key_id"], "--api-issuer", account["issuer_id"], "--p8-file-path", str(key),
+        )  # fmt: skip
+        run("altool", "--validate-app", signed, *login)
+        if args.dry_run:
+            say(f"Signed {version}, and Apple accepts it. Nothing was sent.")
+            return
+        run("altool", "--upload-package", signed, "--wait", *login)
+    expires = date.today() + timedelta(days=TESTFLIGHT_DAYS)
+    say(f"Sent {version}, and Apple has processed it. TestFlight offers it until {expires:%B %-d, %Y}.")
+
+
+def installed(args):
+    with tempfile.NamedTemporaryFile(suffix=".json") as answer:
+        asked = subprocess.run(
+            ["xcrun", "devicectl", "device", "info", "apps", "--bundle-id", APP, "--device", args.phone,
+             "--quiet", "--json-output", answer.name],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        if asked.returncode:
+            raise Stop(f"{args.phone} doesn't answer:\n{asked.stderr.strip()}")
+        apps = json.loads(Path(answer.name).read_text())["result"]["apps"]
+    if not apps:
+        raise Stop(f"The app is not on {args.phone}.")
+    runs = f"{args.phone} has {apps[0]['name']} {apps[0]['version']} ({apps[0]['bundleVersion']})"
+    if apps[0]["bundleVersion"] != str(args.number):
+        raise Stop(f"{runs}, not build {args.number}.")
+    print(f"{runs}.")
+
+
+def main():
+    form = argparse.RawDescriptionHelpFormatter
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=form)
+    commands = parser.add_subparsers(required=True, metavar="build | upload | installed")
+    command = commands.add_parser("build")
+    command.add_argument("number", type=int)
+    command.set_defaults(does=build)
+    command = commands.add_parser("upload")
+    command.add_argument("--dry-run", action="store_true", help="send nothing")
+    command.set_defaults(does=upload)
+    command = commands.add_parser("installed")
+    command.add_argument("phone", help="the iPhone's name")
+    command.add_argument("number", type=int)
+    command.set_defaults(does=installed)
+    args = parser.parse_args()
+    # Without this, a stop from outside would leave the key's file behind.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        args.does(args)
+    except Stop as stop:
+        say(f"Stopped: {stop}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -143,7 +143,10 @@ final class SummaryUITests: XCTestCase {
         let heard = try app.seconds(app.staticTexts["elapsed"].label)
         XCTAssertGreaterThanOrEqual(heard, 63)
         XCTAssertLessThanOrEqual(Double(heard), 63.38 + Date.now.timeIntervalSince(tapped))
-        await fulfillment(of: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: line("when no real device"))], timeout: 10)
+        // The list has made way for the line that is heard, so only the transcript can say when that was.
+        await fulfillment(of: [expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: app.staticTexts["Chapters"])], timeout: 10)
+        let read = try app.writtenOnScreen().map { plain($0.string) }
+        XCTAssertTrue(read.contains { line in times.contains(where: line.contains) }, "\(times) in \(read)")
         app.attachScreenshot(to: self, named: "Playing a chapter")
     }
 

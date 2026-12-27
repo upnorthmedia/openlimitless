@@ -10,7 +10,7 @@ final class PendantUITests: XCTestCase {
     func testConnectSyncAndPlay() {
         let app = XCUIApplication()
         app.launch()
-        app.buttons["Connect pendant"].tap()
+        app.connectPendant()
         app.show("Settings")
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
@@ -44,7 +44,7 @@ final class PendantUITests: XCTestCase {
         // The simulated pendant goes on recording, so syncs start from its own updates.
         app.launchArguments = ["-PendantKeepsRecording"]
         app.launch()
-        app.buttons["Connect pendant"].tap()
+        app.connectPendant()
         app.show("Settings")
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
         app.attachScreenshot(to: self, named: "Settings")

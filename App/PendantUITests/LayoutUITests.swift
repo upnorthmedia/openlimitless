@@ -16,7 +16,7 @@ final class LayoutUITests: XCTestCase {
         XCTAssertEqual(connect.frame.midY / app.frame.height, 0.55, accuracy: 0.1)
         XCTAssertEqual(app.buttons.matching(identifier: "Connect pendant").count, 1)
         app.attachScreenshot(to: self, named: "Before the first connection")
-        connect.tap()
+        app.connectPendant()
         XCTAssertTrue(app.staticTexts["2 min, 56 sec"].waitForExistence(timeout: 40))
         // All is well, so nothing stands above the days.
         XCTAssertFalse(connect.exists)
@@ -28,7 +28,7 @@ final class LayoutUITests: XCTestCase {
         app.launch()
         app.forgetServer()
         app.goBack()
-        for section in ["Pendant", "Server"] { XCTAssertTrue(app.staticTexts[section].exists, section) }
+        for section in ["Pendant", "Server", "Privacy"] { XCTAssertTrue(app.staticTexts[section].exists, section) }
         XCTAssertTrue(app.buttons["Sync history"].exists)
         XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
 
@@ -56,7 +56,7 @@ final class LayoutUITests: XCTestCase {
         app.show("Settings")
         let connect = app.buttons["Connect pendant"], history = app.buttons["Sync history"]
         XCTAssertTrue(connect.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        connect.tap()
+        app.connectPendant()
         let copying = app.descendants(matching: .any)["Copying recordings"].firstMatch
         XCTAssertTrue(copying.waitForExistence(timeout: 20))
         // The list slides to its new height first.
@@ -141,7 +141,7 @@ final class LayoutUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-PendantTrouble", trouble] + [argument].compactMap(\.self)
         app.launch()
-        app.buttons["Connect pendant"].tap()
+        app.connectPendant()
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 40))
         for other in ["Sync now", "Connect pendant"] { XCTAssertEqual(app.buttons[other].exists, other == button, other) }
         app.attachScreenshot(to: self, named: title)

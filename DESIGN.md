@@ -197,7 +197,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 | Screen | Holds | Icon |
 | --- | --- | --- |
 | Recordings, first | one row when the pendant needs you, then the days, each with its recap | `waveform` |
-| Settings | the pendant and Sync history, then the server and its backup | `gearshape` |
+| Settings | the pendant and Sync history, then the server and its backup, then privacy | `gearshape` |
 | Search, with the `.search` role | the field, what it found and the offer to ask | `magnifyingglass` |
 
 - **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
@@ -222,6 +222,15 @@ Recordings opens on your recordings, so the pendant's state is one tap away in S
 - There's never a second row. Settings has the rest.
 - A pendant that is being looked for or is connecting shows no row. It's out of range most of the day.
 - With no recordings yet, the same words and button are in the middle of the page instead.
+
+### What the app says and asks about privacy
+
+- **Before the first pendant is connected**, a page says that it records other people too, where recordings go and that asking people is up to the wearer. It comes once, after "Connect pendant" and before iPhone's own sheet. It has one filled button, "Agree and connect", which stays in view at the largest text, and Cancel in the bar.
+- **Before a question goes to a company**, the page where the answer will be names the company and says what it would get. "Send question" is filled and "Don't send" goes back. A yes counts for that company only. The company is written as its host name, which is what the server knows, so nobody is told a name we guessed. It never gets a hyphen at the end of a line, which would be another name.
+- **Settings shows who gets the words now**, and asks the server each time it opens. When the server can't be reached, the page says that this is what it said last.
+- Say what is sent by whom. The server sends transcripts by its own settings, and a yes in the app changes only questions. Don't let the switch look as if it stopped both.
+- These pages state facts in plain text. They have no warning color, because nothing is lost.
+- A row that opens a web page ends in `arrow.up.right`, not a chevron.
 
 ### Glass
 
@@ -281,6 +290,10 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Ask, No answer found | `questionmark.bubble` | `message-circle-question-mark` |
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
 | Share | `square.and.arrow.up` | `share` |
+| Who gets your words | `text.quote` | |
+| Privacy policy | `hand.raised` | |
+| Other people in a recording | `person.2` | |
+| Opens the browser | `arrow.up.right` | |
 | Skip 15 seconds | `gobackward.15`, `goforward.15` | `rotate-ccw`, `rotate-cw` with "15" inside |
 
 ## Components

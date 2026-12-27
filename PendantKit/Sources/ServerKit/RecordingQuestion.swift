@@ -6,6 +6,9 @@ import Observation
 public final class RecordingQuestion {
     public enum State: Equatable {
         case asking
+        /// The server would send it to the company at this host, which the person hasn't allowed.
+        /// Nothing was sent.
+        case needsPermission(host: String)
         /// Never empty.
         case answered([AskAnswer.Claim])
         /// Nothing that was said answers it.
@@ -25,6 +28,8 @@ public final class RecordingQuestion {
     deinit { request?.cancel() }
 
     /// Asks, unless this server is answering or has answered already. After a failure it asks again.
+    /// It first finds out who would get the question. A company that `allowQuestions` wasn't called
+    /// for gets nothing, and the state says which one, so that `ask` can be called again after a yes.
     ///
     /// The request goes on until this question is let go of, not until its page is out of sight: an
     /// answer can take minutes, and a hosted model bills for each one, so none is asked for twice.
@@ -33,17 +38,33 @@ public final class RecordingQuestion {
     public func ask(on connection: ServerConnection) -> Task<Void, Never> {
         let asked = connection.serverID
         if let request, serverID == asked {
-            if case .failed = state {} else { return request }
+            switch state {
+            case .failed, .needsPermission: break
+            case .asking, .answered, .nothing: return request
+            }
         }
         request?.cancel()
         serverID = asked
-        state = .asking
+        // While the same company still needs a yes, the page goes on asking for it.
+        if case .needsPermission(let host) = state, connection.questionsHost != host {} else { state = .asking }
         let text = text
         let request = Task { [weak self] in
             let outcome: State
             do {
-                let claims = try await connection.perform { try await $0.ask(text) }.claims
-                outcome = claims.isEmpty ? .nothing : .answered(claims)
+                let company = try await connection.refresh().hostThatGetsWords()
+                // Without this check, a server the person changed to meanwhile would be sent the question.
+                try Task.checkCancellation()
+                if connection.serverID != asked {
+                    self?.request = nil
+                    return
+                }
+                if let company, connection.questionsHost != company {
+                    outcome = .needsPermission(host: company)
+                } else {
+                    self?.state = .asking
+                    let claims = try await connection.perform { try await $0.ask(text) }.claims
+                    outcome = claims.isEmpty ? .nothing : .answered(claims)
+                }
             } catch let error as ServerError {
                 outcome = .failed(error)
             } catch {
@@ -59,5 +80,19 @@ public final class RecordingQuestion {
         }
         self.request = request
         return request
+    }
+}
+
+private extension ServerConnection {
+    var questionsHost: String? { if case .paired(let pairing) = state { pairing.questionsHost } else { nil } }
+}
+
+private extension MeAnswer {
+    /// Nil when no company does.
+    func hostThatGetsWords() throws -> String? {
+        guard let languageModel else { throw ServerError.doesNotSayWhoGetsWords }
+        guard languageModel.provider == .hosted else { return nil }
+        guard let host = languageModel.host else { throw ServerError.doesNotSayWhoGetsWords }
+        return host
     }
 }

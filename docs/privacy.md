@@ -1,0 +1,85 @@
+# What is recorded, where it is kept and who gets it
+
+Wordfob is an app on your iPhone, and a server that you run yourself if you want one. The people who make it run neither, and get none of your recordings, words or statistics.
+
+This page says what the software does. It is not a privacy policy, which has yet to be written, and it is not legal advice.
+
+- [What is recorded](#what-is-recorded)
+- [On your iPhone](#on-your-iphone)
+- [On your server](#on-your-server)
+- [Who else can get your words or audio](#who-else-can-get-your-words-or-audio)
+- [Deleting](#deleting)
+- [Recording other people](#recording-other-people)
+
+## What is recorded
+
+The pendant records the speech around whoever wears it. That includes other people, on the phone or in the room, whether or not they know about it. It goes on until you turn recording off with the pendant's own button.
+
+With each piece of audio the pendant keeps when it was recorded. The app reads no location, from the pendant or from the iPhone.
+
+## On your iPhone
+
+The app copies the audio from the pendant over Bluetooth. Once a copy is on the iPhone and has been checked, it is cleared from the pendant, so **without a server your iPhone has the only copy**.
+
+| What | Where |
+| --- | --- |
+| The audio exactly as the pendant recorded it, with its times and the pendant's number | In the app's own storage. It is part of the iPhone's backups, so iCloud has it if you use iCloud Backup. |
+| When each sync ran and what it copied | The same |
+| Transcripts you opened with their summaries and action items, and the title of every recording and recap of every day, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
+| The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
+
+If you [move your recordings to another app](setup.md#move-your-recordings-from-pendant-to-wordfob), the folder on your Mac holds a copy that isn't encrypted, until you delete it.
+
+The app sends recordings to nothing but a server you connect it to. Connecting tells that server the iPhone's name, that it is an iPhone and the app's version.
+
+## On your server
+
+A server you connect gets every recording, always over https. It turns them into text, and works out how many people speak and who is who. It does all of that on its own computer. It keeps:
+
+- the audio as the pendant recorded it, and a playable copy
+- transcripts with the time of every word
+- numbers that stand for the meaning of each line, for search
+- speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
+- titles, summaries, action items and recaps, if you chose [a language model](summaries.md)
+- the words you taught it to know
+- the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token
+- a daily [backup](backups.md) of the database, the newest 7 unless you change that
+- once you put a backup back, the ID of each phone, browser and tool you took access from, and when, in a file beside the backups
+- the [recovery key](backups.md#lock-backups-with-a-recovery-key) that locks those backups, if you made one
+
+It does not keep what you search for, your questions or the answers.
+
+**The server does not encrypt what it keeps, except its backups once you make a [recovery key](backups.md#lock-backups-with-a-recovery-key).** Everything else, and a backup made before that, is as private as [the disk it is on](encryption.md).
+
+## Who else can get your words or audio
+
+Nobody, until you choose one of these. The app's Settings, under Who gets your words, shows the first two as your server has them now.
+
+| Who | What they get | When |
+| --- | --- | --- |
+| The company that runs a [hosted language model](summaries.md#a-hosted-model-with-your-own-key) | The words of every transcript, also of recordings from before you chose it. Your questions, with the lines that may answer them, their day and time and the names you gave their speakers. Never audio. | Once the server's settings name it. Transcripts then go by themselves. The iPhone app sends a question only after you said yes to that company, and asks again when the server names another. The web app sends one when you press Ask, and a program of your own that uses [the server's API](api/README.md) when it asks. Neither asks you about the company first. |
+| A [tool such as Claude](mcp.md), and the company that runs its model | The transcripts, speakers' names and summaries it asks for. Never audio or voices. | While it has a token you made for it |
+| Whoever runs a [bucket](scaling.md#keep-audio-in-an-s3-compatible-bucket) for the playable audio | That audio, not encrypted by the server | Once the server's settings name it |
+| Whoever you [share or export](export.md) a recording to | The audio and its transcript, not encrypted | When you share it |
+| Apple | What is in your iCloud backup. With TestFlight, crash reports and the feedback you send. | Your iPhone's settings decide |
+
+With a [language model on your own computers](summaries.md#a-model-on-your-own-computer), the words stay there.
+
+The server downloads its speech and speaker models from Hugging Face the first time it needs them. That shows Hugging Face the server's internet address and which model it wants, and nothing you recorded.
+
+## Deleting
+
+- **From the iPhone:** deleting the app deletes its recordings, and those that aren't on a server are then gone. iCloud and other backups of the iPhone keep theirs until they expire. The connection to your server stays in the Keychain, so disconnect in Settings first.
+- **From the server:** `docker compose down --volumes` [deletes everything it keeps](setup.md#stop-or-remove-it), except what is in a bucket or a backup folder you chose.
+- **One person:** removing a speaker's name deletes their voice too. Their words stay.
+- **One recording:** this can't be done yet.
+- **What a company or a tool already got** is no longer in your hands. Its own rules say what it does with it.
+
+## Recording other people
+
+You decide when the pendant records, so asking the people around you is up to you. The app doesn't tell them.
+
+- In many places you need the agreement of everyone in a conversation to record it. Which rules apply can depend on where you are and where they are. Look up the law for both.
+- Say that you are recording before you start, and what happens with it: that it is turned into text, and whether a company gets the words.
+- If someone says no, turn recording off with the pendant's button.
+- Workplaces, schools, courts and clinics often have rules of their own.

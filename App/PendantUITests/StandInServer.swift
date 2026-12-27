@@ -16,6 +16,8 @@ final class StandInServer: Sendable {
         var port = NWEndpoint.Port.any
         var isRevoked = false
         var restoreId = "r1"
+        var languageModel = #"{"provider": "local"}"#
+        var tools: [String] = []
         var answers: [String: @Sendable (Request) -> Answer?] = [:]
         /// The request to hold, and those of which only the start was taken in.
         var held: (line: String, goOn: [@Sendable () -> Void])?
@@ -81,6 +83,12 @@ final class StandInServer: Sendable {
         set { state.withLock { $0.restoreId = newValue } }
     }
 
+    /// Names a company's model from now on, as after a change of the server's settings.
+    func useModel(at host: String) { state.withLock { $0.languageModel = #"{"provider": "hosted", "host": "\#(host)"}"# } }
+
+    /// Gives these tools a token.
+    func letIn(_ tools: String...) { state.withLock { $0.tools = tools } }
+
     /// - Parameters:
     ///   - line: the method and path, such as `POST /v1/pages`.
     ///   - answer: nil when there is no such thing.
@@ -137,20 +145,21 @@ final class StandInServer: Sendable {
     }
 
     private func answer(_ request: Request, on connection: NWConnection) {
-        let (isRevoked, restoreId, added) = state.withLock {
+        let (state, added) = state.withLock {
             $0.requests.append(request.line)
-            return ($0.isRevoked, $0.restoreId, $0.answers[request.path])
+            return ($0, $0.answers[request.path])
         }
         let who = #"""
             "device": {"id": "d1", "name": "iPhone"}, "owner": {"id": "o1", "name": "Owner"},
-            "server": {"id": "\#(id)", "name": "Home recorder", "restore_id": "\#(restoreId)", "version": "0.1.0"}
+            "server": {"id": "\#(id)", "name": "Home recorder", "restore_id": "\#(state.restoreId)", "version": "0.1.0"},
+            "language_model": \#(state.languageModel), "tools": [\#(state.tools.map { #"{"name": "\#($0)"}"# }.joined(separator: ", "))]
             """#
         let answer: Answer = switch request.line {
         case "POST /v1/pair" where (request.json["code"] as? String) == Self.code:
             Self.json("201 Created", #"{"token": "\#(Self.token)", \#(who)}"#)
         case "POST /v1/pair":
             Self.json("401 Unauthorized", #"{"error": {"code": "code_invalid", "message": "This code is not valid."}}"#)
-        case _ where request.token != Self.token || isRevoked:
+        case _ where request.token != Self.token || state.isRevoked:
             Self.json("401 Unauthorized", #"{"error": {"code": "token_invalid", "message": "This device is not signed in."}}"#)
         case "GET /v1/me":
             Self.json("200 OK", "{\(who)}")

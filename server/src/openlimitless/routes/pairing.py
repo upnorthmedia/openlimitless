@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from openlimitless import __version__
+from openlimitless import __version__, llm
 from openlimitless.auth import SignedIn
 from openlimitless.body import json_body
 from openlimitless.db import Connection
@@ -87,7 +87,10 @@ def who(conn: Connection, owner_id: str, device_id: str) -> dict:
         """
         SELECT device.id::text AS device_id, device.name AS device_name,
             owner.id::text AS owner_id, owner.name AS owner_name,
-            server_id::text, server_state.name AS server_name, restore_id::text
+            server_id::text, server_state.name AS server_name, restore_id::text,
+            ARRAY(
+                SELECT name FROM tool_token WHERE owner_id = owner.id AND revoked_at IS NULL ORDER BY id
+            ) AS tools
         FROM device JOIN owner ON owner.id = device.owner_id CROSS JOIN server_state
         WHERE device.owner_id = %s AND device.id = %s
         """,
@@ -102,4 +105,6 @@ def who(conn: Connection, owner_id: str, device_id: str) -> dict:
             "restore_id": row["restore_id"],
             "version": __version__,
         },
+        "language_model": llm.who_is_sent_words(),
+        "tools": [{"name": name} for name in row["tools"]],
     }

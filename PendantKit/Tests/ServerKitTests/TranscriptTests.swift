@@ -343,6 +343,9 @@ struct RecordingQuestionTests {
     private let server = StandInServer()
     private let question = RecordingQuestion("What did I want to do about my teeth?")
 
+    /// Its language model runs on the person's own computers, so the app has nothing to ask first.
+    init() throws { try server.answer("GET /v1/me", example: "session-response") }
+
     @Test func readsTheAnswerAndWhereItWasSaid() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("POST /v1/ask", example: "ask")
@@ -390,6 +393,73 @@ struct RecordingQuestionTests {
         await question.ask(on: connection).value
         guard case .answered = question.state else { throw ServerError.notFound }
     }
+
+    /// App Review guideline 5.1.2(i): personal data goes to a company's AI only after a clear yes.
+    /// The words the server sends by itself are not this app's to stop.
+    @Test func sendsNoQuestionToACompanyWithoutAYes() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/me", example: "me")
+        try server.answer("POST /v1/ask", example: "ask")
+        for _ in 1...2 {
+            await question.ask(on: connection).value
+            #expect(question.state == .needsPermission(host: "api.openai.com"))
+        }
+        #expect(questionsSent == 0)
+        connection.allowQuestions(to: "api.openai.com")
+        await question.ask(on: connection).value
+        guard case .answered = question.state else { throw ServerError.notFound }
+        // The yes counts for the next question too.
+        let next = RecordingQuestion("When is the dentist open?")
+        await next.ask(on: connection).value
+        #expect(questionsSent == 2)
+        // Until it is taken back.
+        try connection.stopQuestions()
+        let last = RecordingQuestion("Who is my dentist?")
+        await last.ask(on: connection).value
+        #expect(last.state == .needsPermission(host: "api.openai.com"))
+        #expect(questionsSent == 2)
+    }
+
+    @Test func aYesToOneCompanyIsNotOneToAnother() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/me", example: "me")
+        connection.allowQuestions(to: "api.openai.com")
+        let me = String(decoding: try example("me"), as: UTF8.self).replacing("api.openai.com", with: "openrouter.ai")
+        server.answer("GET /v1/me", .json(200, Data(me.utf8)))
+        await question.ask(on: connection).value
+        #expect(question.state == .needsPermission(host: "openrouter.ai"))
+        #expect(questionsSent == 0)
+    }
+
+    /// A server from before it said who gets the words could send them to anyone.
+    @Test func sendsNoQuestionWhenTheServerDoesNotSayWhoGetsIt() async throws {
+        let connection = try await pairedConnection(to: server)
+        var me = try #require(JSONSerialization.jsonObject(with: example("me")) as? [String: Any])
+        me["language_model"] = nil
+        server.answer("GET /v1/me", .json(200, try JSONSerialization.data(withJSONObject: me)))
+        await question.ask(on: connection).value
+        #expect(question.state == .failed(.doesNotSayWhoGetsWords))
+        #expect(questionsSent == 0)
+    }
+
+    /// While the server says who gets the question, the person connects to another one. That one may use a company.
+    @Test func sendsNoQuestionToAServerThatTookTheFirstOnesPlace() async throws {
+        let connection = try await pairedConnection(to: server)
+        let answered = DispatchSemaphore(value: 0)
+        server.answer("GET /v1/me", .held(answered, 200, try example("session-response")))
+        let asking = question.ask(on: connection)
+        try await wait { server.requests.last?.line == "GET /v1/me" }
+        let serverID = try #require(connection.serverID)
+        let other = String(decoding: try example("pair-response"), as: UTF8.self)
+            .replacing(serverID, with: "another-server").replacing("p3Vt0b9h", with: "n3w0b9hQ")
+        server.answer("POST /v1/pair", .json(201, Data(other.utf8)))
+        try await connection.pair(with: PairingLink(address: server.address, code: "Kx_7-Qw"))
+        answered.signal()
+        await asking.value
+        #expect(questionsSent == 0)
+    }
+
+    private var questionsSent: Int { server.requests.count { $0.line == "POST /v1/ask" } }
 
     @Test func saysWhenNothingAnswersIt() async throws {
         let connection = try await pairedConnection(to: server)

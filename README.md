@@ -47,17 +47,16 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 
 Neither the app nor the server needs an account, and your recordings stay on your own devices. Their words leave them only if you choose a hosted model to write summaries and answer questions, or let a tool such as Claude read them, and their audio only if you choose to keep it in a bucket somewhere else.
 
-The pendant records everyone near it, not only you.
+The pendant records everyone near it, not only you. The app says so before you connect one, and asks before your first question goes to a hosted model. [Privacy](docs/privacy.md) has all of it.
 
 ## What comes next
 
 Next is a version of Wordfob that anyone can install:
 
 1. Sample recordings, so that you can try the app without a pendant or a server.
-2. Screens in the app that say what is recorded and where the words go. The app will also ask before your first question goes to a hosted model.
-3. The name Wordfob for the server, its commands and this project. Servers that already run will keep their recordings.
-4. A privacy policy, and guidance on asking the people you record.
-5. TestFlight for more people, then the App Store.
+2. The name Wordfob for the server, its commands and this project. Servers that already run will keep their recordings.
+3. A privacy policy, and guidance on asking the people you record.
+4. TestFlight for more people, then the App Store.
 
 These are planned too:
 
@@ -134,6 +133,7 @@ Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it 
 - [How accurate the transcripts are](docs/accuracy.md): both engines on hours of public speech, and the check that keeps them from getting worse.
 - [Speakers](docs/speakers.md): who said what, and the names you give them.
 - [Claude and other tools](docs/mcp.md): let them search your recordings and read them.
+- [Privacy](docs/privacy.md): what is recorded, where it is kept and who gets it.
 - [Export](docs/export.md): take your recordings out, as files other programs open.
 - [More workers, or audio in a bucket](docs/scaling.md): two optional ways to grow the server.
 - [Contributing](CONTRIBUTING.md): the layout, the tests and the rules a change has to keep.

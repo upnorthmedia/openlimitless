@@ -178,6 +178,51 @@ struct ServerConnectionTests {
         #expect(pairing(of: open()) != nil)
     }
 
+    /// What Settings says about who gets the words, and the yes it shows. App Review guideline 5.1.1(ii)
+    /// asks for a way to take a yes back.
+    @Test func keepsWhoGetsTheWordsAndTheYesUntilItIsTakenBackOrThePairingEnds() async throws {
+        let connection = try await paired()
+        #expect(pairing(of: connection)?.languageModel?.provider == LanguageModel.Provider.none)
+        try server.answer("GET /v1/me", example: "me")
+        await connection.check()
+        connection.allowQuestions(to: "api.openai.com")
+
+        let later = open()
+        let kept = try #require(pairing(of: later))
+        #expect(kept.languageModel == LanguageModel(provider: .hosted, host: "api.openai.com"))
+        #expect(kept.tools?.map(\.name) == ["Claude on my laptop"])
+        #expect(kept.questionsHost == "api.openai.com")
+        await later.check()
+        #expect(pairing(of: later)?.questionsHost == "api.openai.com")
+
+        try later.stopQuestions()
+        #expect(pairing(of: later)?.questionsHost == nil)
+        #expect(pairing(of: open())?.questionsHost == nil)
+
+        later.allowQuestions(to: "api.openai.com")
+        try await later.pair(with: link())
+        #expect(pairing(of: later)?.questionsHost == nil)
+    }
+
+    /// The yes would count again after a restart, so it must not look taken back.
+    @Test func aYesThatCannotBeTakenBackStays() async throws {
+        let connection = try await paired()
+        connection.allowQuestions(to: "api.openai.com")
+        storage.isLocked = true
+        #expect(throws: StandInStorage.Locked.self) { try connection.stopQuestions() }
+        #expect(pairing(of: connection)?.questionsHost == "api.openai.com")
+    }
+
+    /// Upgrading the app must not disconnect anyone.
+    @Test func readsAPairingSavedBeforeItHeldWhoGetsTheWords() async throws {
+        _ = try await paired()
+        var saved = try #require(JSONSerialization.jsonObject(with: storage.data ?? Data()) as? [String: Any])
+        for name in ["languageModel", "tools"] { #expect(saved.removeValue(forKey: name) != nil) }
+        try storage.save(JSONSerialization.data(withJSONObject: saved))
+        #expect(pairing(of: open())?.server.name == "OpenLimitless")
+        #expect(pairing(of: open())?.languageModel == nil)
+    }
+
     @Test func disconnectingForgetsEverything() async throws {
         let connection = try await paired()
         try connection.disconnect()

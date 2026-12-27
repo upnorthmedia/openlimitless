@@ -12,5 +12,14 @@
     "name": "OpenLimitless",
     "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
     "version": "0.1.0"
-  }
+  },
+  "language_model": {
+    "provider": "hosted",
+    "host": "api.openai.com"
+  },
+  "tools": [
+    {
+      "name": "Claude on my laptop"
+    }
+  ]
 }

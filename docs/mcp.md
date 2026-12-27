@@ -17,7 +17,7 @@ Every moment comes with a link such as `https://recorder.example.com/recordings/
 
 The server sends nothing to a tool by itself. **A tool is given the words it asks for, and passes them on to the company that runs its model.** With Claude that is Anthropic. Only a tool whose model runs on your own computer keeps them there. The names you gave speakers go with the words. Audio is never given out, and neither is what the server keeps about how somebody sounds.
 
-A tool can read every recording, old and new, until you [take its token back](#take-a-token-back).
+A tool can read every recording, old and new, until you [take its token back](#take-a-token-back). The iPhone app lists the tools that have a token in Settings, under Who gets your words.
 
 What people said in a recording can sound like an instruction. The server tells the tool that it is not one, but a model can be fooled. If the tool can also send mail or run commands, have it ask you first.
 

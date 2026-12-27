@@ -80,6 +80,19 @@ def load_model() -> Model | None:
     return _PROVIDERS[provider]()
 
 
+def who_is_sent_words() -> dict[str, str]:
+    """What the server tells its devices about the model: its kind and, for a hosted one, the host name."""
+    try:
+        model = load_model()
+    except (ModelError, ValueError):
+        # Settings that cannot work send nothing. A malformed number or address raises the ValueError,
+        # and must not cost a phone the answer it checks its pairing with.
+        model = None
+    if isinstance(model, HostedModel):
+        return {"provider": model.provider, "host": model.host}
+    return {"provider": model.provider if model else "none"}
+
+
 def was_away(error: str) -> bool:
     """Whether a job that gave up did so because of ModelAway. Takes the error as the worker writes it."""
     return error.startswith(f"{ModelAway.__name__}: ")
@@ -244,6 +257,10 @@ class HostedModel(_ChatModel):
                 "A hosted model needs an address that starts with https:// in OPENLIMITLESS_AI_URL."
             )
         self._key = _setting("KEY")
+
+    @property
+    def host(self) -> str:
+        return self._host
 
     def _connection(self) -> http.client.HTTPConnection:
         return http.client.HTTPSConnection(self._host, self._url.port, timeout=_CONNECT_SECONDS)

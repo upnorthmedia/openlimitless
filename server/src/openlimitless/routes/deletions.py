@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from math import ceil
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -133,6 +134,7 @@ def _wire(conn: Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "asked_at": wire_time(row["asked_at"]),
             "asked_by": row["asked_by"] and str(row["asked_by"]),
             "erase_after": wire_time(row["erase_after"]),
+            "seconds_to_undo": _seconds_to_undo(row, now),
             "erased_at": wire_time(row["erased_at"]),
             "undone_at": wire_time(row["undone_at"]),
             "in_backups_until": wire_time(_in_backups_until(row, now, runs)),
@@ -147,6 +149,11 @@ def _status(row: dict[str, Any]) -> str:
     if row["erased_at"]:
         return "erased"
     return "erasing" if row["erasing_since"] else "waiting"
+
+
+def _seconds_to_undo(row: dict[str, Any], now: datetime) -> int | None:
+    """Rounded up, or a phone could take it for over while it can still be undone here."""
+    return ceil((row["erase_after"] - now).total_seconds()) if _status(row) == "waiting" else None
 
 
 def _in_backups_until(row: dict[str, Any], now: datetime, runs: list[dict[str, Any]]) -> datetime | None:

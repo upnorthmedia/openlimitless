@@ -48,7 +48,8 @@ struct DeletionExchange {
             let asked = after
             let answer = try await server.perform { try await $0.deletions(after: asked) }
             guard answer.restoreId == pairing.server.restoreId else { throw BackupStore.ServerRestored() }
-            try await store.follow(answer.deletions.compactMap(\.known), upTo: answer.nextAfter, from: holder, at: now())
+            let now = now()
+            try await store.follow(answer.deletions.compactMap { $0.known(at: now) }, upTo: answer.nextAfter, from: holder, at: now)
             await heard()
             guard answer.more, answer.nextAfter != asked else { return }
             after = answer.nextAfter
@@ -57,8 +58,9 @@ struct DeletionExchange {
 
     @MainActor private func follow(_ answer: DeletionAnswer, _ holder: String, _ pairing: ServerConnection.Pairing) async throws {
         guard answer.restoreId == pairing.server.restoreId else { throw BackupStore.ServerRestored() }
-        guard let deletion = answer.deletion.known else { throw ServerError.unexpectedAnswer(status: 200) }
-        try await store.follow([deletion], from: holder, at: now())
+        let now = now()
+        guard let deletion = answer.deletion.known(at: now) else { throw ServerError.unexpectedAnswer(status: 200) }
+        try await store.follow([deletion], from: holder, at: now)
         await heard()
     }
 }

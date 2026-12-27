@@ -1941,6 +1941,7 @@ components:
         - asked_at
         - asked_by
         - erase_after
+        - seconds_to_undo
         - erased_at
         - undone_at
         - in_backups_until
@@ -1968,6 +1969,12 @@ components:
           description: The id of the device it was deleted on, if the server still knows it.
           oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
         erase_after: { $ref: "#/components/schemas/Time" }
+        seconds_to_undo:
+          description: |
+            How much of the time to undo it is left, by the server's clock. A device whose clock differs
+            counts these seconds and doesn't compare `erase_after` with its own time. Null unless the
+            status is `waiting`.
+          oneOf: [{ type: integer, minimum: 0, maximum: 2592000 }, { type: "null" }]
         erased_at:
           description: |
             When nothing of its pages was left on the server. That is before `asked_at` when the same

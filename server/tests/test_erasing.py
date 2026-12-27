@@ -265,12 +265,17 @@ def test_a_recording_is_erased_30_days_after_a_phone_deleted_it_that_was_away_fo
     [seen] = ask(second_phone, "GET", "deletions")["deletions"]
     asked, ends = (datetime.fromisoformat(seen[name]) for name in ("asked_at", "erase_after"))
     assert (ends - asked).total_seconds() == 24 * 60 * 60
+    # A phone whose clock differs counts these, so that nobody's day ends early.
+    for answer in (deletion, again, seen):
+        assert 24 * 60 * 60 - 60 < answer["seconds_to_undo"] <= 24 * 60 * 60
     work()
     assert status_of(api, deletion["id"]) == "waiting"
 
     move_clock(conn, 1)
     work()
     assert status_of(second_phone, deletion["id"]) == "erased"
+    [seen] = ask(second_phone, "GET", "deletions")["deletions"]
+    assert seen["seconds_to_undo"] is None
     assert nothing_left(conn, data_dir)
 
 

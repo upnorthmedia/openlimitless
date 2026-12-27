@@ -1365,6 +1365,7 @@ Sent as `application/json`.
       "asked_at": "2026-12-20T07:31:00Z",
       "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
       "erase_after": "2026-12-20T07:31:45Z",
+      "seconds_to_undo": null,
       "erased_at": "2026-12-20T07:31:47Z",
       "undone_at": null,
       "in_backups_until": "2026-12-27T09:00:00Z"
@@ -1381,6 +1382,7 @@ Sent as `application/json`.
       "asked_at": "2026-12-25T18:00:00Z",
       "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
       "erase_after": "2027-01-24T18:00:00Z",
+      "seconds_to_undo": 2505600,
       "erased_at": null,
       "undone_at": null,
       "in_backups_until": "2027-01-31T18:00:00Z"
@@ -1570,6 +1572,7 @@ Sent as `application/json`.
     "asked_at": "2026-12-25T18:00:00Z",
     "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
     "erase_after": "2027-01-24T18:00:00Z",
+    "seconds_to_undo": 2505600,
     "erased_at": null,
     "undone_at": null,
     "in_backups_until": "2027-01-31T18:00:00Z"
@@ -1757,6 +1760,7 @@ Sent as `application/json`.
     "asked_at": "2026-12-25T18:00:00Z",
     "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
     "erase_after": "2027-01-24T18:00:00Z",
+    "seconds_to_undo": null,
     "erased_at": null,
     "undone_at": "2026-12-26T08:12:30Z",
     "in_backups_until": null
@@ -1921,6 +1925,7 @@ Sent as `application/json`.
     "asked_at": "2026-12-25T18:00:00Z",
     "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
     "erase_after": "2026-12-26T08:12:30Z",
+    "seconds_to_undo": null,
     "erased_at": null,
     "undone_at": null,
     "in_backups_until": "2027-01-02T08:12:30Z"
@@ -9320,6 +9325,7 @@ What was deleted, by its pages. It holds no title and no words. New kinds may be
 | `asked_at` | [Time](#time) | yes |  |
 | `asked_by` | [Id](#id) or null | yes | The id of the device it was deleted on, if the server still knows it. |
 | `erase_after` | [Time](#time) | yes |  |
+| `seconds_to_undo` | integer or null | yes | How much of the time to undo it is left, by the server's clock. A device whose clock differs counts these seconds and doesn't compare `erase_after` with its own time. Null unless the status is `waiting`. |
 | `erased_at` | [Time](#time) or null | yes | When nothing of its pages was left on the server. That is before `asked_at` when the same recording had been deleted and erased before. |
 | `undone_at` | [Time](#time) or null | yes |  |
 | `in_backups_until` | [Time](#time) or null | yes | When the last of the server's own backups that holds the recording is replaced by a newer one, if they go as they should. While they fail it moves on. Null once none is left, and for a deletion that was undone. Copies of backups kept elsewhere are not counted. |

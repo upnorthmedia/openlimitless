@@ -33,16 +33,23 @@ struct ServerDeletion: Decodable, Sendable {
     let status: String
     let askedAt: Date
     let eraseAfter: Date
+    /// What is left of the time to undo it. Nil when there is none, and from a server before this field.
+    let secondsToUndo: Int?
     let undoneAt: Date?
 
     /// Nil for a kind this version of the app doesn't know. Taking it for a whole recording could erase
     /// more than somebody asked for.
-    var known: Deletion? {
+    ///
+    /// - Parameter now: the time on this phone, whose clock can differ from the server's. By that one an hour
+    ///   that is left can already be over. An older server doesn't say what is left, so all of its time counts
+    ///   from now: that is never too early, and the server says so when it erases.
+    func known(at now: Date) -> Deletion? {
         guard scope == "all", let status = Deletion.ServerStatus(rawValue: status), firstPage <= lastPage,
               let device = UInt64(pendantId), let instance = UInt64(storageInstance) else { return nil }
+        let left = secondsToUndo.map(TimeInterval.init) ?? eraseAfter.timeIntervalSince(askedAt)
         return Deletion(
             id: id, source: .init(deviceID: device, storageInstance: instance), pages: firstPage...lastPage,
-            askedAt: askedAt, eraseAfter: eraseAfter, undoneAt: undoneAt, serverStatus: status
+            askedAt: askedAt, eraseAfter: status == .waiting ? now + left : eraseAfter, undoneAt: undoneAt, serverStatus: status
         )
     }
 }

@@ -204,6 +204,11 @@ NOW_DONNA = words(("Call", 1100, 1350), ("Donna", 1350, 1800), ("about", 1800, 2
             words(("Call", 1000, 1300), ("Donna", 1300, 1700), ("later", 1700, 2100), ("about", 2100, 2400)),
             None,
         ),
+        # The word before it is said twice.
+        (
+            words(("Call", 900, 1100), ("call", 1100, 1300), ("Una", 1300, 1700), ("about", 1700, 2000)),
+            "Una",
+        ),
         # The same words, at another time.
         (words(("Call", 21_000, 21_300), ("Onna", 21_300, 21_700), ("about", 21_700, 22_000)), None),
         # So much is heard between the two words now that it cannot all be one name.
@@ -257,3 +262,56 @@ def test_a_short_wrong_word_is_not_taken_for_the_same_word_beside_it() -> None:
     now = words(("Call", 1000, 1300), ("Una", 1300, 1500), ("about", 1500, 1600), ("a", 1600, 1700))
     moment = find_moment(stream([now]), 1300, 1500, "a", "Anna", "Call", "about")
     assert [word.text for word in moment] == ["Una"]
+
+
+CALL = ("Call", 1000, 1300)
+AL = ("Al", 1300, 1700)
+
+
+@pytest.mark.parametrize(
+    ("was", "became", "beside", "now", "found"),
+    [
+        # The word after it only completes the wrong one, and was said later.
+        ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("hour", 1900, 2300)], "Al"),
+        ("Alan", "Al", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("later", 1900, 2300)], "Al"),
+        # Both were said then, so the one word is heard as two now.
+        ("Alan", "Al", ("Call", "later"),
+         [CALL, ("Al", 1300, 1500), ("an", 1500, 1700), ("hour", 1700, 2000)], "Al an"),
+        # Neither the wrong word nor the right one, and what comes after the first half of it stays.
+        ("Alan", "Bob", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("hour", 1900, 2300)], None),
+        ("Alan", "Bob", ("Call", "an"),
+         [CALL, ("Al", 1300, 1600), ("an", 1600, 1700), ("hour", 1700, 2300)], "Al"),
+        # Heard exactly as then, with what completes the right word after it then too.
+        ("Al", "Alan", ("Call", "an"), [CALL, AL, ("an", 1700, 1900), ("hour", 1900, 2300)], "Al"),
+        # Whether it is the end of the right word nobody can tell, and it is not to be there twice.
+        ("Al", "Alan", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("hour", 1900, 2300)], None),
+        ("Al", "Alan", ("Call", "later"), [CALL, AL, ("an", 1700, 1900), ("later", 1900, 2300)], None),
+        ("Al", "Alan", ("Call", "later"),
+         [CALL, ("Al", 1300, 1550), ("an", 1550, 1750), ("later", 1750, 2300)], "Al an"),
+        # Another word instead, and one after it that nobody heard then.
+        ("Onna", "Anna", ("Call", "about"),
+         [CALL, ("Una", 1300, 1700), ("today", 1700, 1880), ("about", 1880, 2300)], None),
+        # A word that was too many is heard again, a bit later than then.
+        ("about the", "about", ("talk", "lease"),
+         [("talk", 1000, 1300), ("about", 1300, 1680), ("the", 1680, 1750), ("a", 1750, 1800)], "about the"),
+        # It is not heard again. The one that is there now is the one that stood after it.
+        ("about the", "about", ("talk", "the"),
+         [("talk", 1000, 1300), ("about", 1300, 1600), ("the", 1600, 1700), ("lease", 1700, 2100)], "about"),
+        ("about the", "about", ("talk", "the"),
+         [("tell", 1000, 1300), ("about", 1300, 1600), ("the", 1600, 1700), ("lease", 1700, 2100)], "about"),
+        ("about the", "about", ("talk", "the"),
+         [("talk", 1000, 1300), ("about", 1300, 1700), ("the", 1700, 1800), ("the", 1800, 1900)], "about"),
+        # It is, and so is the other.
+        ("about the", "about", ("talk", "the"),
+         [("talk", 1000, 1300), ("about", 1300, 1600), ("the", 1600, 1700), ("the", 1700, 1800)],
+         "about the"),
+        # The right word that follows was there before the owner wrote it once more.
+        ("Ann", "Ann Marie", ("Call", "Marie"), [CALL, ("Ann", 1300, 1700), ("Marie", 1700, 2000)], "Ann"),
+    ],
+)  # fmt: skip
+def test_only_what_was_said_at_the_moment_is_taken_for_it(
+    was: str, became: str, beside: tuple[str, str], now: list[tuple[str, int, int]], found: str | None
+) -> None:
+    """The words before and after it can say a part of what was wrong or right."""
+    moment = find_moment(stream([words(*now)]), 1300, 1700, was, became, *beside)
+    assert (moment and " ".join(word.text for word in moment)) == found

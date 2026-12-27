@@ -261,9 +261,9 @@ def find_moment(
 ) -> Sequence[Heard] | None:
     """The words that are heard now where the owner corrected some, or None if nobody can tell which.
 
-    Those are the words that say what was heard or corrected then. Others are it when they are between the
-    same two words now and take the same time. The nearest in time is it, and of two that are as near the
-    one with the same words beside it.
+    Those are the words that say what was heard or corrected then. The nearest in time is it, and of two
+    that are as near the one with the same words beside it. Others are it when they are between the same
+    two words now and take the same time.
     """
     # From the word that is being said when it begins.
     first = max(bisect_left(said, start_ms - _ROOM_MS, key=_start) - 1, 0)
@@ -274,26 +274,55 @@ def find_moment(
     def off_by(run: range) -> tuple[int, int]:
         return abs(said[run[0]].start_ms - start_ms), abs(said[run[-1]].end_ms - end_ms)
 
+    def is_in_time(run: range) -> bool:
+        return max(off_by(run)) <= _OFF_BY_MS
+
     def is_near(run: range) -> bool:
         begin, end = said[run[0]].start_ms, said[run[-1]].end_ms
         shorter = max(min(end - begin, end_ms - start_ms), 1)
-        return max(off_by(run)) <= _OFF_BY_MS or shared_ms(begin, end, start_ms, end_ms) * 2 >= shorter
+        return is_in_time(run) or shared_ms(begin, end, start_ms, end_ms) * 2 >= shorter
 
-    def rank(run: range) -> tuple[int, int]:
-        return sum(off_by(run)), -((run[0] in begins) + (run[-1] in ends))
+    def was_said_then(at: int) -> bool:
+        begin, end = said[at].start_ms, said[at].end_ms
+        return shared_ms(begin, end, start_ms, end_ms) * 2 >= max(end - begin, 1)
 
-    texts = {letters(heard), letters(corrected)} - {""}
-    same = [run for at in near for text in texts if (run := _run(said, at, text))]
-    # When a word was added or taken out, one text is part of the other.
-    same = [run for run in same if not any(_is_part(run, other) for other in same)]
+    def beside(run: range) -> int:
+        """How many of the words beside it are the same as then."""
+        return (run[0] in begins) + (run[-1] in ends)
+
+    again, right = (
+        {run: _count(text) for at in near if (run := _run(said, at, letters(text)))}
+        for text in (heard, corrected)
+    )
+    same = again | right
     between = [range(begin, end + 1) for begin in begins for end in ends if begin <= end]
     # What is heard beside the same words by now was not part of them.
     others = [run for run in between if run not in same and not any(_is_part(one, run) for one in same)]
-    found = {run: rank(run) for run in [*same, *others] if is_near(run)}
-    best = [run for run in found if found[run] == min(found.values())]
-    if len(best) != 1 or (best[0] in others and max(off_by(best[0])) > _OFF_BY_MS):
+    # An engine can hear one word as two, but the second can also be a word of its own that was said later.
+    split = {run for run in [*same, *others] if len(run) > max(again.get(run, 1), right.get(run, 1))}
+
+    def gives_way(run: range, other: range) -> bool:
+        """Whether one that is a part of the other, or has it as a part, is not what was said then."""
+        if _is_part(other, run):
+            return is_in_time(other) and beside(other) > beside(run)
+        # The wrong words are all there again, or the right ones already, which are not to be there twice.
+        is_whole = other in right or (other in again and other not in split)
+        return _is_part(run, other) and is_whole and beside(run) <= beside(other) and beside(run) < 2
+
+    runs = [run for run in [*same, *others] if not any(gives_way(run, one) for one in [*same, *others])]
+    ranks = {run: (sum(off_by(run)), -beside(run)) for run in runs if is_near(run)}
+    best = [run for run in ranks if ranks[run] == min(ranks.values())]
+    if len(best) != 1:
         return None
-    return said[best[0].start : best[0].stop]
+    [run] = best
+    if (run in others and not is_in_time(run)) or (run in split and not all(map(was_said_then, run))):
+        return None
+    return said[run.start : run.stop]
+
+
+def _count(text: str) -> int:
+    """How many words the text has, where each letter counts as one if there is no space between words."""
+    return sum(1 for token in _TOKEN.findall(text) if letters(token))
 
 
 def _is_part(run: range, whole: range) -> bool:

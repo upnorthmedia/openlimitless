@@ -3,20 +3,8 @@ name: Simulator
 # The app's simulator tests on GitHub's own Mac, or on one at Avrea, where each minute costs $0.08. Started
 # by hand and never by a pull request. AGENTS.md says how to start one.
 on:
-  workflow_dispatch:
-    inputs:
-      tests:
-        description: Test classes or tests with a space between, such as ServerUITests. Empty runs them all.
-        type: string
-      rounds:
-        description: How often to run each test
-        type: number
-        default: 1
-      runner:
-        description: GitHub's own macos-26 is free, and several times slower
-        type: choice
-        options: [avrea-macos-26-8-vcpu, macos-26]
-        default: macos-26
+  push:
+    branches: ['tmp/check-samples-privacy']
 
 permissions:
   contents: read
@@ -33,18 +21,18 @@ jobs:
     steps:
       - id: hash
         env:
-          TESTS: ${{ inputs.tests }}
+          TESTS: ''
         run: echo "hash=$(printf %s "$TESTS" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
   app:
-    name: App on ${{ inputs.runner }}
+    name: App on avrea-macos-26-8-vcpu
     needs: list
     # A newer run of the same list on the same branch replaces the older one.
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-${{ needs.list.outputs.hash }}
       cancel-in-progress: true
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ startsWith(inputs.runner, 'avrea') && 30 || 120 }}
+    runs-on: avrea-macos-26-8-vcpu
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Without a sound output a recording never plays, and Avrea's Macs have none. This one is silent.
@@ -76,8 +64,8 @@ jobs:
           -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/build"
       - name: Test
         env:
-          TESTS: ${{ inputs.tests }}
-          ROUNDS: ${{ inputs.rounds }}
+          TESTS: ''
+          ROUNDS: 1
         run: |
           options=()
           # xcodebuild refuses a single iteration.

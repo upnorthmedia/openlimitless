@@ -18,6 +18,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,7 @@ APP = "com.upnorthmedia.wordfob"
 DEVICE = "iPhone 17 Pro"
 NAME = f"openlimitless-journey-{secrets.token_hex(4)}"
 IMAGE = os.environ.get("OPENLIMITLESS_IMAGE")
+PORT_WAIT = 10  # seconds to ask Docker again for the server's port
 
 # Whisper's smallest model, as the server's own tests use: 75 MB, and it hears this speech well enough.
 SETTINGS = """
@@ -64,7 +66,7 @@ def main() -> None:
         try:
             run(*compose, "up", *([] if IMAGE else ["--build"]), "--detach", "--wait", "--wait-timeout", "300",
                 shown=True, OPENLIMITLESS_PORT="0")  # fmt: skip
-            address = f"http://localhost:{run(*compose, 'port', 'api', '8080').strip().rpartition(':')[2]}"
+            address = f"http://localhost:{server_port(compose)}"
             phone = run("xcrun", "simctl", "create", NAME, DEVICE).strip()
             # A phone that xcodebuild has to boot is shut down again by it, and then its pages can't be found.
             run("xcrun", "simctl", "bootstatus", phone, "-b")
@@ -89,6 +91,18 @@ def main() -> None:
                 subprocess.run(["xcrun", "simctl", "delete", phone], check=False)
             down = ["down", "--volumes", "--timeout", "2", *([] if IMAGE else ["--rmi", "local"])]
             subprocess.run([*compose, *down], cwd=ROOT, check=False)
+
+
+def server_port(compose: list[str]) -> int:
+    """The port Docker gave the server. On a busy computer it can answer 0 or nothing at first."""
+    until = time.monotonic() + PORT_WAIT
+    while True:
+        port = run(*compose, "port", "api", "8080").strip().rpartition(":")[2]
+        if port.isdecimal() and int(port):
+            return int(port)
+        if time.monotonic() >= until:
+            sys.exit(f"Docker named no port for the server in {PORT_WAIT} seconds of asking")
+        time.sleep(0.5)
 
 
 def build(phone: str) -> list[str]:

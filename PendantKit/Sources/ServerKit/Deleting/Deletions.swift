@@ -64,8 +64,10 @@ public final class Deletions {
     }
 
     private func changed() async {
-        await tidy()
+        // What someone deletes leaves the screen first. Erasing can take a while.
+        await look()
         await listChanged()
+        await tidy()
         backup.start()
     }
 

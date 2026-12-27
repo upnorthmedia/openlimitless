@@ -128,7 +128,6 @@ struct DeletingTests {
         let body = try #require(pages(recording.pages)[1].body.base64EncodedString().split(separator: "/").max { $0.count < $1.count })
         #expect(try phone.holds(Data(body.utf8)))
 
-        server.isAway = true
         try await phone.deletions.delete([recording])
         #expect(!(try phone.holds(Data(body.utf8))))
         await phone.backup.run?.value

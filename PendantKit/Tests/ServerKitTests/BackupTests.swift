@@ -350,6 +350,8 @@ struct BackupTests {
         let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
         await phone.finishBackup()
         phone.backup.isInForeground = false
+        // The backup looks again as the app leaves the screen. It has to miss what comes next.
+        await phone.backup.run?.value
         try phone.edit("DELETE FROM page WHERE page_index >= \(try #require(phone.recordings.first).pages.lowerBound)")
 
         let new = idlePages(1000..<1010)

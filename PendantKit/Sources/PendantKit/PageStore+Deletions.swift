@@ -122,7 +122,7 @@ extension PageStore {
         LEFT JOIN pendant_storage AS pendant ON pendant.device_id = page.device_id
         WHERE deletion.undone_at_ms IS NULL AND deletion.erase_after_ms <= ? AND (
             pendant.storage_instance <> page.storage_instance
-            OR pendant.oldest_page > page.page_index AND pendant.storage_instance = page.storage_instance
+            OR pendant.oldest_page > page.page_index
             OR max(deletion.erase_after_ms, ifnull(pendant.heard_at_ms, 0)) + \(Int(longestWaitForPendant * 1000)) <= ?
         )
         """

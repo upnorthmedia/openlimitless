@@ -25,6 +25,10 @@ public struct SoundFiles: Sendable {
     /// Whatever is there when the app starts belongs to a recording that was open when it ended.
     public func removeAll() {
         try? FileManager.default.removeItem(at: folder)
+        // Versions before this folder left theirs beside it.
+        let beside = folder.deletingLastPathComponent()
+        for file in (try? FileManager.default.contentsOfDirectory(at: beside, includingPropertiesForKeys: nil)) ?? []
+        where file.pathExtension == "caf" { try? FileManager.default.removeItem(at: file) }
     }
 
     private func files() throws -> [URL] {

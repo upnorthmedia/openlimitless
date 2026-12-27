@@ -10,7 +10,6 @@ private let day: TimeInterval = 24 * 60 * 60
 /// The first of `twoConversations`, and what is between them and after them.
 private let firstConversation = 0...8, secondConversation = 14...22
 
-
 private extension Folder {
     var files: [URL] { ["", "-wal"].map { URL(filePath: database.path + $0) } }
 
@@ -287,6 +286,25 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         _ = await harness.reconnect()
         #expect(try await harness.store.eraseDue().count == 1)
         #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(9...22))
+    }
+
+    /// What the pendant holds counts only beside its answer to who it is, asked just before.
+    @Test func aPendantWipedWhileConnectedIsNotTakenForTheOneWhosePagesAreGone() async throws {
+        let harness = try Harness(twoConversations())
+        var faults = SimulatedPendant.Faults()
+        faults.freeing = .refused
+        harness.pendant.setFaults(faults)
+        _ = await harness.outcome { await harness.session.connect() }
+        try await harness.store.delete(firstConversation)
+
+        faults.unnamedReplies = [.info]
+        harness.pendant.setFaults(faults)
+        harness.pendant.wipe(leaving: SimulatedPendant.audioPages(
+            SimulatedPendant.speech, firstIndex: 30, startingAt: start.addingTimeInterval(7200)
+        ))
+        _ = await harness.outcome { await harness.session.sync() }
+        try await harness.store.eraseNow()
+        #expect(try await harness.store.savedPageIndexes(from: source) == IndexSet(0...22))
     }
 
     // MARK: What erasing leaves

@@ -13,8 +13,9 @@ To open them:
 
 What to try:
 - Recordings: tap one to play it. Its transcript follows along. Tap any word to hear it from there.
+- Summaries: each recording has a title in the list, and a summary with action items above its transcript. Above yesterday's recordings is a recap of that day. Tap "3 action items" under it, then tap one to hear it.
 - Search: type "plumber" or "dentist", then tap a result. The recording opens at that moment.
-- Ask: in Search, type "When can I pick up the car?" and tap the row that starts with "Ask". Tap the quote under the answer to hear it. The answers to the samples are written in advance. For real recordings, a language model that the user chose for their server writes them.
+- Ask: in Search, type "When can I pick up the car?" and tap the row that starts with "Ask". Tap the quote under the answer to hear it. The samples' answers, titles, summaries and recap are written in advance. For real recordings, a language model that the user chose for their server writes them.
 - Share: tap the share button in an open recording, or "Select" above the first day to pick several. The files are the sound and the transcript.
 - Settings: the pendant's connection, battery and storage, "Sync now" and "Sync history".
 

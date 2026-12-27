@@ -143,7 +143,7 @@ final class SharingUITests: XCTestCase {
     private var sheet: XCUIElement { app.shareSheet }
 
     /// What the app has made to share.
-    private func sharedFiles() throws -> [URL] { try app.temporaryFiles(in: "Shared") }
+    private func sharedFiles() throws -> [URL] { try app.files(in: "tmp/Shared") }
 
     private func waitUntilNothingIsLeft() throws {
         let deadline = Date.now + 5

@@ -56,6 +56,8 @@ type Work = Callable[..., None]
 def open_page(app: Page) -> None:
     app.get_by_role("link", name="Server").click()
     expect(app.get_by_role("heading", name="Server", exact=True)).to_be_focused()
+    # An answer that arrives during a press moves what is below it, and the browser then sees no click.
+    expect(app.get_by_text("Loading")).to_have_count(0)
 
 
 def part(app: Page, title: str) -> Locator:
@@ -309,10 +311,13 @@ def test_one_failed_job_is_tried_again_and_its_work_gets_done(
     changed = [row for row in everything(conn, "job")["job"] if row != before[row["id"]]]
     assert [(row["kind"], row["status"]) for row in changed] == [("transcribe", "queued")]
 
+    waiting = jobs.locator("dl")
+    expect(waiting).to_contain_text("Transcripts1 waiting")
     monkeypatch.setattr(transcribe, "load_engine", Hears)
     work("transcribe")
-    # Each leads to its recording: the one that was left alone, and the one that has its words by now.
     refresh(app)
+    expect(waiting).not_to_contain_text("Transcripts")
+    # Each leads to its recording: the one that was left alone, and the one that has its words by now.
     failed.get_by_role("link", name="Recording from yesterday at 9:04 AM").click()
     expect(app.get_by_role("heading", name="Could not transcribe")).to_be_visible()
     app.get_by_role("navigation").get_by_role("link", name="8:04 AM").click()
@@ -516,7 +521,6 @@ def test_the_page_stays_when_the_server_goes_away(
 @pytest.mark.parametrize(("width", "text"), [(320, "100%"), (390, "200%")])
 def test_nothing_on_the_page_scrolls_sideways(
     app: Page,
-    server: Server,
     conn: Connection,
     owner: str,
     work: Work,
@@ -534,11 +538,13 @@ def test_nothing_on_the_page_scrolls_sideways(
         conn, job["id"], "ModelError: http://model.a-rather-long-name.example.ts.net:11434/api did not answer"
     )
     app.set_viewport_size({"width": width, "height": 844})
-    app.goto(f"{server.address}/server")
+    open_page(app)
     app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
     app.get_by_role("button", name="Revoke The_iPhone").click()
     app.get_by_role("button", name="Pair a device").click()
+    expect(app.get_by_role("button", name="Hide code")).to_be_visible()
     app.get_by_text("What went wrong").click()
-    for shown in ("Keep device", "Hide code", "Try again", "Back up now"):
+    expect(app.get_by_text("ModelError: http://model")).to_be_visible()
+    for shown in ("Keep device", "Try again", "Back up now"):
         expect(app.get_by_role("button", name=shown)).to_be_visible()
     assert app.evaluate("document.documentElement.scrollWidth") == width

@@ -63,9 +63,16 @@ extension Transcript.Segment {
         let wrong = was[start..<was.count - end]
         // A word that was only missing leaves nothing, so the words beside it say where.
         if wrong.isEmpty { return was[max(start - 1, 0)..<min(start + 1, was.count)].joined(separator: " ") }
-        var part = Substring(wrong.joined(separator: " "))
-        var instead = Substring(now[start..<now.count - end].joined(separator: " "))
-        // The signs around the words are part of it only if those were changed too.
+        let right = now[start..<now.count - end]
+        // A name that is said twice is misheard twice, and naming it once is enough.
+        let words = Set(zip(wrong, right).filter { $0 != $1 }.map(Self.bare))
+        if wrong.count == right.count, words.count == 1 { return words.first }
+        return Self.bare(Substring(wrong.joined(separator: " ")), insteadOf: Substring(right.joined(separator: " ")))
+    }
+
+    /// Without the signs around it, unless those are what changed.
+    private static func bare(_ wrong: Substring, insteadOf right: Substring) -> String {
+        var part = wrong, instead = right
         while part.count > 1, let sign = part.first, sign.isSign, sign == instead.first {
             part.removeFirst()
             instead.removeFirst()

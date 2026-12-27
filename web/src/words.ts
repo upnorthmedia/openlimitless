@@ -72,9 +72,17 @@ export function misheard(heard: string, text: string): string {
   while (end > start && end + more > start && was[end - 1] === now[end + more - 1]) end--;
   // A word that was only missing leaves nothing, so the words beside it say where.
   if (start === end) return was.slice(Math.max(start - 1, 0), end + 1).join(" ");
-  let part = was.slice(start, end).join(" ");
-  let instead = now.slice(start, end + more).join(" ");
-  // The signs around the words are part of it only if the owner changed those too.
+  const wrong = was.slice(start, end);
+  const right = now.slice(start, end + more);
+  // A name that is said twice is misheard twice, and naming it once is enough.
+  const words = new Set(wrong.flatMap((word, at) => (word === right[at] ? [] : bare(word, right[at]))));
+  const [word] = words;
+  return more === 0 && words.size === 1 && word ? word : bare(wrong.join(" "), right.join(" "));
+}
+
+/** Without the signs around it, unless those are what changed. */
+function bare(wrong: string, right = ""): string {
+  let [part, instead] = [wrong, right];
   while (part.length > 1 && isSign(part[0]) && part[0] === instead[0])
     [part, instead] = [part.slice(1), instead.slice(1)];
   while (part.length > 1 && isSign(part.at(-1)) && part.at(-1) === instead.at(-1))

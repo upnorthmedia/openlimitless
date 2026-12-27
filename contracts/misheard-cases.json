@@ -13,6 +13,14 @@
     ]
   },
   {
+    "text": "Ask Anna. Anna has the lease, and Tom knows Anna.",
+    "heard": [
+      ["Ask Onna. Onna has the lease, and Tom knows Onna.", "Onna"],
+      ["Ask Onna. Anna has the leash, and Tom knows Anna.", "Onna. Anna has the leash"],
+      ["Ask Onna. Onna the lease, and Tom knows Anna.", "Onna. Onna"]
+    ]
+  },
+  {
     "text": "He said \"leash, twice.",
     "heard": [["He said \"lease, twice.", "lease"]]
   },

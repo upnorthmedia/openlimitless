@@ -58,7 +58,7 @@ import UserNotifications
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void
     ) {
-        MainActor.assumeIsolated { opened() }
+        Task { @MainActor in opened() }
         done()
     }
 }

@@ -79,6 +79,7 @@ final class SampleServer: Sendable {
         [
             "server": ["id": host, "name": "Samples", "restore_id": Self.id(0), "version": "1"],
             "device": ["id": Self.id(0), "name": "iPhone"], "owner": ["id": Self.id(0), "name": "Samples"],
+            "language_model": ["provider": "local"], "tools": [String](),
         ]
     }
 
@@ -95,6 +96,14 @@ final class SampleServer: Sendable {
         ]
     }
 
+    /// When something was said, in the recording and by the clock.
+    private func times(_ startMs: Int, _ endMs: Int, in index: Int) -> [String: Any] {
+        func clock(_ milliseconds: Int) -> String {
+            entries[index].startedAt.addingTimeInterval(Double(milliseconds) / 1000).ISO8601Format()
+        }
+        return ["start_ms": startMs, "end_ms": endMs, "said_at": clock(startMs), "said_until": clock(endMs)]
+    }
+
     private func transcript(_ index: Int) -> [String: Any] {
         let sample = entries[index].recording
         return [
@@ -104,22 +113,22 @@ final class SampleServer: Sendable {
                 "text": sample.lines.map(\.text).joined(separator: " "), "error": NSNull(), "again": NSNull(),
                 "segments": sample.lines.map { line in
                     [
-                        "start_ms": line.startMs, "end_ms": line.endMs, "speaker": line.speaker, "text": line.text,
+                        "speaker": line.speaker, "text": line.text,
                         "words": line.words.map { ["w": $0.w, "s": $0.s, "e": $0.e, "p": $0.p] as [String: Any] },
-                    ] as [String: Any]
+                    ].merging(times(line.startMs, line.endMs, in: index)) { $1 }
                 },
                 "speakers_status": "ready",
                 "speakers": Set(sample.lines.map(\.speaker)).sorted().map { ["number": $0, "person": NSNull()] as [String: Any] },
             ] as [String: Any],
             "summary": [
                 "status": "ready", "title": sample.title, "summary": sample.summary,
-                "action_items": sample.actionItems.map(actionItem), "provider": "local", "model": "samples", "error": NSNull(),
+                "action_items": sample.actionItems.map { actionItem($0, in: index) }, "provider": "local", "model": "samples", "error": NSNull(),
             ] as [String: Any],
         ]
     }
 
-    private func actionItem(_ item: SampleContent.ActionItem) -> [String: Any] {
-        ["text": item.text, "start_ms": item.startMs, "end_ms": item.endMs]
+    private func actionItem(_ item: SampleContent.ActionItem, in index: Int) -> [String: Any] {
+        ["text": item.text].merging(times(item.startMs, item.endMs, in: index)) { $1 }
     }
 
     /// The conversations that have every word, or the start of one: people read results while they type.
@@ -137,7 +146,7 @@ final class SampleServer: Sendable {
             guard let best = found.max(by: { $0.1.count < $1.1.count }) else { return nil }
             return [
                 "recording": recording(index), "snippet": best.0.text,
-                "matches": best.1.map { ["start_ms": $0.s, "end_ms": $0.e, "text": $0.w] as [String: Any] },
+                "matches": best.1.map { match($0.w, $0.s, $0.e, in: index) },
             ]
         }
         return ["query": query, "can_ask": true, "untranscribed": 0, "results": results.isEmpty ? searchByMeaning(query) : results]
@@ -147,7 +156,7 @@ final class SampleServer: Sendable {
         let found = Dictionary(grouping: topics(sharingWordsWith: query), by: \.recording)
         return found.sorted { $0.key > $1.key }.map { index, topics in
             let lines = topics.map { entries[index].recording.lines[$0.line] }
-            return ["recording": recording(index), "snippet": lines[0].text, "matches": lines.map(match)]
+            return ["recording": recording(index), "snippet": lines[0].text, "matches": lines.map { match($0.text, $0.startMs, $0.endMs, in: index) }]
         }
     }
 
@@ -159,16 +168,18 @@ final class SampleServer: Sendable {
         return zip(content.topics, scores).filter { best > 0 && $0.1 == best }.map(\.0)
     }
 
-    private func match(_ line: SampleContent.Line) -> [String: Any] {
-        ["start_ms": line.startMs, "end_ms": line.endMs, "text": line.text]
+    private func match(_ text: String, _ startMs: Int, _ endMs: Int, in index: Int) -> [String: Any] {
+        ["text": text].merging(times(startMs, endMs, in: index)) { $1 }
     }
 
     private func ask(_ question: String) -> [String: Any] {
         let claims = topics(sharingWordsWith: question).map { topic -> [String: Any] in
-            [
+            let line = entries[topic.recording].recording.lines[topic.line]
+            return [
                 "text": topic.answer,
                 "citations": [[
-                    "recording": recording(topic.recording), "match": match(entries[topic.recording].recording.lines[topic.line]),
+                    "recording": recording(topic.recording),
+                    "match": match(line.text, line.startMs, line.endMs, in: topic.recording),
                 ] as [String: Any]],
             ]
         }
@@ -186,7 +197,7 @@ final class SampleServer: Sendable {
             "day": day, "status": "ready", "text": content.recap, "error": NSNull(),
             "recordings": ofTheDay.map(recording),
             "action_items": ofTheDay.flatMap { index in
-                entries[index].recording.actionItems.map { actionItem($0).merging(["recording_id": Self.id(index)]) { $1 } }
+                entries[index].recording.actionItems.map { actionItem($0, in: index).merging(["recording_id": Self.id(index)]) { $1 } }
             },
         ]
         return [

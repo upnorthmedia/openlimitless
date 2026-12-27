@@ -106,7 +106,9 @@ final class SampleRecordingsTests {
     @Test func everyAnswerHasTheFieldsOfTheAPI() throws {
         let answers = try SampleServer.samples()
         let transcript = ["pendant_id": "81", "storage_instance": "2026", "first_page": "100"]
-        #expect(try fields(answers.get("/v1/me")) == fields(example("me")))
+        // The example of who is asked has a company and a tool too, and the samples have neither.
+        #expect(try fields(answers.get("/v1/me")).isSubset(of: fields(example("me"))))
+        #expect(try fields(answers.post("/v1/pair", ["code": "samples"])) == fields(example("pair-response")))
         #expect(try fields(answers.get("/v1/recordings")).isSubset(of: fields(example("recordings"))))
         #expect(try fields(answers.get("/v1/transcript", transcript)) == fields(example("transcript")))
         #expect(try fields(answers.get("/v1/search", ["q": "dentist"])) == fields(example("search")))
@@ -208,7 +210,7 @@ private extension SampleServer {
     }
 
     private func read(_ answer: (Int, Data)) throws -> [String: Any] {
-        #expect(answer.0 == 200)
+        #expect((200..<300).contains(answer.0))
         return try #require(try JSONSerialization.jsonObject(with: answer.1) as? [String: Any])
     }
 }

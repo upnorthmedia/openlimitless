@@ -240,6 +240,7 @@ Someone without a pendant or a server can open made-up recordings, with a button
 
 - **They are the app's own screens under one line that always says "Sample recordings"**, with "Leave samples" at its end. Nobody may take a sample for something the pendant heard, so the line stays on every screen, in a recording too.
 - The line is part of the page and not glass, because nothing scrolls under it. Its text stops growing at the second accessibility size, or it would take the room the samples need.
+- They open without the page about recording other people, because they record nobody. "Connect pendant" still shows it afterwards.
 - Leaving needs no confirmation. Nothing of yours is in there.
 - Settings has no server there, only a sentence on where transcripts come from.
 - Everything the app can do works there, asking and sharing too. The titles, summaries, recap and answers are written in advance.

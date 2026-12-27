@@ -30,9 +30,9 @@ The app's simulator tests also run on a Mac at Avrea. A finished iPhone change r
 gh workflow run simulator.yml --ref <branch>
 ```
 
-That runs the whole suite in about 10 minutes, for about $0.80. Run it once for each finished version, not after every edit, and do not repeat it once a result is clear. Avrea minutes cost money, and the spending is capped.
+That runs the whole suite in three parts side by side, each with its own build and result file. From the test times of one run with 86 tests, expect about 13 minutes and $2.80. Parts 1 and 2 name their test classes in the workflow, and part 3 runs every other class. Run it once for each finished version, not after every edit, and do not repeat it once a result is clear. Avrea minutes cost money, and the spending is capped.
 
-`-f tests="ServerUITests LayoutUITests"` runs only those classes or tests, and `-f rounds=10` repeats each one. For long repeats, name one of GitHub's own Macs with `-f runner=macos-26`: it is free and takes about 40 minutes for the whole suite. `scripts/journey` runs on neither, because it needs Docker, so run it on a Mac that has Docker.
+`-f tests="ServerUITests LayoutUITests"` runs only those classes or tests, as one job, and `-f rounds=10` repeats each one. For long repeats, name one of GitHub's own Macs with `-f runner=macos-26`: it is free and takes about 40 minutes for the whole suite. `scripts/journey` runs on neither, because it needs Docker, so run it on a Mac that has Docker.
 
 CI runs the server and web app tests on Linux and the Swift package tests on macOS, on pull requests and on pushes to `main`, and only for the paths a change touches. It also checks that the API reference matches `docs/api/openapi.yaml`. It does not run the simulator tests or the journey by itself, so start those yourself. A push to `main` that changes the server or the web app also publishes the server's image as `latest` and under its commit, once it has started on amd64 and arm64, and a tag such as `v1.2.3` publishes `1.2.3`.
 

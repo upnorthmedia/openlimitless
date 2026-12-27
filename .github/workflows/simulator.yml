@@ -37,11 +37,17 @@ jobs:
         run: echo "hash=$(printf %s "$TESTS" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
   app:
-    name: App on ${{ inputs.runner }}
+    name: App on ${{ inputs.runner }}${{ matrix.part > 0 && format(', part {0} of 3', matrix.part) || '' }}
     needs: list
+    # The whole suite runs in three parts side by side on Avrea. A list of tests, and GitHub's own Mac, run as
+    # one job, which is part 0.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.tests == '' && startsWith(inputs.runner, 'avrea') && '[1, 2, 3]' || '[0]') }}
     # A newer run of the same list on the same branch replaces the older one.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-${{ needs.list.outputs.hash }}
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ needs.list.outputs.hash }}-${{ matrix.part }}
       cancel-in-progress: true
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ startsWith(inputs.runner, 'avrea') && 30 || 120 }}
@@ -78,11 +84,25 @@ jobs:
         env:
           TESTS: ${{ inputs.tests }}
           ROUNDS: ${{ inputs.rounds }}
+          PART: ${{ matrix.part }}
+          # Parts 1 and 2 of the whole suite name their classes, picked by their test times so that the parts end
+          # close together. Part 3 runs every class they do not name, so a new one is never left out. It is the
+          # lightest, to leave room for new classes.
+          PART_1: >-
+            BackupUITests LockUITests TranscriptUITests WordListUITests RemindersUITests ServerUITests
+            PendantUITests
+          PART_2: >-
+            AlertUITests SummaryUITests SpeakerUITests WidgetUITests LayoutUITests SharingUITests PrivacyUITests
         run: |
           options=()
           # xcodebuild refuses a single iteration.
           if [ "$ROUNDS" -gt 1 ]; then options+=(-test-iterations "$ROUNDS"); fi
           for test in $TESTS; do options+=("-only-testing:PendantUITests/$test"); done
+          case "$PART" in
+            1) for class in $PART_1; do options+=("-only-testing:PendantUITests/$class"); done ;;
+            2) for class in $PART_2; do options+=("-only-testing:PendantUITests/$class"); done ;;
+            3) for class in $PART_1 $PART_2; do options+=("-skip-testing:PendantUITests/$class"); done ;;
+          esac
           # Three iPhones side by side need the 8 processors that GitHub's own Mac does not have.
           if [ "$(sysctl -n hw.ncpu)" -ge 8 ]; then
             options+=(-parallel-testing-enabled YES -parallel-testing-worker-count 3)
@@ -93,6 +113,6 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: App.xcresult
+          name: ${{ matrix.part > 0 && format('App-part-{0}.xcresult', matrix.part) || 'App.xcresult' }}
           path: ${{ runner.temp }}/App.xcresult
           retention-days: 7

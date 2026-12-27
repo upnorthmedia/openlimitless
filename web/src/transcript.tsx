@@ -4,7 +4,7 @@ import { onScroll, show } from "./scroll.ts";
 import type { Match, Segment, Speaker, Transcript } from "./server.ts";
 import { SpeakerName } from "./speaker.tsx";
 import { useStore } from "./store.ts";
-import { clock } from "./text.ts";
+import { momentOf } from "./text.ts";
 import { isPartOf, pieces, spokenAt } from "./words.ts";
 
 /** For a list whose times and words each say in `data-from` where they are. */
@@ -27,7 +27,7 @@ interface LineProperties {
 }
 
 function Line({ segment, speaker, lengthMs, language, matches, spoken }: LineProperties) {
-  const at = clock(segment.start_ms, lengthMs);
+  const at = momentOf(segment, lengthMs);
   const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
   // A search by meaning finds a whole line and not a word of it.
   const isWhole = here.some(

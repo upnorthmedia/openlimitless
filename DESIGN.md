@@ -360,7 +360,7 @@ The recording's title, a few sentences and "Action items", above the transcript.
 
 Lines with the time they were said at the left. Pressing a word plays from it. Pressing a time plays from the start of its line.
 
-- **The time is the clock's**, such as "6:15 PM", the way the iPhone writes times, because that's how people remember a conversation. Pauses the pendant skipped count. A moment has the same time everywhere: beside its line, in a summary, a recap, a search result, an answer and shared text. Only the player counts from the start, and so does everything in a recording whose date is unknown. On the web, times still count from the start.
+- **The time is the clock's**, such as "6:15 PM", the way the iPhone writes times, because that's how people remember a conversation. Pauses the pendant skipped count. A moment has the same time everywhere: beside its line, in a summary, a recap, a search result, an answer and shared text. Only the player counts from the start, and so does everything in a recording whose date is unknown. The server says when each was said, so the two apps agree.
 - **The word being spoken** gets a pale slate background and an underline in the text color. The underline carries it without color.
 - **The time** is underlined, always, because it can be pressed and its color hardly differs from the words beside it.
 - **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
@@ -387,7 +387,7 @@ A name above the first line of each turn, in the headline style, over the words 
 
 A field labeled "Search recordings", the number of recordings found, then results. On iPhone it's a screen of its own, with the field in the menu from iOS 26 on and in the navigation bar on iOS 18.
 
-- A result is the recording's day and time, the words around the match, and when it was said: beside the words on iPhone. The web has where in the recording it is, under them. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
+- A result is the recording's day and time, the words around the match, and when it was said: beside the words on iPhone, under them on the web. When the words you typed were not said, it is the sentence that means about the same. Pressing it opens the recording at that moment.
 - On the web, "Clear search" ends the label's line while there is a search, because not every browser puts a clear button in the field.
 - A search with no results says how many recordings don't have a transcript yet. Otherwise "No results" would claim more than the app knows.
 

@@ -48,6 +48,8 @@ export interface Speaker {
 export interface Segment {
   start_ms: number;
   end_ms: number;
+  /** When it was said. Null without a date, and missing from a server older than this page. */
+  said_at?: string | null;
   /** The number of who said it. Null when the server can't tell. */
   speaker: number | null;
   text: string;
@@ -68,6 +70,7 @@ export interface ActionItem {
   text: string;
   start_ms: number;
   end_ms: number;
+  said_at?: string | null;
 }
 
 /** Written by the model that the server's owner chose. Without one, there is none. */
@@ -92,6 +95,7 @@ export interface Recap {
 export interface Match {
   start_ms: number;
   end_ms: number;
+  said_at?: string | null;
   text: string;
 }
 

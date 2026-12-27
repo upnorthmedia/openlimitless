@@ -7,7 +7,7 @@ import { Message } from "./message.tsx";
 import type { Place } from "./place.ts";
 import { type AskAnswer, away, type Claim } from "./server.ts";
 import { useStore } from "./store.ts";
-import { clock, fullNameOf } from "./text.ts";
+import { fullNameOf, momentOf } from "./text.ts";
 
 /** Offers to answer what was typed, above the recordings that a search for it found. */
 export function AskRow({
@@ -165,7 +165,7 @@ function Part({ claim, question, query }: { claim: Claim; question: string; quer
             <Link to={{ recording: recording.id, query, at: match.start_ms, question }} plays>
               <span class="time">
                 <span class="spoken-only">Play from </span>
-                {clock(match.start_ms, recording.duration_ms)}
+                {momentOf(match, recording.duration_ms)}
               </span>
               <span>
                 "{match.text}"<span class="said">{fullNameOf(recording)}</span>

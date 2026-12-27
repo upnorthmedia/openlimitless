@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browserName, clock, day, length, size } from "./text.ts";
+import { browserName, clock, day, length, momentOf, size } from "./text.ts";
 
 const [SECOND, MINUTE, HOUR] = [1000, 60_000, 3_600_000];
 
@@ -23,6 +23,20 @@ test("a time has hours wherever its recording has them", () => {
   assert.equal(clock(48_000, 2 * HOUR), "0:00:48");
   assert.equal(clock(HOUR, HOUR - 400), "1:00:00");
   assert.equal(clock(11 * HOUR + 2 * MINUTE + 9 * SECOND, 12 * HOUR), "11:02:09");
+});
+
+// The owner's ask: "actual times in our set timezone i.e. 6:15pm instead of 3:15:24".
+test("a moment has the reader's own time, also when the clocks change", () => {
+  process.env.TZ = "America/Chicago";
+  const start_ms = 3 * HOUR + 15 * MINUTE + 24 * SECOND;
+  const at = (said_at?: string | null) => momentOf({ start_ms, said_at }, 4 * HOUR);
+  // With or without PM, as this computer's language writes it.
+  assert.match(at("2026-12-26T00:15:24Z"), /^(0?6|18)[:.]15(?![:.])/);
+  // Summer time began on March 14, 2027, and nothing was said there between 2 and 3 o'clock.
+  assert.match(at("2027-03-14T07:59:59Z"), /^0?1[:.]59(?![:.])/);
+  assert.match(at("2027-03-14T08:00:00Z"), /^0?3[:.]00(?![:.])/);
+  // A recording without a date, and a server from before it said when.
+  assert.deepEqual([at(null), at()], ["3:15:24", "3:15:24"]);
 });
 
 // DESIGN.md: "Rows are grouped by day: Today, Yesterday, then the full date."

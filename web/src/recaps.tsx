@@ -3,7 +3,7 @@ import { Icon } from "./icon.tsx";
 import { Link } from "./link.tsx";
 import { type Recap, type Recording, useAnswer, useEvery } from "./server.ts";
 import { NotWritten } from "./summary.tsx";
-import { counted, nameOf } from "./text.ts";
+import { counted, nameOf, whenSaid } from "./text.ts";
 
 interface Days {
   /** Newest first. */
@@ -68,7 +68,7 @@ export function DayRecap({ recap: { day, status, text, recordings, action_items 
     .flatMap((recording) =>
       action_items
         .filter(({ recording_id }) => recording_id === recording.id)
-        .map((item) => ({ ...item, name: nameOf(recording) })),
+        .map((item) => ({ ...item, time: whenSaid(item) ?? nameOf(recording) })),
     );
   return (
     <div class="recap">
@@ -83,10 +83,10 @@ export function DayRecap({ recap: { day, status, text, recordings, action_items 
             <Icon name="down" />
           </summary>
           <ul class="items">
-            {items.map(({ recording_id, name, text, start_ms }) => (
+            {items.map(({ recording_id, time, text, start_ms }) => (
               <li key={`${recording_id} ${start_ms} ${text}`}>
                 <Link to={{ recording: recording_id, at: start_ms }} plays>
-                  <span class="time">{name}</span>
+                  <span class="time">{time}</span>
                   <span>{text}</span>
                 </Link>
               </li>

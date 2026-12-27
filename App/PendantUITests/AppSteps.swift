@@ -154,10 +154,14 @@ extension XCUIApplication {
     /// Scrolls into a transcript, as somebody who reads it does.
     /// - Returns: what is said in the middle of the screen, once the page has come to rest.
     func scrollToSomeLine() throws -> Line {
+        let top = try linesNow()
         swipeUp(velocity: .slow)
         // The page slides on after a finger leaves it.
         var before = try linesNow()
         while case let now = try linesNow(), now != before { before = now }
+        // At the top a page may move its words, so what is measured there says nothing. The page is not
+        // swiped again, because that would hide one that ignores a finger.
+        XCTAssertNotEqual(before, top, "The page did not move when it was swiped")
         let middle = windows.firstMatch.frame.midY
         return try XCTUnwrap(before.min { abs($0.middle - middle) < abs($1.middle - middle) })
     }

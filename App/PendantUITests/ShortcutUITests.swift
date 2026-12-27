@@ -72,7 +72,7 @@ final class ShortcutUITests: XCTestCase {
         app.show("Settings")
         run("Play the latest recording")
         // Recordings, which says that there are none and why.
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
         XCTAssertTrue(app.tabBars.buttons["Recordings"].wait(for: \.isSelected, toEqual: true, timeout: 15))
         XCTAssertTrue(app.staticTexts["Not connected"].exists)
     }

@@ -31,6 +31,7 @@ FINISHED = """{"endedAt":820250651.5,"ending":{"finished":{"missingPages":0}},\
 "id":"2B4D1C52-7E3A-4E0B-9C39-6F0F2D1B7A10","inBackground":false,"pagesCopied":4,"pagesFreed":0,\
 "startedAt":820250645.25,"trigger":"connected"}"""
 HISTORY = f"[{RUNNING},{FINISHED}]"
+STILL_OPEN = "Pendant is open. Pages it copies from the pendant from now on are not in this copy.\n"
 
 
 @pytest.fixture
@@ -119,7 +120,7 @@ def test_every_page_arrives_and_the_old_app_stays_as_it_was(move: Move, phone: P
     copy = tmp_path / "copy"
     saved = move("save")
     assert (saved.stdout, saved.stderr) == (
-        f"Copying from Pendant.\nSaved 6 pages in {copy}, and each matches its hash.\n",
+        f"Copying from Pendant.\nSaved 6 pages in {copy}, and each matches its hash.\n{STILL_OPEN}",
         "",
     )
     assert copy.stat().st_mode & 0o077 == 0
@@ -165,11 +166,24 @@ def test_a_page_that_does_not_match_its_hash_stops_the_move(move: Move, phone: P
     assert {each.name for each in tmp_path.iterdir()} == {"bin", "phone"}
 
 
-@pytest.mark.parametrize("fault", ["cuts", "flips", "reopens", "hides"])
+def test_a_page_saved_while_an_open_app_is_copied_is_in_the_copy(move: Move, tmp_path: Path) -> None:
+    """The ask for saving while the pendant is connected: iOS starts the app again after it was closed, so
+    it can write at any time, and a copy is kept once nothing changed while it was made."""
+    saved = move("save", fault="saves")
+    copy = tmp_path / "copy"
+    assert (saved.stdout, saved.stderr) == (
+        f"Copying from Pendant.\nSaved 7 pages in {copy}, and each matches its hash.\n{STILL_OPEN}",
+        "",
+    )
+    assert "Wordfob holds all 7 pages" in move("load").stdout
+
+
+@pytest.mark.parametrize("fault", ["cuts", "flips", "syncs", "checkpoints", "hides"])
 def test_a_copy_that_may_lack_pages_is_not_kept(move: Move, tmp_path: Path, fault: str) -> None:
     """The ask for the move: any mismatch stops it. SQLite reads a journal that was cut short or damaged
-    without a word, and an app that is open can save a page after its journal was copied. The first trial with
-    both apps in a simulator went on although nothing said whether they were open."""
+    without a word. An open app can keep writing, or move its journal into a database that was already
+    copied, which leaves pages in neither copy. The first trial with both apps in a simulator went on
+    although nothing said whether they were open."""
     done = move("save", fault=fault)
     assert done.returncode == 1
     assert done.stderr.startswith("Stopped: Pendant")

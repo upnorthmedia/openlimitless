@@ -225,7 +225,7 @@ An app with a new bundle identifier starts empty, it cannot copy recordings back
 You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and free space for about four times what the recordings take, while it compares them. Install both apps from Xcode: iOS keeps the files of an app from the App Store closed. A Wordfob from TestFlight worked too.
 
 1. In Pendant, wait until **Settings** says **Backed up**, if you have a server.
-2. Disconnect the pendant from the old app. Two connected apps would each clear recordings that only one of them has. Take the pendant out of the iPhone's range, wait until **Settings** says **Looking for your pendant**, and tap **Stop looking**. If the pendant has to stay near, turn Bluetooth off in the iPhone's Settings app instead, not in Control Center, and leave it off until step 8. Don't open Pendant again after that, because it connects whenever it opens.
+2. Disconnect the pendant from the old app. Two connected apps would each clear recordings that only one of them has, and whatever Pendant copies after step 4 is not moved. Take the pendant out of the iPhone's range, wait until **Settings** says **Looking for your pendant**, and tap **Stop looking**. If the pendant has to stay near, turn Bluetooth off in the iPhone's Settings app instead, not in Control Center, and leave it off until step 8. Don't open Pendant again after that, because it connects whenever it opens.
 3. Install Wordfob from Xcode, as in [step 1](#1-put-the-app-on-your-iphone), and open it once. Don't connect the pendant yet. **Settings** has to say **Not connected** under Server. If it names a server, open it and tap **Disconnect from server**: with a server, Wordfob would send it the recordings as soon as you open it. iPhone keeps that connection even when an app is deleted, so look again whenever you reinstall Wordfob.
 4. Connect the iPhone to the Mac with a cable and unlock it. In the `openlimitless` folder, copy the recordings to a new folder. Don't put it on the Desktop or in Documents, which iCloud may copy.
 
@@ -254,6 +254,16 @@ If your apps have other bundle identifiers, add `--app` and the identifier to ea
 - If one did and then stopped, Wordfob may have only a part of your recordings. As long as no pendant was connected to it since, everything in it is also in the folder on your Mac. Then delete Wordfob, repeat step 3, with its look at the server, and run `load` again.
 
 Keep Pendant until Wordfob has synced and says **Backed up**. **Deleting Pendant deletes its recordings, and iOS may then forget the pendant for Wordfob too.** This has not been tried. If it happens, connect the pendant again, and if that fails, see [the pendant didn't pair](#the-pendant-didnt-pair). Once Pendant is gone, delete the folder on your Mac, because anyone who can read it can hear your recordings, and [revoke the old phone](#4-connect-the-phone) on the server.
+
+### Keep a copy of the recordings
+
+For a private copy to keep, such as before an update, `save` works while the pendant stays connected. You need what [a move](#move-your-recordings-from-pendant-to-wordfob) needs. Connect the iPhone to the Mac with a cable and unlock it, then name the app and a new folder:
+
+```sh
+scripts/move-recordings save ~/wordfob-recordings --app com.upnorthmedia.wordfob
+```
+
+It closes nothing. It keeps the copy only if it is what the app held at one moment: if the app changed its files too much while they were copied, it says so and keeps nothing, and you run it again. Pages the app copies after that moment are not in the folder, which is why a move disconnects the pendant first. Anyone who can read the folder can hear your recordings.
 
 ## Settings
 

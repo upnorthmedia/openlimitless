@@ -7,6 +7,9 @@
 It moves the saved pages and the sync history. The connection to a server is in the iPhone's Keychain
 and stays with the old app. It stops at the first thing that doesn't match, and never changes the old app.
 
+`save` also works while the app is open and its pendant connected. It keeps a copy only if that holds the
+app's files as they were at one moment.
+
 Install both apps from Xcode: iOS lets nobody read or write the files of an app from the App Store.
 A Wordfob from TestFlight worked too. docs/setup.md says what to do on the iPhone first. Needs Xcode and uv.
 """
@@ -30,6 +33,8 @@ SUPPORT = "Application Support"
 PAGES, JOURNAL, HISTORY = "pages.sqlite", "pages.sqlite-wal", "sync-history.json"
 # In the saved folder: the files that were saved, each with its hash.
 SAVED = "saved.json"
+# How often `save` looks for a moment in which an open app writes nothing to its journal or history.
+TRIES = 8
 
 
 class Recordings(NamedTuple):
@@ -91,8 +96,11 @@ class App:
         found = self._ask("info", "files", *self._container(), "--subdirectory", folder, "--no-recurse")
         return {each["relativePath"]: each["metadata"] for each in found["files"]}
 
+    def running(self) -> bool:
+        return bool(self._processes())
+
     def take(self, folder: Path) -> list[str]:
-        """Copies the recordings and the sync history, and stops if the copy may not be whole."""
+        """Copies the files of an app that has to stay closed, and stops if the copy may not be whole."""
         self.close()
         before = self.files()
         names = [name for name in (PAGES, JOURNAL, HISTORY) if name in before]
@@ -100,15 +108,40 @@ class App:
         with tempfile.TemporaryDirectory() as second:
             self.fetch(names, Path(second))
             self.check_closed()
-            # SQLite leaves out the pages at a journal's end when it was cut short or damaged, and says
-            # nothing. Only the size and a second copy show that.
-            if self.files() != before or not all(
-                (folder / name).stat().st_size == before[name]["size"]
-                and filecmp.cmp(folder / name, Path(second, name), shallow=False)
-                for name in names
-            ):
+            if self.files() != before or not whole(names, folder, Path(second), before):
                 raise Stop(f"{self.name}'s files changed while they were copied. Run this again.")
         return names
+
+    def take_open(self, folder: Path) -> list[str]:
+        """Copies the files of an app that may be open, and stops unless the copy is of one moment.
+
+        iOS can start an app again for its pendant at any time. An app writes new pages to its journal,
+        and writes to the database file only when SQLite moves the journal into it. So a database file
+        that stayed the same until the journal was copied without a change belongs with that journal.
+        """
+        before = self.files()
+        database = [PAGES] if PAGES in before else []
+        with tempfile.TemporaryDirectory() as temporary:
+            second = Path(temporary)
+            self.fetch(database, folder)
+            self.fetch(database, second)
+            for _ in range(TRIES):
+                start = self.files()
+                small = [name for name in (JOURNAL, HISTORY) if name in start]
+                for name in (JOURNAL, HISTORY):
+                    (folder / name).unlink(missing_ok=True)
+                self.fetch(small, folder)
+                self.fetch(small, second)
+                end = self.files()
+                if end.get(PAGES) != before.get(PAGES):
+                    break
+                # The app wrote while these were copied, which takes a moment, so they are copied again.
+                if any(end.get(name) != start.get(name) for name in (JOURNAL, HISTORY)):
+                    continue
+                if whole(database + small, folder, second, end):
+                    return database + small
+                break
+        raise Stop(f"{self.name}'s files changed while they were copied. Run this again.")
 
     def fetch(self, names: list[str], folder: Path) -> None:
         for name in names:
@@ -125,6 +158,16 @@ class App:
 
     def _container(self) -> list[str]:
         return ["--domain-type", "appDataContainer", "--domain-identifier", self.identifier]
+
+
+def whole(names: list[str], first: Path, second: Path, listed: dict[str, dict[str, Any]]) -> bool:
+    """SQLite leaves out the pages at a journal's end when it was cut short or damaged, and says nothing.
+    Only the size and a second copy show that."""
+    return all(
+        (first / name).stat().st_size == listed[name]["size"]
+        and filecmp.cmp(first / name, second / name, shallow=False)
+        for name in names
+    )
 
 
 def devicectl(*command: str) -> Any:
@@ -193,16 +236,19 @@ def save(app: App, folder: Path) -> None:
     copy = Path(tempfile.mkdtemp(prefix=f".{folder.name}-", dir=folder.parent))
     try:
         print(f"Copying from {app.name}.", flush=True)
-        names = app.take(copy)
+        names = app.take_open(copy)
         (copy / SAVED).write_text(json.dumps({name: digest(copy / name) for name in names}))
         pages = read(copy, f"in {app.name}").pages
         if not pages:
             raise Stop(f"{app.name} has no saved recordings.")
+        running = app.running()
         copy.rename(folder)
     except BaseException:
         shutil.rmtree(copy)
         raise
     print(f"Saved {len(pages):,} pages in {folder}, and each matches its hash.")
+    if running:
+        print(f"{app.name} is open. Pages it copies from the pendant from now on are not in this copy.")
 
 
 def load(app: App, folder: Path) -> None:

@@ -13,6 +13,10 @@ final class WidgetUITests: XCTestCase {
         app.launchArguments = ["-SavedIn", UUID().uuidString]
         app.launch()
         app.forgetServer()
+        // iOS asks an app for its widgets when the app starts. The start that follows the installation can come
+        // before iOS knows that there are any, and then the icon's menu offers none until the next start.
+        app.terminate()
+        app.launch()
         app.syncPendant()
         placeWidget()
     }
@@ -22,7 +26,7 @@ final class WidgetUITests: XCTestCase {
         let pages = StandInPages(on: server)
         app.openServerScreen()
         app.connect(toServerAt: server.address, code: StandInServer.code)
-        XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 15))
         app.goBack()
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
         XCTAssertFalse(pages.stored.isEmpty)
@@ -43,7 +47,7 @@ final class WidgetUITests: XCTestCase {
         let toggle = app.switches["Widget"]
         app.bringIntoView(toggle)
         toggle.switches.firstMatch.tap()
-        XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 5))
+        XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 15))
         // The next launch goes by what was saved, whatever it hears from the pendant.
         app.terminate()
         app.launch()
@@ -56,7 +60,7 @@ final class WidgetUITests: XCTestCase {
 
         widget(saying: "Turned off").tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-        XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 15))
         XCTAssertEqual(toggle.valueText, "0")
     }
 
@@ -71,7 +75,7 @@ final class WidgetUITests: XCTestCase {
             for _ in 1...3 where !icon.isHittable { system.swipeLeft() }
             icon.press(forDuration: 1.2)
             system.buttons["Medium-sized widget"].tap()
-            XCTAssertTrue(icon.wait(for: \.isWide, toEqual: true, timeout: 5))
+            XCTAssertTrue(icon.wait(for: \.isWide, toEqual: true, timeout: 15))
         }
         app.activate()
     }

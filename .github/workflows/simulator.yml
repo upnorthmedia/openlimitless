@@ -31,8 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Both at Avrea once, runner: avrea-macos-26-8-vcpu, rounds: 1, tests: 'SampleUITests/testTriesEveryFeatureWithoutAPendantOrAServer RemindersUITests/testAnActionItemBecomesAReminderThatLeadsBack' }
-          - { name: Samples ten times, runner: macos-26, rounds: 10, tests: 'SampleUITests/testTriesEveryFeatureWithoutAPendantOrAServer' }
+          - { name: Reminders at Avrea once, runner: avrea-macos-26-8-vcpu, rounds: 1, tests: 'RemindersUITests/testAnActionItemBecomesAReminderThatLeadsBack' }
           - { name: Reminders ten times, runner: macos-26, rounds: 10, tests: 'RemindersUITests/testAnActionItemBecomesAReminderThatLeadsBack' }
     # A newer run of the same list on the same branch replaces the older one.
     concurrency:

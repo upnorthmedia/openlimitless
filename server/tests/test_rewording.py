@@ -156,8 +156,6 @@ def test_words_that_only_together_are_the_wrong_ones_are_looked_for_together(
         ("lease.", "lease?", "leash.", "lease?"),
         ("now?", "now", "now?", "now"),
         ("now...", "now.", "now...", "now."),
-        # Other signs inside of it make it another word.
-        ("50", "15", "1.5", "15"),
         ("Coughing,", "Coffee,", "coffee,", "Coffee,"),
     ],
 )

@@ -63,9 +63,9 @@ def queue_summary(conn: Connection, owner_id: str, transcript_id: str, keep: boo
             """,
             {"owner_id": owner_id, "transcript_id": transcript_id, "is_on": llm.is_on()},
         ).rowcount
-        if kept and llm.is_on():
-            try_summary(conn, owner_id, transcript_id, CORRECTING)
-        if kept or not llm.is_on():
+        if kept:
+            if llm.is_on():
+                try_summary(conn, owner_id, transcript_id, CORRECTING)
             return
     conn.execute("DELETE FROM summary WHERE owner_id = %s AND transcript_id = %s", [owner_id, transcript_id])
     if llm.is_on():

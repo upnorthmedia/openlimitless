@@ -439,9 +439,16 @@ def test_the_same_words_elsewhere_in_the_line_leave_it_on_the_list(
     api: TestClient, work: Work, ears: Ears, heard: None
 ) -> None:
     correct(api, "making coughing now", "making coffee now")
+    misheard = ears.instead
     ears.instead = {"am making coffee now": "may king of he know"}
     made_again(api, work)
     correct(api, "on the table", "with the coffee")
+    assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]
+    # Also when its moment is found again, and the owner has written something else there by now.
+    correct(api, "may king of he know", "am making tea now")
+    ears.instead = misheard
+    [line] = [line for line in made_again(api, work) if "bread" in line["text"]]
+    assert line["text"].endswith("I am making tea now, and there is bread with the coffee.")
     assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]
     correct(api, "with the coffee", "on the counter")
     assert [listed["corrected"] for listed in unplaced(api)] == ["coffee"]

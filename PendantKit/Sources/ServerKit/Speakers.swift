@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+extension Transcript.Speaker {
+    /// "Speaker 1" until somebody gives a name.
+    public var name: String { person?.name ?? "Speaker \(number)" }
+}
+
 extension Transcript {
     /// Who begins to speak with a line.
     public enum Turn: Hashable, Sendable {

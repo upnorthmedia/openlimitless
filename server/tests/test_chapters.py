@@ -9,9 +9,10 @@ from typing import Any
 
 import numpy as np
 import pytest
+from deleting import ask, delete
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
-from stand_in_model import Reply, StandInModel
+from stand_in_model import Reply, StandInModel, said
 from test_summaries import DENTIST, model, opened
 
 from openlimitless import llm
@@ -174,3 +175,34 @@ def test_a_long_recording_from_before_the_update_gets_chapters_and_keeps_its_sum
     catch_up(conn)
     write(work)
     assert len(model.requests) == sent
+
+
+@pytest.mark.parametrize(
+    "deleted", ["before a worker starts", "while the job waits", "while the model writes"]
+)
+def test_nothing_of_a_deleted_recording_goes_to_the_model_for_its_chapters(
+    api: TestClient, conn: Connection, work: Work, model: StandInModel, drive: Callable, deleted: str
+) -> None:
+    """docs/privacy.md: the server hides a deleted recording at once. It still has a summary then."""
+    model.reply = lambda _: DENTIST | {"chapters": []}
+    drive()
+    write(work)
+    [recording] = ask(api, "GET", "recordings")["recordings"]
+    pages = recording["first_page"], recording["last_page"]
+    # As the previous version left it.
+    conn.execute("UPDATE summary SET chapters = NULL")
+    model.requests.clear()
+
+    def reply(_: str) -> Reply:
+        delete(api, *pages)
+        # Too much, so it would be sent once more and asked for a shorter answer.
+        return 200, said('{"summary": "They', "length")
+
+    model.reply = reply
+    if deleted == "before a worker starts":
+        delete(api, *pages)
+    catch_up(conn)
+    if deleted == "while the job waits":
+        delete(api, *pages)
+    write(work)
+    assert len(model.requests) == (deleted == "while the model writes")

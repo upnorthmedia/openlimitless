@@ -120,11 +120,11 @@ def catch_up(conn: Connection) -> None:
                 queue_summary(conn, row["owner_id"], row["id"])
         # Long recordings whose summary was written before there were chapters.
         without = conn.execute(
-            """
+            f"""
             SELECT summary.owner_id::text, transcript_id::text
             FROM summary JOIN transcript ON transcript.owner_id = summary.owner_id
                 AND transcript.id = transcript_id
-            JOIN recording ON recording.owner_id = transcript.owner_id
+            JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                 AND recording.id = transcript.recording_id
             WHERE summary.status = 'ready' AND chapters IS NULL
                 AND (SELECT max(end_ms) FROM segment WHERE segment.owner_id = summary.owner_id

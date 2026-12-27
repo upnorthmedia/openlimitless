@@ -42,6 +42,7 @@ A server you connect gets every recording, always over https. It turns them into
 - speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
 - titles, summaries, action items and recaps, if you chose [a language model](summaries.md)
 - the words you taught it to know
+- a list of what you deleted, without its words or audio, so that no phone or backup brings it back
 - the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token
 - a daily [backup](backups.md) of the database, the newest 7 unless you change that
 - once you put a backup back, the ID of each phone, browser and tool you took access from, and when, in a file beside the backups
@@ -74,7 +75,7 @@ The server downloads its speech and speaker models from Hugging Face the first t
 - **From the iPhone:** deleting the app deletes its recordings, and those that aren't on a server are then gone. iCloud and other backups of the iPhone keep theirs until they expire. The connection to your server stays in the Keychain, so disconnect in Settings first.
 - **From the server:** `docker compose down --volumes` [deletes everything it keeps](setup.md#stop-or-remove-it), except what is in a bucket or a backup folder you chose.
 - **One person:** removing a speaker's name deletes their voice too. Their words stay.
-- **One recording:** this can't be done yet.
+- **One recording:** the app can't do this yet, but [the server's API](api/README.md) can. The server hides the recording at once and erases it after 30 days, or sooner if you ask. [Its backups](backups.md#recordings-you-deleted) hold it a little longer, and your iPhone keeps its copy.
 - **What a company or a tool already got** is no longer in your hands. Its own rules say what it does with it.
 
 ## Recording other people

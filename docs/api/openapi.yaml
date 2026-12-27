@@ -2157,7 +2157,8 @@ components:
       type: string
       description: |
         What the job does: `derive_recordings`, `transcribe`, `transcribe_again`, `label_speakers`,
-        `learn_voice`, `summarize`, `recap` or `embed_segments`. More may come.
+        `learn_voice`, `summarize`, `recap`, `embed_segments` or `erase_deleted`, which waits until a
+        deletion can no longer be undone. More may come.
 
     FailedJob:
       type: object

@@ -8,6 +8,7 @@ const WORK: Record<string, [one: string, many: string]> = {
   embed_segments: ["search index", "search index"],
   summarize: ["summary", "summaries"],
   recap: ["recap", "recaps"],
+  erase_deleted: ["erasing of a deleted recording", "deleted recordings to erase"],
 };
 
 export function one(kind: string): string {

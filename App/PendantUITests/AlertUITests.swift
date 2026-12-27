@@ -150,13 +150,15 @@ final class AlertUITests: XCTestCase {
 
     private func turnOn(_ name: String) {
         alertSwitch(name).switches.firstMatch.tap()
-        // iOS asks once, and the switch waits for the answer.
+        // iOS asks once, and the switch waits for the answer. With the lock on, the app is covered meanwhile, so the
+        // switch may be gone for that time.
         let allow = XCUIApplication.system.alerts.buttons["Allow"]
+        let on = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@ AND value == '1'", name)).firstMatch
         let deadline = Date.now + 30
-        while alertSwitch(name).value as? String != "1", .now < deadline {
+        while !on.exists, .now < deadline {
             if allow.exists { allow.tap() }
         }
-        XCTAssertEqual(alertSwitch(name).value as? String, "1", name)
+        XCTAssertTrue(on.exists, name)
     }
 
     private func notification(_ words: String) -> XCUIElement {

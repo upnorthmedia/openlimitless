@@ -46,10 +46,12 @@ extension XCUIApplication {
         bringIntoView(lockSwitch)
         lockSwitch.switches.firstMatch.tap()
         let allow = XCUIApplication.system.alerts.buttons["Allow"]
+        // The cover may hide the switch until iOS has taken its question away.
+        let on = switches.matching(NSPredicate(format: "label BEGINSWITH 'Lock with Face ID' AND value == '1'")).firstMatch
         let isOn = ownerLooks {
             // iOS asks once whether the app may use Face ID.
             if allow.exists { allow.tap() }
-            return self.lockSwitch.value as? String == "1"
+            return on.exists
         }
         XCTAssertTrue(isOn, "The lock stayed off", file: file, line: line)
     }

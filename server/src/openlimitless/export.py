@@ -22,7 +22,7 @@ from typing import Any
 from openlimitless.db import Connection
 from openlimitless.recordings.ogg import ogg_opus
 from openlimitless.recordings.store import DamagedCopies, find_recording, read_packets
-from openlimitless.recordings.wire import RECORDING
+from openlimitless.recordings.wire import RECORDING, local_clock_times
 from openlimitless.routes.recordings import transcript_answer
 
 type Connect = Callable[[], AbstractContextManager[Connection]]
@@ -154,15 +154,21 @@ def _files(conn: Connection, owner_id: str, zone: str, listed: Listed, report: R
     # It belongs to the server's database and not to the recording.
     del answer["restore_id"]
     if answer["transcript"] and answer["transcript"]["status"] == "ready":
-        files[f"{listed.name}.txt"] = _text(listed, zone, answer).encode()
+        files[f"{listed.name}.txt"] = _text(conn, listed, zone, answer).encode()
     elif row["duration_ms"]:
         report.wordless += 1
     files[f"{listed.name}.json"] = (json.dumps(answer, ensure_ascii=False, indent=2) + "\n").encode()
     return files
 
 
-def _text(listed: Listed, zone: str, answer: dict[str, Any]) -> str:
+def _text(conn: Connection, listed: Listed, zone: str, answer: dict[str, Any]) -> str:
     recording, transcript, summary = answer["recording"], answer["transcript"], answer["summary"]
+    segments, actions = transcript["segments"], summary["action_items"] if summary else []
+    times = local_clock_times(conn, zone, (line["said_at"] for line in [*segments, *actions]))
+
+    def at(line: dict[str, Any]) -> str:
+        return times.get(line["said_at"]) or _clock(line["start_ms"])
+
     started = f"{listed.started:%Y-%m-%d %H:%M:%S}, {zone}" if listed.started else "Unknown date"
     head = [recording["title"], started, f"Length {_clock(recording['duration_ms'] + 500)}"]
     if recording["has_encrypted_audio"]:
@@ -170,17 +176,17 @@ def _text(listed: Listed, zone: str, answer: dict[str, Any]) -> str:
     parts = ["\n".join(line for line in head if line)]
     if summary and summary["summary"]:
         parts.append(summary["summary"])
-    if summary and summary["action_items"]:
-        items = [f"- [{_clock(item['start_ms'])}] {item['text']}" for item in summary["action_items"]]
+    if actions:
+        items = [f"- [{at(item)}] {item['text']}" for item in actions]
         parts.append("\n".join(["To do", *items]))
     names = {
         speaker["number"]: speaker["person"]["name"] if speaker["person"] else f"Speaker {speaker['number']}"
         for speaker in transcript["speakers"]
     }
     lines = []
-    for segment in transcript["segments"]:
+    for segment in segments:
         who = f"{names[segment['speaker']]}: " if segment["speaker"] in names else ""
-        lines.append(f"[{_clock(segment['start_ms'])}] {who}{segment['text'].strip()}")
+        lines.append(f"[{at(segment)}] {who}{segment['text'].strip()}")
     parts.append("\n".join(lines) or "No words were found.")
     return "\n\n".join(parts) + "\n"
 

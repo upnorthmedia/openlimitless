@@ -38,8 +38,18 @@ struct RecordingsView: View {
                     }
                     Section {
                         ForEach(day.recordings) { recording in
-                            NavigationLink(value: recording) { RecordingRow(recording: recording) }
-                                .selectionDisabled(recording.duration == 0)
+                            Group {
+                                // Once a recording was opened, the list opens most rows that are tapped to pick them,
+                                // as long as they are links.
+                                if selecting.isOn {
+                                    RecordingRow(recording: recording)
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityAddTraits(.isButton)
+                                } else {
+                                    NavigationLink(value: recording) { RecordingRow(recording: recording) }
+                                }
+                            }
+                            .selectionDisabled(recording.duration == 0)
                         }
                     } header: {
                         if dayRecaps.isEmpty { title(of: day.title) }

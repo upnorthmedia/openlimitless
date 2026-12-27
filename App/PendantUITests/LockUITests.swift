@@ -7,6 +7,9 @@ import XCTest
 final class LockUITests: XCTestCase {
     private let app = XCUIApplication()
     private let folder = UUID().uuidString
+    private let pairingLink = URL(string: "wordfob://pair?server=http%3A%2F%2Flocalhost%3A9&code=Kx7Qw9Tb")!
+    /// As a reminder keeps it, for a recording that is on another iPhone.
+    private let missingMoment = URL(string: "wordfob://recording/1/1/1/0/")!
     private var recording: XCUIElement { app.staticTexts[app.length(seconds: 176)].firstMatch }
 
     override func setUp() async throws {
@@ -25,7 +28,7 @@ final class LockUITests: XCTestCase {
 
         XCUIDevice.shared.press(.home)
         app.activate()
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(recording.waitForExistence(timeout: 5))
 
@@ -35,13 +38,13 @@ final class LockUITests: XCTestCase {
         app.typeText("my-computer")
         XCUIDevice.shared.press(.home)
         app.activate()
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertEqual(app.textFields["Address"].valueText, "my-computer")
 
         app.terminate()
         app.launch()
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(recording.waitForExistence(timeout: 5))
     }
@@ -50,13 +53,13 @@ final class LockUITests: XCTestCase {
         app.turnOnLock()
         app.terminate()
         app.launch()
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
         strangerLooks()
         app.attachScreenshot(to: self, named: "A stranger's face")
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
         XCUIApplication.system.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Unlock Wordfob"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
         app.attachScreenshot(to: self, named: "Locked")
 
         app.buttons["Unlock Wordfob"].tap()
@@ -79,47 +82,65 @@ final class LockUITests: XCTestCase {
         app.show("Recordings")
         recording.tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
-        let title = app.pageTitle
-        let system = XCUIApplication.system
-        system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999)).press(
-            forDuration: 0.1, thenDragTo: system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
-            withVelocity: .slow, thenHoldForDuration: 1
-        )
-        // The app's card starts at the edge, and this brings it to the middle.
-        system.swipeLeft()
-        let words = try system.writtenOnScreen().map(\.string).joined(separator: "\n")
-        system.attachScreenshot(to: self, named: "App switcher")
-        XCTAssertTrue(words.contains("Wordfob is locked"), words)
-        for hidden in [title, "Recordings", "Play"] { XCTAssertFalse(words.contains(hidden), words) }
+        try assertAppSwitcherHides([app.pageTitle, "Recordings", "Play"], picture: "App switcher")
+        app.goBack()
+
+        // A keyboard, a page over the app and a dialog each have a layer of their own.
+        app.forgetServer()
+        app.textFields["Address"].tap()
+        app.typeText("my-computer")
+        try assertAppSwitcherHides(["my-computer", "Address", "Connect to server"], picture: "App switcher, keyboard")
+
+        app.open(pairingLink)
+        app.unlock()
+        XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
+        try assertAppSwitcherHides(["Pairing", "localhost", "Connect to server"], picture: "App switcher, page")
+        app.buttons["Cancel"].tap()
+
+        app.open(missingMoment)
+        app.unlock()
+        XCTAssertTrue(app.alerts["This recording isn't on this iPhone"].waitForExistence(timeout: 5))
+        try assertAppSwitcherHides(["This recording"], picture: "App switcher, dialog")
+    }
+
+    /// A pendant from before the app could set one up is offered to iOS once, and its page for that would lie
+    /// over the cover. A simulator can't show that page: here iOS refuses it, and the app says what that costs.
+    func testOffersToSetUpThePendantAfterTheUnlock() throws {
+        app.turnOnLock()
+        open("-PendantSetupRefusedOnce")
+        try app.assertOnlyTheCoverShows()
+        app.unlock()
+        app.show("Settings")
+        let notice = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'syncing stops when you swipe'")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
     }
 
     func testAPageOverTheAppAndALinkWaitBehindTheCover() throws {
-        let link = URL(string: "wordfob://pair?server=http%3A%2F%2Flocalhost%3A9&code=Kx7Qw9Tb")!
         app.turnOnLock()
         // iOS takes the app out of the front to open it.
-        app.open(link)
-        try assertOnlyTheCoverShows()
+        app.open(pairingLink)
+        try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(app.navigationBars["Pairing link"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
         app.activate()
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(app.navigationBars["Pairing link"].exists)
 
-        // The link itself can also be what starts the app. The second one is as a reminder keeps it.
-        let moment = URL(string: "wordfob://recording/1/1/1/0/")!
-        for (link, page) in [(link, app.navigationBars["Pairing link"]), (moment, app.alerts["This recording isn't on this iPhone"])] {
+        // The link itself can also be what starts the app.
+        let dialog = app.alerts["This recording isn't on this iPhone"]
+        for (link, page) in [(pairingLink, app.navigationBars["Pairing link"]), (missingMoment, dialog)] {
             app.terminate()
             app.open(link)
-            try assertOnlyTheCoverShows()
+            try app.assertOnlyTheCoverShows()
             app.unlock()
             XCTAssertTrue(page.waitForExistence(timeout: 5), link.absoluteString)
         }
         // The same with a dialog open.
         XCUIDevice.shared.press(.home)
         app.activate()
-        try assertOnlyTheCoverShows()
+        try app.assertOnlyTheCoverShows()
     }
 
     /// iOS can't tell anyone apart without a passcode, so neither can the app.
@@ -138,7 +159,7 @@ final class LockUITests: XCTestCase {
         let words = "This iPhone has no passcode, so Wordfob can't tell who you are. Set one in the iPhone's Settings."
         XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 5))
         app.buttons["Unlock Wordfob"].tap()
-        try assertOnlyTheCoverShows(saying: words)
+        try app.assertOnlyTheCoverShows(saying: words)
         app.attachScreenshot(to: self, named: "No passcode, locked")
     }
 
@@ -159,14 +180,21 @@ final class LockUITests: XCTestCase {
         XCTAssertTrue(cancel.exists, "iOS didn't refuse the face", line: line)
     }
 
-    private func assertOnlyTheCoverShows(saying more: String..., line: UInt = #line) throws {
-        XCTAssertTrue(app.staticTexts["Wordfob is locked"].waitForExistence(timeout: 5), line: line)
-        let said = Set(app.everythingSaid)
-        XCTAssertEqual(said.subtracting(["Wordfob", "Wordfob is locked", "Lock", "Unlock Wordfob"]), Set(more), line: line)
-        // What is only drawn isn't in the tree.
-        let words = try app.writtenOnScreen().map(\.string).joined(separator: "\n")
-        for hidden in ["Recordings", "Settings", " min", " sec", "Pairing"] where !more.contains(where: { $0.contains(hidden) }) {
-            XCTAssertFalse(words.contains(hidden), words, line: line)
-        }
+    /// Ends in the unlocked app, as it was left.
+    private func assertAppSwitcherHides(_ hidden: [String], picture: String, line: UInt = #line) throws {
+        let system = XCUIApplication.system
+        system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999)).press(
+            forDuration: 0.1, thenDragTo: system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+            withVelocity: .slow, thenHoldForDuration: 1
+        )
+        // The app's card starts at the edge, and this brings it to the middle.
+        system.swipeLeft()
+        let words = try system.writtenOnScreen().map(\.string).joined(separator: "\n")
+        system.attachScreenshot(to: self, named: picture)
+        XCTAssertTrue(words.contains("Wordfob is locked"), words, line: line)
+        for word in hidden { XCTAssertFalse(words.contains(word), words, line: line) }
+        // From here the app was never in the background, so it is there again without a question.
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Wordfob is locked"].waitForNonExistence(timeout: 5), line: line)
     }
 }

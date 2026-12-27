@@ -39,6 +39,7 @@ extension XCUIApplication {
     /// - Parameter isThere: whether an owner's face has opened the app.
     func unlock(file: StaticString = #filePath, line: UInt = #line) {
         let cover = staticTexts["Wordfob is locked"]
+        XCTAssertTrue(cover.waitForExistence(timeout: 10), "The app isn't locked", file: file, line: line)
         XCTAssertTrue(ownerLooks { !cover.exists }, "The app stayed locked", file: file, line: line)
     }
 
@@ -56,5 +57,17 @@ extension XCUIApplication {
     /// Everything the app itself can be read to say, by a person or by VoiceOver.
     var everythingSaid: [String] {
         descendants(matching: .any).allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
+    }
+
+    /// The cover's own words, and nothing under it.
+    func assertOnlyTheCoverShows(saying more: String..., file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertTrue(staticTexts["Wordfob is locked"].waitForExistence(timeout: 10), file: file, line: line)
+        let said = Set(everythingSaid)
+        XCTAssertEqual(said.subtracting(["Wordfob", "Wordfob is locked", "Lock", "Unlock Wordfob"]), Set(more), file: file, line: line)
+        // What is only drawn isn't in the tree.
+        let words = try writtenOnScreen().map(\.string).joined(separator: "\n")
+        for hidden in ["Recordings", "Settings", " min", " sec", "Pairing"] where !more.contains(where: { $0.contains(hidden) }) {
+            XCTAssertFalse(words.contains(hidden), words, file: file, line: line)
+        }
     }
 }

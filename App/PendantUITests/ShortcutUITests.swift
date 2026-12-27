@@ -8,7 +8,8 @@ import XCTest
 @MainActor
 final class ShortcutUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+    private static let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+    private let shortcuts = ShortcutUITests.shortcuts
     private let system = XCUIApplication.system
     private let folder = UUID().uuidString
 
@@ -19,7 +20,10 @@ final class ShortcutUITests: XCTestCase {
         app.syncPendant()
     }
 
-    override func tearDown() async throws { putAnswerAway() }
+    /// Not async: a failed check in an async test keeps the main thread, and would wait for this forever.
+    nonisolated override func tearDown() {
+        MainActor.assumeIsolated { Self.putAnswerAway() }
+    }
 
     func testSyncNowSyncsWithoutOpeningTheApp() {
         run("Sync now")
@@ -43,10 +47,7 @@ final class ShortcutUITests: XCTestCase {
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: asked) }
 
-        run("Search recordings")
-        XCTAssertTrue(answer("What do you want to find?").waitForExistence(timeout: 10))
-        system.textFields.firstMatch.typeText("dentist")
-        system.buttons["Done"].firstMatch.tap()
+        search(for: "dentist")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Search recordings")
@@ -76,17 +77,46 @@ final class ShortcutUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Not connected"].exists)
     }
 
-    func testBehindTheLockTheyWaitOrSayNothing() {
+    func testBehindTheLockTheyWaitOrSayNothing() async throws {
+        let server = try await StandInServer()
+        app.connect(to: server)
         FaceID.enroll()
         app.turnOnLock()
         run("Sync now")
         assertShortcutsSay("Open Wordfob to see how the sync went.", picture: "Sync now behind the lock")
 
+        search(for: "dentist")
+        try app.assertOnlyTheCoverShows()
+        app.unlock()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.searchFields.firstMatch.valueText, "dentist")
+
         run("Play the latest recording")
-        XCTAssertTrue(app.staticTexts["Wordfob is locked"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Pause"].exists)
+        try app.assertOnlyTheCoverShows()
         app.unlock()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
+    }
+
+    /// Somebody can leave the app while it still gets the audio ready.
+    func testARecordingStartsOnlyOnceTheAppIsUnlocked() throws {
+        FaceID.enroll()
+        app.turnOnLock()
+        app.terminate()
+        app.launchArguments += ["-AudioTakes", "8"]
+        app.launch()
+        app.unlock()
+        run("Play the latest recording")
+        app.unlock()
+        XCTAssertTrue(app.descendants(matching: .any)["Opening recording"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        try app.assertOnlyTheCoverShows()
+        // Audio that started behind the cover would be far along by the end of this.
+        _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 20)
+        try app.assertOnlyTheCoverShows()
+        app.unlock()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(try app.seconds(app.staticTexts["elapsed"].label), 6)
     }
 
     func testSwitchedOffTheySayWhereToTurnThemOn() {
@@ -94,11 +124,11 @@ final class ShortcutUITests: XCTestCase {
         app.bringIntoView(toggle)
         toggle.switches.firstMatch.tap()
         XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 5))
-        // iOS starts the app again to run it, so this is the saved choice.
-        app.terminate()
         run("Sync now")
         assertShortcutsSay("Shortcuts are off. Turn them on in Wordfob's Settings.", picture: "Shortcuts are off")
 
+        app.activate()
+        app.show("Recordings")
         run("Play the latest recording")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
@@ -124,20 +154,33 @@ final class ShortcutUITests: XCTestCase {
         play.tap()
     }
 
-    /// iOS itself shows what a shortcut asks and answers, over whatever app is open.
-    private func answer(_ words: String) -> XCUIElement {
-        system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    private func search(for words: String, line: UInt = #line) {
+        run("Search recordings", line: line)
+        XCTAssertTrue(answer("What do you want to find?", in: system).waitForExistence(timeout: 10), line: line)
+        system.textFields.firstMatch.typeText(words)
+        system.buttons["Done"].firstMatch.tap()
+    }
+
+    private func answer(_ words: String, in place: XCUIApplication) -> XCUIElement {
+        place.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
     private func assertShortcutsSay(_ words: String, picture: String, line: UInt = #line) {
+        // iOS itself shows an answer, over whatever app is open, and the Shortcuts app shows what went wrong.
         // A sync gets 25 seconds to connect and end.
-        XCTAssertTrue(answer(words).waitForExistence(timeout: 40), words, line: line)
+        let deadline = Date.now + 40
+        var isSaid = false
+        while !isSaid, .now < deadline { isSaid = answer(words, in: system).exists || answer(words, in: shortcuts).exists }
         system.attachScreenshot(to: self, named: picture)
-        putAnswerAway()
+        XCTAssertTrue(isSaid, words, line: line)
+        Self.putAnswerAway()
     }
 
     /// Without this it covers the top of the screen in every test after this one.
-    private func putAnswerAway() {
+    private static func putAnswerAway() {
+        let system = XCUIApplication.system
         for button in [system.buttons["Done"], system.buttons["OK"]] where button.exists { button.tap() }
+        let ok = shortcuts.alerts.buttons["OK"]
+        if shortcuts.state == .runningForeground, ok.exists { ok.tap() }
     }
 }

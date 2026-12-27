@@ -61,8 +61,32 @@ final class AlertUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Settings"].isSelected)
     }
 
+    /// One that came before the lock was on still says what it's about.
+    func testTurningOnTheLockTakesBackWhatIOSShows() {
+        FaceID.enroll()
+        open("-PendantTrouble", "storageFull", "-ADayLasts", "40")
+        showAlerts()
+        turnOn(storage)
+        XCUIDevice.shared.press(.home)
+        let title = "Pendant storage is nearly full"
+        waitForNotification(title)
+        app.activate()
+        app.goBack()
+        XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: 40))
+        openNotificationCenter()
+        waitForNotification(title)
+        XCUIApplication.system.attachScreenshot(to: self, named: "Notification Center before the lock")
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        app.turnOnLock()
+        openNotificationCenter()
+        XCUIApplication.system.attachScreenshot(to: self, named: "Notification Center with the lock on")
+        XCTAssertTrue(notification(title).waitForNonExistence(timeout: 5))
+    }
+
     func testSaysWhenIOSKeepsAlertsFromShowing() {
-        open()
+        open("-ADayLasts", "30")
         showAlerts()
         turnOn(noSync)
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
@@ -90,9 +114,16 @@ final class AlertUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Notifications are off"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(alertSwitch(noSync).isEnabled)
         XCTAssertEqual(alertSwitch(noSync).value as? String, "1")
+        app.terminate()
+        waitForNotification("No sync for a day")
     }
 
     // MARK: Steps
+
+    private func openNotificationCenter() {
+        let top = XCUIApplication.system.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 700)))
+    }
 
     private func open(_ arguments: String...) {
         app.terminate()

@@ -87,6 +87,20 @@ Whisper and Parakeet read the list themselves. Cohere Transcribe cannot, so the 
 - **It is weaker with names of companies and products** than Whisper is by itself: with the list it got 84% to 88% of them right, and Whisper `small` 86% to 90%.
 - **It is careful with everyday words.** With Kofi on the list, "coffee" stays, and so does "garden" with Gard. In return, a name that the engine wrote as an everyday word may stay wrong.
 
+## Correct what was heard
+
+In the iPhone app and the web app, open a recording and press **Correct words**. On the iPhone that is in the **More** menu, the three dots at the top. Press a wrong word, write the right one and save. If the same wrong word is in other lines of the recording, the app offers to correct those too. **Undo** brings back what was heard.
+
+A recording's title is corrected the same way, and the model never writes over yours.
+
+The server keeps both, what it heard and what you wrote. Search, summaries, answers, tools and exports use your words, and pressing a word still plays it.
+
+A correction belongs to a moment in the audio. When the recording gets a new transcript, or grows, the server puts each one back where it finds that moment. If the new transcript has other words there, the correction is listed above the transcript, and you correct the new words or remove it. None is dropped without saying so.
+
+Deleting a recording deletes its corrections too. If you delete only a part of one, the title you wrote for the whole goes with that part, and what you corrected in the rest stays. Undo that and the title is back. If you gave the rest another title meanwhile, the recording gets one of the two, usually the one for the whole, and the other is listed above the transcript.
+
+A correction counts for its own recording. For a name that is heard wrong again and again, [add it to the list](#tell-it-names).
+
 ## Transcribe older recordings again
 
 After changing the engine or the list, ask for the ones you want:
@@ -98,7 +112,7 @@ docker compose exec worker openlimitless transcribe-again --all
 
 For one recording, open it in the iPhone app and choose Transcribe again from the More menu at the top. The API has it as `POST /v1/recordings/{id}/transcript`.
 
-Each recording keeps the transcript it has until the new one is done. If the new one fails, the old one stays and the API says why. New recordings come first, so asking for all of them does not hold up today's. Speakers are worked out again and people you named are recognized by their voice, and the summary is written again if you use a model for that.
+Each recording keeps the transcript it has until the new one is done. If the new one fails, the old one stays and the API says why. [What you corrected](#correct-what-was-heard) stays corrected. New recordings come first, so asking for all of them does not hold up today's. Speakers are worked out again and people you named are recognized by their voice, and the summary is written again if you use a model for that.
 
 ## Quiet voices are made louder first
 

@@ -12,6 +12,7 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
     @ViewBuilder let content: (RecordingTranscript.State?) -> Content
     @ViewBuilder let controls: Controls
 
+    @Environment(\.correcting) private var correcting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isFollowing = true
@@ -31,6 +32,11 @@ struct TranscriptScroller<Content: View, Controls: View>: View {
             .keepsTitleReadable()
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { isFollowing = false }
+            }
+            // Words that move while somebody aims at them get another line opened, and what stands under a corrected
+            // line would be gone from the screen when the sheet closes.
+            .onChange(of: correcting.map { $0.opened?.id }) { _, open in
+                if open != nil { isFollowing = false }
             }
             .onChange(of: player.isPlaying) {
                 guard player.isPlaying else { return }
@@ -154,18 +160,22 @@ struct TranscriptLines: View {
     }
 
     var body: some View {
+        let ids = transcript.lineIDs
         ForEach(transcript.segments.indices.map { Line(id: ID(of: $0, in: transcript), index: $0) }) { line in
             VStack(alignment: .leading, spacing: 0) {
                 if let turn = transcript.turn(startingAt: line.index) { SpeakerName(turn: turn, recording: recording, ask: ask) }
-                TranscriptLine(segment: transcript.segments[line.index], recording: recording, player: player, matches: matches)
-                    // Without a height, so the page can be put back to the point, however long the line has become.
-                    .overlay(alignment: .top) { Color.clear.frame(height: 0).id(Top(line: line.id)) }
-                    .onGeometryChange(for: CGFloat?.self) { line in
-                        line.bounds(of: .scrollView).map { -$0.minY / $0.height }
-                    } action: {
-                        linesOnScreen?.depths[line.id] = $0
-                    }
-                    .onDisappear { linesOnScreen?.depths[line.id] = nil }
+                TranscriptLine(
+                    segment: transcript.segments[line.index], id: ids[line.index],
+                    recording: recording, player: player, matches: matches
+                )
+                // Without a height, so the page can be put back to the point, however long the line has become.
+                .overlay(alignment: .top) { Color.clear.frame(height: 0).id(Top(line: line.id)) }
+                .onGeometryChange(for: CGFloat?.self) { line in
+                    line.bounds(of: .scrollView).map { -$0.minY / $0.height }
+                } action: {
+                    linesOnScreen?.depths[line.id] = $0
+                }
+                .onDisappear { linesOnScreen?.depths[line.id] = nil }
             }
         }
     }
@@ -191,6 +201,8 @@ struct TimedLine<Words: View>: View {
     let recording: Recording
     let player: RecordingPlayer
     var isBeingSpoken = false
+    /// What pressing the line does for VoiceOver instead of playing it.
+    var correct: (() -> Void)?
     /// Gets what plays from a time, in milliseconds.
     @ViewBuilder let words: (_ play: @escaping (Int) -> Void) -> Words
 
@@ -215,9 +227,12 @@ struct TimedLine<Words: View>: View {
         // One stop for each line: a stop on every word would make an hour of talk unreadable.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
-        .accessibilityHint("Plays from \(start)")
+        .accessibilityHint(correct == nil ? "Plays from \(start)" : "Corrects the words")
         .accessibilityAddTraits(isBeingSpoken ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { play(from: startMs) }
+        .accessibilityAction { if let correct { correct() } else { play(from: startMs) } }
+        .accessibilityActions {
+            if correct != nil { Button("Play from \(start)") { play(from: startMs) } }
+        }
     }
 
     private func play(from milliseconds: Int) {
@@ -226,22 +241,48 @@ struct TimedLine<Words: View>: View {
     }
 }
 
+/// What is said about a line, under its words.
+struct UnderTimedLine<Content: View>: View {
+    let recording: Recording
+    @ViewBuilder let content: Content
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if !typeSize.isAccessibilitySize { TimeColumn(recording: recording).accessibilityHidden(true) }
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 private struct TranscriptLine: View {
     let segment: Transcript.Segment
+    let id: Transcript.LineID
     let recording: Recording
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
 
+    @Environment(\.correcting) private var correcting
+
     var body: some View {
-        TimedLine(text: segment.text, startMs: segment.startMs, recording: recording, player: player, isBeingSpoken: isBeingSpoken) { play in
-            Text(words)
-                .lineSpacing(6)
-                .environment(\.openURL, OpenURLAction { link in
-                    if let index = Int(link.absoluteString.dropFirst(Self.scheme.count)), segment.words.indices.contains(index) {
-                        play(segment.words[index].startMs)
-                    }
-                    return .handled
-                })
+        let correct = correcting.map { correcting in { correcting.open(segment, id: id) } }
+        VStack(alignment: .leading, spacing: 8) {
+            TimedLine(
+                text: segment.text, startMs: segment.startMs, recording: recording, player: player,
+                isBeingSpoken: isBeingSpoken, correct: correct
+            ) { play in
+                Text(words)
+                    .lineSpacing(6)
+                    .opensField(correct)
+                    .environment(\.openURL, OpenURLAction { link in
+                        if let index = Int(link.absoluteString.dropFirst(Self.scheme.count)), segment.words.indices.contains(index) {
+                            if let correcting { correcting.open(segment, id: id, at: index) } else { play(segment.words[index].startMs) }
+                        }
+                        return .handled
+                    })
+            }
+            if let correcting { AboutLine(segment: segment, id: id, correcting: correcting, recording: recording) }
         }
     }
 

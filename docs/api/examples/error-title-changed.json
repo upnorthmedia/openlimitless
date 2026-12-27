@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "title_changed",
+    "message": "The title has changed since. Read it again first."
+  }
+}

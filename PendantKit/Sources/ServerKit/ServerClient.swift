@@ -103,6 +103,23 @@ public struct ServerClient: Sendable {
         try await send("GET", "v1/recordings/\(recordingID)/transcript")
     }
 
+    /// Writes other words in lines of a transcript. All of them or, when one has changed since it was read, none.
+    public func correct(_ lines: [CorrectedLine], in recordingID: ServerRecording.ID) async throws -> CorrectionAnswer {
+        try await send("PUT", "v1/recordings/\(recordingID)/lines", body: JSONEncoder.server.encode(["lines": lines]))
+    }
+
+    /// Refused when somebody gave it another title since it was read.
+    /// - Parameter title: nil for the one the server's model wrote.
+    /// - Parameter was: the title that somebody gave it before. Nil if nobody did.
+    public func entitle(_ recordingID: ServerRecording.ID, _ title: String?, was: String?) async throws -> CorrectionAnswer {
+        try await send("PUT", "v1/recordings/\(recordingID)/title", body: JSONEncoder.server.encode(["was": was, "title": title]))
+    }
+
+    /// Forgets a correction that has no place in the transcript.
+    public func removeCorrection(_ id: Corrections.Unplaced.ID, from recordingID: ServerRecording.ID) async throws -> CorrectionAnswer {
+        try await send("DELETE", "v1/recordings/\(recordingID)/corrections/\(id)")
+    }
+
     /// Has the server transcribe a recording once more, with the engine and the words it knows now.
     /// - Returns: the transcript it has until then.
     public func transcribeAgain(recordingID: ServerRecording.ID) async throws -> TranscriptAnswer {

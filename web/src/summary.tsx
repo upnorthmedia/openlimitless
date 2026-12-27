@@ -1,6 +1,7 @@
+import { Title } from "./correcting.tsx";
 import { Icon } from "./icon.tsx";
 import type { Player } from "./player.ts";
-import type { Summary } from "./server.ts";
+import type { ActionItem, Summary } from "./server.ts";
 import { momentOf } from "./text.ts";
 import { playPressed } from "./transcript.tsx";
 
@@ -16,23 +17,29 @@ export function NotWritten({ what }: { what: string }) {
 
 /** What a recording is about and what to do next, above its words. */
 export function Summarized({
-  summary: { status, title, summary, action_items, chapters },
+  title,
+  written,
+  summary: { status, summary, action_items, chapters },
   language,
   lengthMs,
   player,
 }: {
-  summary: Summary;
+  /** The owner's title, or else the model's. */
+  title: string | null;
+  /** The model's, if the owner corrected it. */
+  written: string | null;
+  summary: Pick<Summary, "status" | "summary" | "chapters"> & { action_items: readonly ActionItem[] };
   language: string | undefined;
   lengthMs: number;
   player: Player;
 }) {
-  if (status === "failed") return <NotWritten what="a summary" />;
-  if (!title) return null;
+  if (!title) return status === "failed" ? <NotWritten what="a summary" /> : null;
   return (
     <>
       <section class="summary" lang={language}>
-        <h2>{title}</h2>
-        <p>{summary}</p>
+        <Title title={title} written={written} />
+        {summary && <p>{summary}</p>}
+        {status === "failed" && <NotWritten what="a summary" />}
         {/* First, because a long recording can have dozens of action items. */}
         <Moments
           heading="Chapters"
@@ -55,7 +62,7 @@ function Moments({
   player,
 }: {
   heading: string;
-  moments: { text: string; start_ms: number; said_at?: string | null }[];
+  moments: readonly { text: string; start_ms: number; said_at?: string | null }[];
   lengthMs: number;
   player: Player;
 }) {

@@ -132,9 +132,12 @@ extension XCUIApplication {
 
     /// Finds a word in the picture of the screen. A line is one element to the accessibility tree,
     /// as VoiceOver needs it, so the tree can't say where a word is.
-    func coordinate(ofWord word: String) throws -> XCUICoordinate {
+    /// - Parameter line: where the word has to be, when other parts of the screen have it too.
+    func coordinate(ofWord word: String, in line: XCUIElement? = nil) throws -> XCUICoordinate {
+        let place = line?.frame ?? frame
         for text in try writtenOnScreen() {
-            guard let range = text.string.range(of: word), let box = try text.boundingBox(for: range)?.boundingBox else { continue }
+            guard let range = text.string.range(of: word), let box = try text.boundingBox(for: range)?.boundingBox,
+                  place.contains(CGPoint(x: box.midX * frame.width, y: (1 - box.midY) * frame.height)) else { continue }
             return coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY))
         }
         throw NotOnScreen(word: word)
@@ -146,6 +149,32 @@ extension XCUIApplication {
         let request = VNRecognizeTextRequest()
         try VNImageRequestHandler(cgImage: picture).perform([request])
         return request.results?.compactMap { $0.topCandidates(1).first } ?? []
+    }
+
+    /// Until "Done", pressing a word of the open recording corrects it.
+    /// - Parameter menuOpen: runs while the recording's menu is open.
+    func startCorrecting(menuOpen: () -> Void = {}) {
+        buttons["More"].tap()
+        let correct = buttons["Correct words"]
+        XCTAssertTrue(correct.waitForExistence(timeout: 5))
+        menuOpen()
+        correct.tap()
+        XCTAssertTrue(correct.waitForNonExistence(timeout: 5))
+    }
+
+    /// Presses a word while words are being corrected, writes another in its place and saves the line.
+    func correct(_ word: String, to other: String) throws {
+        try coordinate(ofWord: word).tap()
+        type(other, saving: "Save words")
+    }
+
+    /// Types over what is selected in the sheet for a correction, and waits until the server has it.
+    func type(_ text: String, saving verb: String) {
+        let save = buttons[verb]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        typeText(text)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
     }
 
     /// The name of the page, which for a recording is the time it started.

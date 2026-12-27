@@ -55,6 +55,8 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `server/src/openlimitless/backup_lock.py`, `commands/recovery_key.py` | Locking backup files, and the key that opens them | Locked backups |
 | `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
 | `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
+| `server/src/openlimitless/recordings/corrections.py`, `rewording.py`, `routes/corrections.py` | What the owner corrected, and putting it back into a new transcript | Corrections |
+| `web/src/correcting.tsx`, `App/Pendant/Corrections/`, `PendantKit/Sources/ServerKit/Corrections/` | Correcting words and titles in both apps | Corrections |
 | `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
 | `server/src/openlimitless/summaries/` | Titles, summaries, chapters, action items and recaps | Summaries and recap, then Chapters |
 | `server/src/openlimitless/asking/` | Finding what a question is about, and answers with links | Ask recordings |
@@ -64,7 +66,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `server/src/openlimitless/commands/` | One module per `openlimitless` command | The part that adds the module |
 | `server/src/openlimitless/migrations/` | Numbered SQL | The part that adds the file |
 | `docs/api/` | The API's one description, with examples | Whoever changes the API |
-| `contracts/` | Cases that Swift and Python tests both read | Recordings, transcripts and search |
+| `contracts/` | Cases that the tests of two languages both read | Recordings, transcripts and search |
 | `scripts/journey`, `App/PendantUITests/JourneyUITests.swift` | The app and the server tested together | End-to-end proof |
 | `scripts/simulator-line` | Whose turn it is to use the simulator on a Mac | Simulator line |
 | `.github/workflows/image.yml` | Publishes the server's image | End-to-end proof |
@@ -152,6 +154,7 @@ Someone without a pendant or a server, such as Apple's reviewer, sees the app's 
 - A worker takes only the kinds it has a handler for. Other kinds stay queued.
 - A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2, recaps 3, transcripts made again 4 and chapters for older summaries 5.
 - Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again.
+- A new transcript replaces the lines of the old one, and `put_back` in `recordings/corrections.py` gives it the owner's corrections. Whatever saves new lines calls it in the same transaction.
 - With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
 
 ## The app's name

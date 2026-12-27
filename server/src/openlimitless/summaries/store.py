@@ -17,6 +17,8 @@ log = logging.getLogger("openlimitless.summaries")
 
 # A model that is away can be a computer that is asleep, so this is tried for as long as it takes.
 AWAY = timedelta(hours=1)
+# Who corrects one line often corrects the next, and one summary is enough for all of them.
+CORRECTING = timedelta(minutes=1)
 
 # The summaries that say something, each with the day its recording started. A recording from
 # before the pendant knew the time belongs to no day.
@@ -44,11 +46,27 @@ def time_zone(conn: Connection) -> str:
     return zone
 
 
-def queue_summary(conn: Connection, owner_id: str, transcript_id: str) -> None:
+def queue_summary(conn: Connection, owner_id: str, transcript_id: str, keep: bool = False) -> None:
     """Drops what was written about a transcript and has it written again, in the caller's transaction.
 
-    Whatever changes a transcript's words or times calls this, last in its transaction.
+    Whatever changes a transcript's words or times calls this, last in its transaction. With keep, what
+    was written stays until the new summary is there. If no model is on, catch_up has it written once one is.
     """
+    if keep:
+        # A summary that is being written from the old words finds no row with its id, and is dropped.
+        kept = conn.execute(
+            """
+            UPDATE summary SET id = uuidv7(), error = NULL, is_outdated = true,
+                status = CASE WHEN %(is_on)s THEN 'queued' ELSE 'ready' END
+            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
+                AND (%(is_on)s OR summary IS NOT NULL)
+            """,
+            {"owner_id": owner_id, "transcript_id": transcript_id, "is_on": llm.is_on()},
+        ).rowcount
+        if kept:
+            if llm.is_on():
+                try_summary(conn, owner_id, transcript_id, CORRECTING)
+            return
     conn.execute("DELETE FROM summary WHERE owner_id = %s AND transcript_id = %s", [owner_id, transcript_id])
     if llm.is_on():
         # Two workers that start together both find what is missing.
@@ -98,23 +116,32 @@ def queue_recaps(conn: Connection, owner_id: str) -> None:
 
 
 def catch_up(conn: Connection) -> None:
-    """Queues everything that has no summary, chapters or recap, or failed to get one.
+    """Queues everything that has no summary, chapters or recap, failed to get one, or was corrected since.
 
     For the start of a worker, which is when a model has just been chosen or its settings mended.
     """
     if not llm.is_on():
         return
+    again = "(summary.status = 'failed' OR (summary.status = 'ready' AND summary.is_outdated))"
     with conn.transaction():
         waiting = conn.execute(f"""
-            SELECT transcript.owner_id::text, transcript.id::text, summary.status
+            SELECT transcript.owner_id::text, transcript.id::text, summary.id IS NOT NULL AS is_known
             FROM transcript LEFT JOIN summary ON summary.owner_id = transcript.owner_id
                 AND summary.transcript_id = transcript.id
             JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                 AND recording.id = transcript.recording_id
-            WHERE transcript.status = 'ready' AND coalesce(summary.status, 'failed') IN ('queued', 'failed')
+            WHERE transcript.status = 'ready' AND (coalesce(summary.status, 'queued') = 'queued' OR {again})
             ORDER BY recording.started_at DESC NULLS LAST""").fetchall()
         for row in waiting:
-            if row["status"] == "queued":
+            if row["is_known"]:
+                # What was written before stays until the new one is there.
+                conn.execute(
+                    f"""
+                    UPDATE summary SET status = 'queued', error = NULL
+                    WHERE owner_id = %s AND transcript_id = %s AND {again}
+                    """,
+                    [row["owner_id"], row["id"]],
+                )
                 try_summary(conn, row["owner_id"], row["id"])
             else:
                 queue_summary(conn, row["owner_id"], row["id"])
@@ -134,8 +161,8 @@ def catch_up(conn: Connection) -> None:
         ).fetchall()
         for row in without:
             try_chapters(conn, row["owner_id"], row["transcript_id"])
-        conn.execute("DELETE FROM recap WHERE status = 'failed'")
         for owner in conn.execute("SELECT id::text FROM owner").fetchall():
+            conn.execute("DELETE FROM recap WHERE owner_id = %s AND status = 'failed'", [owner["id"]])
             queue_recaps(conn, owner["id"])
 
 

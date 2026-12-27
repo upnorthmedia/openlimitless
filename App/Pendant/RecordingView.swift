@@ -17,6 +17,7 @@ struct RecordingView: View {
     @State private var player: RecordingPlayer?
     @State private var problem: String?
     @State private var sharing = Sharing()
+    @State private var isCorrecting = false
 
     var body: some View {
         Group {
@@ -32,9 +33,9 @@ struct RecordingView: View {
                     }
                     .padding()
                     .frame(maxHeight: .infinity)
-                    .offersTranscribingAgain(nil)
+                    .offersMore(with: nil)
                 } else {
-                    PlayerWithTranscript(recording: recording, player: player, matches: matches) {
+                    PlayerWithTranscript(recording: recording, player: player, matches: matches, isCorrecting: $isCorrecting) {
                         PlayerControls(player: player)
                     }
                 }
@@ -49,7 +50,7 @@ struct RecordingView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             // All of a recording that is only encrypted is left out, so it has nothing to share.
-            if recording.duration > 0 {
+            if recording.duration > 0, !isCorrecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     if sharing.isPreparing {
                         ProgressView().accessibilityLabel("Preparing to share")

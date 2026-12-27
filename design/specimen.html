@@ -107,7 +107,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); max-width: var(--measure); }
   .back { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--target); margin-inline-start: -0.375rem; padding: 0 var(--space-2) 0 0; border: 0; background: none; font: var(--type-headline); color: var(--color-accent); cursor: pointer; }
   .back:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-  .back + .title { flex: 1 1 9rem; text-align: end; }
+  .back + .title { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); order: 1; }
   .title h3 { font: var(--type-headline); }
 
   .player { display: grid; grid-template-columns: minmax(0, 1fr); max-width: var(--measure); }
@@ -148,6 +148,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .choices input { flex: 1 1 8rem; width: auto; min-width: 0; min-height: var(--target); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-bg); }
   .naming form .choices input:focus-visible { border-color: transparent; outline-offset: calc(-1 * var(--focus-width)); }
   .word { border-radius: var(--radius-word); cursor: pointer; }
+  /* While words are corrected, a line has the edges of the field it opens. Neither they nor "Done" move any words. */
+  .heading > .link { justify-content: flex-end; min-width: 5.75rem; margin-inline-start: auto; }
+  .editable { display: block; width: calc(100% + 2 * var(--space-2)); min-height: 2.5rem; margin: calc(-0.25rem - 1px) calc(-1 * var(--space-2)); padding: 0.25rem calc(var(--space-2) - 1px); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: none; font: inherit; color: inherit; text-align: start; overflow-wrap: break-word; cursor: text; }
+  .editable:focus-visible { border-color: transparent; outline-offset: calc(-1 * var(--focus-width)); }
+  textarea.editable { overflow: hidden; resize: none; }
+  .transcript li > div:last-child { padding-block: 0.375rem; font: var(--type-reading); }
+  .transcript .correction { display: grid; gap: var(--space-3); margin-bottom: var(--space-3); }
+  .about-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); font: var(--type-secondary); color: var(--color-text-secondary); }
+  .editable + .about-line { margin-top: var(--space-2); }
   .word:hover { background: var(--color-fill); }
   .row, .result, .word { transition: background-color var(--duration); }
   /* The padding widens the color, and the margin takes it back so no word moves. */
@@ -466,6 +475,27 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
         <li><mark>Search match</mark></li>
         <li><mark class="spoken">Both at once</mark></li>
       </ul>
+    </section>
+
+    <section id="correcting">
+      <h2>Corrections</h2>
+      <p class="note">After "Correct words", every line has the edges of a field and pressing a word opens it with that word selected. What was heard stands under a corrected line. Under the line that was corrected last, the other lines with the same wrong word are offered.</p>
+      <div class="heading">
+        <button class="back" type="button"><svg class="icon" aria-hidden="true"><use href="#left"/></svg>Recordings</button>
+        <div class="title"><h3>9:05 AM</h3><p class="secondary">Today</p></div>
+        <button class="link" type="button">Done</button>
+      </div>
+      <ol class="transcript">
+        <li><button type="button" data-from aria-label="Play from 0:31">0:31</button><div>
+          <button class="editable" type="button">I moved the dentist to Thursday, so I can pick you up after school instead.</button>
+          <div class="about-line"><p>Your server heard "Tuesday"</p><button class="link" type="button">Undo</button></div>
+          <div class="about-line"><p>"Tuesday" is in 2 more lines</p><button class="link" type="button">Correct 2 lines</button></div>
+        </div></li>
+        <li><button type="button" data-from aria-label="Play from 0:44">0:44</button><div><div class="correction">
+          <textarea class="editable" rows="2" aria-label="What was said">Thursday works. Can we stop at the library on the way home? My books are due.</textarea>
+          <div class="choices"><button class="button primary" type="button">Save words</button><button class="button" type="button">Cancel</button></div>
+        </div></div></li>
+      </ol>
     </section>
 
     <section id="searching">

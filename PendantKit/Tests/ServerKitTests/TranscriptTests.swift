@@ -59,10 +59,14 @@ final class RecordingTranscriptTests {
         #expect(!later.isMissingTheEnd)
     }
 
-    /// The transcript example, with something else as its summary.
+    /// The transcript example, with something else as its summary, which is where the recording's title is from.
     private func transcript(with summary: String) throws -> StandInServer.Answer {
         var answer = try #require(JSONSerialization.jsonObject(with: example("transcript")) as? [String: Any])
-        answer["summary"] = try JSONSerialization.jsonObject(with: Data(summary.utf8), options: .fragmentsAllowed)
+        var recording = try #require(answer["recording"] as? [String: Any])
+        let summary = try JSONSerialization.jsonObject(with: Data(summary.utf8), options: .fragmentsAllowed)
+        recording["title"] = (summary as? [String: Any])?["title"] ?? NSNull()
+        answer["recording"] = recording
+        answer["summary"] = summary
         return try .json(200, JSONSerialization.data(withJSONObject: answer))
     }
 
@@ -352,6 +356,20 @@ struct RecordingSearchTests {
         #expect(results.map(\.recording.key) == [key])
         #expect(results.first?.matches.first?.startMs == 8680)
         #expect(search.isUpToDate)
+    }
+
+    /// Somebody corrected the word while the recording was open, so nothing in it is marked any more, until they undo it.
+    @Test func saysWhereTheWordsAreNow() async throws {
+        let connection = try await pairedConnection(to: server)
+        search.text = "dentist"
+        #expect(search.matches(in: key) == nil)
+        try server.answer("GET /v1/search", example: "search")
+        await search.run(on: connection, recordings: { [key] })
+        #expect(search.matches(in: key)?.map(\.startMs) == [8680])
+
+        server.answer("GET /v1/search", .json(200, Data(#"{"restore_id":"r","query":"dentist","results":[]}"#.utf8)))
+        await search.run(on: connection, recordings: { [key] })
+        #expect(search.matches(in: key)?.isEmpty == true)
     }
 
     /// The ask: when one word of several doesn't match, show the recordings with the others, and say

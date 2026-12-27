@@ -12,12 +12,11 @@ struct SummarySection: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        if summary?.status == .failed {
-            NotWritten(what: "a summary")
-        } else if let summary, let title = summary.title {
+        if let summary, let title = summary.title {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle(title).accessibilityAddTraits(.isHeader)
+                    RecordingTitle(title: title)
+                    if summary.status == .failed { NotWritten(what: "a summary") }
                     if let text = summary.summary { Text(text) }
                 }
                 // Before the action items, which a long recording can have dozens of.
@@ -48,6 +47,8 @@ struct SummarySection: View {
                 }
                 SectionTitle("Transcript").accessibilityAddTraits(.isHeader)
             }
+        } else if summary?.status == .failed {
+            NotWritten(what: "a summary")
         }
     }
 

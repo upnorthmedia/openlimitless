@@ -43,7 +43,7 @@ export function show(element: Element, behavior: ScrollBehavior): void {
  */
 export function withoutMoving(change: () => void): void {
   const { style } = document.documentElement;
-  const line = scrollY > 0 && [...document.querySelectorAll(".transcript li > p")].find(isReadable);
+  const line = scrollY > 0 && [...document.querySelectorAll(".transcript .said")].find(isReadable);
   if (!line) {
     change();
     return;

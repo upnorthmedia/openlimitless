@@ -125,7 +125,8 @@
             "e": 4680,
             "p": 0.95
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 4680,
@@ -225,7 +226,8 @@
             "e": 9800,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 9800,
@@ -265,7 +267,8 @@
             "e": 11240,
             "p": 0.89
           }
-        ]
+        ],
+        "heard": null
       }
     ],
     "speakers_status": "ready",
@@ -307,5 +310,9 @@
     "provider": "local",
     "model": "gemma4",
     "error": null
+  },
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
   }
 }

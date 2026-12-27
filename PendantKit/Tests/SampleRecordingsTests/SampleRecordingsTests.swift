@@ -1,9 +1,9 @@
 import Foundation
 import PendantKit
 import PendantSimulator
-import ServerKit
 import Testing
 @testable import SampleRecordings
+@testable import ServerKit
 
 // The intent is the project's plan for samples: somebody without a pendant and without a server can
 // try every feature, and the samples live in a store of their own that is deleted on leaving, never
@@ -185,6 +185,51 @@ final class SampleRecordingsTests {
         #expect(left.people.map(\.name) == ["Ben"])
         #expect(left.selfId == nil)
         await #expect(throws: ServerError.notFound) { try await samples.server.perform { try await $0.nameSpeaker(3, in: garage.recording.id, "Carl") } }
+    }
+
+    @Test func aLineAndATitleCanBeCorrectedAndTakenBack() async throws {
+        let samples = try await open()
+        let garage = try await transcript(of: sync(samples)[1], in: samples)
+        let (id, heard) = (garage.recording.id, garage.transcript.segments)
+        func correct(_ line: Int, _ was: String, _ text: String) async throws -> CorrectionAnswer {
+            let asked = CorrectedLine(startMs: heard[line].startMs, number: 1, count: 1, was: was, text: text)
+            return try await samples.server.perform { try await $0.correct([asked], in: id) }
+        }
+        #expect(heard[1].text == "Okay, no problem. Bring it in tomorrow at nine and we will take a look at it for you.")
+
+        let corrected = try await correct(1, heard[1].text, "Okay, no problem. Bring it in tomorrow at half past ten and we will take a look at it for you.")
+        let line = corrected.opened.transcript.segments[1]
+        #expect(line.text == "Okay, no problem. Bring it in tomorrow at half past ten and we will take a look at it for you.")
+        #expect(line.heard == heard[1].text)
+        // The words around "nine" play from where they are said, and those in its place share its time.
+        #expect(line.words.map(\.text) == line.text.split(separator: " ").map(String.init))
+        #expect(line.words.prefix(8) + line.words.suffix(10) == heard[1].words.prefix(8) + heard[1].words.suffix(10))
+        #expect(line.words[8].startMs == heard[1].words[7].endMs)
+        #expect(line.words[10].endMs == heard[1].words[9].startMs)
+        #expect(zip(line.words, line.words.dropFirst()).allSatisfy { $0.endMs <= $1.startMs })
+        // Three words for one say nothing about another line.
+        #expect(corrected.sameWords?.lines == [])
+
+        // One word for another is offered where it is said too, with the signs around it.
+        let van = try await correct(0, heard[0].text, heard[0].text.replacing("car.", with: "van."))
+        #expect(van.sameWords?.words.map { [$0.heard, $0.corrected] } == [["car", "van"]])
+        let offered = try #require(van.sameWords?.lines)
+        #expect(offered.map(\.text) == ["It depends on the part, honestly. If we have it here, you can pick the van up after lunch."])
+        _ = try await samples.server.perform { try await $0.correct(offered, in: id) }
+        #expect(try await samples.server.perform { try await $0.search("van") }.results.flatMap { $0.matches.map(\.text) } == ["van."])
+        #expect(try await samples.server.perform { try await $0.ask("When can I pick up the car?") }.claims.flatMap { $0.citations.map(\.match.text) } == offered.map(\.text))
+
+        // What it was read as has to be what is there.
+        await #expect(throws: ServerError.notFound) { try await correct(0, heard[0].text, "Hello.") }
+        let back = try await correct(1, line.text, heard[1].text).opened.transcript.segments[1]
+        #expect(back == heard[1])
+
+        let entitled = try await samples.server.perform { try await $0.entitle(id, "The van", was: nil) }.opened
+        #expect((entitled.recording.title, entitled.summary?.title) == ("The van", "The van"))
+        #expect(entitled.corrections?.writtenTitle == "Engine light, and a time at the garage")
+        #expect(try await samples.server.perform { try await $0.recaps() }.recaps.flatMap { $0.recordings.map(\.title) }.contains("The van"))
+        let written = try await samples.server.perform { try await $0.entitle(id, nil, was: "The van") }.opened
+        #expect((written.recording.title, written.corrections?.writtenTitle) == ("Engine light, and a time at the garage", nil))
     }
 
     @Test func noPageCanBeUploaded() async throws {

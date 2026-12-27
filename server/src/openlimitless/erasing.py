@@ -43,6 +43,7 @@ _MIGRATION = 12
 _NOT_FOR_OLDER = "\n-- An older version gets only what is above."
 """The line in it that says how much of it a database can get and still be an older version's."""
 _RECORDINGS_TO_LEARN_FROM = 5
+_CORRECTED = "page_index <= %(last_page)s AND last_page >= %(first_page)s"
 
 
 @contextmanager
@@ -107,12 +108,40 @@ def erase_rows(
         """,
         pages,
     )
+    _forget_corrections(conn, pages)
     leave_out_of_recaps(conn, source.owner_id)
     _learn_voices_again(conn, pages)
     # What is left has no audio file yet, and pages can have come that nobody has looked into.
     queue_derive(conn, **vars(source))
     _note_last_backup(conn, pages, backup_order)
     return gone
+
+
+def _forget_corrections(conn: Connection, pages: dict[str, Any]) -> None:
+    """Removes what was corrected in these pages, and what is quoted from them around other corrections.
+
+    After the recordings: whoever corrects something in one holds it until that is saved.
+    """
+    # A restored database can be an older version's, which has none.
+    if not _columns(conn, "correction"):
+        return
+    conn.execute(
+        f"""
+        DELETE FROM correction
+        WHERE {SAME_SOURCE} AND {_CORRECTED}
+        """,
+        pages,
+    )
+    # People can talk at once, and then the word before can be on a later page than what follows it.
+    for side in ("before", "after"):
+        conn.execute(
+            f"""
+            UPDATE correction SET heard_{side} = '', {side}_page = NULL
+            WHERE {SAME_SOURCE} AND least({side}_page, page_index) <= %(last_page)s
+                AND greatest({side}_page, last_page) >= %(first_page)s AND {side}_page IS NOT NULL
+            """,
+            pages,
+        )
 
 
 def _note_last_backup(conn: Connection, pages: dict[str, Any], backup_order: str) -> None:
@@ -230,7 +259,7 @@ def note_erased(conn: Connection, source: Source, first_page: int, last_page: in
         f"""
         SELECT EXISTS (SELECT FROM recording WHERE {SAME_SOURCE} AND {OVERLAPS}) OR EXISTS (
             SELECT FROM page WHERE {SAME_SOURCE} AND page_index BETWEEN %(first_page)s AND %(last_page)s
-        ) AS found
+        ) OR EXISTS (SELECT FROM correction WHERE {SAME_SOURCE} AND {_CORRECTED}) AS found
         """,
         pages,
     ).fetchone()

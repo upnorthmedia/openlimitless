@@ -64,6 +64,36 @@ final class RecordingSummariesTests {
         #expect(recaps.mapValues { $0.map(\.day) } == [page(10): ["2026-12-25"], page(8): ["2026-12-23"], page(1): ["2026-12-01"]])
     }
 
+    /// The bug: what the server answered before a title was corrected put the old one back, and for a recording that is
+    /// not among the newest nothing asked again.
+    @Test(arguments: [true, false]) func keepsACorrectedTitleWhenAnOlderAnswerComesLate(isFirst: Bool) async throws {
+        let connection = try await pairedConnection(to: server)
+        let arrives = DispatchSemaphore(value: 0)
+        let old: [Int: String?] = [10: "Newest", 1: "Onna"]
+        try answerRecaps { _ in ([:], nil) }
+        try answerRecordings { $0.query == "limit=100" ? (old, nil) : ([10: "Newest"], "p2") }
+        let summaries = summaries()
+        func timesAsked(_ line: String) -> Int { server.requests.count { $0.line == line } }
+        if isFirst { server.answer("GET /v1/recordings", .held(arrives, 200, try Self.recordings(old, before: nil))) }
+        async let _ = summaries.follow(connection)
+        if isFirst {
+            try await wait { timesAsked("GET /v1/recordings") == 1 }
+        } else {
+            try await wait { summaries.title(of: page(1)) == "Onna" }
+            let recaps = Self.data(["restore_id": "r", "time_zone": "UTC", "recaps": [Any](), "next_before": NSNull()])
+            server.answer("GET /v1/recaps", .held(arrives, 200, recaps))
+            let asked = timesAsked("GET /v1/recaps")
+            try await wait { timesAsked("GET /v1/recaps") > asked }
+        }
+        await summaries.corrected(page(1), title: "Anna")
+        // Nothing newer comes after the old answer, or it would put the title right again before anybody looks.
+        server.answer("GET /v1/recordings", .nothing)
+        let asked = timesAsked("GET /v1/recordings")
+        arrives.signal()
+        try await wait { timesAsked("GET /v1/recordings") > asked }
+        #expect(summaries.title(of: page(1)) == "Anna")
+    }
+
     @Test func putsARecapAtItsNewestRecordingOnThisIPhone() async throws {
         let connection = try await pairedConnection(to: server)
         try answerRecordings { _ in ([:], nil) }
@@ -130,9 +160,13 @@ final class RecordingSummariesTests {
     private func answerRecordings(_ answer: @escaping @Sendable (StandInServer.Request) -> ([Int: String?], String?)?) throws {
         server.answer("GET /v1/recordings", .reply { request in
             guard let (titles, next) = answer(request) else { return .failure(.cannotConnectToHost) }
-            let recordings = titles.sorted { $0.key > $1.key }.map { try! Self.recording($0.key, title: $0.value) }
-            return .json(200, Self.data(["restore_id": "r", "recordings": recordings, "next_before": next ?? NSNull()]))
+            return .json(200, try! Self.recordings(titles, before: next))
         })
+    }
+
+    nonisolated private static func recordings(_ titles: [Int: String?], before next: String?) throws -> Data {
+        let recordings = try titles.sorted { $0.key > $1.key }.map { try recording($0.key, title: $0.value) }
+        return data(["restore_id": "r", "recordings": recordings, "next_before": next ?? NSNull()])
     }
 
     /// - Parameter answer: the first pages of each day's recordings, by the day in December.

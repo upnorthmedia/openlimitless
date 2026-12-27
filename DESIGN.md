@@ -51,6 +51,7 @@ Use one word for each thing:
 | held up | recorded, but the pendant keeps leaving it out of its syncs | stuck, lost |
 | backup | the copy your server makes of everything it has | snapshot, dump |
 | device | a phone or a browser that your server lets in | client, session |
+| correct | put other words in place of what was heard | edit, fix, change |
 
 "Page" is how the pendant stores audio. It appears on screen only in Sync history, which counts the pages each sync copied and cleared, and on the web app's Server page, which says how much room they take.
 
@@ -307,6 +308,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Ask, No answer found | `questionmark.bubble` | `message-circle-question-mark` |
 | Play, pause | `play.circle.fill`, `pause.circle.fill` | `play`, `pause` on a filled circle |
 | Share | `square.and.arrow.up` | `share` |
+| Correct words | `pencil` | |
 | More | `ellipsis` | |
 | Transcribe again | `arrow.clockwise` | |
 | Word list | `character.book.closed` | |
@@ -367,7 +369,7 @@ Position, elapsed and total time, then back 15 seconds, play or pause, forward 1
 - Play is the one filled control, and the largest.
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
 - Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
-- It stays in view while a long transcript scrolls under it. On the web so do the recording's time and day above it, and on a narrow page the way back beside them. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so there it's in the middle of the page.
+- It stays in view while a long transcript scrolls under it. On the web so do the recording's time and day above it, and on a narrow page the way back above them. On iPhone it floats at the bottom, within reach of a thumb. With no server there are no words to scroll, so there it's in the middle of the page.
 
 ### Summary
 
@@ -394,7 +396,7 @@ Lines with the time they were said at the left. Pressing a word plays from it. P
 - **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
 - **A word that is both** keeps the match and gains the underline. This is the first thing you see after opening a search result, so neither mark may hide the other.
 - The spoken mark never changes the space a word takes, so lines don't reflow during playback.
-- The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is, even if the audio you already asked to play starts late.
+- The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is or correct words, even if the audio you already asked to play starts late.
 - With no transcript, show "Transcript not ready" or "Could not transcribe" where the words would be, with the player still above.
 - **"Transcribe again" is in the More menu**, because it's done once in a while. It asks first and says that the old transcript stays until the new one is ready, then which engine made it. After "Could not transcribe" it asks nothing, because nothing is replaced. The next engine is the server's setting, so the app doesn't name one.
 - While a new one is made, one note at the top of the page says so, above the summary too, and one in `.primary` says when it failed and how to try again. The words stay readable and playable through both.
@@ -415,6 +417,21 @@ A name above the first line of each turn, in the headline style, over the words 
 - On the web all of this unfolds under the name, and the words move down to make room. Opening another speaker closes the previous form.
 - On iPhone it's a sheet at half height, so the words above it can still be read, with the system's list in it. The name field is ready to type in only while there's nobody to choose, because the keyboard covers the names. "Remove Emma" asks in an alert, whose way back iOS always shows.
 - When a name can't be saved, the reason is under the field and what you typed is still in it.
+
+### Corrections
+
+"Correct words" stands at the end of the recording's heading, across from the way back on a narrow page. On iPhone it's the first in the More menu, because a third button in the bar would push the recording's time aside. Until "Done", pressing a word corrects it instead of playing from it. Times play as before.
+
+- **Every line and the title get the edges of a field**, so it shows what a press does now. The words don't move when the edges appear or go. The line being spoken is still marked.
+- Pressing a word opens its line with that word selected, so typing replaces it. On the web the field takes the line's place. On iPhone it's a sheet, because the keyboard would cover most lines. Return saves, and so does "Save words" or "Save title".
+- **What was heard stays readable.** Under a corrected line stands "Your server heard “stimulated”" with only the words that were wrong, and "Undo". Under a title it's "Your server wrote". Without "Correct words" the page shows only the right words, because that's what somebody reads.
+- After a line is saved, a second note under it offers the other lines of this recording with the same wrong word: "“stimulated” is in 14 more lines", "Correct 14 lines". Then it says what was done, with an "Undo" for all of them. It's offered once and never asked in a dialog.
+- "Done" on the web saves an open field first, and no other opens meanwhile. The sheet on iPhone can't be swiped away over words that aren't saved.
+- When a correction can't be saved, the reason is where it was typed, and what was typed is still there. While it's being saved, nothing more can be typed.
+- **What another device saved meanwhile is shown before it's replaced.** The open field says "It now says “…”", and only "Save words" pressed after that puts the new words in its place. "Cancel" keeps the other's, and "Done" on the web isn't a yes.
+- **A new transcript never closes an open field.** When its line or title isn't there any more, the field stays with what was typed and says that nothing was saved. The same goes for a recording that is gone or can't be shown. The page shows what is there now once it closes.
+- **A correction that no longer fits is never dropped unsaid.** After a new transcript, "1 correction no longer fits" stands above the words and unfolds to what was heard, what it was corrected to and when, which plays, with "Remove".
+- With no words, or a server that can't keep corrections, there's no "Correct words".
 
 ### Search
 
@@ -488,7 +505,7 @@ These are requirements, not goals.
 - At accessibility sizes, anything side by side stacks (`dynamicTypeSize.isAccessibilitySize`). No word may break in the middle.
 - Targets are at least 44 by 44 pt.
 - With Reduce Motion on, scrolling to the spoken word jumps instead of gliding.
-- A transcript line reads as one piece of text in VoiceOver, with an action to play from it. A stop on every word would make it unreadable.
+- A transcript line reads as one piece of text in VoiceOver, with an action to play from it. A stop on every word would make it unreadable. While words are being corrected, a double tap opens the line and playing is a second action.
 
 **Web**
 
@@ -497,7 +514,7 @@ These are requirements, not goals.
 - **Focus order** follows reading order: search, status card, recordings by day. In a recording: back, title, player, action items, transcript. A name comes before the time of its line. In an answer: back, question, moments. Don't use `tabindex` above 0.
 - **Words aren't tab stops**, because an hour of talk has about 9,000 of them. Tab moves between line times, and arrow keys on the position slider make small moves.
 - Opening a recording moves focus to its title. Going back returns it to the row, the moment or the link you came from. On a narrow page, bring it into view if the saved scroll position leaves it offscreen.
-- Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words.
+- Asking who a speaker is moves focus to the name field. Once the name is saved, it returns to the name above the words. A line or a title that is being corrected does the same.
 - **Motion** is limited to 150ms color changes and scrolling to the spoken word. `--duration` becomes 0 under `prefers-reduced-motion`, and scrolling must check that setting too.
 - Text sizes are in `rem`. Nothing scrolls sideways at 200% text size on a phone, or at 320px wide. A row's length drops under its time when there's no room beside it.
 - In forced-colors mode backgrounds disappear. Filled buttons and the card carry a transparent border, which that mode draws, so they keep their shape. The row of the open recording has a transparent outline for the same reason. The underline and heavier type still mark the spoken word and the match.

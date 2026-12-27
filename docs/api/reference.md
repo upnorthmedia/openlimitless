@@ -58,6 +58,9 @@ A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/se
 | [`GET /v1/transcript`](#get-v1transcript) | The transcript of a recording the phone knows by its pages |
 | [`GET /v1/recordings/{id}/transcript`](#get-v1recordingsidtranscript) | The transcript of a recording |
 | [`POST /v1/recordings/{id}/transcript`](#post-v1recordingsidtranscript) | Transcribe a recording once more, with the engine and the vocabulary of now |
+| [`PUT /v1/recordings/{id}/lines`](#put-v1recordingsidlines) | Correct what was heard |
+| [`PUT /v1/recordings/{id}/title`](#put-v1recordingsidtitle) | Correct a recording's title |
+| [`DELETE /v1/recordings/{id}/corrections/{correction_id}`](#delete-v1recordingsidcorrectionscorrection_id) | Forget a correction that no longer fits |
 | [`GET /v1/vocabulary`](#get-v1vocabulary) | The words the server should know, such as names |
 | [`PUT /v1/vocabulary`](#put-v1vocabulary) | Replace the list |
 | [`PUT /v1/recordings/{id}/speakers/{number}`](#put-v1recordingsidspeakersnumber) | Say who a speaker is |
@@ -2343,6 +2346,7 @@ Sent as `application/json`.
 | `recording` | [Recording](#recording) | yes |  |
 | `transcript` | [Transcript](#transcript) | yes |  |
 | `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
 
 <details>
 <summary>Example: ready</summary>
@@ -2475,7 +2479,8 @@ Sent as `application/json`.
             "e": 4680,
             "p": 0.95
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 4680,
@@ -2575,7 +2580,8 @@ Sent as `application/json`.
             "e": 9800,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 9800,
@@ -2615,7 +2621,8 @@ Sent as `application/json`.
             "e": 11240,
             "p": 0.89
           }
-        ]
+        ],
+        "heard": null
       }
     ],
     "speakers_status": "ready",
@@ -2657,6 +2664,10 @@ Sent as `application/json`.
     "provider": "local",
     "model": "gemma4",
     "error": null
+  },
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
   }
 }
 ```
@@ -2693,7 +2704,11 @@ Sent as `application/json`.
     "speakers_status": "none",
     "speakers": []
   },
-  "summary": null
+  "summary": null,
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
+  }
 }
 ```
 
@@ -2729,7 +2744,11 @@ Sent as `application/json`.
     "speakers_status": "none",
     "speakers": []
   },
-  "summary": null
+  "summary": null,
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
+  }
 }
 ```
 
@@ -2876,6 +2895,7 @@ Sent as `application/json`.
 | `recording` | [Recording](#recording) | yes |  |
 | `transcript` | [Transcript](#transcript) | yes |  |
 | `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
 
 <details>
 <summary>Example: ready</summary>
@@ -3008,7 +3028,8 @@ Sent as `application/json`.
             "e": 4680,
             "p": 0.95
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 4680,
@@ -3108,7 +3129,8 @@ Sent as `application/json`.
             "e": 9800,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 9800,
@@ -3148,7 +3170,8 @@ Sent as `application/json`.
             "e": 11240,
             "p": 0.89
           }
-        ]
+        ],
+        "heard": null
       }
     ],
     "speakers_status": "ready",
@@ -3190,6 +3213,10 @@ Sent as `application/json`.
     "provider": "local",
     "model": "gemma4",
     "error": null
+  },
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
   }
 }
 ```
@@ -3226,7 +3253,11 @@ Sent as `application/json`.
     "speakers_status": "none",
     "speakers": []
   },
-  "summary": null
+  "summary": null,
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
+  }
 }
 ```
 
@@ -3262,7 +3293,11 @@ Sent as `application/json`.
     "speakers_status": "none",
     "speakers": []
   },
-  "summary": null
+  "summary": null,
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
+  }
 }
 ```
 
@@ -3390,7 +3425,8 @@ that goes. One that failed is tried again. One that is still `queued` or `runnin
 alone. New recordings come first, so this can take a while.
 
 The new transcript has other segments, and its speakers and summary are worked out again.
-People who were named are recognized by their voice.
+People who were named are recognized by their voice. What the owner corrected is put back
+where the same moment is found, and `corrections.unplaced` lists the rest.
 
 #### Parameters
 
@@ -3410,6 +3446,7 @@ Sent as `application/json`.
 | `recording` | [Recording](#recording) | yes |  |
 | `transcript` | [Transcript](#transcript) | yes |  |
 | `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
 
 <details>
 <summary>Example: again</summary>
@@ -3542,7 +3579,8 @@ Sent as `application/json`.
             "e": 4680,
             "p": 0.95
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 4680,
@@ -3642,7 +3680,8 @@ Sent as `application/json`.
             "e": 9800,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 9800,
@@ -3682,7 +3721,8 @@ Sent as `application/json`.
             "e": 11240,
             "p": 0.89
           }
-        ]
+        ],
+        "heard": null
       }
     ],
     "speakers_status": "ready",
@@ -3724,11 +3764,916 @@ Sent as `application/json`.
     "provider": "local",
     "model": "gemma4",
     "error": null
+  },
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
   }
 }
 ```
 
 </details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such thing, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### PUT /v1/recordings/{id}/lines
+
+Correct what was heard.
+
+Needs a device token or a browser's session.
+
+Gives lines of the transcript the owner's words, all of them or none. Words that stay keep
+their times, and the new ones get the time of those they replace. The transcript, search,
+answers, tools and exports have the owner's words from now on. The summary is written again
+about a minute later, and the old one stays until then.
+
+`heard` in the segment keeps what the engine heard. Sending that as `text` undoes the
+correction, and sending `was` and `text` the other way around undoes this request.
+
+A correction stays when the recording gets longer or its transcript is made again: it is put
+back where the same moment is found.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `lines` | array of [CorrectedLine](#correctedline) | yes | 1 to 10000 segments of the transcript, each of them once. At most 10000 items. |
+
+<details>
+<summary>Example: pendant</summary>
+
+```json
+{
+  "lines": [
+    {
+      "start_ms": 0,
+      "number": 1,
+      "count": 1,
+      "was": "Hello from the stimulated pendant, this is a made up recording, used to test the app",
+      "text": "Hello from the simulated pendant, this is a made up recording, used to test the app"
+    }
+  ]
+}
+```
+
+</details>
+
+#### Answer 200
+
+The recording and its transcript, with the owner's words in it.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `recording` | [Recording](#recording) | yes |  |
+| `transcript` | [Transcript](#transcript) | yes |  |
+| `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
+| `same_words` | object | yes | In which other lines of this transcript the same words are wrong, after a request with one line. Send `lines` as they are to correct those too. |
+| `same_words.words` | array of object | yes | What was wrong in the line. Empty if a word was only missing or too many, because that says nothing about other lines. |
+| `same_words.words[].heard` | string | yes |  |
+| `same_words.words[].corrected` | string | yes |  |
+| `same_words.lines` | array of [CorrectedLine](#correctedline) | yes |  |
+
+<details>
+<summary>Example: corrected</summary>
+
+```json
+{
+  "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
+  "recording": {
+    "id": "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4",
+    "pendant_id": "17293822569102707538",
+    "storage_instance": "1733774400123",
+    "first_page": 100,
+    "last_page": 108,
+    "started_at": "2026-12-24T15:04:05Z",
+    "duration_ms": 11740,
+    "has_encrypted_audio": false,
+    "transcript_status": "ready",
+    "title": "Test recording and three reminders"
+  },
+  "transcript": {
+    "status": "ready",
+    "language": "en",
+    "engine": "faster-whisper",
+    "model": "small.en",
+    "text": "Hello from the simulated pendant, this is a made up recording, used to test the app when no real device is connected, remember to buy coffee, call the dentist, and send the project notes on Friday.",
+    "error": null,
+    "again": null,
+    "segments": [
+      {
+        "start_ms": 0,
+        "end_ms": 4680,
+        "said_at": "2026-12-24T15:04:05Z",
+        "said_until": "2026-12-24T15:04:09Z",
+        "speaker": 1,
+        "text": "Hello from the simulated pendant, this is a made up recording, used to test the app",
+        "words": [
+          {
+            "w": "Hello",
+            "s": 0,
+            "e": 260,
+            "p": 0.88
+          },
+          {
+            "w": "from",
+            "s": 260,
+            "e": 520,
+            "p": 0.96
+          },
+          {
+            "w": "the",
+            "s": 520,
+            "e": 660,
+            "p": 0.91
+          },
+          {
+            "w": "simulated",
+            "s": 660,
+            "e": 1140,
+            "p": 1
+          },
+          {
+            "w": "pendant,",
+            "s": 1140,
+            "e": 1620,
+            "p": 0.9
+          },
+          {
+            "w": "this",
+            "s": 2000,
+            "e": 2140,
+            "p": 0.79
+          },
+          {
+            "w": "is",
+            "s": 2140,
+            "e": 2320,
+            "p": 1.0
+          },
+          {
+            "w": "a",
+            "s": 2320,
+            "e": 2440,
+            "p": 0.99
+          },
+          {
+            "w": "made",
+            "s": 2440,
+            "e": 2600,
+            "p": 0.95
+          },
+          {
+            "w": "up",
+            "s": 2600,
+            "e": 2760,
+            "p": 0.57
+          },
+          {
+            "w": "recording,",
+            "s": 2760,
+            "e": 3300,
+            "p": 1.0
+          },
+          {
+            "w": "used",
+            "s": 3660,
+            "e": 3820,
+            "p": 0.99
+          },
+          {
+            "w": "to",
+            "s": 3820,
+            "e": 4060,
+            "p": 1.0
+          },
+          {
+            "w": "test",
+            "s": 4060,
+            "e": 4300,
+            "p": 1.0
+          },
+          {
+            "w": "the",
+            "s": 4300,
+            "e": 4480,
+            "p": 1.0
+          },
+          {
+            "w": "app",
+            "s": 4480,
+            "e": 4680,
+            "p": 0.95
+          }
+        ],
+        "heard": "Hello from the stimulated pendant, this is a made up recording, used to test the app"
+      },
+      {
+        "start_ms": 4680,
+        "end_ms": 9800,
+        "said_at": "2026-12-24T15:04:09Z",
+        "said_until": "2026-12-24T15:04:14Z",
+        "speaker": 1,
+        "text": "when no real device is connected, remember to buy coffee, call the dentist, and send",
+        "words": [
+          {
+            "w": "when",
+            "s": 4680,
+            "e": 4880,
+            "p": 0.99
+          },
+          {
+            "w": "no",
+            "s": 4880,
+            "e": 5020,
+            "p": 0.98
+          },
+          {
+            "w": "real",
+            "s": 5020,
+            "e": 5240,
+            "p": 0.99
+          },
+          {
+            "w": "device",
+            "s": 5240,
+            "e": 5620,
+            "p": 0.98
+          },
+          {
+            "w": "is",
+            "s": 5620,
+            "e": 5860,
+            "p": 1.0
+          },
+          {
+            "w": "connected,",
+            "s": 5860,
+            "e": 6340,
+            "p": 1.0
+          },
+          {
+            "w": "remember",
+            "s": 6700,
+            "e": 7020,
+            "p": 0.87
+          },
+          {
+            "w": "to",
+            "s": 7020,
+            "e": 7320,
+            "p": 1.0
+          },
+          {
+            "w": "buy",
+            "s": 7320,
+            "e": 7520,
+            "p": 0.97
+          },
+          {
+            "w": "coffee,",
+            "s": 7520,
+            "e": 7960,
+            "p": 0.98
+          },
+          {
+            "w": "call",
+            "s": 8280,
+            "e": 8480,
+            "p": 0.99
+          },
+          {
+            "w": "the",
+            "s": 8480,
+            "e": 8680,
+            "p": 0.99
+          },
+          {
+            "w": "dentist,",
+            "s": 8680,
+            "e": 8980,
+            "p": 1.0
+          },
+          {
+            "w": "and",
+            "s": 9460,
+            "e": 9600,
+            "p": 0.99
+          },
+          {
+            "w": "send",
+            "s": 9600,
+            "e": 9800,
+            "p": 1.0
+          }
+        ],
+        "heard": null
+      },
+      {
+        "start_ms": 9800,
+        "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z",
+        "speaker": 1,
+        "text": "the project notes on Friday.",
+        "words": [
+          {
+            "w": "the",
+            "s": 9800,
+            "e": 10000,
+            "p": 0.98
+          },
+          {
+            "w": "project",
+            "s": 10000,
+            "e": 10360,
+            "p": 0.95
+          },
+          {
+            "w": "notes",
+            "s": 10360,
+            "e": 10700,
+            "p": 1.0
+          },
+          {
+            "w": "on",
+            "s": 10700,
+            "e": 10960,
+            "p": 1.0
+          },
+          {
+            "w": "Friday.",
+            "s": 10960,
+            "e": 11240,
+            "p": 0.89
+          }
+        ],
+        "heard": null
+      }
+    ],
+    "speakers_status": "ready",
+    "speakers": [
+      {
+        "number": 1,
+        "person": null
+      }
+    ]
+  },
+  "summary": {
+    "status": "queued",
+    "title": "Test recording and three reminders",
+    "summary": "A made-up recording used to test the app without a real device. It ends with three reminders: buy coffee, call the dentist and send the project notes on Friday.",
+    "action_items": [
+      {
+        "text": "Buy coffee",
+        "start_ms": 7320,
+        "end_ms": 7960,
+        "said_at": "2026-12-24T15:04:12Z",
+        "said_until": "2026-12-24T15:04:12Z"
+      },
+      {
+        "text": "Call the dentist",
+        "start_ms": 8280,
+        "end_ms": 8980,
+        "said_at": "2026-12-24T15:04:13Z",
+        "said_until": "2026-12-24T15:04:13Z"
+      },
+      {
+        "text": "Send the project notes on Friday",
+        "start_ms": 9600,
+        "end_ms": 11240,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:16Z"
+      }
+    ],
+    "chapters": [],
+    "provider": "local",
+    "model": "gemma4",
+    "error": null
+  },
+  "corrections": {
+    "written_title": "Recording test with three reminders",
+    "unplaced": [
+      {
+        "id": "019b56c1-7a20-7c11-9d3e-52b1f0c4a6d8",
+        "kind": "words",
+        "start_ms": 9940,
+        "end_ms": 10360,
+        "said_at": "2026-12-24T15:04:14Z",
+        "said_until": "2026-12-24T15:04:15Z",
+        "heard": "product",
+        "corrected": "budget",
+        "heard_before": "a",
+        "heard_after": "note"
+      }
+    ]
+  },
+  "same_words": {
+    "words": [
+      {
+        "heard": "stimulated",
+        "corrected": "simulated"
+      }
+    ],
+    "lines": []
+  }
+}
+```
+
+</details>
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such thing, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+`transcript_changed`. The transcript has no such segment, it doesn't say `was` by now, or
+more or fewer than `count` begin then. Nothing was corrected. Read the transcript again
+first.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: changed</summary>
+
+```json
+{
+  "error": {
+    "code": "transcript_changed",
+    "message": "The transcript has changed since. Read it again first."
+  }
+}
+```
+
+</details>
+
+#### Answer 413
+
+`too_large`. Send fewer pages at a time.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too large</summary>
+
+```json
+{
+  "error": {
+    "code": "too_large",
+    "message": "Send at most 256 pages and 4 MiB at a time."
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### PUT /v1/recordings/{id}/title
+
+Correct a recording's title.
+
+Needs a device token or a browser's session.
+
+The model never writes over the owner's title, also when the recording gets longer or its
+summary is written again. `corrections.written_title` is what the model calls it. If the
+summary is gone and no model is on, that is the last title the model wrote, and the recording
+gets it back when the owner takes theirs back.
+
+A title that says the same as the model's is the owner's too, so it also stays when the model
+writes another.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `was` | string or null | yes | The owner's title until now, or null while the recording has the model's, which is when `corrections.written_title` is null. If it has changed since, for example on another device, nothing is corrected. At most 200 characters. |
+| `title` | string or null | yes | Null gives the recording the model's title again. At least 1 character, at most 200 characters. |
+
+<details>
+<summary>Example: reminders</summary>
+
+```json
+{
+  "was": null,
+  "title": "Test recording and three reminders"
+}
+```
+
+</details>
+
+#### Answer 200
+
+The recording and its transcript, with the title in it.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `recording` | [Recording](#recording) | yes |  |
+| `transcript` | [Transcript](#transcript) | yes |  |
+| `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such thing, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+- `title_changed`: the owner's title is not `was`. Read the recording again first.
+- `no_title`: no model has written a title for it, so there is none to correct.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: changed</summary>
+
+```json
+{
+  "error": {
+    "code": "title_changed",
+    "message": "The title has changed since. Read it again first."
+  }
+}
+```
+
+</details>
+
+#### Answer 413
+
+`too_large`. Send fewer pages at a time.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too large</summary>
+
+```json
+{
+  "error": {
+    "code": "too_large",
+    "message": "Send at most 256 pages and 4 MiB at a time."
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
+### DELETE /v1/recordings/{id}/corrections/{correction_id}
+
+Forget a correction that no longer fits.
+
+Needs a device token or a browser's session.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+| `correction_id` | path | [Id](#id) | yes | The `id` of one in `corrections.unplaced`. |
+
+#### Answer 200
+
+The recording and its transcript, without it.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `recording` | [Recording](#recording) | yes |  |
+| `transcript` | [Transcript](#transcript) | yes |  |
+| `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
 
 #### Answer 401
 
@@ -4129,6 +5074,7 @@ Sent as `application/json`.
 | `recording` | [Recording](#recording) | yes |  |
 | `transcript` | [Transcript](#transcript) | yes |  |
 | `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
 
 <details>
 <summary>Example: named</summary>
@@ -4249,7 +5195,8 @@ Sent as `application/json`.
             "e": 3940,
             "p": 0.98
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 4440,
@@ -4355,7 +5302,8 @@ Sent as `application/json`.
             "e": 8040,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 8580,
@@ -4467,7 +5415,8 @@ Sent as `application/json`.
             "e": 12160,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 12600,
@@ -4579,7 +5528,8 @@ Sent as `application/json`.
             "e": 17460,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 18040,
@@ -4679,7 +5629,8 @@ Sent as `application/json`.
             "e": 21900,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       },
       {
         "start_ms": 22440,
@@ -4779,7 +5730,8 @@ Sent as `application/json`.
             "e": 25820,
             "p": 1.0
           }
-        ]
+        ],
+        "heard": null
       }
     ],
     "speakers_status": "ready",
@@ -4797,7 +5749,11 @@ Sent as `application/json`.
       }
     ]
   },
-  "summary": null
+  "summary": null,
+  "corrections": {
+    "written_title": null,
+    "unplaced": []
+  }
 }
 ```
 
@@ -8363,7 +9319,7 @@ What was deleted, by its pages. It holds no title and no words. New kinds may be
 | `duration_ms` | integer | yes | At least 0. |
 | `has_encrypted_audio` | boolean | yes | Some of it was encrypted for another app and cannot be played or transcribed. |
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
-| `title` | string or null | yes | What it is about, in a few words. Null until its summary is ready. |
+| `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its first summary is ready. |
 
 ### SaidAt
 
@@ -8405,8 +9361,8 @@ Written by the model the server's owner chose. It can be wrong.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `status` | one of `queued`, `running`, `ready`, `failed` | yes |  |
-| `title` | string or null | yes | Null until ready, and when nothing was said. |
-| `summary` | string or null | yes | Null when `title` is. |
+| `title` | string or null | yes | As in the recording. Null until ready, and when nothing was said. After the owner corrected the transcript, the title and summary from before stay until the new ones are ready. Without a model `status` stays `ready`, and they are written again once one is on. |
+| `summary` | string or null | yes |  |
 | `action_items` | array of [ActionItem](#actionitem) | yes | In the order they were said. |
 | `chapters` | array of [Chapter](#chapter) | yes | Where the talk turns to something else, in order and 12 at most. Empty for a recording under about 15 minutes, for one that stays with one thing, and until a long recording summarized by an older version of the server has got its chapters. |
 | `provider` | one of `local`, `hosted`, `null` | yes | `local`: the model ran on the owner's own computer or network. `hosted`: the transcript was sent to a company the owner chose. |
@@ -8484,6 +9440,7 @@ String, at least 1 character, at most 100 characters.
 | `said_until` | [SaidUntil](#saiduntil) | yes |  |
 | `text` | string | yes |  |
 | `words` | array of [Word](#word) | yes |  |
+| `heard` | string or null | yes | What the engine heard, if the owner corrected the line. `text` and `words` are then the owner's. |
 
 ### Word
 
@@ -8495,7 +9452,39 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `w` | string | yes | The word. |
 | `s` | integer | yes | Where it starts. At least 0. |
 | `e` | integer | yes | Where it ends. At least 0. |
-| `p` | number | yes | How sure the engine is. Always 1 from Cohere Transcribe, which does not say. At least 0, at most 1. |
+| `p` | number | yes | How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which does not say. At least 0, at most 1. |
+
+### CorrectedLine
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `start_ms` | integer | yes | The segment's `start_ms`. At least 0. |
+| `number` | integer | yes | Which it is of the segments that begin then, from 1. When two people talk at once, two segments can begin together and say the same. At least 1. |
+| `count` | integer | yes | How many segments begin then. If there are more or fewer since, nothing is corrected: `number` can be another segment by now. At least 1. |
+| `was` | string | yes | The segment's `text` until now. If it has changed since, nothing is corrected. |
+| `text` | string | yes | What was said. At least 1 character, at most 10000 characters. |
+
+### Corrections
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `written_title` | string or null | yes | The title the model wrote, if the owner corrected it. Null while it has the model's. |
+| `unplaced` | array of [UnplacedCorrection](#unplacedcorrection) | yes | What the owner corrected in an earlier transcript and no longer fits this one, earliest first. Each stays until the moment is found again, the owner writes those words there themselves, or it is removed. |
+
+### UnplacedCorrection
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `id` | [Id](#id) | yes |  |
+| `kind` | one of `words`, `title` | yes | - `words`: other words are heard at that moment now.<br>- `title`: the title of a recording that has become part of this one. |
+| `start_ms` | integer | yes | Where the moment is in the recording now. At least 0. |
+| `end_ms` | integer | yes | At least 0. |
+| `said_at` | [SaidAt](#saidat) | yes |  |
+| `said_until` | [SaidUntil](#saiduntil) | yes |  |
+| `heard` | string | yes | What was heard then. For a title, what the model wrote. |
+| `corrected` | string | yes | What the owner made of it. |
+| `heard_before` | string | yes | The word heard before it then. Empty at the start of a recording, and for a title. |
+| `heard_after` | string | yes | The word heard after it then. |
 
 ### SearchResult
 

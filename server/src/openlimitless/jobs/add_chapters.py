@@ -36,10 +36,15 @@ def run(conn: Connection, job: Job) -> None:
     except Gone:
         # If its deletion is undone, the next start of a worker finds it.
         return
-    # Matches nothing if the transcript has changed meanwhile. Its new summary has its own.
+    # Matches nothing if the transcript has changed meanwhile. Its new summary has its own. It has another id
+    # already when only the title was corrected.
     conn.execute(
-        "UPDATE summary SET chapters = %s WHERE owner_id = %s AND id = %s",
-        [Jsonb(chapters), job.owner_id, row["id"]],
+        """
+        UPDATE summary SET chapters = %(chapters)s
+        WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
+            AND status = 'ready' AND chapters IS NULL AND NOT is_outdated
+        """,
+        mine | {"chapters": Jsonb(chapters)},
     )
 
 
@@ -51,7 +56,7 @@ def _without_chapters(conn: Connection, mine: dict) -> dict | None:
         JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
         JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
         WHERE summary.owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
-            AND summary.status = 'ready' AND chapters IS NULL
+            AND summary.status = 'ready' AND chapters IS NULL AND NOT is_outdated
         """,
         mine,
     ).fetchone()

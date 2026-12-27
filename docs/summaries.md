@@ -2,7 +2,7 @@
 
 A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. A recording of 15 minutes or more also gets up to 12 chapters, each with the time it starts. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
 
-The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items above the transcript, and each day's recap under the day.
+The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items above the transcript, and each day's recap under the day. In both you can [correct](transcription.md#correct-what-was-heard) a title, and yours stays when the summary is written again.
 
 In the iPhone app, the button beside an action item offers it to Apple's Reminders. You can change the words there before you add them. The reminder has a link that opens the recording at the second it was said. If your Reminders sync with iCloud, its words go to Apple.
 
@@ -49,7 +49,7 @@ OPENLIMITLESS_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
 
 ## The day
 
@@ -90,4 +90,4 @@ An answer takes a few seconds with a fast model and can take minutes with a slow
 - **You chose another model.** Summaries that are already written stay as they are.
 - **A long recording has no chapters.** If its summary is from before there were chapters, the server adds them after an update, newest first, once nothing else is waiting. The model reads the transcript again for that, and a hosted one bills for it. The title, the summary and the action items stay as they are. There are also none when the talk stays with one thing.
 
-To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays.
+To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays. If you correct a recording's words meanwhile, its summary is written again once you choose a model.

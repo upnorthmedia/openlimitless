@@ -26,7 +26,7 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | The audio exactly as the pendant recorded it, with its times and the pendant's number | In the app's own storage. It is part of the iPhone's backups, so iCloud has it if you use iCloud Backup. |
 | When each sync ran and what it copied | The same |
 | Which parts of the audio did not arrive, when and over which connection to the pendant, and which of them may have come late | The same |
-| Transcripts you opened with their summaries, chapters and action items, and the title of every recording and recap of every day, to read them without the server | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
+| To read without the server: transcripts you opened, with their summaries, chapters and action items, what was heard before you corrected it and corrections that no longer fit. The title of every recording and the recap of every day. | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
 | The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
 
 If you [move your recordings to another app](setup.md#move-your-recordings-from-pendant-to-wordfob), the folder on your Mac holds a copy that isn't encrypted, until you delete it.
@@ -41,6 +41,7 @@ A server you connect gets every recording, always over https. It turns them into
 
 - the audio as the pendant recorded it, and a playable copy
 - transcripts with the time of every word
+- what you corrected in transcripts and titles, beside the words it had heard or written, also when a correction no longer fits
 - numbers that stand for the meaning of each line, for search
 - speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
 - titles, summaries, chapters, action items and recaps, if you chose [a language model](summaries.md)
@@ -63,10 +64,10 @@ Nobody, until you choose one of these. The app's Settings, under Who gets your w
 
 | Who | What they get | When |
 | --- | --- | --- |
-| The company that runs a [hosted language model](summaries.md#a-hosted-model-with-your-own-key) | The words of every transcript, also of recordings from before you chose it. Your questions, with the lines that may answer them, their day and time and the names you gave their speakers. Never audio. | Once the server's settings name it. Transcripts then go by themselves. The iPhone app and the web app send a question only after you said yes to that company there, and ask again when the server names another. A program of your own that uses [the server's API](api/README.md) sends one when it asks, and nothing asks you about the company first. |
-| A [tool such as Claude](mcp.md), and the company that runs its model | The transcripts, when the words were said, speakers' names and summaries it asks for. Never audio or voices. | While it has a token you made for it |
+| The company that runs a [hosted language model](summaries.md#a-hosted-model-with-your-own-key) | The words of every transcript as you corrected them, also of recordings from before you chose it. For a day's recap, the titles, also those you wrote yourself, with the summaries. Your questions, with the lines that may answer them, their day and time and the names you gave their speakers. Never audio. | Once the server's settings name it. Transcripts and titles then go by themselves. The iPhone app and the web app send a question only after you said yes to that company there, and ask again when the server names another. A program of your own that uses [the server's API](api/README.md) sends one when it asks, and nothing asks you about the company first. |
+| A [tool such as Claude](mcp.md), and the company that runs its model | The transcripts, when the words were said, speakers' names, titles and summaries it asks for, as you corrected them. Never audio or voices. | While it has a token you made for it |
 | Whoever runs a [bucket](scaling.md#keep-audio-in-an-s3-compatible-bucket) for the playable audio | That audio, not encrypted by the server | Once the server's settings name it |
-| Whoever you [share or export](export.md) a recording to | The audio and its transcript with the names of its speakers, not encrypted | When you share it |
+| Whoever you [share or export](export.md) a recording to | The audio and its transcript with the names of its speakers, not encrypted. The `.json` files of an export from your server also have what was heard before you corrected it, and corrections that no longer fit. | When you share it |
 | Apple | An action item you add to Reminders, in the words you leave there, with when it was said and a link that holds the pendant's number and the place in the recording. Never audio. | When you add it, if your Reminders sync with iCloud. The app says so before the first one. |
 | Apple | What is in your iCloud backup. With TestFlight, crash reports and the feedback you send. | Your iPhone's settings decide |
 

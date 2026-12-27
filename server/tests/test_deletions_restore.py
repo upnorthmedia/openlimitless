@@ -41,6 +41,7 @@ from openlimitless.auth import token_hash
 from openlimitless.commands import worker as worker_command
 from openlimitless.db import Connection, connect
 from openlimitless.recordings.audio_storage import LocalStorage
+from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.recordings.store import Source
 from openlimitless.worker import Worker, load_handlers
 
@@ -487,6 +488,50 @@ def clock_says_the_list_came(place: str) -> None:
 
 # Numbers are applied in any order, so that version can have had higher ones.
 BEFORE_THE_LIST = {number: sql for number, sql in REAL.items() if "deletion" not in sql}
+
+
+BEFORE_CORRECTIONS = {number: sql for number, sql in REAL.items() if "TABLE correction" not in sql}
+
+
+@pytest.mark.parametrize("since", ["erased", "undone"])
+def test_a_version_without_corrections_gets_what_was_deleted_and_undone_since(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, worker: Callable[[], None], since: str
+) -> None:
+    """What somebody corrected goes with its recording, and that version has no table for it."""
+    pages = audio_pages(PACKETS)
+
+    def become_that_version() -> None:
+        become(monkeypatch, OLD)
+        monkeypatch.setattr(migrate, "migrations", lambda: BEFORE_CORRECTIONS)
+
+    def shown() -> list[tuple[int, int]]:
+        # The API of this version asks for corrections too.
+        with live() as conn:
+            found = conn.execute(f"SELECT first_page, last_page FROM {SHOWN_RECORDING} ORDER BY first_page")
+            return [(row["first_page"], row["last_page"]) for row in found]
+
+    become_that_version()
+    make_server(BEFORE_CORRECTIONS, pages)
+    worker()
+    with live() as conn:
+        conn.execute("UPDATE transcript SET status = 'ready'")
+    with Phone() as phone:
+        id = delete(phone, 110, 118)["id"]
+    worker()
+    assert shown() == [(100, 109)]
+    become(monkeypatch, NEW)
+    upgrade.until_ready(backups, 7, OneTry())
+    with Phone() as phone:
+        ask(phone, "POST", f"deletions/{id}/{'undo' if since == 'undone' else 'erase'}")
+    worker()
+
+    assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    with live() as conn:
+        assert migrate.applied(conn) == BEFORE_CORRECTIONS.keys()
+    become_that_version()
+    worker()
+    assert shown() == [(100, 118 if since == "undone" else 109)]
+    assert stored_pages() == {n: page for n, page in pages.items() if since == "undone" or n < 110}
 
 
 @pytest.mark.parametrize("state", ["waiting", "erased", "erased, and the clock set back"])

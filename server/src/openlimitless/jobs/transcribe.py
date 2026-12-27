@@ -13,8 +13,10 @@ from psycopg.types.json import Jsonb
 
 from openlimitless import vocabulary
 from openlimitless.db import Connection
+from openlimitless.deletions import hold
 from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job, enqueue
+from openlimitless.recordings.corrections import put_back
 from openlimitless.recordings.engine import Engine, Segment, Transcription, Word, load_engine
 from openlimitless.recordings.grouping import PACKET_MS, Recording
 from openlimitless.recordings.parts import done_until, fingerprint, read_part
@@ -98,12 +100,24 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
             return True
     else:
         heard = Transcription(None, [])
+    # The last part can take minutes. If the recording was deleted meanwhile, what the owner has corrected in
+    # the rest of it since is not for this transcript to move. Undoing the deletion has this done again.
+    hold(conn, row["owner_id"])
+    if not _is_shown(conn, row):
+        return False
     _hold_parts(conn, row)
     if _done_until(conn, row, recording, engine) != start:
         # The parts before this one were deleted or replaced meanwhile, so there would be a gap.
         return True
-    _finish(conn, row, mine, engine, start * PACKET_MS, heard)
+    _finish(conn, row, mine, recording, engine, start * PACKET_MS, heard)
     return False
+
+
+def _is_shown(conn: Connection, row: dict[str, Any]) -> bool:
+    found = conn.execute(
+        f"SELECT FROM {SHOWN_RECORDING} WHERE owner_id = %s AND id = %s", [row["owner_id"], row["id"]]
+    )
+    return bool(found.rowcount)
 
 
 def _done_until(conn: Connection, row: dict[str, Any], recording: Recording, engine: Engine) -> int:
@@ -186,7 +200,7 @@ def _read(segment: dict[str, Any]) -> Segment:
 
 
 def _finish(
-    conn: Connection, row: dict[str, Any], mine: dict[str, Any], engine: Engine,
+    conn: Connection, row: dict[str, Any], mine: dict[str, Any], recording: Recording, engine: Engine,
     start_ms: int, end: Transcription,
 ) -> None:  # fmt: skip
     """Makes the transcript from the parts before start_ms and what was heard from there to the end."""
@@ -231,8 +245,9 @@ def _finish(
                 for idx, segment in enumerate(segments)
             ],
         )  # fmt: skip
-    # A job of its own, so the words can be read before anyone knows who said them.
     transcript_id = str(mine["id"])
+    put_back(conn, row, recording, transcript_id)
+    # A job of its own, so the words can be read before anyone knows who said them.
     enqueue(
         conn, mine["owner_id"], "label_speakers", {"transcript_id": transcript_id}, dedup_key=transcript_id
     )

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Segment } from "./server.ts";
-import { isPartOf, pieces, snippetPieces, spokenAt } from "./words.ts";
+import type { Segment, Transcript } from "./server.ts";
+import { isPartOf, misheard, pieces, placesOf, snippetPieces, spokenAt, withLines } from "./words.ts";
 
 // What a large model heard in the simulated pendant's speech.
 const example = new URL("../../docs/api/examples/transcript.json", import.meta.url);
@@ -12,6 +12,7 @@ function segment(text: string, ...words: string[]): Segment {
   return {
     text,
     speaker: null,
+    heard: null,
     start_ms: 0,
     end_ms: words.length * 100,
     words: words.map((w, index) => ({ w, s: index * 100, e: index * 100 + 100 })),
@@ -87,4 +88,47 @@ test("a snippet marks whole words that were found, and nothing inside another wo
   const snippet = "The art of a Start. Art!";
   const whole = snippetPieces(snippet, [{ start_ms: 0, end_ms: 1, text: "art" }]);
   assert.equal(whole.map(({ text }) => text).join(""), snippet);
+});
+
+// "Keep the heard words and the corrected words side by side". A line can have 30 words, so the page names only
+// those that were wrong, and those beside a word that was missing. The iPhone app reads the same cases.
+test("what was misheard is the words that were changed, and not the whole line", () => {
+  const file = new URL("../../contracts/misheard-cases.json", import.meta.url);
+  const cases: { text: string; heard: [string, string][] }[] = JSON.parse(readFileSync(file, "utf8"));
+  assert.ok(cases.length > 0);
+  for (const { text, heard } of cases)
+    for (const [line, wrong] of heard) assert.equal(misheard(line, text), wrong, line);
+});
+
+// DESIGN.md, Corrections: "When a correction can't be saved, the reason is where it was typed, and what was typed
+// is still there." A field goes with its line, and a transcript that is made again can put every line elsewhere.
+test("a line that somebody corrects stays until the field closes, beside what the others say now", () => {
+  const transcript = (...lines: [start_ms: number, text: string][]): Transcript => ({
+    status: "ready",
+    language: "en",
+    speakers_status: "none",
+    speakers: [],
+    segments: lines.map(([start_ms, text]) => ({ ...segment(text, ...text.split(" ")), start_ms })),
+  });
+  const said = ({ segments }: Transcript) => segments.map(({ start_ms, text }) => [start_ms, text]);
+  const older = transcript([1000, "Call Onna"], [1000, "Onna knows"], [3000, "Bye"]);
+  const places = placesOf(older.segments);
+  const [first, last] = [places.slice(0, 1), places.slice(2)];
+
+  const kept = transcript([1000, "Call Onna"], [1000, "Anna knows"], [3000, "Bye"]);
+  assert.equal(withLines(older, kept, first), kept);
+  const moved = transcript([1020, "Call Onna"], [1020, "Onna knows"], [3000, "Goodbye"]);
+  assert.deepEqual(said(withLines(older, moved, first)), [
+    [1000, "Call Onna"],
+    [1000, "Onna knows"],
+    [3000, "Goodbye"],
+  ]);
+  // It is not the one that begins where it did.
+  const fewer = transcript([1000, "Onna knows"], [3000, "Bye"]);
+  assert.deepEqual(said(withLines(older, fewer, first)), said(older));
+  const swapped = transcript([1000, "Onna knows"], [1000, "Call Onna"], [3000, "Bye"]);
+  assert.deepEqual(said(withLines(older, swapped, first)), said(older));
+  // A line that begins alone is the same one, whatever it says now.
+  assert.equal(withLines(older, moved, last), moved);
+  assert.equal(withLines(older, moved, []), moved);
 });

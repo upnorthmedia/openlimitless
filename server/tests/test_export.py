@@ -108,7 +108,7 @@ def test_an_exported_recording_has_the_sound_and_the_words_of_the_recording(
     check_sums(files)
     assert packets_in(files[f"{CHRISTMAS_EVE}.opus"]) == (speech(), 11.74)
     exported = json.loads(files[f"{CHRISTMAS_EVE}.json"])
-    assert exported == {part: source[part] for part in ("recording", "transcript", "summary")}
+    assert exported == {part: source[part] for part in ("recording", "transcript", "summary", "corrections")}
     assert len([word for segment in exported["transcript"]["segments"] for word in segment["words"]]) > 25
     text = files[f"{CHRISTMAS_EVE}.txt"].decode()
     assert text.startswith("2026-12-24 15:04:05, UTC\nLength 0:00:12\n\n[3:04 PM] Robin: Hello")

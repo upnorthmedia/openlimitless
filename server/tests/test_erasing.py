@@ -36,6 +36,7 @@ from test_speakers import (
     StandInListener,
     name,
     names,
+    recording_at,
     store_garage,
     store_kitchen,
     transcript_at,
@@ -66,7 +67,7 @@ def until_stopped_or_done(conn: Connection, job: Future) -> None:
 # hold anything made from pages, into the first or the second.
 ERASED = {
     "page", "recording", "transcript", "transcribed_part", "labeled_part", "said_by", "segment",
-    "segment_embedding", "summary",
+    "segment_embedding", "summary", "correction",
 }  # fmt: skip
 REMADE = {"recap", "person", "job"}
 KEPT = {"device", "pairing_code", "tool_token", "server_change", "vocabulary", "deletion", "removed_person"}
@@ -150,8 +151,16 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
     monkeypatch.setattr(parts, "_PART", 5 * 50)
     monkeypatch.setattr(parts, "_SHORTEST_END", 50)
     three_recordings(conn, owner, work, ears)
-    for first_page in (100, 109):
+    for first_page, wrong, right in ((100, "teeth", "tooth"), (109, "the unicorn", "her unicorn")):
         name(api, first_page, 1, "Emma")
+        line = transcript_at(api, first_page)["segments"][0]
+        text = line["text"].replace(wrong, right)
+        asked = {"start_ms": line["start_ms"], "number": 1, "count": 1, "was": line["text"], "text": text}
+        recording = f"recordings/{recording_at(api, first_page)}"
+        ask(api, "PUT", f"{recording}/lines", lines=[asked])
+        ask(api, "PUT", f"{recording}/title", was=None, title=f"About {right}")
+    # The summary of a corrected recording waits a minute for more corrections.
+    conn.execute("UPDATE job SET run_at = now() WHERE kind = 'summarize' AND status = 'queued'")
     # The pendant can send a page twice, unfinished the first time. Erasing takes every copy.
     store(conn, owner, {109: b"unfinished", 100: b"also unfinished"})
     work()
@@ -184,7 +193,9 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
         paths[first_page].with_name(f"{paths[first_page].name}.half").write_bytes(b"half")
     files = audio_files(data_dir)
     assert len(files) == 5
-    assert tables_that_say(conn, "unicorn") >= {"segment", "transcribed_part", "summary", "recap", "job"}
+    assert tables_that_say(conn, "unicorn") >= {
+        "segment", "transcribed_part", "summary", "correction", "recap", "job",
+    }  # fmt: skip
 
     id = erase(api, *MIDDLE)
     work("erase_deleted")

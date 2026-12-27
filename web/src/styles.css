@@ -174,6 +174,15 @@ nav {
   background: var(--color-bg);
 }
 
+/* The edges of a line that can be corrected stand outside the words, and would show on both sides. */
+.top:has(.player)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * var(--space-2));
+  background: var(--color-bg);
+}
+
 /* What that covers, so that a line reached with Tab stops under it and not behind it. As scroll-padding
    of the page it would count for the player's own controls too, and in Chrome and Safari, going to one
    of them with Tab would scroll the words away. */
@@ -185,7 +194,7 @@ html:has(.player ~ .card) {
   --notice: 7rem;
 }
 
-.top ~ * :is(li, button, input, .spoken) {
+.top ~ * :is(li, button, input, .spoken, .correction, .correction textarea) {
   scroll-margin-top: calc(var(--covered, 0rem) + var(--notice, 0rem));
 }
 
@@ -201,22 +210,27 @@ html:has(.player ~ .card) {
   gap: var(--space-1);
 }
 
-/* On a line with the way back, the name takes no height of its own from the words. */
+/* What can be done with the words stays where it can be reached from every one of them. "Done" takes the
+   room of "Correct words", or with large text only one of them would get a line of its own, and the words
+   move. */
+.heading > .link {
+  justify-content: flex-end;
+  min-width: 5.75rem;
+  margin-inline-start: auto;
+}
+
+/* Under the way back, time and day share one line, which takes less height from the words than two. */
 .back + .title {
-  flex: 1 1 9rem;
-  gap: 0;
-  text-align: end;
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  order: 1;
 }
 
 .back + .title h1 {
   font: var(--type-headline);
-}
-
-/* Large text puts the name on a line of its own. */
-@container (max-width: 15em) {
-  .back + .title {
-    text-align: start;
-  }
 }
 
 .back {
@@ -623,7 +637,7 @@ input:not([type="range"], [type="checkbox"]) {
     position: static;
   }
 
-  .top ~ * :is(li, button, input, .spoken) {
+  .top ~ * :is(li, button, input, .spoken, .correction, .correction textarea) {
     scroll-margin-top: 0;
   }
 }
@@ -756,7 +770,7 @@ summary .icon,
   }
 }
 
-.transcript li > p {
+.said {
   padding-block: 0.375rem;
   font: var(--type-reading);
   overflow-wrap: break-word;
@@ -856,6 +870,77 @@ summary .icon,
 .word {
   border-radius: var(--radius-word);
   cursor: pointer;
+}
+
+/* Correcting words. A line looks like the field that it opens, and none moves when the edges appear. */
+
+.editable,
+.correction textarea {
+  display: block;
+  width: calc(100% + 2 * var(--space-2));
+  margin: calc(-0.25rem - 1px) calc(-1 * var(--space-2));
+  padding: 0.25rem calc(var(--space-2) - 1px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: break-word;
+  background: none;
+}
+
+.editable {
+  min-height: 2.5rem;
+  cursor: text;
+}
+
+.editable .word {
+  cursor: inherit;
+}
+
+.correction textarea {
+  overflow: hidden;
+  resize: none;
+}
+
+/* Inside the edges, where it covers no words above or below. */
+.editable:focus-visible,
+.correction textarea:focus-visible {
+  border-color: transparent;
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.correction {
+  gap: var(--space-3);
+  /* The page scrolls until its buttons are in view, and this keeps them off the edge of the screen. */
+  scroll-margin-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
+  font: var(--type-body);
+}
+
+.said .correction textarea {
+  font: var(--type-reading);
+}
+
+.summary .correction textarea {
+  font: var(--type-section);
+}
+
+/* What was said or done about words, and the one thing to do about it. */
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.editable + .note,
+h2 + .note {
+  margin-top: var(--space-2);
+}
+
+.unplaced {
+  max-width: var(--measure);
 }
 
 /* The padding widens the color, and the margin takes it back so no word moves. */

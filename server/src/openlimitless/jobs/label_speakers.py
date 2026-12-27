@@ -6,7 +6,7 @@ the voices of all parts. The finished parts still hold when the recording grows 
 """
 
 from collections.abc import Iterator
-from itertools import groupby
+from itertools import groupby, pairwise
 from typing import Any
 
 import numpy as np
@@ -18,6 +18,7 @@ from openlimitless.jobs.embed_segments import queue_embedding
 from openlimitless.queue import Job
 from openlimitless.recordings.grouping import PACKET_MS, Recording
 from openlimitless.recordings.parts import done_until, fingerprint, read_part
+from openlimitless.recordings.rewording import compare, places
 from openlimitless.recordings.speakers import (
     Heard,
     HeardPart,
@@ -162,7 +163,7 @@ def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -
     owner_id, transcript_id = str(row["owner_id"]), row["transcript_id"]
     lines = conn.execute(
         """
-        SELECT id, start_ms, end_ms, text, words FROM segment
+        SELECT id, start_ms, end_ms, text, words, heard_text, heard_words FROM segment
         WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
         """,
         [owner_id, transcript_id],
@@ -201,6 +202,7 @@ def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -
         speaker, person = speakers.get(part["voice"], (None, None))
         conn.execute(_ADD if part["cut"] else _UPDATE, mine | part | {
             "idx": idx, "speaker": speaker, "person": person, "words": Jsonb(part["words"]),
+            "heard_words": None if part["heard_words"] is None else Jsonb(part["heard_words"]),
         })  # fmt: skip
     conn.execute(
         "UPDATE transcript SET speakers = 'ready' WHERE owner_id = %(owner_id)s AND id = %(transcript_id)s",
@@ -216,36 +218,57 @@ _UPDATE = """
     WHERE owner_id = %(owner_id)s AND id = %(id)s
 """
 _ADD = """
-    INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words, speaker, person_id)
+    INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words, heard_text,
+        heard_words, speaker, person_id)
     VALUES (%(owner_id)s, %(transcript_id)s, %(idx)s, %(start_ms)s, %(end_ms)s, %(text)s, %(words)s,
-        %(speaker)s, %(person)s)
+        %(heard_text)s, %(heard_words)s, %(speaker)s, %(person)s)
 """
 
 
 def _parts(line: dict[str, Any], heard: Speakers) -> Iterator[dict[str, Any]]:
     """The line, cut between words where the voice changes. `cut` is its id if it was."""
-    words = line["words"]
+    words, heard_words = line["words"], line["heard_words"] or []
     if not words:
         [voice] = voices_of([(line["start_ms"], line["end_ms"])], heard.turns)
         yield line | {"voice": voice, "cut": None}
         return
-    voices = voices_of([(word["s"], word["e"]) for word in words], heard.turns)
-    runs = [list(run) for _, run in groupby(range(len(words)), key=voices.__getitem__)]
+    # The owner's words stay in one line with what was heard in their place. Cut apart, neither half could
+    # go back to what it was.
+    changes = compare(line["heard_text"], heard_words, line["text"]) if heard_words else []
+    within = {number for change in changes for number in range(change.first + 1, change.last)}
+    heard_at = {
+        word["s"]: number for number, word in reversed(list(enumerate(heard_words))) if number not in within
+    }
+    begins = [0] + [
+        number
+        for number, (last, word) in enumerate(pairwise(words), 1)
+        if not heard_words or (word["s"] in heard_at and word["s"] > last["s"])
+    ]
+    pieces = list(pairwise([*begins, len(words)]))
+    voices = voices_of([(words[first]["s"], words[stop - 1]["e"]) for first, stop in pieces], heard.turns)
+    runs = [list(run) for _, run in groupby(range(len(pieces)), key=voices.__getitem__)]
     if len(runs) == 1:
         yield line | {"voice": voices[0], "cut": None}
         return
-    text, at = line["text"], 0
-    places = []
-    for word in words:
-        found = text.find(word["w"], at)
-        places.append(found if found >= 0 else at)
-        at = max(found + len(word["w"]), at)
-    ends = [places[run[0]] for run in runs[1:]] + [len(text)]
-    begin = 0
-    for run, end in zip(runs, ends, strict=True):
-        said = words[run[0] : run[-1] + 1]
+    starts = [begins[run[0]] for run in runs[1:]]
+    texts = _cut(line["text"], words, starts)
+    heard_from = [heard_at[words[start]["s"]] for start in starts] if heard_words else [0] * len(starts)
+    heard_texts = _cut(line["heard_text"], heard_words, heard_from) if heard_words else [None] * len(runs)
+    for run, text, was, start, stop in zip(
+        runs, texts, heard_texts, [0, *heard_from], [*heard_from, len(heard_words)], strict=True
+    ):
+        said = words[pieces[run[0]][0] : pieces[run[-1]][1]]
+        is_corrected = was is not None and was != text
         yield {
-            "cut": line["id"], "voice": voices[run[0]], "text": text[begin:end].strip(), "words": said,
+            "cut": line["id"], "voice": voices[run[0]], "text": text, "words": said,
             "start_ms": said[0]["s"], "end_ms": said[-1]["e"],
+            "heard_text": was if is_corrected else None,
+            "heard_words": heard_words[start:stop] if is_corrected else None,
         }  # fmt: skip
-        begin = end
+
+
+def _cut(text: str, words: list[dict[str, Any]], before: list[int]) -> list[str]:
+    """The text in parts, each new one beginning with the word of that number."""
+    starts = [*places(text, words), len(text)]
+    ends = [starts[number] for number in before]
+    return [text[start:end].strip() for start, end in zip([0, *ends], [*ends, len(text)], strict=True)]

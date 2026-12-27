@@ -9,13 +9,32 @@ struct FoundRecording: Hashable {
     var playsAtOnce = false
 }
 
+/// It, with the words marked where they still are after somebody corrected some of them there.
+private struct FoundRecordingView: View {
+    let found: FoundRecording
+    let search: RecordingSearch
+
+    var body: some View {
+        // An answer to a question says what it is based on, and isn't asked for again.
+        let matches = found.playsAtOnce ? nil : search.matches(in: found.recording.key)
+        RecordingView(recording: found.recording, matches: matches ?? found.matches, playsAtOnce: found.playsAtOnce)
+    }
+}
+
 /// Finds what was said, in every recording the server has a transcript of.
 struct SearchView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(Navigation.self) private var navigation
     @Environment(AppModel.self) private var model
+    @Environment(RecordingSummaries.self) private var summaries
     @State private var search = RecordingSearch()
     @State private var path = NavigationPath()
+
+    /// What ends one search and starts the next.
+    private struct Asked: Equatable {
+        let query: String
+        let timesCorrected: Int
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -29,14 +48,12 @@ struct SearchView: View {
                 }
             }
             .searchScreen("Search")
-            .navigationDestination(for: FoundRecording.self) {
-                RecordingView(recording: $0.recording, matches: $0.matches, playsAtOnce: $0.playsAtOnce)
-            }
+            .navigationDestination(for: FoundRecording.self) { FoundRecordingView(found: $0, search: search) }
             .navigationDestination(for: AskedQuestion.self) { AnswerView(asked: $0) }
         }
         // What one server found says nothing about another.
         .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
-        .task(id: search.query) {
+        .task(id: Asked(query: search.query, timesCorrected: summaries.timesCorrected)) {
             await search.run(on: server, recordings: { Set(model.recordings.filter { $0.duration > 0 }.map(\.key)) })
         }
     }

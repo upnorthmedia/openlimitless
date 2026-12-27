@@ -11,6 +11,8 @@ public final class RecordingSummaries {
         var recaps: [Recap] = []
     }
 
+    /// How often something was corrected on the server from here. What it answered before that can lack it.
+    public private(set) var timesCorrected = 0
     private var overview = Overview()
     /// Whose `overview` is.
     private var serverID: String?
@@ -23,6 +25,14 @@ public final class RecordingSummaries {
     }
 
     public func title(of key: RecordingKey) -> String? { overview.titles[key] }
+
+    /// Shows and keeps the title of a recording in which something was just corrected, instead of waiting for the next
+    /// answer.
+    public func corrected(_ key: RecordingKey, title: String?) async {
+        timesCorrected += 1
+        overview.titles[key] = title
+        if let serverID { try? await cache.save(overview, from: serverID) }
+    }
 
     /// The recaps, each at the newest of its recordings that is among these. A day of the server can end
     /// at another hour than a day of this iPhone, and this way a recap is always beside what it is about.
@@ -44,11 +54,14 @@ public final class RecordingSummaries {
         guard let serverID else { return }
         var hasAskedForAll = false
         while !Task.isCancelled {
+            let timesCorrected = timesCorrected
             do {
                 // Any recording can have got its title while nobody looked. After that only the newest are likely to.
                 let current = try await hasAskedForAll ? newest(on: connection) : all(on: connection)
                 // While the answers were on their way, the person may have connected to another server.
                 guard connection.serverID == serverID, self.serverID == serverID else { return }
+                // They may also have corrected something, and the answers can be from before that.
+                guard self.timesCorrected == timesCorrected else { continue }
                 hasAskedForAll = true
                 if current != overview {
                     overview = current

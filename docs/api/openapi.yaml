@@ -629,13 +629,14 @@ paths:
             application/json:
               schema: &transcript_answer
                 type: object
-                required: [restore_id, recording, transcript, summary]
+                required: [restore_id, recording, transcript, summary, corrections]
                 properties:
                   restore_id: { $ref: "#/components/schemas/Id" }
                   recording: { $ref: "#/components/schemas/Recording" }
                   transcript: { $ref: "#/components/schemas/Transcript" }
                   summary:
                     oneOf: [{ $ref: "#/components/schemas/Summary" }, { type: "null" }]
+                  corrections: { $ref: "#/components/schemas/Corrections" }
               examples:
                 ready: { externalValue: examples/transcript.json }
                 not_ready: { externalValue: examples/transcript-queued.json }
@@ -662,7 +663,8 @@ paths:
         alone. New recordings come first, so this can take a while.
 
         The new transcript has other segments, and its speakers and summary are worked out again.
-        People who were named are recognized by their voice.
+        People who were named are recognized by their voice. What the owner corrected is put back
+        where the same moment is found, and `corrections.unplaced` lists the rest.
       responses:
         "202":
           description: The recording and the transcript it has for now.
@@ -671,6 +673,169 @@ paths:
               schema: *transcript_answer
               examples:
                 again: { externalValue: examples/transcript-again.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/recordings/{id}/lines:
+    parameters:
+      - $ref: "#/components/parameters/RecordingId"
+    put:
+      operationId: correctLines
+      summary: Correct what was heard
+      description: |
+        Gives lines of the transcript the owner's words, all of them or none. Words that stay keep
+        their times, and the new ones get the time of those they replace. The transcript, search,
+        answers, tools and exports have the owner's words from now on. The summary is written again
+        about a minute later, and the old one stays until then.
+
+        `heard` in the segment keeps what the engine heard. Sending that as `text` undoes the
+        correction, and sending `was` and `text` the other way around undoes this request.
+
+        A correction stays when the recording gets longer or its transcript is made again: it is put
+        back where the same moment is found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines]
+              properties:
+                lines:
+                  type: array
+                  description: 1 to 10000 segments of the transcript, each of them once.
+                  maxItems: 10000
+                  items: { $ref: "#/components/schemas/CorrectedLine" }
+            examples:
+              pendant: { externalValue: examples/lines-request.json }
+      responses:
+        "200":
+          description: The recording and its transcript, with the owner's words in it.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - *transcript_answer
+                  - type: object
+                    required: [same_words]
+                    properties:
+                      same_words:
+                        type: object
+                        description: |
+                          In which other lines of this transcript the same words are wrong, after a
+                          request with one line. Send `lines` as they are to correct those too.
+                        required: [words, lines]
+                        properties:
+                          words:
+                            type: array
+                            description: |
+                              What was wrong in the line. Empty if a word was only missing or too many,
+                              because that says nothing about other lines.
+                            items:
+                              type: object
+                              required: [heard, corrected]
+                              properties:
+                                heard: { type: string }
+                                corrected: { type: string }
+                          lines:
+                            type: array
+                            items: { $ref: "#/components/schemas/CorrectedLine" }
+              examples:
+                corrected: { externalValue: examples/transcript-corrected.json }
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            `transcript_changed`. The transcript has no such segment, it doesn't say `was` by now, or
+            more or fewer than `count` begin then. Nothing was corrected. Read the transcript again
+            first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                changed: { externalValue: examples/error-transcript-changed.json }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/recordings/{id}/title:
+    parameters:
+      - $ref: "#/components/parameters/RecordingId"
+    put:
+      operationId: correctTitle
+      summary: Correct a recording's title
+      description: |
+        The model never writes over the owner's title, also when the recording gets longer or its
+        summary is written again. `corrections.written_title` is what the model calls it. If the
+        summary is gone and no model is on, that is the last title the model wrote, and the recording
+        gets it back when the owner takes theirs back.
+
+        A title that says the same as the model's is the owner's too, so it also stays when the model
+        writes another.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [was, title]
+              properties:
+                was:
+                  type: [string, "null"]
+                  maxLength: 200
+                  description: |
+                    The owner's title until now, or null while the recording has the model's, which is
+                    when `corrections.written_title` is null. If it has changed since, for example on
+                    another device, nothing is corrected.
+                title:
+                  type: [string, "null"]
+                  minLength: 1
+                  maxLength: 200
+                  description: Null gives the recording the model's title again.
+            examples:
+              reminders: { externalValue: examples/title-request.json }
+      responses:
+        "200":
+          description: The recording and its transcript, with the title in it.
+          content:
+            application/json:
+              schema: *transcript_answer
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            - `title_changed`: the owner's title is not `was`. Read the recording again first.
+            - `no_title`: no model has written a title for it, so there is none to correct.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                changed: { externalValue: examples/error-title-changed.json }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/recordings/{id}/corrections/{correction_id}:
+    parameters:
+      - $ref: "#/components/parameters/RecordingId"
+      - name: correction_id
+        in: path
+        required: true
+        description: The `id` of one in `corrections.unplaced`.
+        schema: { $ref: "#/components/schemas/Id" }
+    delete:
+      operationId: removeCorrection
+      summary: Forget a correction that no longer fits
+      responses:
+        "200":
+          description: The recording and its transcript, without it.
+          content:
+            application/json:
+              schema: *transcript_answer
         "401": { $ref: "#/components/responses/TokenInvalid" }
         "403": { $ref: "#/components/responses/OtherSite" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1837,7 +2002,9 @@ components:
           description: "`none` when all of it is encrypted. It then has no audio or transcript either."
         title:
           type: [string, "null"]
-          description: What it is about, in a few words. Null until its summary is ready.
+          description: |
+            What it is about, in a few words: the owner's title, or else the model's. Null until its
+            first summary is ready.
 
     SaidAt:
       description: |
@@ -1877,8 +2044,11 @@ components:
         status: { enum: [queued, running, ready, failed] }
         title:
           type: [string, "null"]
-          description: Null until ready, and when nothing was said.
-        summary: { type: [string, "null"], description: Null when `title` is. }
+          description: |
+            As in the recording. Null until ready, and when nothing was said. After the owner
+            corrected the transcript, the title and summary from before stay until the new ones are
+            ready. Without a model `status` stays `ready`, and they are written again once one is on.
+        summary: { type: [string, "null"] }
         action_items:
           type: array
           description: In the order they were said.
@@ -2003,7 +2173,7 @@ components:
       description: On one line. Spaces around it are dropped.
     Segment:
       type: object
-      required: [start_ms, end_ms, said_at, said_until, speaker, text, words]
+      required: [start_ms, end_ms, said_at, said_until, speaker, text, words, heard]
       properties:
         speaker:
           type: [integer, "null"]
@@ -2017,6 +2187,10 @@ components:
         words:
           type: array
           items: { $ref: "#/components/schemas/Word" }
+        heard:
+          type: [string, "null"]
+          description: |
+            What the engine heard, if the owner corrected the line. `text` and `words` are then the owner's.
     Word:
       type: object
       description: |
@@ -2027,7 +2201,83 @@ components:
         w: { type: string, description: The word. }
         s: { type: integer, minimum: 0, description: Where it starts. }
         e: { type: integer, minimum: 0, description: Where it ends. }
-        p: { type: number, minimum: 0, maximum: 1, description: "How sure the engine is. Always 1 from Cohere Transcribe, which does not say." }
+        p:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which
+            does not say.
+
+    CorrectedLine:
+      type: object
+      required: [start_ms, number, count, was, text]
+      properties:
+        start_ms: { type: integer, minimum: 0, description: The segment's `start_ms`. }
+        number:
+          type: integer
+          minimum: 1
+          description: |
+            Which it is of the segments that begin then, from 1. When two people talk at once, two
+            segments can begin together and say the same.
+        count:
+          type: integer
+          minimum: 1
+          description: |
+            How many segments begin then. If there are more or fewer since, nothing is corrected:
+            `number` can be another segment by now.
+        was:
+          type: string
+          description: The segment's `text` until now. If it has changed since, nothing is corrected.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: What was said.
+    Corrections:
+      type: object
+      required: [written_title, unplaced]
+      properties:
+        written_title:
+          type: [string, "null"]
+          description: The title the model wrote, if the owner corrected it. Null while it has the model's.
+        unplaced:
+          type: array
+          description: |
+            What the owner corrected in an earlier transcript and no longer fits this one, earliest
+            first. Each stays until the moment is found again, the owner writes those words there
+            themselves, or it is removed.
+          items: { $ref: "#/components/schemas/UnplacedCorrection" }
+    UnplacedCorrection:
+      type: object
+      required:
+        - id
+        - kind
+        - start_ms
+        - end_ms
+        - said_at
+        - said_until
+        - heard
+        - corrected
+        - heard_before
+        - heard_after
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        kind:
+          description: |
+            - `words`: other words are heard at that moment now.
+            - `title`: the title of a recording that has become part of this one.
+          enum: [words, title]
+        start_ms: { type: integer, minimum: 0, description: Where the moment is in the recording now. }
+        end_ms: { type: integer, minimum: 0 }
+        said_at: { $ref: "#/components/schemas/SaidAt" }
+        said_until: { $ref: "#/components/schemas/SaidUntil" }
+        heard: { type: string, description: "What was heard then. For a title, what the model wrote." }
+        corrected: { type: string, description: What the owner made of it. }
+        heard_before:
+          type: string
+          description: The word heard before it then. Empty at the start of a recording, and for a title.
+        heard_after: { type: string, description: The word heard after it then. }
 
     SearchResult:
       type: object

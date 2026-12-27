@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AnswerPage } from "./answer.tsx";
 import { questions } from "./asking.ts";
+import { openFields } from "./correcting.tsx";
 import { Icon, Mark } from "./icon.tsx";
 import { Link } from "./link.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
@@ -56,6 +57,13 @@ function Home({ me }: { me: Me }) {
   const timeline = useTimeline();
   const recaps = useRecaps(timeline.recordings);
   const search = useSearch(here.query);
+  const [, searchAgain] = search;
+  const { askAgain: listAgain } = timeline;
+  // An answer that is on its way then can still have the old title or the old words.
+  const onCorrected = useCallback(() => {
+    listAgain();
+    searchAgain();
+  }, [listAgain, searchAgain]);
 
   const hasList = Boolean(timeline.recordings?.length);
   // Stays the same when a newer one arrives, so that nobody loses what they are listening to.
@@ -64,7 +72,8 @@ function Home({ me }: { me: Me }) {
   // Not there after the page was loaded again. Then the search for the same words offers to ask.
   const asked = useStore(questions).get(here.question ?? "");
   const hasAnswer = Boolean(asked && !here.recording);
-  const shown = here.recording ?? (isWide && !hasAnswer ? first.current : null);
+  const isTyping = useStore(openFields) > 0;
+  const shown = here.recording ?? ((isWide || isTyping) && !hasAnswer ? first.current : null);
   const cited = useMemo(() => {
     if (asked?.state !== "answered") return undefined;
     const citations = asked.answer.claims.flatMap((claim) => claim.citations);
@@ -119,6 +128,7 @@ function Home({ me }: { me: Me }) {
               matches={matches ?? result?.matches ?? NO_MATCHES}
               here={here}
               onAnswer={timeline.update}
+              onCorrected={onCorrected}
               back={asked ? <Back to="Answer" /> : isAlone && toList}
               notice={!isInList && notice}
             />

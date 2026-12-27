@@ -76,6 +76,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Custom vocabulary, and a choice of local engines. *Vocabulary and engines*
 - [x] A repeatable check of how accurate the transcripts are. *Accuracy check*
 - [x] A check of the engines on one page you read aloud, on your own server. *Own voice check*
+- [x] Correct a wrong line or title in the web app and the iPhone app, and keep it through a new transcript. *Corrections*
 - [x] Names from the word list spelled right after an engine that cannot read a list. *Names step*
 - [ ] A cloud engine, for whoever wants one. The server can take it, but none is built.
 - [x] Titles, summaries, action items and a daily recap on the server, in the web app and in the iPhone app. *Summaries and recap*

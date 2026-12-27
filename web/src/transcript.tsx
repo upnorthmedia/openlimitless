@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { CorrectableLine, useIsCorrecting } from "./correcting.tsx";
 import type { Player } from "./player.ts";
 import { onScroll, show } from "./scroll.ts";
-import type { Match, Segment, Speaker, Transcript } from "./server.ts";
+import type { Match, Speaker, Transcript } from "./server.ts";
 import { SpeakerName } from "./speaker.tsx";
 import { useStore } from "./store.ts";
 import { momentOf } from "./text.ts";
-import { isPartOf, pieces, spokenAt } from "./words.ts";
+import { isPartOf, type Place, pieces, placesOf, spokenAt } from "./words.ts";
 
 /** For a list whose times and words each say in `data-from` where they are. */
 export function playPressed(event: MouseEvent, player: Player): void {
@@ -16,7 +17,7 @@ export function playPressed(event: MouseEvent, player: Player): void {
 }
 
 interface LineProperties {
-  segment: Segment;
+  place: Place;
   /** Who begins to speak with this line. Null when nobody can tell, and undefined when it goes on. */
   speaker: Speaker | null | undefined;
   lengthMs: number;
@@ -26,7 +27,9 @@ interface LineProperties {
   spoken: number | null;
 }
 
-function Line({ segment, speaker, lengthMs, language, matches, spoken }: LineProperties) {
+function Line({ place, speaker, lengthMs, language, matches, spoken }: LineProperties) {
+  const isCorrecting = useIsCorrecting();
+  const { segment } = place;
   const at = momentOf(segment, lengthMs);
   const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
   // A search by meaning finds a whole line and not a word of it.
@@ -38,18 +41,25 @@ function Line({ segment, speaker, lengthMs, language, matches, spoken }: LinePro
     if (!word) return text;
     const Tag = !isWhole && here.some((match) => isPartOf(match, word.s, word.e)) ? "mark" : "span";
     return (
-      <Tag class={index === spoken ? "word spoken" : "word"} data-from={word.s}>
+      <Tag
+        class={index === spoken ? "word spoken" : "word"}
+        data-from={isCorrecting ? undefined : word.s}
+        data-word={isCorrecting ? index : undefined}
+      >
         {text}
       </Tag>
     );
   });
+  const said = isWhole ? <mark>{words}</mark> : words;
   return (
     <li>
       {speaker !== undefined && <SpeakerName speaker={speaker} />}
       <button type="button" data-from={segment.start_ms} aria-label={`Play from ${at}`}>
         {at}
       </button>
-      <p lang={language}>{isWhole ? <mark>{words}</mark> : words}</p>
+      <div class="said" lang={language}>
+        {isCorrecting ? <CorrectableLine place={place} words={said} /> : <p>{said}</p>}
+      </div>
     </li>
   );
 }
@@ -98,10 +108,10 @@ export function Lines({
       if (speakers.length === 0 || goesOn) return undefined;
       return number === null ? null : byNumber.get(number);
     };
-    return segments.map((segment, index) => (
+    return placesOf(segments).map((place, index) => (
       <Line
-        key={segment.start_ms}
-        segment={segment}
+        key={place.key}
+        place={place}
         speaker={beginning(index)}
         lengthMs={lengthMs}
         language={language ?? undefined}
@@ -143,7 +153,7 @@ export function Lines({
       onClick={(event) => playPressed(event, player)}
       onFocusIn={({ target }) => {
         // The words being played would take away the form that somebody is writing in.
-        if (target instanceof Element && target.closest(".speaker")) isFollowing.current = false;
+        if (target instanceof Element && target.closest(".speaker, .correction")) isFollowing.current = false;
       }}
     >
       {drawn.map((element, index) =>

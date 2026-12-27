@@ -4,13 +4,16 @@ import SwiftUI
 extension View {
     /// Puts a menu at the end of a recording's bar, for what is done with one once in a while.
     /// - Parameter transcript: nil without a server.
-    func offersTranscribingAgain(_ transcript: RecordingTranscript?) -> some View {
-        modifier(TranscribingAgain(transcript: transcript))
+    /// - Parameter correct: lets somebody correct words. Nil when that can't be done.
+    func offersMore(with transcript: RecordingTranscript?, correct: (() -> Void)? = nil, isHidden: Bool = false) -> some View {
+        modifier(MoreMenu(transcript: transcript, correct: correct, isHidden: isHidden))
     }
 }
 
-private struct TranscribingAgain: ViewModifier {
+private struct MoreMenu: ViewModifier {
     let transcript: RecordingTranscript?
+    let correct: (() -> Void)?
+    let isHidden: Bool
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
@@ -21,17 +24,11 @@ private struct TranscribingAgain: ViewModifier {
         content
             .toolbar {
                 // The samples' transcripts are written in advance, so there is no engine to make another.
-                if !model.isSample {
+                if !isHidden, correct != nil || !model.isSample {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu("More", systemImage: "ellipsis") {
-                            Button { if replacesWords { isConfirming = true } else { ask() } } label: {
-                                Text("Transcribe again")
-                                if let obstacle { Text(obstacle) }
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            .disabled(!canAsk)
-                            // A menu keeps its second line out of the label that VoiceOver reads.
-                            .accessibilityLabel(obstacle.map { "Transcribe again, \($0)" } ?? "Transcribe again")
+                            if let correct { Button("Correct words", systemImage: "pencil", action: correct) }
+                            if !model.isSample { transcribeAgain }
                         }
                     }
                 }
@@ -44,6 +41,17 @@ private struct TranscribingAgain: ViewModifier {
                 Text("This transcript stays until the new one is ready. The new one uses your word list as it is now.\(madeWith)")
             }
             .saysWhyItCannotTranscribe($problem)
+    }
+
+    private var transcribeAgain: some View {
+        Button { if replacesWords { isConfirming = true } else { ask() } } label: {
+            Text("Transcribe again")
+            if let obstacle { Text(obstacle) }
+            Image(systemName: "arrow.clockwise")
+        }
+        .disabled(!canAsk)
+        // A menu keeps its second line out of the label that VoiceOver reads.
+        .accessibilityLabel(obstacle.map { "Transcribe again, \($0)" } ?? "Transcribe again")
     }
 
     /// Which engine runs next is the server's setting, and only the one that made this transcript is known here.

@@ -56,6 +56,8 @@ export interface Segment {
   speaker: number | null;
   text: string;
   words: Word[];
+  /** What the server heard, if the owner corrected the line. The text and words are theirs then. */
+  heard: string | null;
 }
 
 export interface Transcript {
@@ -85,12 +87,59 @@ export interface Chapter {
 /** Written by the model that the server's owner chose. Without one, there is none. */
 export interface Summary {
   status: "queued" | "running" | "ready" | "failed";
-  /** Both are null until it is ready, and when nothing was said. */
+  /**
+   * Both are null until it is ready, and when nothing was said. After a correction, those from before stay
+   * until the new ones are ready.
+   */
   title: string | null;
   summary: string | null;
   action_items: ActionItem[];
   /** In order. Empty for a short recording, and missing from a server older than this page. */
   chapters?: Chapter[];
+}
+
+/** What was corrected in an earlier transcript, and no longer fits the one there is now. */
+export interface UnplacedCorrection {
+  id: string;
+  /** A title is that of a recording that has become part of this one. */
+  kind: "words" | "title";
+  start_ms: number;
+  end_ms: number;
+  said_at?: string | null;
+  heard: string;
+  corrected: string;
+}
+
+export interface Corrections {
+  /** The title the model wrote, if the owner corrected it. */
+  written_title: string | null;
+  /** Earliest first. */
+  unplaced: UnplacedCorrection[];
+}
+
+/** A recording with everything that is known of its words. */
+export interface Opened {
+  recording: Recording;
+  transcript: Transcript;
+  summary: Summary | null;
+  corrections: Corrections;
+}
+
+/** Other words for a line that says something until now. */
+export interface CorrectedLine {
+  start_ms: number;
+  /** Which it is of the lines that begin then, from 1. */
+  number: number;
+  /** How many lines begin then. The server corrects nothing once there are more or fewer. */
+  count: number;
+  was: string;
+  text: string;
+}
+
+/** Where else the words that were wrong in one line are. */
+export interface SameWords {
+  words: { heard: string; corrected: string }[];
+  lines: CorrectedLine[];
 }
 
 export interface Recap {
@@ -161,7 +210,7 @@ export const session = new Store<Session>({ state: "asking" });
 /** Whether the server is out of reach. Whoever waits for an answer asks again once this is false. */
 export const away = new Store(false);
 
-interface Question {
+export interface Question {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
@@ -277,23 +326,42 @@ export async function signOut(): Promise<void> {
 export type Answer<T> =
   { state: "asking" } | { state: "ready"; value: T } | { state: "refused"; error: Refused };
 
+export type InTurn = <T>(doing: () => Promise<T>) => Promise<T>;
+
+/**
+ * Does one thing after the other. Two changes to one recording that are sent together can be answered in the
+ * other order, and the older answer would then take the newer change off the page.
+ */
+export function useInTurn(): InTurn {
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  return useCallback((doing) => {
+    const next = last.current.then(doing);
+    last.current = next.catch(() => {});
+    return next;
+  }, []);
+}
+
 /**
  * The answer to one question, asked again when the server is back or `about` changes. The last answer stays
  * while a new one is on its way, so give a component that shows different things a `key`. `askAgain` waits
  * for an answer that is on its way: asking more often than the server answers would never get one, and that
- * answer can be older than what somebody has come back to see.
+ * answer can be older than what somebody has come back to see. `forgetOld` is for after a change: an answer
+ * that is on its way then can be from before it, and would take it off the page.
  */
-export function useAnswer<T>(path: string | null, about: unknown = null): [Answer<T>, askAgain: () => void] {
+export function useAnswer<T>(
+  path: string | null,
+  about: unknown = null,
+): [Answer<T>, askAgain: () => void, forgetOld: () => void] {
   const [answer, setAnswer] = useState<Answer<T>>({ state: "asking" });
   const [times, setTimes] = useState(0);
   const isAway = useStore(away);
-  const isOnItsWay = useRef(false);
+  const onItsWay = useRef<AbortController | null>(null);
   const isAskedAgain = useRef(false);
   // `about` and `times` are here only to ask again.
   useEffect(() => {
     if (path === null || isAway) return;
     const leaving = new AbortController();
-    isOnItsWay.current = true;
+    onItsWay.current = leaving;
     isAskedAgain.current = false;
     ask<T>(path, { signal: leaving.signal })
       .then(
@@ -304,16 +372,21 @@ export function useAnswer<T>(path: string | null, about: unknown = null): [Answe
       )
       .finally(() => {
         if (leaving.signal.aborted) return;
-        isOnItsWay.current = false;
+        onItsWay.current = null;
         if (isAskedAgain.current) setTimes((times) => times + 1);
       });
     return () => leaving.abort();
   }, [path, isAway, about, times]);
   const askAgain = useCallback(() => {
-    if (isOnItsWay.current) isAskedAgain.current = true;
+    if (onItsWay.current) isAskedAgain.current = true;
     else setTimes((times) => times + 1);
   }, []);
-  return [answer, askAgain];
+  const forgetOld = useCallback(() => {
+    if (!onItsWay.current) return;
+    onItsWay.current.abort();
+    setTimes((times) => times + 1);
+  }, []);
+  return [answer, askAgain, forgetOld];
 }
 
 /** Calls back every so often, but only while somebody can see the page, and at once when they return to it. */

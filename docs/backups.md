@@ -186,7 +186,7 @@ If the live database was itself damaged, so that its fresh backup fails the chec
 
 ## Recordings you deleted
 
-A deleted recording is hidden at once: from lists, search, transcripts, summaries and playback. You have 30 days to undo that. Then the server erases it, or sooner if you ask it to: its pages in every copy, its audio, its transcript and all that was made from them. A recap that used it is written again without it.
+A deleted recording is hidden at once: from lists, search, transcripts, summaries and playback. You have 30 days to undo that. Then the server erases it, or sooner if you ask it to: its pages in every copy, its audio, its transcript with what you corrected, and all that was made from them. A recap that used it is written again without it.
 
 **Backups made before then still hold it, until newer ones replace them.** With the settings above, that is 7 days after it was erased, so 37 days after you deleted it. If backups stop working, the old ones stay longer. `GET /v1/deletions` gives the date for each deletion, and says how backups are doing.
 
@@ -210,7 +210,7 @@ Once a newer version has changed the database, an older one does not start with 
 
 ### Go back to the version before
 
-This undoes the last change an update made to the database, and keeps every page that came since. It needs the backup made just before that change, which is kept as long as any other: a week, unless you changed the settings above.
+This undoes the last change an update made to the database, and keeps every page that came since. What you corrected or named since then is lost. It needs the backup made just before that change, which is kept as long as any other: a week, unless you changed the settings above.
 
 1. See what it would do. This changes nothing. If other versions ran the database as it is now, it lists them first: to run one of those, put its line in `.env` and go on with step 4.
 

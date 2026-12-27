@@ -31,17 +31,37 @@ final class JourneyUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch.waitForExistence(timeout: 300))
         app.attachScreenshot(to: self, named: "3 Transcript")
         let title = app.pageTitle
+
+        // One of the lines is corrected, and the search finds the others.
+        app.startCorrecting()
+        try app.correct("dentist", to: "orthodontist")
+        let corrected = app.buttons.matching(NSPredicate(format: "label CONTAINS 'orthodontist'")).firstMatch
+        XCTAssertTrue(corrected.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Your server heard “dentist”'")).firstMatch.exists)
+        app.attachScreenshot(to: self, named: "4 Corrected a line")
+        app.goBack()
+        // The words that this iPhone kept.
+        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
+        XCTAssertTrue(corrected.waitForExistence(timeout: 10))
         app.goBack()
 
+        // Only the server searches, so this is what it kept.
         app.show("Search")
-        XCTAssertTrue(app.searchFields["Search recordings"].waitForExistence(timeout: 5))
-        app.searchFields["Search recordings"].tap()
-        app.searchFields["Search recordings"].typeText("dentist")
+        let field = app.searchFields["Search recordings"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("orthodontist")
+        let kept = app.buttons.matching(NSPredicate(format: "label CONTAINS 'orthodontist' AND label CONTAINS %@", "\(title), At ")).firstMatch
+        // The server loads the model that compares meanings for its first search.
+        XCTAssertTrue(kept.waitForExistence(timeout: 60))
+        app.attachScreenshot(to: self, named: "5 Correction kept")
+
+        field.buttons["Clear text"].tap()
+        field.typeText("dentist")
         // All three recordings say it, and only the one read above has the pause. A transcript can write "Dentist".
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'dentist' AND label CONTAINS %@", "\(title), At ")).firstMatch
-        // The server loads the model that compares meanings for its first search.
-        XCTAssertTrue(result.waitForExistence(timeout: 60))
-        app.attachScreenshot(to: self, named: "4 Search results")
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        app.attachScreenshot(to: self, named: "6 Search results")
         // Any repeat is right. The server's sentences for looped speech differ from run to run,
         // and search opens at the one nearest in meaning.
         let found = result.label
@@ -57,14 +77,13 @@ final class JourneyUITests: XCTestCase {
         try app.coordinate(ofWord: "test").tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         try assertClock(elapsed.label, isAtAWordSaid: 4.1)
-        app.attachScreenshot(to: self, named: "5 Playing from a word")
+        app.attachScreenshot(to: self, named: "7 Playing from a word")
         app.buttons["Pause"].tap()
         app.goBack()
 
         // The ask: a word that wasn't found doesn't hide where the other one was said, and is named.
         // On iOS 26 the menu has only a button for Search until it is pressed again.
         app.show("Search")
-        let field = app.searchFields["Search recordings"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.buttons["Clear text"].tap()
         field.tap()
@@ -74,7 +93,7 @@ final class JourneyUITests: XCTestCase {
         let partial = app.buttons.matching(NSPredicate(format: "label CONTAINS '“Kaitlyn” wasn\\'t found here.'")).firstMatch
         XCTAssertTrue(partial.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'partial match'")).firstMatch.exists)
-        app.attachScreenshot(to: self, named: "6 Partial match")
+        app.attachScreenshot(to: self, named: "8 Partial match")
         partial.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
         // The smallest model puts "and" from 8.7 to 9.7 seconds into a repeat.

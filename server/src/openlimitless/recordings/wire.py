@@ -5,14 +5,28 @@ from typing import Any
 
 from openlimitless.db import Connection
 from openlimitless.recordings.grouping import times_of
-from openlimitless.recordings.shown import SHOWN_RECORDING
+from openlimitless.recordings.shown import SHOWN_CORRECTION, SHOWN_RECORDING, TITLE_ORDER
 from openlimitless.wire import wire_time
+
+_KEPT_TITLE = f"""
+    SELECT corrected FROM correction WHERE correction.owner_id = recording.owner_id
+        AND correction.pendant_id = recording.pendant_id
+        AND correction.storage_instance = recording.storage_instance
+        AND page_index BETWEEN recording.first_page AND recording.last_page AND kind = 'title'
+        AND {SHOWN_CORRECTION.format(last_page="recording.last_page")}
+"""
+TITLE = f"""
+    coalesce(({_KEPT_TITLE} AND state = 'applied' ORDER BY {TITLE_ORDER} LIMIT 1), summary.title,
+        ({_KEPT_TITLE} AND state = 'covered' ORDER BY {TITLE_ORDER} LIMIT 1))
+"""
+"""The owner's title for a recording if they gave it one, or else the model's: its newest, or the one that
+was there when the owner took theirs back."""
 
 RECORDING = f"""
     SELECT recording.id::text, recording.pendant_id::text, recording.storage_instance::text,
         recording.first_page, recording.last_page, recording.started_at, recording.duration_ms,
         recording.has_encrypted_audio, coalesce(transcript.status, 'none') AS transcript_status,
-        transcript.id AS transcript_id, summary.title, recording.clock
+        transcript.id AS transcript_id, {TITLE} AS title, recording.clock
     FROM {SHOWN_RECORDING} LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
         AND transcript.recording_id = recording.id AND transcript.content_sha256 = recording.content_sha256
     LEFT JOIN summary ON summary.owner_id = transcript.owner_id AND summary.transcript_id = transcript.id

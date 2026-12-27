@@ -31,7 +31,7 @@ private struct WordCorrector: ViewModifier {
                 if isOn {
                     ToolbarItem(placement: .topBarTrailing) { Button("Done") { isOn = false }.fontWeight(.semibold) }
                 } else if isOffered {
-                    ToolbarItem(placement: .topBarTrailing) { Button("Correct words") { isOn = true } }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Correct words", systemImage: "pencil") { isOn = true } }
                 }
             }
             .sheet(item: Binding { correcting?.opened } set: { correcting?.opened = $0 }) { opened in
@@ -58,8 +58,7 @@ private struct FieldOpener: ViewModifier {
                 .background {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(Color(.systemGray))
-                        .padding(.horizontal, -8)
-                        .padding(.vertical, -6)
+                        .padding(-6)
                 }
                 .contentShape(Rectangle().inset(by: -8))
                 .onTapGesture(perform: open)

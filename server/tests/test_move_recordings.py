@@ -71,13 +71,14 @@ def make_app(container: Path, saved: dict[str, int], in_journal: dict[str, int])
     """An app that iOS ended, so its journal is still there, with its database as the app makes it."""
     folder = container / "Library/Application Support"
     folder.mkdir(parents=True)
-    source = (PACKAGE / "Sources/PendantKit/PageStore.swift").read_text()
-    schema = re.search(r'let schema = """\n(.*?)"""', source, re.DOTALL)
+    source = (PACKAGE / "Sources/PendantKit/PageStore+Schema.swift").read_text()
+    schema = re.findall(r'try run\("""\n(.*?)"""', source, re.DOTALL)
     assert schema
     scratch = container.with_name("scratch")
     scratch.mkdir()
     with closing(sqlite3.connect(scratch / "pages.sqlite", autocommit=True)) as database:
-        database.executescript(schema[1])
+        assert database.execute("PRAGMA journal_mode = WAL").fetchone() == ("wal",)
+        database.executescript("".join(schema))
         for pages in (saved, in_journal):
             if pages is in_journal and saved:
                 database.execute("PRAGMA wal_checkpoint(TRUNCATE)")

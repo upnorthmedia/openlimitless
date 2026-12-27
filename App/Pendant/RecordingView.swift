@@ -13,6 +13,7 @@ struct RecordingView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
+    @Environment(\.transcripts) private var transcripts
     @State private var player: RecordingPlayer?
     @State private var problem: String?
     @State private var sharing = Sharing()
@@ -54,7 +55,7 @@ struct RecordingView: View {
                         ProgressView().accessibilityLabel("Preparing to share")
                     } else {
                         Button("Share", systemImage: "square.and.arrow.up") {
-                            sharing.share([recording], asksFirst: false, model: model, server: server)
+                            sharing.share([recording], asksFirst: false, model: model, server: server, transcripts: transcripts)
                         }
                     }
                 }

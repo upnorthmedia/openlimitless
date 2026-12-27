@@ -96,6 +96,33 @@ extension XCUIApplication {
 
     func goBack() { navigationBars.buttons.firstMatch.tap() }
 
+    var shareSheet: XCUIElement { otherElements["ActivityListView"].firstMatch }
+
+    func closeShareSheet() {
+        let close = buttons["Close"].firstMatch
+        if close.exists {
+            close.tap()
+        } else {
+            // From iOS 26 on it has no button for it, and closes when something beside it is pressed. It is
+            // another process's, so XCTest doesn't wait until it has slid in, and a press before that does nothing.
+            func place() -> CGFloat? { try? coordinate(ofWord: "Copy").screenPoint.y.rounded() }
+            var (before, now) = (place(), place())
+            for _ in 0..<20 where now == nil || now != before { (before, now) = (now, place()) }
+            coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        }
+        XCTAssertTrue(shareSheet.waitForNonExistence(timeout: 5))
+    }
+
+    /// What the app has in one of its folders, such as "tmp/Shared", by name. The simulator keeps every
+    /// app's folder beside the tests' own.
+    func files(in folder: String) throws -> [URL] {
+        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
+        let folders = try FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
+        let files = folders.compactMap { FileManager.default.enumerator(at: $0.appending(path: folder), includingPropertiesForKeys: nil) }
+            .flatMap { $0.compactMap { $0 as? URL } }
+        return files.filter { !$0.hasDirectoryPath }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
     func attachScreenshot(to test: XCTestCase, named name: String) {
         let attachment = XCTAttachment(screenshot: screenshot())
         attachment.name = name

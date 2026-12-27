@@ -13,7 +13,11 @@ final class RemindersUITests: XCTestCase {
     /// Uses Apple's own app, because only that shows what it makes of the words and the link.
     func testAnActionItemBecomesAReminderThatLeadsBack() async throws {
         reminders.launch()
-        if reminders.buttons["Continue"].waitForExistence(timeout: 3) { reminders.buttons["Continue"].tap() }
+        // Its first start in a simulator shows a welcome, and the button on it only some seconds later.
+        if reminders.staticTexts["Welcome to Reminders"].waitForExistence(timeout: 3) {
+            XCTAssertTrue(reminders.buttons["Continue"].waitForExistence(timeout: 30))
+            reminders.buttons["Continue"].tap()
+        }
         // As on an iPhone where nobody has read yet where the words go.
         app.launchArguments = ["-KnowsWhereRemindersGo", "NO"]
         let server = try await StandInServer()
@@ -56,9 +60,12 @@ final class RemindersUITests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(words.value as? String).hasPrefix("Call the dentist"))
         // Reminders puts the cursor right behind the link, where what is typed may not break it. The words
         // are some that no earlier run has left in this simulator.
-        let own = "Ask \(Int.random(in: 1000...9999))"
         words.tap()
-        app.typeText(own)
+        app.typeText("Ask \(Int.random(in: 1000...9999))")
+        // On a busy Mac its cursor jumps while it makes the words part of the link, and "Ask 6989" becomes
+        // "As6k 989". So what to look for later is what its form holds now.
+        let own = try XCTUnwrap((words.value as? String)?.components(separatedBy: "/").last)
+        XCTAssertFalse(own.isEmpty)
         app.attachScreenshot(to: self, named: "Words changed in Reminders")
         form.buttons["Done"].tap()
         XCTAssertTrue(form.waitForNonExistence(timeout: 10))
@@ -66,11 +73,11 @@ final class RemindersUITests: XCTestCase {
         reminders.activate()
         // Asks for iCloud, now that there is something to sync.
         if reminders.alerts.buttons["Not Now"].waitForExistence(timeout: 10) { reminders.alerts.buttons["Not Now"].tap() }
-        let made = reminders.cells.matching(NSPredicate(format: "label CONTAINS %@", own)).firstMatch
+        let made = reminders.cells.matching(NSPredicate(format: "label CONTAINS %@", "/\(own), ")).firstMatch
         XCTAssertTrue(made.waitForExistence(timeout: 10))
         XCTAssertTrue(made.label.contains("Call the dentist"), made.label)
         // Closing the form added nothing: what it held began the same and had no words of its own.
-        let others = reminders.cells.matching(NSPredicate(format: "label BEGINSWITH 'Call the dentist' AND NOT label CONTAINS 'Ask '"))
+        let others = reminders.cells.matching(NSPredicate(format: "label BEGINSWITH 'Call the dentist' AND label CONTAINS '/, '"))
         XCTAssertFalse(others.firstMatch.exists)
         let picture = XCTAttachment(screenshot: reminders.screenshot())
         (picture.name, picture.lifetime) = ("The reminder", .keepAlways)
@@ -83,34 +90,25 @@ final class RemindersUITests: XCTestCase {
     func testALinkOpensTheSecondItWasSaid() async throws {
         let server = try await StandInServer()
         let title = try openLongRecording(on: server)
-        // The request says how the app knows the recording, and the examples how far into it things are said.
-        let request = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
-        func link(at milliseconds: Int, page: Int? = nil) throws -> URL {
-            let asked = URLComponents(string: String(request.split(separator: " ")[1]))?.queryItems ?? []
-            let key = try ["pendant_id", "storage_instance", "first_page"].map { name in
-                try XCTUnwrap(asked.first { $0.name == name }?.value)
-            }
-            return URL(string: "wordfob://recording/\(key[0])/\(key[1])/\(page.map(String.init) ?? key[2])/\(milliseconds)/")!
-        }
 
         // From another recording's place in the app, and again after somebody has moved on.
         app.goBack()
         app.show("Settings")
-        app.open(try link(at: 8280))
+        app.open(try server.momentLink(at: 8280))
         try expectOpened(title, at: "0:08")
         app.buttons["Forward 15 seconds"].tap()
         XCTAssertTrue(app.staticTexts["0:23"].waitForExistence(timeout: 5))
-        app.open(try link(at: 8280))
+        app.open(try server.momentLink(at: 8280))
         try expectOpened(title, at: "0:08")
         app.attachScreenshot(to: self, named: "Opened from a link")
 
         // It also starts the app, which then has to read its recordings first.
         app.terminate()
-        app.open(try link(at: 70_000))
+        app.open(try server.momentLink(at: 70_000))
         try expectOpened(title, at: "1:10")
 
         app.goBack()
-        app.open(try link(at: 8280, page: 99_999))
+        app.open(try server.momentLink(at: 8280, page: 99_999))
         let alert = app.alerts["This recording isn't on this iPhone"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "A link to a recording that isn't here")

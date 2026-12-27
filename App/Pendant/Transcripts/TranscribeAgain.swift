@@ -12,6 +12,7 @@ extension View {
 private struct TranscribingAgain: ViewModifier {
     let transcript: RecordingTranscript?
 
+    @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
     @State private var isConfirming = false
     @State private var problem: String?
@@ -19,16 +20,19 @@ private struct TranscribingAgain: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("More", systemImage: "ellipsis") {
-                        Button { if replacesWords { isConfirming = true } else { ask() } } label: {
-                            Text("Transcribe again")
-                            if let obstacle { Text(obstacle) }
-                            Image(systemName: "arrow.clockwise")
+                // The samples' transcripts are written in advance, so there is no engine to make another.
+                if !model.isSample {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu("More", systemImage: "ellipsis") {
+                            Button { if replacesWords { isConfirming = true } else { ask() } } label: {
+                                Text("Transcribe again")
+                                if let obstacle { Text(obstacle) }
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .disabled(!canAsk)
+                            // A menu keeps its second line out of the label that VoiceOver reads.
+                            .accessibilityLabel(obstacle.map { "Transcribe again, \($0)" } ?? "Transcribe again")
                         }
-                        .disabled(!canAsk)
-                        // A menu keeps its second line out of the label that VoiceOver reads.
-                        .accessibilityLabel(obstacle.map { "Transcribe again, \($0)" } ?? "Transcribe again")
                     }
                 }
             }

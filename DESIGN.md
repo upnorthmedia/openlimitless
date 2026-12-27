@@ -234,6 +234,19 @@ Recordings opens on your recordings, so the pendant's state is one tap away in S
 - These pages state facts in plain text. They have no warning color, because nothing is lost.
 - A row that opens a web page ends in `arrow.up.right`, not a chevron.
 
+### Sample recordings
+
+Someone without a pendant or a server can open made-up recordings, with a button under "Connect pendant" while there are no recordings yet, and at the end of Settings.
+
+- **They are the app's own screens under one line that always says "Sample recordings"**, with "Leave samples" at its end. Nobody may take a sample for something the pendant heard, so the line stays on every screen, in a recording too.
+- The line is part of the page and not glass, because nothing scrolls under it. Its text stops growing at the second accessibility size, or it would take the room the samples need.
+- They open without the page about recording other people, because they record nobody. "Connect pendant" still shows it afterwards.
+- Leaving needs no confirmation. Nothing of yours is in there.
+- Settings has no server there, only a sentence on where transcripts come from.
+- What the app can do works there: asking, sharing and saying who speaks too. The titles, summaries, recap and answers are written in advance.
+- What would do nothing there, or outlive the samples, is left out: "Add to Reminders", whose link would lead nowhere, "Transcribe again" and the word list.
+- A link to a moment in a recording, or to a server's pairing, is about the real app. It leaves the samples first.
+
 ### Glass
 
 - **Glass is for what floats over content you scroll: the menu, the bar that takes its place and the player.** Nothing else gets it. Glass on a card or a row would make it look like a control.

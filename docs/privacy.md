@@ -31,6 +31,8 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 
 If you [move your recordings to another app](setup.md#move-your-recordings-from-pendant-to-wordfob), the folder on your Mac holds a copy that isn't encrypted, until you delete it.
 
+Sample recordings are made up and come with the app. They stay on the iPhone, apart from yours, and are deleted when you leave them. They are sent to nobody.
+
 The app sends recordings to nothing but a server you connect it to. Connecting tells that server the iPhone's name, that it is an iPhone and the app's version.
 
 ## On your server

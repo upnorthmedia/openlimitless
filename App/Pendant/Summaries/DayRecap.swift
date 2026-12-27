@@ -46,9 +46,14 @@ struct DayRecap: View {
                     let item = items[index].item
                     let row = ActionItemRow(text: item.text, time: times[index], widestTime: widest)
                     if let recording = onThisIPhone[items[index].recording.key] {
-                        NavigationLink(value: RecordingMoment(recording: recording, milliseconds: item.startMs)) {
+                        // With a value instead, iOS 18 and 26 open the page twice from these rows, and Back seems to do nothing.
+                        NavigationLink {
+                            RecordingView(recording: recording, start: item.startMs, playsAtOnce: true)
+                        } label: {
                             row.offersToReminders(item.text, saidAt: item.startMs, in: recording)
                         }
+                        // On iOS 18, VoiceOver's press on the row would otherwise land on its Reminders button.
+                        .accessibilityActivationPoint(UnitPoint(x: 0.3, y: 0.3))
                     } else {
                         row
                     }

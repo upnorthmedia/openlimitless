@@ -23,6 +23,8 @@ final class Navigation {
 
 /// The app's screens, in the system's own menu. iOS 26 draws it as floating glass.
 struct MainTabs: View {
+    @Environment(AppModel.self) private var model
+    @Environment(SampleMode.self) private var samples
     @State private var navigation = Navigation()
 
     var body: some View {
@@ -37,9 +39,12 @@ struct MainTabs: View {
         .explainsRecordingFirst()
         // `handlesPairingLinks` gets every link too.
         .onOpenURL { url in
-            guard let moment = MomentLink(url) else { return }
-            navigation.place = .recordings
-            navigation.wantedMoment = moment
+            // The samples' tabs, over the real ones, get it as well, and only the real ones can have the recording.
+            guard !model.isSample, let moment = MomentLink(url) else { return }
+            samples.leave {
+                navigation.place = .recordings
+                navigation.wantedMoment = moment
+            }
         }
     }
 }

@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable
 
 import pytest
-from pendant import store
+from pendant import STARTED, audio_pages, conversation, store
 from playwright.sync_api import APIResponse, BrowserContext, Locator, Page, Route, expect
 from stand_in_model import StandInModel
 from test_corrections import GREAT, MAKING, Ears, Said, Work, ears, kitchen, later
@@ -50,7 +50,7 @@ __all__ = [
 pytestmark = pytest.mark.browser
 
 MISHEARD = MAKING.replace("coffee", "coughing")
-# The ninth of 17 words that are said from 8.546 to 12.286 seconds.
+# The ninth of 17 words that are said from 8.546 to 12.286 seconds, so each takes 220 milliseconds.
 COFFEE_MS = 10_306
 TRANSCRIPT = "**/v1/recordings/*/transcript"
 
@@ -160,10 +160,12 @@ def test_a_corrected_word_plays_from_where_it_was_said(heard: Page) -> None:
     heard.get_by_role("button", name="Pause").click()
 
     heard.get_by_role("button", name="Done").click()
-    corrected.locator(".word", has_text="strong").click()
-    expect(heard.locator(".spoken")).to_have_text("strong")
-    heard.get_by_role("button", name="Pause").click()
-    assert COFFEE_MS <= heard_at(heard) < COFFEE_MS + 1500
+    # The word after it is where it was, whatever took the place of the one before.
+    for word, begins_ms in (("strong", COFFEE_MS), ("now,", COFFEE_MS + 220)):
+        corrected.locator(".word", has_text=word).click()
+        expect(heard.locator(".spoken")).to_have_text(word)
+        heard.get_by_role("button", name="Pause").click()
+        assert begins_ms <= heard_at(heard) < begins_ms + 1500
 
 
 @pytest.fixture
@@ -395,6 +397,69 @@ def test_a_title_that_was_typed_stays_when_the_recording_has_none_any_more(
     expect(app.get_by_text("Coughing for breakfast")).to_have_count(0)
 
 
+def type_in(tab: Page, what: str) -> Locator:
+    """Opens a line or the title and types in it. Returns the field."""
+    if what == "line":
+        field = press(tab, MISHEARD, "coughing")
+        tab.keyboard.type("coffee")
+        expect(field).to_have_value(MAKING)
+    else:
+        tab.get_by_role("button", name="Correct Monday morning").click()
+        tab.keyboard.type("Tuesday")
+        field = tab.get_by_role("textbox", name="Title")
+        expect(field).to_have_value("Tuesday")
+    return field
+
+
+@pytest.mark.parametrize("what", ["line", "title"])
+def test_what_was_typed_stays_when_the_recording_is_part_of_another(
+    entitled: Page, conn: Connection, owner: str, work: Work, what: str
+) -> None:
+    app = entitled
+    field = type_in(app, what)
+    typed = field.input_value()
+    # The page before the first arrives late, and the recording that begins there is another one.
+    store(conn, owner, audio_pages(conversation("kitchen")[0][:72], 99, STARTED - 1440))
+    work("derive_recordings")
+    with app.expect_response(lambda answer: answer.status == 404):
+        refresh(app)
+    app.keyboard.press("Enter")
+    expect(app.get_by_role("alert").filter(has_text="Your server can't find this any more")).to_be_visible()
+    expect(field).to_have_value(typed)
+    app.get_by_role("button", name="Cancel").click()
+    expect(app.get_by_role("heading", name="Recording not found")).to_be_visible()
+
+
+@pytest.mark.parametrize("what", ["line", "title"])
+def test_what_was_typed_can_be_saved_after_the_server_had_a_problem(entitled: Page, what: str) -> None:
+    app = entitled
+    type_in(app, what)
+    app.route(
+        re.compile(r"/v1/recordings/[^/]+$"),
+        lambda route: route.fulfill(status=500, body="Internal Server Error"),
+        times=1,
+    )
+    with app.expect_response(lambda answer: answer.status == 500):
+        refresh(app)
+    app.keyboard.press("Enter")
+    expect(line(app, MAKING) if what == "line" else heading(app, "Tuesday")).to_be_visible()
+    app.reload()
+    expect(line(app, MAKING) if what == "line" else heading(app, "Tuesday")).to_be_visible()
+
+
+def test_what_was_typed_stays_when_the_window_becomes_narrow(heard: Page) -> None:
+    """The newest recording is only beside the list while there is room for both."""
+    start(heard)
+    field = press(heard, MISHEARD, "coughing")
+    heard.keyboard.type("coffee")
+    heard.set_viewport_size({"width": 390, "height": 844})
+    expect(heard.get_by_role("navigation")).to_have_count(0)
+    expect(field).to_have_value(MAKING)
+    field.press("Enter")
+    heard.get_by_role("link", name="9:04 AM").click()
+    expect(line(heard, MAKING)).to_be_visible()
+
+
 def test_a_title_is_the_owners_also_when_the_model_has_the_same(
     entitled: Page, browser: BrowserContext
 ) -> None:
@@ -433,6 +498,32 @@ def test_the_offer_is_only_under_the_line_that_was_corrected(
     expect(line(app, "Anna?")).to_be_visible()
 
 
+def test_of_two_lines_that_say_the_same_at_once_the_right_one_goes_back(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one that was corrected says what the other always did."""
+    said = [(1000, "Anna?"), (1000, "Onna?"), (3000, "Onna is here")]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Said(*said))
+    store(conn, owner, kitchen())
+    work("derive_recordings", "transcribe")
+    refresh(app)
+    start(app)
+    press(app, "Onna is here", "Onna")
+    app.keyboard.type("Anna")
+    app.keyboard.press("Enter")
+    app.get_by_role("button", name="Correct 1 line").click()
+    expect(line(app, "Anna?")).to_have_count(2)
+    app.get_by_role("button", name="Undo in 1 more line").click()
+    expect(line(app, "Onna?")).to_have_count(1)
+
+    press(app, "Onna?", "Onna")
+    app.keyboard.type("Anna")
+    app.keyboard.press("Enter")
+    expect(line(app, "Anna?")).to_have_count(2)
+    app.get_by_role("button", name='Undo "Anna?"').click()
+    expect(line(app, "Onna?")).to_have_count(1)
+
+
 def test_no_other_line_opens_while_done_saves(heard: Page) -> None:
     """It would close with the first one, and what was typed in it would be lost."""
     start(heard)
@@ -441,6 +532,8 @@ def test_no_other_line_opens_while_done_saves(heard: Page) -> None:
     let_go = hold(heard, "**/lines")
     with heard.expect_request("**/lines"):
         heard.get_by_role("button", name="Done").click()
+    # Also not when somebody presses it once more, because nothing seems to happen.
+    heard.get_by_role("button", name="Done").click()
     press(heard, "Coughing sounds great.", "Coughing")
     expect(field).to_have_count(1)
     let_go()

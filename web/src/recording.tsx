@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CorrectingProvider, type Fields, Unplaced, useCorrecting } from "./correcting.tsx";
+import { CorrectingProvider, type Fields, openFields, Unplaced, useCorrecting } from "./correcting.tsx";
 import { Icon } from "./icon.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
 import type { Place } from "./place.ts";
@@ -45,6 +45,10 @@ interface Properties {
 export function RecordingPage({ id, known, matches, here, onAnswer, onCorrected, back, notice }: Properties) {
   const [answer, askAgain] = useAnswer<{ recording: Recording }>(`/v1/recordings/${encodeURIComponent(id)}`);
   const recording = answer.state === "ready" ? answer.value.recording : known;
+  const isTyping = useStore(openFields) > 0;
+  const last = useRef(recording);
+  if (answer.state !== "refused") last.current = recording;
+  const shown = answer.state !== "refused" ? recording : isTyping ? last.current : undefined;
   const isDone = recording && ["ready", "failed"].includes(recording.transcript_status);
   useEvery(isDone ? 30 : 5, askAgain);
 
@@ -56,10 +60,10 @@ export function RecordingPage({ id, known, matches, here, onAnswer, onCorrected,
     onCorrected();
   }, [askAgain, onCorrected]);
 
-  if (recording && answer.state !== "refused")
+  if (shown)
     return (
       <Opened
-        recording={recording}
+        recording={shown}
         matches={matches}
         here={here}
         back={back}

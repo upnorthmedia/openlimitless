@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AnswerPage } from "./answer.tsx";
 import { questions } from "./asking.ts";
+import { openFields } from "./correcting.tsx";
 import { Icon, Mark } from "./icon.tsx";
 import { Link } from "./link.tsx";
 import { Message, ServerProblem, Waiting } from "./message.tsx";
@@ -71,7 +72,8 @@ function Home({ me }: { me: Me }) {
   // Not there after the page was loaded again. Then the search for the same words offers to ask.
   const asked = useStore(questions).get(here.question ?? "");
   const hasAnswer = Boolean(asked && !here.recording);
-  const shown = here.recording ?? (isWide && !hasAnswer ? first.current : null);
+  const isTyping = useStore(openFields) > 0;
+  const shown = here.recording ?? ((isWide || isTyping) && !hasAnswer ? first.current : null);
   const cited = useMemo(() => {
     if (asked?.state !== "answered") return undefined;
     const citations = asked.answer.claims.flatMap((claim) => claim.citations);

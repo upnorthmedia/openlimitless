@@ -39,7 +39,7 @@ interface Correcting {
   /** What can be done next about the line that was corrected last. */
   next: Store<Next | null>;
   fields: Fields;
-  /** Saves every open field, so that leaving loses nothing. False if one couldn't be saved. */
+  /** Saves every open field, so that leaving loses nothing. False if one couldn't be saved, or still is. */
   finish: () => Promise<boolean>;
 }
 
@@ -56,6 +56,9 @@ export interface Fields {
   /** After one of them has closed. */
   onClose: () => void;
 }
+
+/** How many fields are open. The page they are on stays until none is, or what was typed would go with it. */
+export const openFields = new Store(0);
 
 /** Other lines with the same wrong words, before and after they were corrected too. */
 interface Next {
@@ -106,6 +109,7 @@ export function useCorrecting(
       next,
       fields,
       finish: async () => {
+        if (fields.isFinishing) return false;
         fields.isFinishing = true;
         try {
           for (const { save } of [...fields.open]) if (!(await save())) return false;
@@ -223,7 +227,13 @@ function Field({
     fields.open.add(open);
     return () => fields.open.delete(open);
   });
-  useLayoutEffect(() => () => fields.onClose(), [fields]);
+  useLayoutEffect(() => {
+    openFields.set(openFields.value + 1);
+    return () => {
+      openFields.set(openFields.value - 1);
+      fields.onClose();
+    };
+  }, [fields]);
   return (
     <form
       class="correction"

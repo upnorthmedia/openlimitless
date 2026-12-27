@@ -23,9 +23,11 @@ private final class Phone: @unchecked Sendable {
 
     private let defaults = UserDefaults(suiteName: UUID().uuidString)!
     private(set) var transport: BluetoothTransport!
+    private let managerMade = DispatchSemaphore(value: 0)
     // Everything below is confined to the transport's queue.
     private var queue: DispatchQueue!
     private var isBluetoothOn: Bool
+    private var turnsOnOnceAskedAgain = false
     private weak var current: Central?
     private var options: [[String: Any]] = []
     private var mostAtOnce = 0
@@ -40,8 +42,20 @@ private final class Phone: @unchecked Sendable {
             self.options.append(options)
             queue.async { self.tell(central, .poweredOff) }
             queue.asyncAfter(deadline: .now() + 0.03) { if self.isBluetoothOn { self.tell(central, .poweredOn) } }
+            if turnsOnOnceAskedAgain {
+                turnsOnOnceAskedAgain = false
+                // The transport's own clock and queue, so that a slow computer can't change the order. It
+                // asks again a second after this manager.
+                queue.asyncAfter(deadline: .now() + 0.6) { self.setBluetoothOnQueue(on: true) }
+            }
+            managerMade.signal()
             return central
         }
+    }
+
+    func start() {
+        transport.start()
+        managerMade.wait()
     }
 
     var managersMade: Int { queue.sync { options.count } }
@@ -55,11 +69,25 @@ private final class Phone: @unchecked Sendable {
     /// Only this app's manager is told, as in the log.
     func sayFalselyOff() { queue.sync { if let current { tell(current, .poweredOff) } } }
 
-    func setBluetooth(on: Bool) {
+    func setBluetooth(on: Bool) { queue.sync { setBluetoothOnQueue(on: on) } }
+
+    /// Off, and on again once the app has asked a new manager, but not right after it did.
+    func turnBluetoothOffAndOn() {
         queue.sync {
-            isBluetoothOn = on
-            if let current { tell(current, on ? .poweredOn : .poweredOff) }
+            turnsOnOnceAskedAgain = true
+            setBluetoothOnQueue(on: false)
         }
+    }
+
+    func waitUntilSearching() async throws {
+        let end = ContinuousClock.now + .seconds(20)
+        while !isSearching, .now < end { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(isSearching)
+    }
+
+    private func setBluetoothOnQueue(on: Bool) {
+        isBluetoothOn = on
+        if let current { tell(current, on ? .poweredOn : .poweredOff) }
     }
 
     private func tell(_ central: Central, _ state: CBManagerState) {
@@ -87,8 +115,8 @@ struct BluetoothTransportTests {
     @Test func looksForThePendantAgainWhenIOSFalselySaysBluetoothIsOff() async throws {
         let phone = Phone(isBluetoothOn: true)
         let heard = try await events(of: phone, for: .seconds(3)) {
-            phone.transport.start()
-            try await Task.sleep(for: .milliseconds(200))
+            phone.start()
+            try await phone.waitUntilSearching()
             phone.sayFalselyOff()
         }
         #expect(!heard.contains(.problem(.bluetoothOff)))
@@ -99,7 +127,7 @@ struct BluetoothTransportTests {
     /// The first thing a manager of an app with a set-up accessory hears is "off".
     @Test func startingWithBluetoothOnNeverSaysItIsOff() async throws {
         let phone = Phone(isBluetoothOn: true)
-        let heard = try await events(of: phone, for: .seconds(1)) { phone.transport.start() }
+        let heard = try await events(of: phone, for: .seconds(1)) { phone.start() }
         #expect(!heard.contains(.problem(.bluetoothOff)))
         #expect(phone.isSearching)
         #expect(phone.managersMade == 1)
@@ -108,10 +136,11 @@ struct BluetoothTransportTests {
     @Test func saysBluetoothIsOffWhenItIsAndConnectsOnceItIsOn() async throws {
         let phone = Phone(isBluetoothOn: false)
         let heard = try await events(of: phone, for: .milliseconds(300)) {
-            phone.transport.start()
+            phone.start()
             try await Task.sleep(for: .seconds(3))
             #expect(!phone.isSearching)
             phone.setBluetooth(on: true)
+            try await phone.waitUntilSearching()
         }
         #expect(heard.filter { $0 == .problem(.bluetoothOff) }.count == 1)
         #expect(heard.last == .searching)
@@ -123,13 +152,13 @@ struct BluetoothTransportTests {
 
     @Test func saysThatIOSKeepsInterruptingOnceItHappensAgain() async throws {
         let phone = Phone(isBluetoothOn: true)
-        let heard = try await events(of: phone, for: .seconds(1)) {
-            phone.transport.start()
-            try await Task.sleep(for: .milliseconds(200))
+        let heard = try await events(of: phone, for: .milliseconds(300)) {
+            phone.start()
+            try await phone.waitUntilSearching()
             phone.sayFalselyOff()
-            try await Task.sleep(for: .seconds(1))
-            #expect(phone.isSearching)
+            try await phone.waitUntilSearching()
             phone.sayFalselyOff()
+            try await phone.waitUntilSearching()
         }
         #expect(heard.filter { $0 == .interrupted(true) }.count == 1)
         #expect(heard.last == .searching)
@@ -139,13 +168,11 @@ struct BluetoothTransportTests {
     @Test func turningBluetoothOffAndOnIsNoInterruption() async throws {
         let phone = Phone(isBluetoothOn: true)
         let heard = try await events(of: phone, for: .milliseconds(300)) {
-            phone.transport.start()
+            phone.start()
+            try await phone.waitUntilSearching()
             for _ in 1...3 {
-                try await Task.sleep(for: .milliseconds(200))
-                phone.setBluetooth(on: false)
-                // A new manager was made 0.5 seconds after "off", and the next one comes after 1.5.
-                try await Task.sleep(for: .milliseconds(1100))
-                phone.setBluetooth(on: true)
+                phone.turnBluetoothOffAndOn()
+                try await phone.waitUntilSearching()
             }
         }
         #expect(!heard.contains(.interrupted(true)))
@@ -154,11 +181,10 @@ struct BluetoothTransportTests {
 
     @Test func asksNothingMoreOnceThePersonStops() async throws {
         let phone = Phone(isBluetoothOn: false)
-        _ = try await events(of: phone, for: .seconds(1)) {
-            phone.transport.start()
-            try await Task.sleep(for: .milliseconds(100))
-            phone.transport.stop()
-        }
-        #expect(phone.managersMade == 1)
+        phone.start()
+        phone.transport.stop()
+        let made = phone.managersMade
+        try await Task.sleep(for: .seconds(1))
+        #expect(phone.managersMade == made)
     }
 }

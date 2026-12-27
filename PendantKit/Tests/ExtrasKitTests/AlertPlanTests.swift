@@ -82,7 +82,7 @@ struct AlertPlanTests {
     @Test mutating func aServerThatRefusesThisIPhoneIsToldAtOnce() {
         _ = plan.follow(news(backup: .waiting(recordings: 1, for: nil)), isLocked: false, at: Self.nine)
         let steps = plan.follow(news(backup: .waiting(recordings: 1, for: .server(.deviceRefused))), isLocked: false, at: Self.hours(2))
-        #expect(told(steps) == ["Your server no longer accepts this iPhone": Self.hours(2)])
+        #expect(told(steps) == ["Your server refuses this iPhone": Self.hours(2)])
         var disconnected = news()
         disconnected.backup = .noServer
         #expect(plan.follow(disconnected, isLocked: false, at: Self.hours(3)) == [.remove(.backupFailing)])

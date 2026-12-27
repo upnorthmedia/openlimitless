@@ -229,7 +229,7 @@ final class AppModel {
     }()
 
     /// Where everything the app saves is.
-    private static let folder: URL = {
+    static let folder: URL = {
         #if targetEnvironment(simulator)
         if let savedIn {
             try? FileManager.default.createDirectory(at: savedIn, withIntermediateDirectories: true)

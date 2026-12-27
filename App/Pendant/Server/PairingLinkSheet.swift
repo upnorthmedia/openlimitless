@@ -18,7 +18,7 @@ private struct PairingLinkHandler: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onOpenURL { url in
-                // `MainTabs` opens those.
+                // `PendantApp` takes those.
                 guard MomentLink(url) == nil else { return }
                 let link = Result { try PairingLink(url.absoluteString) }
                 // A real server has no place among the samples, and they would cover the question.

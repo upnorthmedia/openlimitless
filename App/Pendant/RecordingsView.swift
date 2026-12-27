@@ -64,8 +64,11 @@ struct RecordingsView: View {
             .navigationDestination(for: LinkedMoment.self) {
                 RecordingView(recording: $0.moment.recording, start: $0.moment.milliseconds).id($0.id)
             }
+            .navigationDestination(for: LatestRecording.self) {
+                RecordingView(recording: $0.recording, playsAtOnce: true).id($0)
+            }
         }
-        .onChange(of: navigation.wantedMoment, initial: true) { openWanted() }
+        .onChange(of: navigation.wantedRecording, initial: true) { openWanted() }
         .onChange(of: model.hasReadRecordings) { openWanted() }
         .alert("This recording isn't on this iPhone", isPresented: $isMissingLinked) {
             Button("Close") {}
@@ -75,14 +78,23 @@ struct RecordingsView: View {
     }
 
     private func openWanted() {
-        guard model.hasReadRecordings, let wanted = navigation.wantedMoment else { return }
-        navigation.wantedMoment = nil
-        guard let recording = model.recordings.first(where: { $0.key == wanted.recording }) else {
-            isMissingLinked = true
-            return
+        guard model.hasReadRecordings, let wanted = navigation.wantedRecording else { return }
+        navigation.wantedRecording = nil
+        switch wanted {
+        case .latest:
+            if let latest = model.latestPlayable { open(LatestRecording(latest)) }
+        case .moment(let link):
+            guard let recording = model.recordings.first(where: { $0.key == link.recording }) else {
+                isMissingLinked = true
+                return
+            }
+            open(LinkedMoment(moment: RecordingMoment(recording: recording, milliseconds: link.milliseconds)))
         }
+    }
+
+    private func open(_ page: some Hashable) {
         selecting.stop()
-        navigation.recordingsPath = NavigationPath([LinkedMoment(moment: RecordingMoment(recording: recording, milliseconds: wanted.milliseconds))])
+        navigation.recordingsPath = NavigationPath([page])
     }
 
     private func title(of day: String) -> DayTitle {

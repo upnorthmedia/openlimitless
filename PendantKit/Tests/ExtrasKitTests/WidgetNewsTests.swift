@@ -1,5 +1,7 @@
 @testable import ExtrasKit
 import Foundation
+@testable import PendantKit
+import ServerKit
 import Testing
 import WidgetSupport
 
@@ -54,6 +56,25 @@ struct WidgetNewsTests {
         #expect(try writer.write(news(battery: 81, syncedAfter: 11, backup: .waiting)))
         var nextLaunch = WidgetWriter(file: WidgetNewsFile(folder: folder))
         #expect(try !nextLaunch.write(news(battery: 81, syncedAfter: 11, backup: .waiting)))
+    }
+
+    /// Otherwise every start of the app in the background would empty the widget until the pendant is near.
+    @Test func whatIsNotKnownYetStaysAsItWas() throws {
+        var writer = WidgetWriter(file: WidgetNewsFile(folder: folder))
+        _ = try writer.write(news())
+        var pendant = PendantSnapshot()
+        pendant.link = .searching
+        let said = { (hasPendant: Bool, backup: BackupStatus?, hasServer: Bool) in
+            writer.news(pendant: pendant, hasPendant: hasPendant, lastSync: hasPendant ? nine : nil, backup: backup, hasServer: hasServer, at: nine + 60)
+        }
+        #expect(said(true, nil, true) == news())
+        #expect(said(true, .serverNotReachable(recordings: 3), true) == news(backup: .serverNotReachable))
+        #expect(said(true, nil, false) == .pendant(PendantNews(battery: .init(percent: 82, isCharging: false), batteryAsOf: nine, lastSync: nine)))
+        #expect(said(false, nil, false) == .pendant(PendantNews()))
+
+        pendant.link = .connected
+        pendant.battery = PendantBattery(percent: 40, milliamps: 200)
+        #expect(said(true, nil, false) == .pendant(PendantNews(battery: .init(percent: 40, isCharging: true), batteryAsOf: nine + 60, lastSync: nine)))
     }
 
     @Test func anOldBatteryLevelIsNotShown() {

@@ -123,8 +123,10 @@ public struct LockSetting: Sendable {
     }
 
     public var isOn: Bool {
-        var info = stat()
-        return stat(url.path(percentEncoded: false), &info) == 0 || errno != ENOENT
+        url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return true }
+            return access(path, F_OK) == 0 || errno != ENOENT
+        }
     }
 
     func set(_ on: Bool) throws {

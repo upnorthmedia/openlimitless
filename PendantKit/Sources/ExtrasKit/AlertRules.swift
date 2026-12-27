@@ -123,6 +123,7 @@ public struct AlertRules: Codable, Equatable, Sendable {
     }
 }
 
+/// A banner shows two lines of the body, about 80 letters.
 public struct AlertWords: Codable, Equatable, Sendable {
     public let title: String?
     public let body: String
@@ -133,14 +134,14 @@ public struct AlertWords: Codable, Equatable, Sendable {
     )
     static let noSync = AlertWords(
         title: "No sync for a day",
-        body: "Anything your pendant recorded since is only there. Keep it near this iPhone and open Wordfob."
+        body: "Anything recorded since is only on your pendant. Open Wordfob near it."
     )
     static let noBackup = AlertWords(
         title: "No backup for a day",
         body: "Anything recorded since is only on this iPhone. Open Wordfob to see why."
     )
     static let serverRefuses = AlertWords(
-        title: "Your server no longer accepts this iPhone",
+        title: "Your server refuses this iPhone",
         body: "New recordings stay only on this iPhone. Connect again with a new code."
     )
     /// All that a notification says while the app's lock is on. iOS puts the app's name above it.

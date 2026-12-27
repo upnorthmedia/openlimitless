@@ -1,5 +1,7 @@
+import ExtrasKit
 import ServerKit
 import SwiftUI
+import WidgetSupport
 
 /// Where the backup of everything on this iPhone stands. Shows nothing when no server is set up.
 struct BackupLines: View {
@@ -7,7 +9,7 @@ struct BackupLines: View {
 
     var body: some View {
         if let status = model.backup?.status(of: model.recordings) {
-            StatusLine(status.label, systemImage: status.symbolName)
+            StatusLine(status.label.text, systemImage: status.label.symbolName)
             switch status {
             case .backedUp(let time):
                 // Turns "Today" into "Yesterday" while the app stays open.
@@ -115,11 +117,12 @@ extension View {
 private struct BackupAnnouncer: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(SampleMode.self) private var samples
+    @Environment(Extras.self) private var extras
 
     func body(content: Content) -> some View {
         content.onChange(of: model.backup?.status(of: model.recordings)?.label) { old, label in
             // Among the samples it would sound as if they were backed up.
-            if old != nil, let label, samples.shown == nil { AccessibilityNotification.Announcement(label).post() }
+            if old != nil, let label, samples.shown == nil, !extras.lock.isCovering { AccessibilityNotification.Announcement(label.text).post() }
         }
     }
 }
@@ -140,26 +143,7 @@ struct BackupLabel: View {
     }
 }
 
-/// The words and icons DESIGN.md fixes, letter for letter.
 private extension BackupStatus {
-    var label: String {
-        switch self {
-        case .backedUp: "Backed up"
-        case .backingUp: "Backing up"
-        case .waiting: "Waiting to back up"
-        case .serverNotReachable: "Server not reachable"
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .backedUp: "checkmark"
-        case .backingUp: "arrow.up"
-        case .waiting: "clock"
-        case .serverNotReachable: "exclamationmark.triangle"
-        }
-    }
-
     /// Whether pressing a button could help sooner than the app's own next try.
     var canTryAgain: Bool {
         switch self {

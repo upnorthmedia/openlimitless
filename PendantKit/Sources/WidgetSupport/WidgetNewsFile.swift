@@ -2,8 +2,6 @@ import Foundation
 
 /// The one file the app and the widget share.
 public struct WidgetNewsFile: Sendable {
-    public static let appGroup = "group.com.upnorthmedia.wordfob"
-
     private let url: URL
 
     public init(folder: URL) {
@@ -11,7 +9,10 @@ public struct WidgetNewsFile: Sendable {
     }
 
     /// Nil in a build signed without the app group.
-    public static let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup).map(WidgetNewsFile.init)
+    public static let shared: WidgetNewsFile? = {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group).map(WidgetNewsFile.init)
+    }()
 
     /// Nil before the app has written anything, and when it can't be read. Neither may look like news.
     public func read() -> WidgetNews? {

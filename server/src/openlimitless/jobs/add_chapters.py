@@ -11,7 +11,7 @@ from openlimitless import llm
 from openlimitless.db import Connection
 from openlimitless.queue import Job
 from openlimitless.summaries import store
-from openlimitless.summaries.writing import summarize
+from openlimitless.summaries.writing import add_chapters
 
 slow = 5
 
@@ -36,7 +36,7 @@ def run(conn: Connection, job: Job) -> None:
         ).fetchall()
     if not row or not model:
         return
-    chapters = summarize(model, segments).chapters
+    chapters = add_chapters(model, segments)
     # Matches nothing if the transcript has changed meanwhile. Its new summary has its own.
     conn.execute(
         "UPDATE summary SET chapters = %s WHERE owner_id = %s AND id = %s",

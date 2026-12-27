@@ -71,8 +71,9 @@ class _LongWhole(_Whole):
 
 
 class _Combined(Shape):
-    summary: str = Field(description="One to six sentences")
+    # In this order: after a summary, a small model often writes blank lines until it is cut off.
     title: str = Field(description="What it is about, in two to seven words, without a period")
+    summary: str = Field(description="One to six sentences")
 
 
 class _Text(Shape):
@@ -115,11 +116,8 @@ class Summary:
 
 def summarize(model: Model, segments: list[dict[str, Any]]) -> Summary:
     """Takes a transcript's segments, each with start_ms, end_ms, text and words."""
-    lines = [f"[{number}] {segment['text']}" for number, segment in enumerate(segments, 1)]
-    parts = _fit(model, lines)
-    most, instructions = _most_chapters(segments), _SUMMARIZE
-    if most:
-        instructions += _CHAPTERS.format(most=min(ceil(most / len(parts)), _MOST_AT_ONCE))
+    parts, most = _fit(model, _numbered(segments)), _most_chapters(segments)
+    instructions = _instructions(parts, most)
     if len(parts) == 1:
         whole = model.write(instructions, parts[0], _LongWhole if most else _Whole)
         title, summary, written = whole.title, whole.summary, [whole]
@@ -140,8 +138,25 @@ def summarize(model: Model, segments: list[dict[str, Any]]) -> Summary:
         _filled(model, _title(title)),
         _filled(model, summary),
         sorted(items.values(), key=lambda item: item["start_ms"]),
-        _chapters(segments, [found for part in written for found in part.chapters], most) if most else [],
+        _chapters(segments, written, most) if most else [],
     )
+
+
+def add_chapters(model: Model, segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Only the chapters, for a long recording whose summary is from before there were any."""
+    parts, most = _fit(model, _numbered(segments)), _most_chapters(segments)
+    written = [model.write(_instructions(parts, most), part, _LongPart) for part in parts]
+    return _chapters(segments, written, most)
+
+
+def _numbered(segments: list[dict[str, Any]]) -> list[str]:
+    return [f"[{number}] {segment['text']}" for number, segment in enumerate(segments, 1)]
+
+
+def _instructions(parts: list[str], most_chapters: int) -> str:
+    if not most_chapters:
+        return _SUMMARIZE
+    return _SUMMARIZE + _CHAPTERS.format(most=min(ceil(most_chapters / len(parts)), _MOST_AT_ONCE))
 
 
 def _most_chapters(segments: list[dict[str, Any]]) -> int:
@@ -150,9 +165,11 @@ def _most_chapters(segments: list[dict[str, Any]]) -> int:
     return min(max(end_ms // (8 * 60_000), 3), _MOST_CHAPTERS) if end_ms >= LONG_MS else 0
 
 
-def _chapters(segments: list[dict[str, Any]], found: list[_Chapter], most: int) -> list[dict[str, Any]]:
+def _chapters(
+    segments: list[dict[str, Any]], written: list[_LongPart | _LongWhole], most: int
+) -> list[dict[str, Any]]:
     chapters = {}
-    for chapter in found:
+    for chapter in (chapter for part in written for chapter in part.chapters):
         # As with an action item: what links to nothing was made up.
         if (title := _title(chapter.title)) and (time := moments.find(segments, chapter.line, chapter.quote)):
             chapters.setdefault(time[0], {"title": title, "start_ms": time[0]})
@@ -169,15 +186,17 @@ def _chapters(segments: list[dict[str, Any]], found: list[_Chapter], most: int) 
 
 
 def _without_shortest(chapters: list[dict[str, Any]], end_ms: int, most: int) -> list[dict[str, Any]]:
-    """Leaves out the shortest until there are few enough and none is over in a moment."""
+    """Leaves out the shortest until there are few enough and none is over in a moment.
+
+    What was in one goes to the chapter before it, and the first takes in the second."""
     chapters = list(chapters)
-    while chapters:
+    while len(chapters) > 1:
         ends = [chapter["start_ms"] for chapter in chapters[1:]] + [end_ms]
         lengths = [end - chapter["start_ms"] for chapter, end in zip(chapters, ends, strict=True)]
         shortest = min(lengths)
         if len(chapters) <= most and shortest >= _SHORTEST_CHAPTER_MS:
             break
-        del chapters[lengths.index(shortest)]
+        del chapters[max(lengths.index(shortest), 1)]
     return chapters
 
 

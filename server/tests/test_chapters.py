@@ -141,6 +141,7 @@ def test_a_day_of_talk_gets_a_short_list(model: StandInModel, choose: Callable) 
     assert 4 <= len(chapters) <= 12
     starts = [chapter["start_ms"] for chapter in chapters]
     assert starts == sorted(set(starts))
+    assert starts[0] == 0
     assert [chapter["title"] for chapter in chapters] == [f"Place {start // 5000}" for start in starts]
 
 
@@ -160,7 +161,8 @@ def test_a_long_recording_from_before_the_update_gets_chapters_and_keeps_its_sum
         {"title": "Leaving home", "line": 1, "quote": "we pack the car"},
         {"title": "Dinner", "line": 3, "quote": "dinner is almost ready"},
     ]
-    model.reply = lambda _: DENTIST | {"title": "Another title", "chapters": chapters}
+    # Not a title, which would be refused: only the chapters are missing.
+    model.reply = lambda _: {"summary": "Another one.", "action_items": [], "chapters": chapters}
     catch_up(conn)
     write(work)
     after = opened(api)["summary"]

@@ -20,7 +20,8 @@ private struct ReminderOffer: ViewModifier {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         layout {
             content.frame(maxWidth: .infinity, alignment: .leading)
-            button
+            // What makes it easy to press reaches into the space around the row, so the row stays as tall as it was.
+            button.padding(.vertical, textSize.isAccessibilitySize ? 0 : -11)
         }
     }
 }
@@ -58,7 +59,8 @@ private struct AddToReminders: View {
                 isOffered = true
             }
         } message: {
-            Text("Choose Reminders next. You can change the words there before you add them. If your Reminders sync with iCloud, the words go to Apple.")
+            // Where they go comes first, because the largest text leaves no room for the rest without scrolling.
+            Text("If Reminders uses iCloud, the words go to Apple. Choose Reminders next. You can change the words there before you add them.")
         }
         .background {
             if isOffered { ReminderSheet(text: text, moment: moment, said: recording.date(at: milliseconds)) { isOffered = false } }

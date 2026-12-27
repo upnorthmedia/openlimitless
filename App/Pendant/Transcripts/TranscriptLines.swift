@@ -154,19 +154,10 @@ struct TranscriptLines: View {
     }
 
     var body: some View {
-        ForEach(transcript.segments.indices.map { Line(id: ID(of: $0, in: transcript), index: $0) }) { line in
-            VStack(alignment: .leading, spacing: 0) {
-                if let turn = transcript.turn(startingAt: line.index) { SpeakerName(turn: turn, recording: recording, ask: ask) }
-                TranscriptLine(segment: transcript.segments[line.index], recording: recording, player: player, matches: matches)
-                    // Without a height, so the page can be put back to the point, however long the line has become.
-                    .overlay(alignment: .top) { Color.clear.frame(height: 0).id(Top(line: line.id)) }
-                    .onGeometryChange(for: CGFloat?.self) { line in
-                        line.bounds(of: .scrollView).map { -$0.minY / $0.height }
-                    } action: {
-                        linesOnScreen?.depths[line.id] = $0
-                    }
-                    .onDisappear { linesOnScreen?.depths[line.id] = nil }
-            }
+        let ids = transcript.lineIDs
+        ForEach(transcript.segments.indices, id: \.self) { index in
+            TranscriptLine(segment: transcript.segments[index], id: ids[index], recording: recording, player: player, matches: matches)
+                .id(ID(line: index))
         }
     }
 }
@@ -262,6 +253,7 @@ struct UnderTimedLine<Content: View>: View {
 
 private struct TranscriptLine: View {
     let segment: Transcript.Segment
+    let id: Transcript.LineID
     let recording: Recording
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
@@ -269,7 +261,7 @@ private struct TranscriptLine: View {
     @Environment(\.correcting) private var correcting
 
     var body: some View {
-        let correct = correcting.map { correcting in { correcting.open(segment) } }
+        let correct = correcting.map { correcting in { correcting.open(segment, id: id) } }
         VStack(alignment: .leading, spacing: 8) {
             TimedLine(
                 text: segment.text, startMs: segment.startMs, recording: recording, player: player,
@@ -280,12 +272,12 @@ private struct TranscriptLine: View {
                     .opensField(correct)
                     .environment(\.openURL, OpenURLAction { link in
                         if let index = Int(link.absoluteString.dropFirst(Self.scheme.count)), segment.words.indices.contains(index) {
-                            if let correcting { correcting.open(segment, at: index) } else { play(segment.words[index].startMs) }
+                            if let correcting { correcting.open(segment, id: id, at: index) } else { play(segment.words[index].startMs) }
                         }
                         return .handled
                     })
             }
-            if let correcting { AboutLine(segment: segment, correcting: correcting, recording: recording) }
+            if let correcting { AboutLine(segment: segment, id: id, correcting: correcting, recording: recording) }
         }
     }
 

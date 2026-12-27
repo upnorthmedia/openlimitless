@@ -7,8 +7,7 @@ public final class Correcting {
     /// What a change is about.
     public enum Place: Hashable, Sendable {
         case title
-        /// The line that starts then.
-        case line(startMs: Int)
+        case line(Transcript.LineID)
         case sameWords
         case unplaced(Corrections.Unplaced.ID)
     }
@@ -18,12 +17,12 @@ public final class Correcting {
         /// - Parameter was: the same if somebody gave it. Nil for the model's, which can become another at any time.
         case title(String, was: String?)
         /// - Parameter word: the one that was pressed.
-        case line(Transcript.Segment, word: Int?)
+        case line(Transcript.Segment, id: Transcript.LineID, word: Int?)
 
         public var id: Place {
             switch self {
             case .title: .title
-            case .line(let line, _): .line(startMs: line.startMs)
+            case .line(_, let id, _): .line(id)
             }
         }
 
@@ -38,8 +37,8 @@ public final class Correcting {
 
     /// Other lines with the same wrong words, before and after they were corrected too.
     public struct Offer: Equatable, Sendable {
-        /// Where the line starts that was corrected first.
-        public let startMs: Int
+        /// The one that was corrected first.
+        public let line: Transcript.LineID
         public let same: SameWords
         public fileprivate(set) var isTaken = false
     }
@@ -60,8 +59,8 @@ public final class Correcting {
     public var writtenTitle: String? { transcript.corrections?.writtenTitle }
 
     /// - Parameter word: the one that was pressed. Pressing a word can also count as pressing its line.
-    public func open(_ line: Transcript.Segment, at word: Int? = nil) {
-        if word != nil || opened == nil { opened = .line(line, word: word) }
+    public func open(_ line: Transcript.Segment, id: Transcript.LineID, at word: Int? = nil) {
+        if word != nil || opened == nil { opened = .line(line, id: id, word: word) }
     }
 
     public func openTitle() {
@@ -91,28 +90,27 @@ public final class Correcting {
     public func save(_ text: String) async -> Bool {
         switch opened {
         case .title: await entitle(text)
-        case .line(let line, _): await correct(line, to: text)
+        case .line(let line, let id, _): await correct(line, id: id, to: text)
         case nil: true
         }
     }
 
     /// - Parameter text: what the line should say. The words it has already need no request.
-    public func correct(_ line: Transcript.Segment, to text: String) async -> Bool {
+    public func correct(_ line: Transcript.Segment, id: Transcript.LineID, to text: String) async -> Bool {
         let text = Self.tidied(text)
         guard text != line.text else { return true }
-        let place = Place.line(startMs: line.startMs)
-        return await change(place) { [transcript] in
+        return await change(.line(id)) { [transcript] in
             let same = try await transcript.correct([CorrectedLine(startMs: line.startMs, was: line.text, text: text)])
             guard let same, !same.lines.isEmpty, text != line.heard else { return nil }
-            return Offer(startMs: line.startMs, same: same)
+            return Offer(line: id, same: same)
         }
     }
 
     /// Gives a line the words again that the server heard.
     @discardableResult
-    public func undo(_ line: Transcript.Segment) async -> Bool {
+    public func undo(_ line: Transcript.Segment, id: Transcript.LineID) async -> Bool {
         guard let heard = line.heard else { return true }
-        return await correct(line, to: heard)
+        return await correct(line, id: id, to: heard)
     }
 
     /// Corrects the lines that are offered, or gives them back the words they had.
@@ -135,7 +133,8 @@ public final class Correcting {
         let title = title.map(Self.tidied)
         var now = transcript.summary?.title, was = givenTitle
         if case .title(let title, let given) = opened { (now, was) = (title, given) }
-        guard title == nil || title != now else { return true }
+        // The model's own title can take the place of what somebody typed again, unless they save it knowing that.
+        guard title == nil || title != now || changedTo != nil else { return true }
         return await change(.title) { [transcript, offer, was] in
             try await transcript.entitle(title, was: was)
             return offer
@@ -186,14 +185,15 @@ public final class Correcting {
     /// The transcript has what is on the server now, and whoever is typing has to see that before they replace it.
     private func openAgain() {
         switch opened {
-        case .title(let title, _):
+        case .title(let title, let was):
             openTitle()
-            if let now = transcript.summary?.title, now != title { changedTo = now }
-        case .line(let line, _):
-            guard case .ready(let words) = transcript.state,
-                  let now = words.segments.first(where: { $0.startMs == line.startMs }), now.text != line.text else { return }
-            opened = .line(now, word: nil)
-            changedTo = now.text
+            if let now = transcript.summary?.title, now != title || givenTitle != was { changedTo = now }
+        case .line(let line, let id, _):
+            // Of several lines that start together, nobody can tell which one this is by now.
+            guard id.count == 1, case .ready(let words) = transcript.state, let index = words.lineIDs.firstIndex(of: id),
+                  words.segments[index].text != line.text else { return }
+            opened = .line(words.segments[index], id: id, word: nil)
+            changedTo = words.segments[index].text
         case nil: break
         }
     }

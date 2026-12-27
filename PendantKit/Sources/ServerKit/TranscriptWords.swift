@@ -2,6 +2,23 @@ import Foundation
 import RegexBuilder
 
 extension Transcript {
+    /// Tells a line from all others: by when it starts, and by which it is of those that start then.
+    public struct LineID: Hashable, Sendable {
+        let startMs: Int
+        let number: Int
+        let count: Int
+    }
+
+    /// In the order of the lines.
+    public var lineIDs: [LineID] {
+        let counts = segments.reduce(into: [:]) { $0[$1.startMs, default: 0] += 1 }
+        var passed: [Int: Int] = [:]
+        return segments.map { line in
+            passed[line.startMs, default: 0] += 1
+            return LineID(startMs: line.startMs, number: passed[line.startMs]!, count: counts[line.startMs]!)
+        }
+    }
+
     /// The line that has started most recently at a time, which stays the same through a pause.
     public func line(at milliseconds: Int) -> Int? {
         segments.lastIndex { $0.startMs <= milliseconds }

@@ -24,6 +24,17 @@ public final class RecordingTranscript {
     /// How often something was changed on the server from here. After each there is something new to `follow()`.
     public private(set) var timesChanged = 0
 
+    /// What the list of recordings should know after a change from here.
+    public struct Change: Equatable, Sendable {
+        let number: Int
+        /// What the recording is called now.
+        public let title: String?
+    }
+
+    /// Nil before the first. It's another one too when the title only comes afterwards, as it does when another
+    /// device had changed that before.
+    public var lastChange: Change? { timesChanged == 0 ? nil : Change(number: timesChanged, title: summary?.title) }
+
     /// What the server calls the recording. It changes when the recording's first page does.
     @ObservationIgnored private var recordingID: ServerRecording.ID?
     /// Set by a change, whose answer is as new as what asking at once would bring.

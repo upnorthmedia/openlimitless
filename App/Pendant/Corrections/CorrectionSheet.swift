@@ -40,6 +40,8 @@ struct CorrectionSheet: View {
                         }
                     if let now = correcting.changedTo {
                         ProblemLabel(text: "This has changed on your server. It now says “\(now)”. Save to replace that, or cancel to keep it.")
+                    } else if let error = correcting.problem(with: opened.id), error.saysItChanged {
+                        ProblemLabel(text: "Your server can't find this any more, so nothing was saved. Copy your words before you cancel.")
                     } else {
                         WhyNot(error: correcting.problem(with: opened.id))
                     }
@@ -81,7 +83,7 @@ struct CorrectionSheet: View {
     private var before: String? {
         switch correcting.opened ?? opened {
         case .title: correcting.writtenTitle.map { "Your server wrote “\($0)”" }
-        case .line(let line, _): line.heard.map { "Your server heard “\($0)”" }
+        case .line(let line, _, _): line.heard.map { "Your server heard “\($0)”" }
         }
     }
 
@@ -98,7 +100,7 @@ private extension Correcting.Opened {
     var text: String {
         switch self {
         case .title(let title, _): title
-        case .line(let line, _): line.text
+        case .line(let line, _, _): line.text
         }
     }
 
@@ -106,7 +108,7 @@ private extension Correcting.Opened {
     var word: Range<String.Index>? {
         switch self {
         case .title(let title, _): title.startIndex..<title.endIndex
-        case .line(let line, let word): word.flatMap(line.spelling(ofWord:))
+        case .line(let line, _, let word): word.flatMap(line.spelling(ofWord:))
         }
     }
 

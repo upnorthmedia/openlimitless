@@ -138,9 +138,9 @@ struct PlayerWithTranscript<Player: View>: View {
             isCorrecting = false
         }
         .task(id: transcript.map(Followed.init)) { await transcript?.follow() }
-        .task(id: transcript?.timesChanged) {
+        .task(id: transcript?.lastChange) {
             // The list shows a title that was corrected here as soon as somebody goes back to it.
-            if let transcript, transcript.timesChanged > 0 { await summaries.corrected(recording.key, title: transcript.summary?.title) }
+            if let change = transcript?.lastChange { await summaries.corrected(recording.key, title: change.title) }
         }
     }
 

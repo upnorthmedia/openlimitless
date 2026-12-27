@@ -116,18 +116,19 @@ struct RecordingTitle: View {
 /// Under a line: what the server heard there, and what can be done about other lines with the same wrong words.
 struct AboutLine: View {
     let segment: Transcript.Segment
+    let id: Transcript.LineID
     let correcting: Correcting
     let recording: Recording
 
     var body: some View {
-        let offer = correcting.offer.flatMap { $0.startMs == segment.startMs ? $0 : nil }
-        let error = correcting.problem(with: .line(startMs: segment.startMs))
+        let offer = correcting.offer.flatMap { $0.line == id ? $0 : nil }
+        let error = correcting.problem(with: .line(id))
         if segment.heard != nil || offer != nil || error != nil {
             UnderTimedLine(recording: recording) {
                 VStack(alignment: .leading, spacing: 4) {
                     if let misheard = segment.misheard {
                         Note("Your server heard “\(misheard)”", verb: "Undo", spoken: "Undo “\(segment.text)”", correcting: correcting) {
-                            await correcting.undo(segment)
+                            await correcting.undo(segment, id: id)
                         }
                     }
                     WhyNot(error: error)

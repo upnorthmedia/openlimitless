@@ -18,7 +18,7 @@ The server turns speech into text itself, with one of three engines. You choose 
 | Says which language it heard | No. `language` in the API is the one [you named](#languages), or null | Yes, or the one you named | No. `language` is null |
 | Says how sure it is of a word | No. `p` is always 1 in the API | Yes | Yes |
 
-**Cohere Transcribe is the default because it gets the fewest words wrong**, and it is quicker than Whisper `small`. [How accurate the transcripts are](accuracy.md) has all the scores. They are for English. Nobody has compared the engines on a real pendant's recordings, or in another language.
+**Cohere Transcribe is the default because it gets the fewest words wrong**, and it is quicker than Whisper `small`. [How accurate the transcripts are](accuracy.md) has all the scores. They are for English. Nobody has compared the engines on a real pendant's recordings, or in another language. You can compare them on [a page you read aloud](accuracy.md#try-it-with-your-own-voice).
 
 **A server that chose an engine keeps it.** That is one whose `.env` has a line for the engine or names a Whisper model, and one that starts with `compose.gpu.yaml`. To try Cohere Transcribe there, set `OPENLIMITLESS_TRANSCRIBE_ENGINE=cohere`.
 

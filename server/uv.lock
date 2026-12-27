@@ -755,6 +755,7 @@ dependencies = [
     { name = "sherpa-onnx" },
     { name = "transcribe-cpp" },
     { name = "uvicorn" },
+    { name = "whisper-normalizer" },
     { name = "wordfreq" },
 ]
 
@@ -776,7 +777,6 @@ dev = [
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "ruff" },
-    { name = "whisper-normalizer" },
     { name = "zxing-cpp" },
 ]
 
@@ -799,6 +799,7 @@ requires-dist = [
     { name = "sherpa-onnx", specifier = ">=2.0.4" },
     { name = "transcribe-cpp", specifier = "==0.6.0" },
     { name = "uvicorn", specifier = ">=0.58" },
+    { name = "whisper-normalizer", specifier = ">=1.1.1" },
     { name = "wordfreq", specifier = ">=3.1.1" },
 ]
 provides-extras = ["gpu"]
@@ -813,7 +814,6 @@ dev = [
     { name = "pytest", specifier = ">=9.2" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "ruff", specifier = ">=0.17" },
-    { name = "whisper-normalizer", specifier = ">=1.1.1" },
     { name = "zxing-cpp", specifier = ">=3.2" },
 ]
 

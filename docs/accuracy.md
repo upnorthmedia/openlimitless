@@ -112,6 +112,42 @@ Everything is squeezed into the pendant's own format first: Opus at 16.4 kbit/s,
 
 Each source is fixed to one version, by commit or by hash. `accuracy/sets.py` says which minutes are used, and `accuracy/names.tsv` what the voices say and how they pronounce it.
 
+## Try it with your own voice
+
+One more check goes by a page that you read aloud, because no public recording has your voice, your rooms and your pendant. It runs on your server, compares every engine there, and needs no download of speech.
+
+1. See the page. It has everyday sentences, numbers, times and made-up names:
+
+   ```sh
+   docker compose exec worker openlimitless read-aloud
+   ```
+
+2. Wear the pendant as you normally do and read the page aloud, at your normal pace. Read it once more with the TV on, within a few minutes, so that both are in one recording.
+3. Once the recording has its transcript, name it by when it started, in the time zone of your server, or by its address in the web app:
+
+   ```sh
+   docker compose exec worker openlimitless read-aloud "2026-12-24 15:54"
+   ```
+
+For each reading and each engine, it shows how many of every 100 words came out wrong, and how many of the page's 6 names were right. It then does the same with those names on a word list. Your own list is neither used nor changed. This is a computer voice reading the page into the pendant's format, with Whisper's smallest model:
+
+```
+Reading 1, from 0:00:16            wrong in 100  changed  missing  added  names right
+cohere cohere-transcribe-2.0-nano           0.7        1        0      0       5 of 6
+  with the names on the word list           0.0        0        0      0       6 of 6
+faster-whisper tiny                         3.6        4        0      1       3 of 6
+  with the names on the word list           2.2        2        0      1       4 of 6
+parakeet parakeet-tdt-0.6b-v3               2.2        3        0      0       4 of 6
+  with the names on the word list           2.2        3        0      0       4 of 6
+```
+
+**It opens only the recording you name, shows only counts, saves nothing and sends nothing.** It finds the page in that recording's transcript, and the engines hear those minutes and 10 seconds on either side.
+
+- **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 1.7 GB for all three. Whisper `small` also spells the names for Cohere Transcribe, so without it that line is missing.
+- **It is one short page.** One word more or less is 0.7 in 100, so a small difference between two engines says nothing.
+- **A word you misread counts as wrong**, for every engine alike. So does what the TV says in the middle of the page, which is in the column `added`.
+- "9:45", "9.45" and "nine forty-five" are the same here, and so are "March 3" and "March 3rd".
+
 ## How it counts
 
 - **Words wrong** is the usual word error rate: words changed, missing or added, for every 100 said. Case, punctuation, spelling differences such as "colour" and fillers such as "um" do not count.
@@ -126,7 +162,7 @@ Each source is fixed to one version, by commit or by hash. `accuracy/sets.py` sa
 
 ## What it cannot tell
 
-- No set was recorded with a pendant. Only the format is the pendant's.
+- No set was recorded with a pendant. Only the format is the pendant's. [A page you read aloud](#try-it-with-your-own-voice) is.
 - All of it is English.
 - The voices in `terms` and `people` are computer-made.
 - A Mac and a Linux computer round differently: the squeezed sound already differs a little, so words can too. How much has not been measured. Compare runs from the same kind of computer. The check says when the baseline came from another kind.

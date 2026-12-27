@@ -17,7 +17,7 @@ final class DeletingUITests: XCTestCase {
 
     override func tearDown() async throws { XCUIDevice.shared.appearance = .light }
 
-    func testADeletedRecordingStaysHiddenAndCanBePutBack() {
+    func testADeletedRecordingStaysHiddenAndCanBePutBack() throws {
         openWithoutServer()
         app.staticTexts[long].tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
@@ -32,7 +32,13 @@ final class DeletingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[short].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts[long].exists)
         app.terminate()
-        app.launch()
+        // A reminder's link starts the app, which has to know by then what is deleted.
+        app.open(try linkToTheDeletedRecording())
+        let alert = app.alerts["This recording was deleted"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.staticTexts["You can put it back, under Recently deleted in Settings."].exists)
+        app.attachScreenshot(to: self, named: "A link to a deleted recording")
+        alert.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts[short].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts[long].exists)
 
@@ -227,6 +233,14 @@ final class DeletingUITests: XCTestCase {
     private func range(ofDeletionWhere condition: String) throws -> ClosedRange<Int> {
         let ends = try numbers("SELECT first_page FROM deletion WHERE \(condition) UNION SELECT last_page FROM deletion WHERE \(condition)")
         return try XCTUnwrap(ends.min())...XCTUnwrap(ends.max())
+    }
+
+    private func linkToTheDeletedRecording() throws -> URL {
+        let key = try ["device_id", "storage_instance", "first_page"].map { column in
+            // SQLite has no unsigned numbers.
+            String(UInt64(bitPattern: Int64(try XCTUnwrap(numbers("SELECT \(column) FROM deletion").first))))
+        }
+        return URL(string: "wordfob://recording/\(key[0])/\(key[1])/\(key[2])/1000/")!
     }
 
     private func numbers(_ query: String) throws -> [Int] {

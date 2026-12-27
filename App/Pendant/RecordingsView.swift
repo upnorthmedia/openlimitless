@@ -8,7 +8,8 @@ struct RecordingsView: View {
     @Environment(RecordingSummaries.self) private var summaries
     @Environment(Navigation.self) private var navigation
     @State private var selecting = Selecting()
-    @State private var isMissingLinked = false
+    /// Why a link opened nothing.
+    @State private var missing: MissingRecording?
     /// The recaps whose action items are unfolded.
     @State private var openRecaps: Set<String> = []
 
@@ -70,10 +71,12 @@ struct RecordingsView: View {
         }
         .onChange(of: navigation.wantedRecording, initial: true) { openWanted() }
         .onChange(of: model.hasReadRecordings) { openWanted() }
-        .alert("This recording isn't on this iPhone", isPresented: $isMissingLinked) {
+        .alert(
+            missing?.title ?? "", isPresented: Binding { missing != nil } set: { if !$0 { missing = nil } }, presenting: missing
+        ) { _ in
             Button("Close") {}
         } message: {
-            Text("The link works on the iPhone that has the recording.")
+            Text($0.detail)
         }
     }
 
@@ -85,7 +88,7 @@ struct RecordingsView: View {
             if let latest = model.latestPlayable { open(LatestRecording(latest)) }
         case .moment(let link):
             guard let recording = model.recordings.first(where: { $0.key == link.recording }) else {
-                isMissingLinked = true
+                missing = MissingRecording(link.recording, deletions: model.deletions)
                 return
             }
             open(LinkedMoment(moment: RecordingMoment(recording: recording, milliseconds: link.milliseconds)))
@@ -120,6 +123,30 @@ struct RecordingsView: View {
             }
         }
         return days
+    }
+}
+
+private enum MissingRecording {
+    case notHere, canBePutBack, isGone
+
+    @MainActor init(_ recording: RecordingKey, deletions: Deletions?) {
+        let source = PageStore.Source(deviceID: recording.pendantId, storageInstance: recording.storageInstance)
+        let page = recording.firstPage...recording.firstPage
+        if DeletedPages(deletions?.recentlyDeleted.flatMap(\.deletions) ?? []).overlap(page, from: source) {
+            self = .canBePutBack
+        } else {
+            self = deletions?.hidden.overlap(page, from: source) == true ? .isGone : .notHere
+        }
+    }
+
+    var title: String { self == .notHere ? "This recording isn't on this iPhone" : "This recording was deleted" }
+
+    var detail: String {
+        switch self {
+        case .notHere: "The link works on the iPhone that has the recording."
+        case .canBePutBack: "You can put it back, under Recently deleted in Settings."
+        case .isGone: "Nobody can put it back."
+        }
     }
 }
 

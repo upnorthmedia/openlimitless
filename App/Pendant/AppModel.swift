@@ -139,6 +139,7 @@ final class AppModel {
                 for await records in history.changes { self?.syncs = records }
             },
             Task {
+                await deletions?.look()
                 await reloadRecordings()
                 await deletions?.tidy()
             },

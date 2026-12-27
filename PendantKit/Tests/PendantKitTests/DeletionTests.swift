@@ -74,6 +74,10 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         let made = try PageStore(url: newer)
         try await made.save(twoConversations().map(stored), from: source, finishedBefore: 23)
         let recordings = try await made.recordings()
+        let missed = try await made.noteMisses(of: DownloadReport(
+            offered: 0..<26, arrived: [25], stoppedAt: nil, isConclusive: true, lostArrivals: [], connection: 1, endedAt: start
+        ), from: source)
+        #expect(missed?.pages == 2)
         let older = OlderVersion.version2(folder.database, savedBy: newer)
         #expect(older.count("SELECT count(*) FROM page_sound") == 18)
         #expect(older.execute("CREATE TABLE saved AS SELECT rowid AS row, * FROM page"))
@@ -83,6 +87,7 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
             #expect(older.count("SELECT count(*) FROM page_times") == 18)
             #expect(try await store.recordings() == recordings)
             #expect(try await store.provenPageIndexes(from: source) == IndexSet(0...22))
+            #expect(try await store.heldUpAudio(offered: 0..<26, arrived: [25], from: source) == missed)
         }
         #expect(older.count("SELECT count(*) FROM (SELECT rowid, * FROM page INTERSECT SELECT * FROM saved)") == 24)
         #expect(older.count("PRAGMA user_version") == 3)

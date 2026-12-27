@@ -32,6 +32,24 @@ enum OlderVersion {
             to_ms INTEGER NOT NULL,
             PRIMARY KEY (device_id, storage_instance, page_index, sha256)
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS missed_page (
+            id INTEGER PRIMARY KEY,
+            device_id INTEGER NOT NULL,
+            storage_instance INTEGER NOT NULL,
+            page_index INTEGER NOT NULL,
+            connection INTEGER NOT NULL,
+            missed_at_ms INTEGER NOT NULL,
+            kind INTEGER NOT NULL,
+            copies INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS missed_page_page ON missed_page (device_id, storage_instance, page_index);
+        CREATE TABLE IF NOT EXISTS unnoted_arrival (
+            device_id INTEGER NOT NULL,
+            storage_instance INTEGER NOT NULL,
+            page_index INTEGER NOT NULL,
+            count INTEGER NOT NULL,
+            PRIMARY KEY (device_id, storage_instance, page_index)
+        ) WITHOUT ROWID;
         """
     static let version2Stamps = "PRAGMA user_version = 2"
 
@@ -49,16 +67,18 @@ enum OlderVersion {
                 encrypted_count, body, evidence
             FROM newer.page;
             INSERT INTO page_sound SELECT * FROM newer.page_times;
+            INSERT INTO missed_page SELECT * FROM newer.missed_page;
+            INSERT INTO unnoted_arrival SELECT * FROM newer.unnoted_arrival;
             DETACH newer;
             """)
         database.execute(version2Stamps)
         return database
     }
 
-    /// The first version could not tell a finished copy from an early one, and noted no times.
+    /// The first version could not tell a finished copy from an early one, and noted neither times nor misses.
     static func version1(_ url: URL, savedBy newer: URL) -> Database {
         let database = version2(url, savedBy: newer)
-        database.execute("DROP TABLE page_sound; ALTER TABLE page DROP COLUMN evidence; PRAGMA user_version = 1")
+        database.execute("DROP TABLE page_sound; DROP TABLE missed_page; DROP TABLE unnoted_arrival; ALTER TABLE page DROP COLUMN evidence; PRAGMA user_version = 1")
         return database
     }
 }

@@ -117,7 +117,8 @@ public final class Deletions {
         [.notReachable, .notSecure, .deviceRefused, .notPaired, .pairingUnreadable].contains(error as? ServerError)
     }
 
-    private func look() async {
+    /// Reads what is deleted. When the app starts this comes before anything is shown.
+    public func look() async {
         do {
             let deletions = try await store.deletions()
             hidden = DeletedPages(deletions.filter { $0.undoneAt == nil })

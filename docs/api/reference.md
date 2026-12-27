@@ -4244,6 +4244,7 @@ Sent as `application/json`.
         "said_until": "2026-12-24T15:04:16Z"
       }
     ],
+    "chapters": [],
     "provider": "local",
     "model": "gemma4",
     "error": null

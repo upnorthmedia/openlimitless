@@ -53,6 +53,8 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(line("Bring the car in tomorrow at nine").exists)
         assertSaysTheyAreSamples()
         assertOffersNoReminder()
+        // Its menu has only "Transcribe again", and no engine made these words.
+        XCTAssertFalse(app.buttons["More"].exists)
         app.attachScreenshot(to: self, named: "Sample transcript")
         app.buttons["Speaker 1"].firstMatch.tap()
         XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: patience))
@@ -190,6 +192,14 @@ final class SampleUITests: XCTestCase {
         // 2026 is the storage that every sample page and request names.
         XCTAssertEqual(server.requests.filter { $0.contains("storage_instance=2026") }, [])
 
+        app.staticTexts["2 min, 56 sec"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: patience))
+        let title = app.pageTitle
+        let request = expectation(for: NSPredicate { _, _ in server.requests.contains { $0.contains("/v1/transcript?") } }, evaluatedWith: nil)
+        await fulfillment(of: [request], timeout: patience)
+        let moment = try server.momentLink(at: 8280)
+        app.goBack()
+
         // A pairing link is about the real app, so it ends the samples first.
         app.show("Settings")
         for _ in 0..<3 where !open.isHittable { app.swipeUp() }
@@ -200,14 +210,14 @@ final class SampleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Leave samples"].exists)
         app.buttons["Cancel"].tap()
 
-        // So is a link from a reminder, to a recording that only the real app can have.
+        // So is a link from a reminder, to a recording that only the real app has.
         open.tap()
         XCTAssertTrue(app.buttons["Leave samples"].waitForExistence(timeout: patience))
-        XCUIDevice.shared.system.open(URL(string: "wordfob://recording/81/1/99999/8280/")!)
-        XCTAssertTrue(app.alerts["This recording isn't on this iPhone"].waitForExistence(timeout: patience))
+        XCUIDevice.shared.system.open(moment)
+        XCTAssertTrue(app.staticTexts["0:08"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.pageTitle, title)
         XCTAssertFalse(app.buttons["Leave samples"].exists)
-        app.alerts.buttons["Close"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Recordings"].isSelected)
+        app.attachScreenshot(to: self, named: "Opened from a link, with samples open")
     }
 
     private var elapsed: XCUIElement { app.staticTexts["elapsed"] }

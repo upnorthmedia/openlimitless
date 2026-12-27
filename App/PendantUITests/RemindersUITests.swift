@@ -83,34 +83,25 @@ final class RemindersUITests: XCTestCase {
     func testALinkOpensTheSecondItWasSaid() async throws {
         let server = try await StandInServer()
         let title = try openLongRecording(on: server)
-        // The request says how the app knows the recording, and the examples how far into it things are said.
-        let request = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
-        func link(at milliseconds: Int, page: Int? = nil) throws -> URL {
-            let asked = URLComponents(string: String(request.split(separator: " ")[1]))?.queryItems ?? []
-            let key = try ["pendant_id", "storage_instance", "first_page"].map { name in
-                try XCTUnwrap(asked.first { $0.name == name }?.value)
-            }
-            return URL(string: "wordfob://recording/\(key[0])/\(key[1])/\(page.map(String.init) ?? key[2])/\(milliseconds)/")!
-        }
 
         // From another recording's place in the app, and again after somebody has moved on.
         app.goBack()
         app.show("Settings")
-        app.open(try link(at: 8280))
+        app.open(try server.momentLink(at: 8280))
         try expectOpened(title, at: "0:08")
         app.buttons["Forward 15 seconds"].tap()
         XCTAssertTrue(app.staticTexts["0:23"].waitForExistence(timeout: 5))
-        app.open(try link(at: 8280))
+        app.open(try server.momentLink(at: 8280))
         try expectOpened(title, at: "0:08")
         app.attachScreenshot(to: self, named: "Opened from a link")
 
         // It also starts the app, which then has to read its recordings first.
         app.terminate()
-        app.open(try link(at: 70_000))
+        app.open(try server.momentLink(at: 70_000))
         try expectOpened(title, at: "1:10")
 
         app.goBack()
-        app.open(try link(at: 8280, page: 99_999))
+        app.open(try server.momentLink(at: 8280, page: 99_999))
         let alert = app.alerts["This recording isn't on this iPhone"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "A link to a recording that isn't here")

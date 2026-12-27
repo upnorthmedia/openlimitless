@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import os
+import XCTest
 
 /// Answers pairing, and whatever a test adds, over real HTTP on this computer, which the simulator
 /// shares, in the shapes of the server's API.
@@ -73,6 +74,17 @@ final class StandInServer: Sendable {
     var address: String { "http://localhost:\(state.withLock { $0.port.rawValue })" }
     /// The method, path and query of every request so far.
     var requests: [String] { state.withLock { $0.requests } }
+
+    /// A link to a moment in the recording that was opened last, whose request says how the app knows it.
+    /// - Parameter page: another first page, for a recording that isn't there.
+    func momentLink(at milliseconds: Int, page: Int? = nil) throws -> URL {
+        let request = try XCTUnwrap(requests.last { $0.contains("/v1/transcript?") })
+        let asked = URLComponents(string: String(request.split(separator: " ")[1]))?.queryItems ?? []
+        let key = try ["pendant_id", "storage_instance", "first_page"].map { name in
+            try XCTUnwrap(asked.first { $0.name == name }?.value)
+        }
+        return URL(string: "wordfob://recording/\(key[0])/\(key[1])/\(page.map(String.init) ?? key[2])/\(milliseconds)/")!
+    }
 
     /// Refuses the iPhone's token from now on.
     func revoke() { state.withLock { $0.isRevoked = true } }

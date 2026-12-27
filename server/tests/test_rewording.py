@@ -368,6 +368,15 @@ def test_only_what_was_said_at_the_moment_is_taken_for_it(
         # That one is somewhere else.
         ((1300, 1700), ("Call", "about"),
          [("Alan", 1300, 1700), ("Call", 1700, 1900), ("Alan", 1900, 2200), ("about", 2200, 2500)], "Alan"),
+        # The word before it says the same, and most of it is said in that time now.
+        ((1300, 1700), ("Alan", "about"),
+         [("Alan", 1110, 1510), ("Allen", 1300, 1700), ("about", 1700, 2000)], "Allen"),
+        # Another word is where it was then, and somebody else says the same meanwhile.
+        ((1300, 1700), ("Call", "about"),
+         [("Call", 1000, 1300), ("Allen", 1300, 1700), ("about", 1700, 2000), ("Alan", 1400, 1800)], "Allen"),
+        # What is there instead takes too long to be it.
+        ((1300, 1700), ("Call", "about"),
+         [CALL, ("Unfortunately", 1300, 2100), ("about", 2100, 2400), ("Alan", 1400, 1800)], "Alan"),
         # Said twice in that time, and both are as likely.
         ((1300, 2300), ("Call", "about"),
          [("Call", 1000, 1300), ("Alan", 1300, 1800), ("Alan", 1800, 2300), ("about", 2300, 2600)], None),

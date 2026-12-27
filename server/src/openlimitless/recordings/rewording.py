@@ -5,7 +5,7 @@ stand in its text.
 """
 
 import re
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -265,9 +265,12 @@ def find_moment(
     none of it. What they say or what is beside them confirms it: they say what was heard or corrected then,
     or they are between the same two words as then. Where that speaks for other words too, nobody can tell.
     """
-    # From the word that is being said when it begins.
-    first = max(bisect_left(said, start_ms - _ROOM_MS, key=_start) - 1, 0)
-    near = range(first, bisect_right(said, end_ms + _ROOM_MS, key=_start))
+    # All of them are looked at: a line can begin while another one is still being said.
+    near = [
+        at
+        for at, word in enumerate(said)
+        if word.start_ms <= end_ms + _ROOM_MS and word.end_ms >= start_ms - _ROOM_MS
+    ]
     before, after = letters(before), letters(after)
 
     def shared(at: int) -> int:
@@ -316,6 +319,14 @@ def find_moment(
     found = {without_sides(run) for run in same if is_confirmed(run)}
     found = {run for run in found if not any(_is_part(run, other) for other in found)}
     best = min(found, key=lambda run: (sum(off_by(run)), -sum(sides(run))), default=None)
+    if best and not all(sides(best)):
+        # A word beside it or of somebody else can say the same in its time. The ones that are where it was,
+        # between the same two words, are it even so.
+        runs = (range(first, last + 1) for first in near for last in near if first <= last)
+        between = [run for run in runs if all(sides(run)) and min(map(shared, run)) > 0]
+        nearest = min(between, key=lambda run: sum(off_by(run)), default=best)
+        if set(best).isdisjoint(nearest) and max(off_by(nearest)) <= _OFF_BY_MS:
+            best = nearest
     then = [at for at in near if was_said_then(at)]
     # What is heard besides the owner's words is new and stays, unless they took a word away. Then it can be
     # that one, heard as another.
@@ -358,7 +369,3 @@ def _run(said: Sequence[Heard], first: int, text: str) -> range:
         if not text:
             return range(first, last + 1)
     return range(0)
-
-
-def _start(word: Heard) -> int:
-    return word.start_ms

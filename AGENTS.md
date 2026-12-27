@@ -30,7 +30,7 @@ The app's simulator tests also run on a Mac at Avrea. A finished iPhone change r
 gh workflow run simulator.yml --ref <branch>
 ```
 
-That runs the whole suite in about 10 minutes, for about $0.80. Run it once for each finished version, not after every edit, and do not repeat it once a result is clear. Avrea costs $0.08 a minute: its free credit covers about 150 minutes a month for all repositories together, and minutes past that are paid for, up to $30 a month.
+That runs the whole suite in about 10 minutes, for about $0.80. Run it once for each finished version, not after every edit, and do not repeat it once a result is clear. Avrea minutes cost money, and the spending is capped.
 
 `-f tests="ServerUITests LayoutUITests"` runs only those classes or tests, and `-f rounds=10` repeats each one. For long repeats, name one of GitHub's own Macs with `-f runner=macos-26`: it is free and takes about 40 minutes for the whole suite. `scripts/journey` runs on neither, because it needs Docker, so run it on a Mac that has Docker.
 

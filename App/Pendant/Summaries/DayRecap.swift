@@ -8,6 +8,14 @@ struct RecordingMoment: Hashable {
     let milliseconds: Int
 }
 
+/// The same from a link, which opens there and leaves playing to the person: a link can be pressed
+/// anywhere, and any app or web page can hold one.
+struct LinkedMoment: Hashable {
+    let moment: RecordingMoment
+    /// Pressing the same link again goes back to its second.
+    let id = UUID()
+}
+
 /// What happened on a day, as rows above its recordings. What's left to do is folded, because a full
 /// day can have dozens and the recordings come after it.
 struct DayRecap: View {
@@ -35,9 +43,12 @@ struct DayRecap: View {
             let widest = times.max { $0.count < $1.count } ?? ""
             DisclosureGroup(isExpanded: $isOpen) {
                 ForEach(items.indices, id: \.self) { index in
-                    let row = ActionItemRow(text: items[index].item.text, time: times[index], widestTime: widest)
+                    let item = items[index].item
+                    let row = ActionItemRow(text: item.text, time: times[index], widestTime: widest)
                     if let recording = onThisIPhone[items[index].recording.key] {
-                        NavigationLink(value: RecordingMoment(recording: recording, milliseconds: items[index].item.startMs)) { row }
+                        NavigationLink(value: RecordingMoment(recording: recording, milliseconds: item.startMs)) {
+                            row.offersToReminders(item.text, saidAt: item.startMs, in: recording)
+                        }
                     } else {
                         row
                     }

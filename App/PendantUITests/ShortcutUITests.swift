@@ -25,9 +25,9 @@ final class ShortcutUITests: XCTestCase {
         MainActor.assumeIsolated { Self.putAnswerAway() }
     }
 
-    func testSyncNowSyncsWithoutOpeningTheApp() {
+    func testSyncNowSyncsWithoutOpeningTheApp() throws {
         run("Sync now")
-        assertShortcutsSay("Your pendant is synced.", picture: "Sync now")
+        try assertShortcutsSay("Your pendant is synced.", picture: "Sync now")
         XCTAssertNotEqual(app.state, .runningForeground)
         app.activate()
         app.bringIntoView(app.buttons["Sync history"])
@@ -61,12 +61,12 @@ final class ShortcutUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Play the latest")
     }
 
-    func testWithoutAPendantOrARecordingTheySaySo() {
+    func testWithoutAPendantOrARecordingTheySaySo() throws {
         app.terminate()
         app.launchArguments = ["-SavedIn", UUID().uuidString]
         app.launch()
         run("Sync now")
-        assertShortcutsSay("Your pendant isn't connected. Keep it near this iPhone, then try again.", picture: "No pendant")
+        try assertShortcutsSay("Your pendant isn't connected. Keep it near this iPhone, then try again.", picture: "No pendant")
 
         app.activate()
         app.show("Settings")
@@ -83,7 +83,7 @@ final class ShortcutUITests: XCTestCase {
         FaceID.enroll()
         app.turnOnLock()
         run("Sync now")
-        assertShortcutsSay("Open Wordfob to see how the sync went.", picture: "Sync now behind the lock")
+        try assertShortcutsSay("Open Wordfob to see how the sync went.", picture: "Sync now behind the lock")
 
         search(for: "dentist")
         try app.assertOnlyTheCoverShows()
@@ -119,13 +119,16 @@ final class ShortcutUITests: XCTestCase {
         XCTAssertLessThan(try app.seconds(app.staticTexts["elapsed"].label), 6)
     }
 
-    func testSwitchedOffTheySayWhereToTurnThemOn() {
+    func testSwitchedOffTheySayWhereToTurnThemOn() throws {
         let toggle = app.switches["Siri and shortcuts"]
         app.bringIntoView(toggle)
         toggle.switches.firstMatch.tap()
         XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 5))
+        // The next launch goes by what was saved.
+        app.terminate()
+        app.launch()
         run("Sync now")
-        assertShortcutsSay("Shortcuts are off. Turn them on in Wordfob's Settings.", picture: "Shortcuts are off")
+        try assertShortcutsSay("Shortcuts are off. Turn them on in Wordfob's Settings.", picture: "Shortcuts are off")
 
         app.activate()
         app.show("Recordings")
@@ -156,23 +159,25 @@ final class ShortcutUITests: XCTestCase {
 
     private func search(for words: String, line: UInt = #line) {
         run("Search recordings", line: line)
-        XCTAssertTrue(answer("What do you want to find?", in: system).waitForExistence(timeout: 10), line: line)
+        let question = NSPredicate(format: "label CONTAINS 'What do you want to find?'")
+        XCTAssertTrue(system.descendants(matching: .any).matching(question).firstMatch.waitForExistence(timeout: 10), line: line)
         system.textFields.firstMatch.typeText(words)
         system.buttons["Done"].firstMatch.tap()
     }
 
-    private func answer(_ words: String, in place: XCUIApplication) -> XCUIElement {
-        place.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
-    }
-
-    private func assertShortcutsSay(_ words: String, picture: String, line: UInt = #line) {
-        // iOS itself shows an answer, over whatever app is open, and the Shortcuts app shows what went wrong.
+    /// Reads the screen as a person does. An answer can be found in the tree while it still moves into its place
+    /// and other words show through it.
+    private func assertShortcutsSay(_ words: String, picture: String, line: UInt = #line) throws {
+        func letters(_ text: String) -> String { text.filter(\.isLetter) }
         // A sync gets 25 seconds to connect and end.
         let deadline = Date.now + 40
-        var isSaid = false
-        while !isSaid, .now < deadline { isSaid = answer(words, in: system).exists || answer(words, in: shortcuts).exists }
+        var screen = "", before = ""
+        repeat {
+            before = screen
+            screen = letters(try system.writtenOnScreen().map(\.string).joined())
+        } while !(screen == before && screen.contains(letters(words))) && .now < deadline
         system.attachScreenshot(to: self, named: picture)
-        XCTAssertTrue(isSaid, words, line: line)
+        XCTAssertTrue(screen.contains(letters(words)), "\(words) isn't in \(screen)", line: line)
         Self.putAnswerAway()
     }
 

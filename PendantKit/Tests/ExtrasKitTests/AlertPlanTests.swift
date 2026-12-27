@@ -268,6 +268,7 @@ struct ExtrasSettingsTests {
 
         var chosen = first
         chosen.shortcutsAreOn = false
+        chosen.widgetIsOn = false
         try file.write(chosen)
         #expect(try file.read() == chosen)
 

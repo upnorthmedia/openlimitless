@@ -44,6 +44,10 @@ final class WidgetUITests: XCTestCase {
         app.bringIntoView(toggle)
         toggle.switches.firstMatch.tap()
         XCTAssertTrue(toggle.wait(for: \.valueText, toEqual: "0", timeout: 5))
+        // The next launch goes by what was saved, whatever it hears from the pendant.
+        app.terminate()
+        app.launch()
+        app.syncPendant()
         app.show("Recordings")
         XCUIDevice.shared.press(.home)
         assertWidgetSays("Turned off in Wordfob's Settings")
@@ -53,6 +57,7 @@ final class WidgetUITests: XCTestCase {
         widget(saying: "Turned off").tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(app.tabBars.buttons["Settings"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertEqual(toggle.valueText, "0")
     }
 
     // MARK: Steps

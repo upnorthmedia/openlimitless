@@ -128,7 +128,7 @@ The **Server** page of the [web app](setup.md#use-it-in-a-browser) says when the
 - `failed`: the newest backup could not be written, or failed its check. `docker compose logs backup` says why, and names a damaged page. If the server has lost its recovery key, [give it back](#what-a-lost-key-costs).
 - `late`: the next backup is long overdue, or the clock moved back and a new backup is due. Look at `docker compose ps backup`.
 
-If the clock was set back and the last backup is now dated in the future, the server tries a backup right away, then resumes its usual schedule. For backups made after this fix, it keeps them in the order it made them, even when their dates disagree.
+If the clock was set back and the last backup is now dated in the future, the server tries a backup right away, then resumes its usual schedule. The server keeps new backups in creation order, not date order. For backups made by older versions, it only knows their recorded dates.
 
 `last_backup_at` and `last_restore_check_at` say when the last good backup finished and when one last passed its check.
 

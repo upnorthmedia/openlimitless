@@ -81,7 +81,14 @@ private final class StandInProtocol: URLProtocol {
     static let servers = OSAllocatedUnfairLock(initialState: [String: StandInServer.Weak]())
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    /// A test holds an answer while it does other things, which a busy computer can stretch past
+    /// the app's 15 seconds. Only a test says that a request failed, so none runs out of time here.
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        var request = request
+        request.timeoutInterval = 10 * 60
+        return request
+    }
+
     override func stopLoading() {}
 
     override func startLoading() {

@@ -1,0 +1,114 @@
+#!/usr/bin/python3
+"""Gives the project its new name, Wordfob, wherever it still has the first one, OpenLimitless.
+
+    scripts/rename-to-wordfob           renames, then puts imports, format and lock file in order
+    scripts/rename-to-wordfob --check   changes nothing, and fails if the first name is left
+
+For a branch from before the rename: rebase it onto main, run this, and commit what it changed. Running it
+again changes nothing. A few lines keep the first name, because servers from before still need them. They
+are in KEPT, with the reason.
+"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+NAMES = (("OPENLIMITLESS", "WORDFOB"), ("OpenLimitless", "Wordfob"), ("openlimitless", "wordfob"))
+OLD = re.compile("openlimitless", re.IGNORECASE)
+
+# Files whose lines may all have the first name.
+WHOLE = {
+    "scripts/rename-to-wordfob": "it looks for the name",
+    "server/src/wordfob/migrations/0010_server_versions.sql": "a merged migration never changes",
+}
+
+# What a line has to contain to keep the first name in that file.
+KEPT = {
+    # Postgres cannot give a database that is in use another owner's name, and nobody types this one.
+    "compose.yaml": (
+        "USER: openlimitless", "PGDATABASE: openlimitless", "POSTGRES_DB: openlimitless", '"-U", "openlimitless"',
+    ),
+    "scripts/journey": ('"--username", "openlimitless"',),
+    "server/tests/test_compose.py": ('"--username", "openlimitless"',),
+}
+
+
+def main() -> int:
+    if sys.argv[1:] not in ([], ["--check"]):
+        sys.exit(__doc__)
+    files = [Path(name) for name in git("ls-files", "-z").split("\0") if name]
+    if sys.argv[1:]:
+        left = [line for file in files for line in still(file)]
+        print("\n".join(left) or "The first name is only where it has to be.")
+        return bool(left)
+    for file in files:
+        if (ROOT / file).is_file() and not (ROOT / file).is_symlink():
+            rename_in(file)
+    for file in files:
+        move(file)
+    put_in_order()
+    return 0
+
+
+def git(*command: str) -> str:
+    return subprocess.run(["git", *command], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def lines(file: Path) -> list:
+    """The lines of a text file, each with its ending. None of a picture or another binary one."""
+    try:
+        return (ROOT / file).read_bytes().decode().splitlines(keepends=True)
+    except (UnicodeDecodeError, FileNotFoundError):
+        return []
+
+
+def keeps(file: Path, line: str) -> bool:
+    place = renamed(file.as_posix())
+    return place in WHOLE or any(part in line for part in KEPT.get(place, ()))
+
+
+def still(file: Path) -> list:
+    """Each place in a file, or in its path, that has the first name and is not one to keep."""
+    found = [f"{file}: the path itself"] if OLD.search(file.as_posix()) else []
+    return found + [
+        f"{file}:{number}: {line.strip()}"
+        for number, line in enumerate(lines(file), 1)
+        if OLD.search(line) and not keeps(file, line)
+    ]
+
+
+def renamed(text: str) -> str:
+    for old, new in NAMES:
+        text = text.replace(old, new)
+    return text
+
+
+def rename_in(file: Path) -> None:
+    before = lines(file)
+    after = [line if keeps(file, line) else renamed(line) for line in before]
+    if after != before:
+        (ROOT / file).write_bytes("".join(after).encode())
+
+
+def move(file: Path) -> None:
+    to = renamed(file.as_posix())
+    if to != file.as_posix():
+        (ROOT / to).parent.mkdir(parents=True, exist_ok=True)
+        git("mv", str(file), to)
+
+
+def put_in_order() -> None:
+    """Sorts and formats what the new name moved, and builds the files that are made from others."""
+    for folder, *command in (
+        ("server", "uv", "lock", "--quiet"),
+        ("server", "uv", "run", "--quiet", "ruff", "check", "--quiet", "--select", "I", "--fix", "."),
+        ("server", "uv", "run", "--quiet", "ruff", "format", "--quiet", "."),
+        (".", "scripts/api-reference"),
+    ):
+        subprocess.run(command, cwd=ROOT / folder, check=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -202,16 +202,19 @@ def _signs(text: str) -> tuple[str, str]:
     own = [
         at
         for at, character in enumerate(text)
-        if character.isalnum()
-        or unicodedata.category(character).startswith("M")
-        or re.match(r"[.,-]\d", text[at : at + 2])
+        if character.isalnum() or _is_mark(character) or re.match(r"[.,-]\d", text[at : at + 2])
     ]
     return (text[: own[0]], text[own[-1] + 1 :]) if own else (text, "")
 
 
 def letters(text: str) -> str:
-    """Without spaces, punctuation and capitals, which engines write differently."""
-    return "".join(character for character in text.casefold() if character.isalnum())
+    """Without spaces, punctuation and capitals, which engines write differently. Vowel signs stay."""
+    return "".join(character for character in text.casefold() if character.isalnum() or _is_mark(character))
+
+
+def _is_mark(character: str) -> bool:
+    """Whether it is written on or beside a letter, as the vowel signs of Hindi and Tamil are."""
+    return unicodedata.category(character).startswith("M")
 
 
 def replace_words(text: str, wrong: Sequence[tuple[str, str]]) -> str:
@@ -221,6 +224,8 @@ def replace_words(text: str, wrong: Sequence[tuple[str, str]]) -> str:
     # Corrected words can contain the wrong ones, so they are looked for too, and stay. The longest comes
     # first, or its beginning would be found alone.
     looked_for = sorted(pairs.keys() | {_plain(corrected) for _, corrected in wrong}, key=len, reverse=True)
+    # What a word is made of. Python's \w leaves out vowel signs.
+    part = rf"[\w{''.join(filter(_is_mark, set(text)))}]"
 
     def instead(found: re.Match[str]) -> str:
         heard, corrected = pairs.get(_plain(found[0]), (found[0], found[0]))
@@ -229,21 +234,30 @@ def replace_words(text: str, wrong: Sequence[tuple[str, str]]) -> str:
             return corrected[0].upper() + corrected[1:]
         return corrected
 
-    return re.sub("|".join(map(_whole, looked_for)), instead, text, flags=re.IGNORECASE)
+    pattern = "|".join(_whole(words, part) for words in looked_for)
+    return re.sub(pattern, instead, text, flags=re.IGNORECASE)
 
 
 def _plain(words: str) -> str:
     return " ".join(words.casefold().split())
 
 
-def _whole(words: str) -> str:
-    begins = r"(?<!\w)" if _is_spaced(words[0]) else ""
-    ends = r"(?!\w)" if _is_spaced(words[-1]) else ""
+def _whole(words: str, part: str) -> str:
+    """A pattern that finds the words only where they are not inside a longer word or number."""
+    begins = rf"(?<!{part})" if _is_spaced(words[0]) or re.match(r"[.,-]\d", words) else ""
+    if words[0].isdigit():
+        # Not the 5 of 1.5, .5 or -5.
+        begins += rf"(?<!\d[.,])(?<!(?<!{part})[.,-])"
+    ends = rf"(?!{part})" if _is_spaced(words[-1]) else ""
+    if words[-1].isdigit():
+        # Nor the 1 of 1.5.
+        ends += r"(?![.,]\d)"
     return f"{begins}{r'\s+'.join(map(re.escape, words.split()))}{ends}"
 
 
 def _is_spaced(character: str) -> bool:
-    return (character.isalnum() or character == "_") and not re.match(f"[{_UNSPACED}]", character)
+    is_in_word = character.isalnum() or character == "_" or _is_mark(character)
+    return is_in_word and not re.match(f"[{_UNSPACED}]", character)
 
 
 @dataclass(frozen=True)

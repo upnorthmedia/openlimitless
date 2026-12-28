@@ -125,6 +125,29 @@ def test_words_that_are_right_already_are_not_replaced(
     assert replace_words(line, wrong) == becomes
 
 
+@pytest.mark.parametrize(
+    ("heard", "right", "line", "becomes"),
+    [
+        # A vowel sign is a part of the word, so the word ends after it: "कीमत" is another word than "की".
+        ("की", "थी", "क्या कीमत का", "क्या कीमत का"),
+        # Nor does a word begin after one, as at the end of "राकी".
+        ("की", "थी", "राम की किताब, राकी की।", "राम थी किताब, राकी थी।"),
+        ("அது", "இது", "அதுவும் அது", "அதுவும் இது"),
+        # The point of .5 and the minus of -5 are parts of the number.
+        (".5", ".6", "Add 1.5 cups, then .5 more.", "Add 1.5 cups, then .6 more."),
+        ("5", "6", "Take .5 or -5 of 5.", "Take .5 or -5 of 6."),
+        ("-5", "-8", "Rows 10-5 are at -5.", "Rows 10-5 are at -8."),
+        # Nor is a number found inside one with a decimal point, on either side of it.
+        ("5", "6", "Add 1.5 cups to 5.1, not 5.", "Add 1.5 cups to 5.1, not 6."),
+    ],
+)
+def test_a_wrong_word_is_not_found_inside_a_longer_one(
+    heard: str, right: str, line: str, becomes: str
+) -> None:
+    """A correction of the Hindi word or of a number in one line never offers a wrong change in another."""
+    assert replace_words(line, [(heard, right)]) == becomes
+
+
 def test_only_words_that_were_heard_wrong_are_looked_for_elsewhere() -> None:
     """A word that was missing in one line is not missing wherever the word before it is said."""
     changes = compare("Call Onna about the lease.", LEASE, "Call Anna about the new lease.")
@@ -138,6 +161,8 @@ def test_only_words_that_were_heard_wrong_are_looked_for_elsewhere() -> None:
         ("moving to a scavalain in March", "moving to Oskeva Lane in March", ["a scavalain"]),
         # Each of these is as wrong where it stands alone.
         ("ask Jon Smyth about it", "ask John Smith about it", ["Jon", "Smyth"]),
+        # As "on a" for "in an": each shares only its consonant with the right one. A vowel sign counts.
+        ("राम को की बात", "राम का के बात", ["को की"]),
     ],
 )
 def test_words_that_only_together_are_the_wrong_ones_are_looked_for_together(
@@ -341,6 +366,8 @@ LATER = ("later", 1700, 2300)
          [("talk", 1000, 1300), ("about", 1300, 1550), ("a", 1550, 1700), ("leash", 1700, 2100)], None),
         ("about the", "about", ("talk", "a"),
          [("talk", 1000, 1300), ("about", 1300, 1550), ("a", 1550, 1700), ("a", 1700, 1800)], "about a"),
+        # Another vowel sign makes another word, which does not count as heard again beside other words.
+        ("की", "थी", ("Call", "later"), [CALL, ("का", 1300, 1700), ("hour", 1700, 2300)], None),
         # One other word instead, which takes much longer to say.
         ("Onna", "Anna", ("Call", "about"),
          [CALL, ("Unfortunately", 1300, 2100), ("about", 2100, 2400)], None),

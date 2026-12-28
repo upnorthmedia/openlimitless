@@ -48,7 +48,6 @@ final class RemindersUITests: UITestCase {
         }
         XCTAssertTrue(form.waitForNonExistence(timeout: 5))
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
-        app.closeShareSheet()
 
         // It isn't said a second time, also after the app was closed.
         app.terminate()

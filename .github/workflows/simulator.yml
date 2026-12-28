@@ -85,9 +85,9 @@ jobs:
           TESTS: ${{ inputs.tests }}
           ROUNDS: ${{ inputs.rounds }}
           PART: ${{ matrix.part }}
-          # Parts 1 and 2 of the whole suite name their classes, picked by their test times so that the parts end
-          # close together. Part 3 runs every class they do not name, so a new one is never left out. It is the
-          # lightest, to leave room for new classes.
+          # Parts 1 and 2 of the whole suite name their classes. Part 3 runs every class they do not name, so a new
+          # one is never left out. New classes pile up there: with 112 tests it took 71 minutes on GitHub's Mac and
+          # the others 50 and 54, so move a class to part 1 or 2 before it nears the job's time limit.
           PART_1: >-
             BackupUITests LockUITests TranscriptUITests WordListUITests RemindersUITests ServerUITests
             PendantUITests

@@ -202,7 +202,15 @@ final class SharingTests {
     }
 
     /// The transcript is of pages 100 to 108. Somebody deleted the last two, and what is left has the same first page.
-    @Test(arguments: [false, true]) func wordsOfADeletedPartAreNotShared(isCached: Bool) async throws {
+    @Test func wordsOfADeletedPartAreNotShared() async throws {
+        try await sharesNoWordsOfADeletedPart(isCached: false)
+    }
+
+    @Test(.needsUnlockedScreen) func savedWordsOfADeletedPartAreNotShared() async throws {
+        try await sharesNoWordsOfADeletedPart(isCached: true)
+    }
+
+    private func sharesNoWordsOfADeletedPart(isCached: Bool) async throws {
         let connection = try await connection(paired: true)
         let recording = try #require(try await record().first)
         let answer = try JSONDecoder.server.decode(TranscriptAnswer.self, from: example("transcript"))
@@ -235,7 +243,7 @@ final class SharingTests {
         #expect(server.requests.isEmpty)
     }
 
-    @Test func usesTheWordsItHasWhenTheServerIsAwayAndAsksItOnce() async throws {
+    @Test(.needsUnlockedScreen) func usesTheWordsItHasWhenTheServerIsAwayAndAsksItOnce() async throws {
         let connection = try await connection(paired: true)
         let recordings = try await record(
             SimulatedPendant.audioPages(SimulatedPendant.speech, firstIndex: 100, startingAt: start)

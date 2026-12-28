@@ -77,7 +77,7 @@ final class CorrectingTests {
         return try JSONDecoder.server.decode([String: [CorrectedLine]].self, from: body)["lines"] ?? []
     }
 
-    @Test func correctsALineAndReadsItWhileTheServerIsAway() async throws {
+    @Test(.needsUnlockedScreen) func correctsALineAndReadsItWhileTheServerIsAway() async throws {
         let transcript = try await read(misheard())
         let correcting = Correcting(transcript)
         let line = try firstLine(transcript)
@@ -318,7 +318,8 @@ final class CorrectingTests {
     private var written: [String] { server.requests.map(\.line).filter { !$0.hasPrefix("GET") && !$0.hasPrefix("POST") } }
 
     /// The review's case: a title that tells of the deleted end would have been kept for the pages before it.
-    @Test(arguments: ["ready", "queued"]) func writesNothingToWhatIsLeftOfARecording(status: String) async throws {
+    @Test(.needsUnlockedScreen, arguments: ["ready", "queued"])
+    func writesNothingToWhatIsLeftOfARecording(status: String) async throws {
         let transcript = try await kept(), correcting = Correcting(transcript), line = try firstLine(transcript)
         correcting.openTitle()
         try server.answer("GET /v1/transcript", another(through: 104, status: status))
@@ -355,7 +356,7 @@ final class CorrectingTests {
         #expect(correcting.opened == nil)
     }
 
-    @Test func correctsARecordingThatHasGrownSinceItWasKept() async throws {
+    @Test(.needsUnlockedScreen) func correctsARecordingThatHasGrownSinceItWasKept() async throws {
         let transcript = try await kept(), correcting = Correcting(transcript)
         correcting.openTitle()
         try server.answer("GET /v1/transcript", another(through: 120, status: "queued"))
@@ -367,7 +368,7 @@ final class CorrectingTests {
     @MainActor private final class Hidden { var pages = DeletedPages() }
 
     /// The answer to a correction, or to taking the other lines back, names words that somebody deleted meanwhile.
-    @Test(arguments: [true, false], [true, false])
+    @Test(.needsUnlockedScreen, arguments: [true, false], [true, false])
     func offersNothingOnceItsWordsAreGone(isStopped: Bool, takesBack: Bool) async throws {
         let transcript: RecordingTranscript, hidden = Hidden()
         transcript = try await kept(hidden: { hidden.pages })
@@ -507,7 +508,7 @@ final class CorrectingTests {
     }
 
     /// Somebody's new name is written into every transcript that is kept.
-    @Test func aNewNameLeavesWhatWasCorrected() async throws {
+    @Test(.needsUnlockedScreen) func aNewNameLeavesWhatWasCorrected() async throws {
         guard case .json(_, let data) = try answer("transcript-corrected") else { throw ServerError.notFound }
         let read = try JSONDecoder.server.decode(TranscriptAnswer.self, from: data)
         let anna = Person(id: "p1", name: "Anna")

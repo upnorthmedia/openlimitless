@@ -19,7 +19,7 @@ Run these in a clean checkout of `main`, after `git fetch`. `3` stands for the n
    ```
 
 3. **Ask the owner** whether this version may go out: its number, its commit and what is new. A group with automatic distribution gets it as soon as Apple has processed it.
-4. **Send it**, with the key in `APPLE_KEY`. It signs the build, has Apple check it, sends it and waits until Apple has processed it. Then it says until when TestFlight offers the version: 90 days. After that the app no longer opens, so send the next one before.
+4. **Send it**, with the key in `APPLE_KEY`. It signs the build, has Apple check it, sends it and waits until Apple has processed it. Then it says until when TestFlight offers the version: 90 days. If Apple refuses the version while processing it, the script fails and gives Apple's reason. After that the app no longer opens, so send the next one before.
 
    ```sh
    scripts/release upload

@@ -41,6 +41,8 @@ if "-exportArchive" in args:
 if "-d" in args and not args[-1].endswith(os.environ.get("NO_GROUP", "none")):
     held = {"com.apple.security.application-groups": ["group.com.upnorthmedia.wordfob"]}
     sys.stdout.buffer.write(plistlib.dumps(held))
+if "--upload-package" in args:
+    print(os.environ.get("ANSWER", ""))
 sys.exit("--validate-app" in args and "REFUSE" in os.environ)
 """
 
@@ -136,6 +138,34 @@ def test_a_version_apple_refuses_is_not_sent(checkout: Path) -> None:
     done, seen = upload(checkout, REFUSE="1")
     assert done.returncode == 1
     assert not sent(seen)
+
+
+# How Apple's altool answered when it refused a version while processing it. It ended without an error.
+REFUSED = """UPLOAD SUCCEEDED with no errors
+=======================
+=                BUILD-STATUS: FAILED
+=              BUNDLE-VERSION: 3
+= PROCESSING-ERRORS:
+= Invalid Siri Support. App Intent description "To this iPhone." cannot contain "iphone" (90626)
+   server_warning :\x20
+      code : 90626
+=               IMPORT-STATUS: FAILED
+=     IS-ON-APP-STORE-CONNECT: false
+=======================
+No errors uploading archive at 'Pendant.ipa'.
+"""
+
+
+def test_a_version_apple_refuses_while_processing_fails_with_apples_reason(checkout: Path) -> None:
+    """The bug: the script said Apple had processed a version that Apple had refused."""
+    done, seen = upload(checkout, ANSWER=REFUSED)
+    assert sent(seen)
+    assert (done.returncode, done.stdout) == (
+        1,
+        "Stopped: Apple refused 1.0 (3) while processing it:\n"
+        'Invalid Siri Support. App Intent description "To this iPhone." cannot contain "iphone" (90626)\n'
+        ".build/release/release.log has the whole answer.\n",
+    )
 
 
 def test_the_app_and_its_widget_are_each_signed_with_their_own_profile(checkout: Path) -> None:

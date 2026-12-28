@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -38,9 +39,12 @@ class Stop(Exception):
 
 
 def run(tool, *arguments):
+    """Runs one of Xcode's tools. What it prints goes to the log, and is handed back."""
+    start = LOG.stat().st_size if LOG.exists() else 0
     with LOG.open("a") as log:
         if subprocess.run(["xcrun", tool, *arguments], stdout=log, stderr=subprocess.STDOUT).returncode:
             raise Stop(f"'{tool} {arguments[0]}' failed. {LOG} says why.")
+    return LOG.read_bytes()[start:].decode(errors="replace")
 
 
 def say(text):
@@ -137,6 +141,18 @@ def check_groups(signed, folder):
             raise Stop(f"{info['CFBundleIdentifier']} was signed without the app group. Nothing was sent.")
 
 
+def check_processed(answer, version):
+    """Apple's tool can end without an error although Apple refused the version while processing it."""
+    if not re.search(r"BUILD-STATUS: FAILED\b", answer):
+        return
+    # Each line of Apple's summary starts with "=", and its next field ends the errors.
+    errors = re.search(r"PROCESSING-ERRORS:(.*?)(?=^=\s*[A-Z][A-Z-]+:|\Z)", answer, re.MULTILINE | re.DOTALL)
+    lines = errors[1].splitlines() if errors else []
+    reasons = [line.strip("= ") for line in lines if line.startswith("=") and line.strip("= ")]
+    why = "\n".join(reasons) or "It gave no reason."
+    raise Stop(f"Apple refused {version} while processing it:\n{why}\n{LOG} has the whole answer.")
+
+
 def upload(args):
     # Taken out, so that no other program started here gets it.
     kept = os.environ.pop("APPLE_KEY", None)
@@ -175,7 +191,7 @@ def upload(args):
         if args.dry_run:
             say(f"Signed {version}, and Apple accepts it. Nothing was sent.")
             return
-        run("altool", "--upload-package", signed, "--wait", *login)
+        check_processed(run("altool", "--upload-package", signed, "--wait", *login), version)
     expires = date.today() + timedelta(days=TESTFLIGHT_DAYS)
     say(f"Sent {version}, and Apple has processed it. TestFlight offers it until {expires:%B %-d, %Y}.")
 

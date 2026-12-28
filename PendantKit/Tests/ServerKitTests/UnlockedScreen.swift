@@ -14,7 +14,7 @@ extension Trait where Self == ConditionTrait {
 
 /// An ordinary write has to work, so that a folder nothing can be written to isn't taken for a locked screen.
 private let refusesProtectedWrites: Bool = {
-    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let file = Scratch.run.folder()
     defer { try? FileManager.default.removeItem(at: file) }
     guard (try? Data().write(to: file, options: .atomic)) != nil else { return false }
     do {

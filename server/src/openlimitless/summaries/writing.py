@@ -5,8 +5,6 @@ from dataclasses import dataclass, field
 from math import ceil
 from typing import Any
 
-from pydantic import Field
-
 from openlimitless.llm import Model, ModelError, Shape
 from openlimitless.summaries import moments
 
@@ -26,16 +24,23 @@ the people, places, things and decisions, and what was said about them. Never wr
 conversation, or that people talked about personal matters or various topics.
 """
 
-# Without this, a small model often titles a short recording "Recording Notes".
-_TITLE = """ The title names the subject that was talked about, even if only a little was said. If there were
-several, it names the one or two that took the most talk."""
+# What each field is for has to be said here: Ollama does not show a model the descriptions in a schema.
+# Without this, a small model often titles a short recording "Recording Notes", and another "Weekend Plans".
+_TITLE = """ The title has three to eight words and is about the one or two things that took the most talk,
+even if only a little was said. It uses the names, places and things from the text, so that nobody could
+mistake the recording for another: "Leaking shower and the plumber's visit", not "Home Maintenance", "Family
+Plans" or "Tasks"."""
 _SUMMARIZE = f"""\
 {_ABOUT}Every line starts with its number in brackets. The summary is one to four sentences: what was talked
 about, decided and planned."""
 _CHAPTERS = """
 Chapters help a person find their way through a long recording. Each starts at the line where the talk
-turns to its topic and lasts until the next one. Give the main topics only, {most} at most, in order."""
-_COMBINE = f"{_ABOUT}You get summaries of the parts of one recording, in order. Make one summary of them."
+turns to its topic and lasts until the next one. Give the main topics only, {most} at most, in order. A
+chapter's title names its topic just as exactly, in two to six words. Its line is the number of the line
+where it starts, and its quote three to eight words from that line, exactly as written there."""
+_COMBINE = f"""\
+{_ABOUT}You get summaries of the parts of one recording, in order. Make one summary of them, in one to six
+sentences."""
 _RECAP = f"""\
 {_ABOUT}You get notes on the recordings of one day, in order, each with the time it started. Write a
 recap of the day in two to six sentences: what happened, what was decided and what is left to do."""
@@ -43,9 +48,9 @@ _SHORTEN = f"{_ABOUT}You get notes on part of a day, in order. Write them as a f
 
 
 class _Chapter(Shape):
-    title: str = Field(description="What this stretch is about, in two to six words, without a period")
-    line: int = Field(description="The number of the line where it starts")
-    quote: str = Field(description="Three to eight words from that line, exactly as written there")
+    title: str
+    line: int
+    quote: str
 
 
 class _Part(Shape):
@@ -57,7 +62,7 @@ class _LongPart(_Part):
 
 
 class _Whole(_Part):
-    title: str = Field(description="What it is about, in two to seven words, without a period")
+    title: str
 
 
 class _LongWhole(_Whole):
@@ -66,8 +71,8 @@ class _LongWhole(_Whole):
 
 class _Combined(Shape):
     # In this order: after a summary, a small model often writes blank lines until it is cut off.
-    title: str = Field(description="What it is about, in two to seven words, without a period")
-    summary: str = Field(description="One to six sentences")
+    title: str
+    summary: str
 
 
 class _Text(Shape):

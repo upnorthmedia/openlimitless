@@ -52,29 +52,34 @@ def test_only_what_is_said_around_the_owners_own_words_is_looked_at(model: Stand
         (200, "Other", "Call the dentist, says the next show"),
     )
     [found] = find_to_dos(llm.load_model(), lines)
-    assert model.texts == ["[2] Other: Can you call the dentist?\n[3] Me: Sure, I will\n[4] Other: Thank you"]
+    near = "[2] Other: Can you call the dentist?\n[3] Me: Sure, I will\n[4] Other: Thank you"
+    assert model.texts == [near, f"{near}\n\nThe line: [2] Other: Can you call the dentist?"]
     assert found == {"text": "Call the dentist", "start_ms": 100_600, "end_ms": 101_450}
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        to_do("Call the dentist", 1, "call the dentist", who="Other"),
-        to_do("Call the dentist", 1, "call the dentist", who="nobody"),
-        to_do("Call the dentist", 1, "call the dentist", kind="wish or idea"),
-        to_do("Call the dentist", 1, "call the dentist", kind="right there"),
-        to_do("Call the dentist", 1, "call the dentist", kind="vague"),
-        to_do("Call the plumber", 1, "call the plumber"),
-        to_do(" . ", 1, "call the dentist"),
+        to_do("Call the dentist", 2, "call the dentist", who="Other"),
+        to_do("Call the dentist", 2, "call the dentist", who="nobody"),
+        to_do("Call the dentist", 2, "call the dentist", when="right away"),
+        to_do("Call the dentist", 2, "call the dentist", how_sure="only an idea"),
+        to_do("Call the dentist", 2, "call the dentist", how_sure="unclear"),
+        to_do("Call Other", 2, "call the dentist"),
+        to_do("Talk to him about the tooth", 2, "call the dentist"),
+        to_do("Sort out the dentist thing", 2, "call the dentist"),
+        to_do("Call the plumber", 2, "call the plumber"),
+        to_do(" . ", 2, "call the dentist"),
     ],
 )
 def test_what_is_in_doubt_or_was_never_said_is_left_out(model: StandInModel, answer: dict[str, Any]) -> None:
     model.to_dos = lambda _: [
-        answer,
         to_do("buy coffee.", 1, "buy coffee"),
-        to_do("Buy coffee", 1, "buy coffee"),
+        answer,
+        to_do("Buy coffee", 3, "buy more coffee"),
     ]
-    found = find_to_dos(llm.load_model(), talk((0, "Me", "buy coffee and call the dentist")))
+    said = talk((0, "Me", "buy coffee"), (5, "Me", "call the dentist"), (10, "Me", "buy more coffee"))
+    found = find_to_dos(llm.load_model(), said)
     assert [item["text"] for item in found] == ["Buy coffee"]
 
 
@@ -105,6 +110,7 @@ def test_a_long_recording_is_searched_in_parts_that_fit_and_keeps_its_times(
     choose(context_tokens="4096")
     found = find_to_dos(llm.load_model(), lines)
     assert [item["start_ms"] for item in found] == [at * 4000 + 600 for at in hours]
-    assert "\n".join(model.texts).count("Me: ") == 3600
+    searched = [text for text in model.texts if "The line: " not in text]
+    assert "\n".join(searched).count("Me: ") == 3600
     # English has about four characters for each token. A third of the context is left for the answer.
     assert max(len(text) for text in model.texts) / 4 < 4096 * 2 / 3

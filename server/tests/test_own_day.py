@@ -119,7 +119,7 @@ def test_a_recording_the_owner_only_listened_to_keeps_its_summary_and_is_not_par
         else {"text": f"{text.count('A plumber')} plumbers"}
     )
     model.to_dos = lambda text: [
-        to_do("Call him", int(line), words)
+        to_do("Call the plumber", int(line), words)
         for line, words in re.findall(r"^\[(\d+)\] Me: (\S+ \S+ \S+)", text, re.MULTILINE)
     ]
     write_again(conn, work)

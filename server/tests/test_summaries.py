@@ -92,9 +92,7 @@ def assert_asked_for_a_title_only_with_room_for_one(model: StandInModel) -> None
     """A small local model runs past its reply limit when a part, which has no title, is asked for one."""
     for request in model.requests:
         fields = request["body"]["response_format"]["json_schema"]["schema"]["properties"]
-        assert ("The title names the subject" in request["body"]["messages"][0]["content"]) == (
-            "title" in fields
-        )
+        assert ("The title has" in request["body"]["messages"][0]["content"]) == ("title" in fields)
 
 
 def fail_for_good(conn: Connection, work: Work) -> None:

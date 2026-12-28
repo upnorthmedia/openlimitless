@@ -24,6 +24,7 @@ class StandInModel:
         """What it says when it is asked whether all of a recording is a TV."""
         self.to_dos: Callable[[str], list[dict[str, Any]]] = lambda _: []
         """The tasks it finds in the lines it is sent, when it is asked for them. See `to_do`."""
+        self._listed: list[dict[str, Any]] = []
         self.requests: list[dict[str, Any]] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         if certificate:
@@ -71,7 +72,16 @@ class StandInModel:
                 for voice in _properties(body)
             }
         text = body["messages"][-1]["content"]
-        return {"tasks": self.to_dos(text)} if asks_for_to_dos(body) else self.reply(text)
+        return self.reply_about_to_dos(body, text) if asks_for_to_dos(body) else self.reply(text)
+
+    def reply_about_to_dos(self, body: dict[str, Any], text: str) -> Reply:
+        """First it lists where they were said, then it is asked about each line by itself."""
+        if _properties(body) == {"tasks"}:
+            self._listed = self.to_dos(text)
+            return {"tasks": [{"line": task["line"], "quote": task["quote"]} for task in self._listed]}
+        line = int(text.rpartition("The line: [")[2].partition("]")[0])
+        task = next(task for task in self._listed if task["line"] == line)
+        return {name: task[name] for name in ("about", "who", "when", "how_sure", "task")}
 
     def _handler(self) -> type[BaseHTTPRequestHandler]:
         model = self
@@ -104,12 +114,23 @@ def asks_for_voices(body: dict[str, Any]) -> bool:
 
 
 def asks_for_to_dos(body: dict[str, Any]) -> bool:
-    return _properties(body) == {"tasks"}
+    """Whether it is to list what may be a to-do, or to judge one line of those."""
+    return _properties(body) in ({"tasks"}, {"about", "who", "when", "how_sure", "task"})
 
 
-def to_do(text: str, line: int, quote: str, who: str = "Me", kind: str = "task for later") -> dict[str, Any]:
-    """A task as the model is asked to describe it."""
-    return {"line": line, "quote": quote, "who": who, "kind": kind, "text": text}
+def to_do(
+    text: str, line: int, quote: str, who: str = "Me", when: str = "later", how_sure: str = "definite"
+) -> dict[str, Any]:
+    """A task as the model is asked to describe it, in both its answers."""
+    return {
+        "line": line,
+        "quote": quote,
+        "about": "",
+        "who": who,
+        "when": when,
+        "how_sure": how_sure,
+        "task": text,
+    }
 
 
 def _properties(body: dict[str, Any]) -> set[str]:

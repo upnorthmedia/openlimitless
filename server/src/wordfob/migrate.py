@@ -13,6 +13,7 @@ import os
 import re
 from importlib.resources import files
 
+from wordfob import old_names
 from wordfob.db import Connection
 from wordfob.settings import settings
 
@@ -124,7 +125,8 @@ def _fits(conn: Connection, done: set[int]) -> bool:
     if unknown := done - known:
         image = last_image(conn)
         needed = (
-            f"It needs {image}. Put WORDFOB_IMAGE={image} in .env and run: docker compose up --detach --wait."
+            f"It needs {image}. Put {old_names.image_setting()}={image} in .env "
+            "and run: docker compose up --detach --wait."
             if image
             else "It needs the version that ran last, which was built from a checkout and has no name."
         )

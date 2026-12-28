@@ -2,6 +2,7 @@
 servers must start after an upgrade with their old .env: read an old setting when the new one is absent,
 and say so"), and nothing else has the first name any more."""
 
+import os
 import subprocess
 
 import pytest
@@ -42,6 +43,23 @@ def test_a_server_that_nobody_named_gets_the_new_name() -> None:
     environment = {"OPENLIMITLESS_SERVER_NAME": "OpenLimitless"}
     old_names.take_over(environment)
     assert "WORDFOB_SERVER_NAME" not in environment
+
+
+def test_an_old_compose_file_is_told_the_setting_that_it_reads(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The rename's brief: "The old image name gets new versions until the trial server has moved". Until
+    then the new server runs with the old compose.yaml, which does not know WORDFOB_IMAGE."""
+    monkeypatch.setenv("OPENLIMITLESS_DATABASE_PASSWORD_FILE", "/secrets/database-password")
+    monkeypatch.delenv("WORDFOB_DATABASE_PASSWORD_FILE", raising=False)
+    old_names.take_over(os.environ)
+    assert old_names.image_setting() == "OPENLIMITLESS_IMAGE"
+    assert "will stop getting new versions" in caplog.text
+    caplog.clear()
+    monkeypatch.setenv("WORDFOB_DATABASE_PASSWORD_FILE", "/secrets/database-password")
+    old_names.take_over(os.environ)
+    assert old_names.image_setting() == "WORDFOB_IMAGE"
+    assert not caplog.records
 
 
 def test_every_command_reads_the_old_settings(command: Command, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2,7 +2,8 @@
 an .env, a backup, a signed-in browser. Nothing new gets it."""
 
 import logging
-from collections.abc import MutableMapping
+import os
+from collections.abc import Mapping, MutableMapping
 
 log = logging.getLogger("wordfob.old_names")
 
@@ -10,6 +11,8 @@ COOKIE = "__Host-openlimitless"
 BACKUP = "openlimitless"
 _IMAGE = "/openlimitless:"
 _SETTING, _NEW_SETTING = "OPENLIMITLESS_", "WORDFOB_"
+# Only compose.yaml sets this one, the new file under both names.
+PASSWORD_FILE, _NEW_PASSWORD_FILE = "OPENLIMITLESS_DATABASE_PASSWORD_FILE", "WORDFOB_DATABASE_PASSWORD_FILE"
 # The old server/scripts/setup wrote this by itself, so nobody chose it.
 _UNCHOSEN = ("OPENLIMITLESS_SERVER_NAME", "OpenLimitless")
 
@@ -27,7 +30,9 @@ def take_over(environment: MutableMapping[str, str]) -> None:
     taken = {}
     for old in sorted(environment):
         new = old.replace(_SETTING, _NEW_SETTING, 1)
-        if old.startswith(_SETTING) and new not in environment and (old, environment[old]) != _UNCHOSEN:
+        if not old.startswith(_SETTING) or old == PASSWORD_FILE or new in environment:
+            continue
+        if (old, environment[old]) != _UNCHOSEN:
             taken[old] = new
     for old, new in taken.items():
         environment[new] = environment[old]
@@ -36,6 +41,20 @@ def take_over(environment: MutableMapping[str, str]) -> None:
             "These settings have a new name, and the old one still works: %s",
             ", ".join(f"{old} is now {new}" for old, new in taken.items()),
         )
+    if _is_in_an_old_compose_file(environment):
+        log.warning(
+            "This server's compose.yaml is from before the name Wordfob. It still works, but the image name "
+            "in it will stop getting new versions. Get the new file with: git pull"
+        )
+
+
+def image_setting() -> str:
+    """What keeps a server to one version, in the compose.yaml that it runs with."""
+    return "OPENLIMITLESS_IMAGE" if _is_in_an_old_compose_file(os.environ) else "WORDFOB_IMAGE"
+
+
+def _is_in_an_old_compose_file(environment: Mapping[str, str]) -> bool:
+    return PASSWORD_FILE in environment and _NEW_PASSWORD_FILE not in environment
 
 
 def is_from_before(image: str) -> bool:

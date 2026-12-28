@@ -45,7 +45,7 @@ def run(args: argparse.Namespace) -> None:
 def _explain(way: upgrade.WayBack | None, same: list[str], refusal: str | None) -> None:
     if same:
         print("These versions ran the database as it is now, so they need only their name in .env:")
-        print("\n".join(f"  WORDFOB_IMAGE={image}" for image in same))
+        print("\n".join(f"  {old_names.image_setting()}={image}" for image in same))
         if any(map(old_names.is_from_before, same)):
             print(old_names.GOING_BACK)
     if not way:
@@ -69,8 +69,9 @@ def _explain(way: upgrade.WayBack | None, same: list[str], refusal: str | None) 
 
 
 def _how_to_run(image: str | None) -> str:
+    setting = old_names.image_setting()
     line = (
-        f"Put this line in .env, in place of any other WORDFOB_IMAGE:\n  WORDFOB_IMAGE={image}"
+        f"Put this line in .env, in place of any other {setting}:\n  {setting}={image}"
         if image
         else "That version did not note its name. docs/backups.md says how to find it."
     )

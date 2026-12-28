@@ -16,7 +16,7 @@ from threading import Event
 import psycopg
 from psycopg import errors, sql
 
-from wordfob import backup, erasing
+from wordfob import backup, erasing, old_names
 from wordfob.backup import BackupError, Busy
 from wordfob.backup_order import NEXT_ORDER, ORDER_KEY
 from wordfob.db import Connection, connect, conninfo
@@ -51,7 +51,7 @@ def until_ready(folder: Path, keep: int, stop: Event) -> None:
                 "The upgrade did not happen, and the live database is as it was. %s "
                 "The next try is in an hour, or right after: docker compose restart backup. %s",
                 _said(error),
-                f"Until then the version before this one still runs: WORDFOB_IMAGE={before}"
+                f"Until then the version before this one still runs: {old_names.image_setting()}={before}"
                 if before
                 else "Until then the version before this one still runs.",
             )

@@ -4,14 +4,12 @@ import XCTest
 /// be changed first, nothing is added without the owner's tap, and the link in the reminder opens the
 /// recording at the second the item was said.
 @MainActor
-final class RemindersUITests: XCTestCase {
+final class RemindersUITests: UITestCase {
     private let app = XCUIApplication()
     private let reminders = XCUIApplication(bundleIdentifier: "com.apple.reminders")
 
-    override func setUp() async throws { continueAfterFailure = false }
-
     /// Uses Apple's own app, because only that shows what it makes of the words and the link.
-    func testAnActionItemBecomesAReminderThatLeadsBack() async throws {
+    func testAnActionItemBecomesAReminderThatLeadsBack() throws {
         reminders.launch()
         // Its first start in a simulator shows a welcome, and the button on it only some seconds later.
         if reminders.staticTexts["Welcome to Reminders"].waitForExistence(timeout: 3) {
@@ -20,7 +18,7 @@ final class RemindersUITests: XCTestCase {
         }
         // As on an iPhone where nobody has read yet where the words go.
         app.launchArguments = ["-KnowsWhereRemindersGo", "NO"]
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let title = try openLongRecording(on: server)
 
         let button = app.buttons["Add “Call the dentist” to Reminders"]
@@ -87,8 +85,8 @@ final class RemindersUITests: XCTestCase {
         try expectOpened(title, at: "0:08")
     }
 
-    func testALinkOpensTheSecondItWasSaid() async throws {
-        let server = try await StandInServer()
+    func testALinkOpensTheSecondItWasSaid() throws {
+        let server = try StandInServer()
         let title = try openLongRecording(on: server)
 
         // From another recording's place in the app, and again after somebody has moved on.

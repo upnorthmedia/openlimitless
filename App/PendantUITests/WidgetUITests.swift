@@ -4,12 +4,11 @@ import XCTest
 /// and "nothing shows before unlock". The widget is on the simulator's own Home Screen, and stays there, because
 /// XCTest takes 2 minutes to get through the menu that puts it there.
 @MainActor
-final class WidgetUITests: XCTestCase {
+final class WidgetUITests: UITestCase {
     private let app = XCUIApplication()
     private let system = XCUIApplication.system
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launchArguments = ["-SavedIn", UUID().uuidString]
         app.launch()
         app.forgetServer()
@@ -21,8 +20,8 @@ final class WidgetUITests: XCTestCase {
         placeWidget()
     }
 
-    func testSaysHowThePendantIsUntilTheLockIsOn() async throws {
-        let server = try await StandInServer()
+    func testSaysHowThePendantIsUntilTheLockIsOn() throws {
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         app.openServerScreen()
         app.connect(toServerAt: server.address, code: StandInServer.code)

@@ -4,7 +4,7 @@ import XCTest
 /// the person unlocks" and "must fail closed: the app switcher snapshot is covered, and nothing shows before
 /// unlock".
 @MainActor
-final class LockUITests: XCTestCase {
+final class LockUITests: UITestCase {
     private let app = XCUIApplication()
     private let folder = UUID().uuidString
     private let pairingLink = URL(string: "wordfob://pair?server=http%3A%2F%2Flocalhost%3A9&code=Kx7Qw9Tb")!
@@ -12,8 +12,7 @@ final class LockUITests: XCTestCase {
     private let missingMoment = URL(string: "wordfob://recording/1/1/1/0/")!
     private var recording: XCUIElement { app.staticTexts[app.length(seconds: 176)].firstMatch }
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         FaceID.enroll()
         open()
         app.syncPendant()

@@ -3,11 +3,9 @@ import XCTest
 /// The intent is DESIGN.md's rules that at the largest text no word breaks, and that a raw error
 /// message is never shown on its own.
 @MainActor
-final class ReadabilityUITests: XCTestCase {
+final class ReadabilityUITests: UITestCase {
     private let app = XCUIApplication()
     private let largestText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-
-    override func setUp() async throws { continueAfterFailure = false }
 
     func testRecordingsThatCantBeOpenedSayWhatToDo() {
         app.launchArguments = ["-StorageBroken"]

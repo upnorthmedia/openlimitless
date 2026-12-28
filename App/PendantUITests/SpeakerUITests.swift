@@ -3,12 +3,11 @@ import XCTest
 /// The intent is the brief of speakers on the iPhone, in DESIGN.md's Speakers. The stand-in server says that
 /// two people share the simulated pendant's speech.
 @MainActor
-final class SpeakerUITests: XCTestCase {
+final class SpeakerUITests: UITestCase {
     private let app = XCUIApplication()
     private var long: String { app.length(seconds: 176) }
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launch()
         app.forgetServer()
         app.goBack()
@@ -22,8 +21,8 @@ final class SpeakerUITests: XCTestCase {
     /// "A name stands above the first line of each turn, 'Speaker 1' until named, and a line with no speaker
     /// does not look like the previous speaker's. Pressing the name opens 'Who is this?' with a name field and
     /// the people already known."
-    func testNamesASpeakerByTypingAndByChoosing() async throws {
-        let server = try await StandInServer()
+    func testNamesASpeakerByTypingAndByChoosing() throws {
+        let server = try StandInServer()
         let people = StandInPeople(on: server)
         open(on: server)
         XCTAssertEqual(try firstNames(4), ["Speaker 1", "Speaker 2", "Speaker 1", "Unknown speaker"])
@@ -55,8 +54,8 @@ final class SpeakerUITests: XCTestCase {
 
     /// "For a named speaker it offers changing the name everywhere, saying someone else spoke here, or removing
     /// the person after a confirmation."
-    func testChangesCorrectsAndRemovesAName() async throws {
-        let server = try await StandInServer()
+    func testChangesCorrectsAndRemovesAName() throws {
+        let server = try StandInServer()
         let people = StandInPeople(on: server)
         open(on: server)
         nameBoth()
@@ -98,8 +97,8 @@ final class SpeakerUITests: XCTestCase {
     }
 
     /// "The same sheet also lets the owner mark one named person as themselves and take that back."
-    func testMarksOnePersonAsYourselfAndTakesItBack() async throws {
-        let server = try await StandInServer()
+    func testMarksOnePersonAsYourselfAndTakesItBack() throws {
+        let server = try StandInServer()
         let people = StandInPeople(on: server)
         open(on: server)
         nameBoth()
@@ -136,8 +135,8 @@ final class SpeakerUITests: XCTestCase {
     }
 
     /// DESIGN.md, Speakers: "Names that arrive while you read don't move the words you're reading."
-    func testNamesThatArriveLeaveTheWordsWhereTheyAre() async throws {
-        let server = try await StandInServer()
+    func testNamesThatArriveLeaveTheWordsWhereTheyAre() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript") { Examples.conversation(for: $0, names: nil) }
         open(on: server)
         XCTAssertFalse(name("Speaker 1").exists)

@@ -3,14 +3,12 @@ import XCTest
 /// The intent is the approved plan for audio the pendant never sends: the pendant's status, the row
 /// on Recordings and Sync history say how much is held up, in how many syncs, and what is saved.
 @MainActor
-final class HeldUpAudioUITests: XCTestCase {
+final class HeldUpAudioUITests: UITestCase {
     private let app = XCUIApplication()
     private let appearance = XCUIDevice.shared.appearance
     private let folder = UUID().uuidString
 
-    override func setUp() async throws { continueAfterFailure = false }
-
-    override func tearDown() async throws { XCUIDevice.shared.appearance = appearance }
+    override func finish() { XCUIDevice.shared.appearance = appearance }
 
     func testSaysWhatHasNotArrivedWhileTheAppKeepsTrying() {
         open("audioHeldUp")

@@ -3,18 +3,17 @@ import XCTest
 /// Drives the real app, a simulated pendant and a stand-in server. The intents are the roadmap's
 /// "Automatic upload, with a clear backed-up status" and the words DESIGN.md fixes for it.
 @MainActor
-final class BackupUITests: XCTestCase {
+final class BackupUITests: UITestCase {
     private let app = XCUIApplication()
     private let labels = ["Backed up", "Backing up", "Waiting to back up", "Server not reachable"]
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launch()
         app.forgetServer()
         app.goBack()
     }
 
-    func testBacksUpByItselfAfterASync() async throws {
+    func testBacksUpByItselfAfterASync() throws {
         app.syncPendant()
         // No server is set up, so nothing is said about a backup.
         for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
@@ -24,7 +23,7 @@ final class BackupUITests: XCTestCase {
         XCTAssertEqual(app.images.matching(identifier: "Backed up").count, 0)
         app.attachScreenshot(to: self, named: "No server")
 
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         server.hold("POST /v1/pages")
         connect(to: server)
@@ -57,8 +56,8 @@ final class BackupUITests: XCTestCase {
         XCTAssertEqual(text(matching: "label BEGINSWITH 'Today at '").label, time)
     }
 
-    func testSaysWhatItWaitsForAndGoesOnByItself() async throws {
-        let server = try await StandInServer()
+    func testSaysWhatItWaitsForAndGoesOnByItself() throws {
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(next: .answerLost, .serverError)
         app.syncPendant()
@@ -80,13 +79,13 @@ final class BackupUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(app.staticTexts.matching(identifier: "Waiting to back up").count, 3)
         app.attachScreenshot(to: self, named: "Server not reachable")
 
-        try await server.listen()
+        try server.listen()
         app.show("Settings")
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 45))
     }
 
-    func testAServerThatWasRestoredGetsBackWhatItLost() async throws {
-        let server = try await StandInServer()
+    func testAServerThatWasRestoredGetsBackWhatItLost() throws {
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         app.syncPendant()
         connect(to: server)
@@ -106,8 +105,8 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 10))
     }
 
-    func testAPageTheServerRefusesIsReported() async throws {
-        let server = try await StandInServer()
+    func testAPageTheServerRefusesIsReported() throws {
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .mismatch)
         app.syncPendant()
@@ -125,8 +124,8 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(pages.stored.contains(refused))
     }
 
-    func testARevokedIPhoneStopsAndSaysWhatToDo() async throws {
-        let server = try await StandInServer()
+    func testARevokedIPhoneStopsAndSaysWhatToDo() throws {
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .serverError)
         app.syncPendant()
@@ -141,11 +140,11 @@ final class BackupUITests: XCTestCase {
         let requests = server.requests.count
         let another = expectation(for: NSPredicate { _, _ in server.requests.count > requests }, evaluatedWith: nil)
         another.isInverted = true
-        await fulfillment(of: [another], timeout: 25)
+        wait(for: [another], timeout: 25)
     }
 
-    func testGoesOnWhileTheAppIsSuspended() async throws {
-        let server = try await StandInServer()
+    func testGoesOnWhileTheAppIsSuspended() throws {
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .serverError)
         app.syncPendant()
@@ -179,9 +178,9 @@ final class BackupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
     }
 
-    func testReadsWellAtTheLargestTextSize() async throws {
+    func testReadsWellAtTheLargestTextSize() throws {
         app.syncPendant()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         pages.fail(always: .serverError)
         connect(to: server)
@@ -210,7 +209,7 @@ final class BackupUITests: XCTestCase {
         scrollToStatus()
         let tryAgain = showTryAgain()
         // Not before the button is in view, or the app can find the server by itself and take the button away.
-        try await server.listen()
+        try server.listen()
         tryAgain.tap()
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Largest text, backing up")

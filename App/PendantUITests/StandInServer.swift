@@ -33,15 +33,15 @@ final class StandInServer: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     /// - Parameter id: the app takes a server with another one for another server.
-    init(id: String = UUID().uuidString) async throws {
+    init(id: String = UUID().uuidString) throws {
         self.id = id
-        try await listen()
+        try listen()
     }
 
     deinit { stop() }
 
     /// Starts listening, at the same address as before.
-    func listen() async throws {
+    func listen() throws {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
         parameters.allowLocalEndpointReuse = true
@@ -51,17 +51,20 @@ final class StandInServer: Sendable {
             connection.start(queue: queue)
             receive(on: connection, after: Data())
         }
-        try await withCheckedThrowingContinuation { (started: CheckedContinuation<Void, any Error>) in
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready: started.resume()
-                case .failed(let error): started.resume(throwing: error)
-                default: return
-                }
-                listener.stateUpdateHandler = nil
+        let started = DispatchSemaphore(value: 0)
+        let failure = OSAllocatedUnfairLock(initialState: NWError?.none)
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready: break
+            case .failed(let error): failure.withLock { $0 = error }
+            default: return
             }
-            listener.start(queue: queue)
+            listener.stateUpdateHandler = nil
+            started.signal()
         }
+        listener.start(queue: queue)
+        started.wait()
+        if let error = failure.withLock({ $0 }) { throw error }
         state.withLock {
             $0.listener = listener
             $0.port = listener.port ?? .any

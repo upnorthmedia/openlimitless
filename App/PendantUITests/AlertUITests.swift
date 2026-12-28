@@ -3,15 +3,13 @@ import XCTest
 /// The intent is the approved plan's alerts: "pendant storage nearly full, no sync for a day, backup failing",
 /// each with a switch, and none of a notification's contents "before unlock". `-ADayLasts` shortens the day.
 @MainActor
-final class AlertUITests: XCTestCase {
+final class AlertUITests: UITestCase {
     private let app = XCUIApplication()
     private let folder = UUID().uuidString
     private let storage = "Pendant storage nearly full", noSync = "No sync for a day", backup = "Backup failing"
 
-    override func setUp() async throws { continueAfterFailure = false }
-
-    func testEachAlertComesWhileTheAppIsClosed() async throws {
-        let server = try await StandInServer()
+    func testEachAlertComesWhileTheAppIsClosed() throws {
+        let server = try StandInServer()
         StandInPages(on: server).fail(always: .serverError)
         open("-PendantTrouble", "storageFull", "-ADayLasts", "24")
         app.forgetServer()

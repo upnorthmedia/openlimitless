@@ -3,11 +3,9 @@ import XCTest
 /// The intent is App Review guidelines 2.5.14, 5.1.1 and 5.1.2(i): the app says what is recorded before
 /// it connects a pendant, and sends a question to a company only after a yes to that company.
 @MainActor
-final class PrivacyUITests: XCTestCase {
+final class PrivacyUITests: UITestCase {
     private let app = XCUIApplication()
     private let question = "What did I want to do about my teeth?"
-
-    override func setUp() async throws { continueAfterFailure = false }
 
     func testSaysWhatIsRecordedBeforeTheFirstConnection() {
         app.launchArguments = ["-NothingSaved", "-AgreedToRecord", "NO"]
@@ -37,8 +35,8 @@ final class PrivacyUITests: XCTestCase {
         XCTAssertFalse(agree.exists)
     }
 
-    func testAsksBeforeAQuestionGoesToACompanyAndAgainForAnother() async throws {
-        let server = try await StandInServer()
+    func testAsksBeforeAQuestionGoesToACompanyAndAgainForAnother() throws {
+        let server = try StandInServer()
         server.useModel(at: "api.openai.com")
         connect(to: server)
         server.answer("GET /v1/search") { _ in Data(#"{"restore_id": "r1", "can_ask": true, "query": "", "results": []}"#.utf8) }
@@ -73,8 +71,8 @@ final class PrivacyUITests: XCTestCase {
         XCTAssertEqual(server.questions, 2)
     }
 
-    func testSettingsSaysWhoGetsTheWordsAndTakesAYesBack() async throws {
-        let server = try await StandInServer()
+    func testSettingsSaysWhoGetsTheWordsAndTakesAYesBack() throws {
+        let server = try StandInServer()
         connect(to: server)
         app.show("Settings")
         let row = app.buttons["Who gets your words"]

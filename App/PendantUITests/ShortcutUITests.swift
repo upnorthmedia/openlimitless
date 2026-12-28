@@ -6,24 +6,20 @@ import XCTest
 /// Each runs from a new shortcut made of the app's action. From iOS 26.5 on, the simulator refuses every app's
 /// ready-made ones with "Unable to run App Shortcut", Apple's sample included (FB23504349). An iPhone runs them.
 @MainActor
-final class ShortcutUITests: XCTestCase {
+final class ShortcutUITests: UITestCase {
     private let app = XCUIApplication()
     private static let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
     private let shortcuts = ShortcutUITests.shortcuts
     private let system = XCUIApplication.system
     private let folder = UUID().uuidString
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launchArguments = ["-SavedIn", folder]
         app.launch()
         app.syncPendant()
     }
 
-    /// Not async: a failed check in an async test keeps the main thread, and would wait for this forever.
-    nonisolated override func tearDown() {
-        MainActor.assumeIsolated { Self.putAnswerAway() }
-    }
+    override func finish() { Self.putAnswerAway() }
 
     func testSyncNowSyncsWithoutOpeningTheApp() throws {
         run("Sync now")
@@ -37,8 +33,8 @@ final class ShortcutUITests: XCTestCase {
         XCTAssertTrue(syncs.matching(NSPredicate(format: "label CONTAINS 'Sync now'")).firstMatch.waitForExistence(timeout: 15))
     }
 
-    func testSearchRecordingsAsksWhatToFindAndFindsIt() async throws {
-        let server = try await StandInServer()
+    func testSearchRecordingsAsksWhatToFindAndFindsIt() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
         app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
@@ -77,8 +73,8 @@ final class ShortcutUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Not connected"].exists)
     }
 
-    func testBehindTheLockTheyWaitOrSayNothing() async throws {
-        let server = try await StandInServer()
+    func testBehindTheLockTheyWaitOrSayNothing() throws {
+        let server = try StandInServer()
         app.connect(to: server)
         FaceID.enroll()
         app.turnOnLock()

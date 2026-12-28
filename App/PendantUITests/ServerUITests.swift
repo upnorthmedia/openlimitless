@@ -3,17 +3,16 @@ import XCTest
 /// Drives the real app against a stand-in server. The intent is the first version's pairing: the
 /// app connects by code or link, remembers the server, and says so when the server ends it.
 @MainActor
-final class ServerUITests: XCTestCase {
+final class ServerUITests: UITestCase {
     private let app = XCUIApplication()
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launch()
         app.forgetServer()
     }
 
-    func testPairsWithATypedCodeUntilTheServerRefusesIt() async throws {
-        let server = try await StandInServer()
+    func testPairsWithATypedCodeUntilTheServerRefusesIt() throws {
+        let server = try StandInServer()
         app.attachScreenshot(to: self, named: "Not connected")
         type(server.address, into: "Address")
         type("wrong", into: "Code")
@@ -44,8 +43,8 @@ final class ServerUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Home refused")
     }
 
-    func testALinkConnectsOnlyAfterAsking() async throws {
-        let server = try await StandInServer()
+    func testALinkConnectsOnlyAfterAsking() throws {
+        let server = try StandInServer()
         let address = server.address.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
         app.open(URL(string: "wordfob://pair?server=\(address)&code=\(StandInServer.code)")!)
         XCTAssertTrue(app.staticTexts[server.address].waitForExistence(timeout: 5))

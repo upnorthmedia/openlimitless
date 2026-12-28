@@ -3,7 +3,7 @@ import XCTest
 /// The intent is the plan's "the whole first version is shown working together". Drives the real app
 /// and a simulated pendant against a real server, which `scripts/journey` starts. It skips without one.
 @MainActor
-final class JourneyUITests: XCTestCase {
+final class JourneyUITests: UITestCase {
     private let app = XCUIApplication()
 
     func testFromThePendantToAWordFoundOnTheServer() throws {
@@ -11,7 +11,6 @@ final class JourneyUITests: XCTestCase {
         guard let address = environment["JOURNEY_ADDRESS"], let code = environment["JOURNEY_CODE"] else {
             throw XCTSkip("scripts/journey runs this one")
         }
-        continueAfterFailure = false
         app.launch()
 
         app.openServerScreen()

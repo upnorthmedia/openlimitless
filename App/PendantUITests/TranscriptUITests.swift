@@ -4,14 +4,13 @@ import XCTest
 /// word to hear it", in the states DESIGN.md names. The simulated pendant's recordings repeat the
 /// speech the API's transcript example was made from, so its words are really there to hear.
 @MainActor
-final class TranscriptUITests: XCTestCase {
+final class TranscriptUITests: UITestCase {
     private let app = XCUIApplication()
     /// 15 repeats of the speech, and 3.
     private var long: String { app.length(seconds: 176) }
     private var short: String { app.length(seconds: 35) }
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launch()
         app.forgetServer()
         app.goBack()
@@ -22,8 +21,8 @@ final class TranscriptUITests: XCTestCase {
         }
     }
 
-    func testReadsTapsAWordAndSearches() async throws {
-        let server = try await StandInServer()
+    func testReadsTapsAWordAndSearches() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
 
@@ -44,7 +43,7 @@ final class TranscriptUITests: XCTestCase {
 
         // The mark moves on at 9.8 seconds. The next line lasts 1.4 seconds, which a slow computer can spend
         // between two looks at the screen, so the mark may already be on any line after the tapped one.
-        await fulfillment(of: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: line("when no real device"))], timeout: 10)
+        wait(for: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: line("when no real device"))], timeout: 10)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "isSelected == true")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(line("Hello from the simulated pendant").isSelected)
         app.buttons["Pause"].tap()
@@ -69,7 +68,7 @@ final class TranscriptUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Opened from search")
 
         // One server's words and results don't stay when another takes its place.
-        let other = try await StandInServer(id: "s2")
+        let other = try StandInServer(id: "s2")
         // Unlike the app's own `open`, the system's leaves the recording on the screen.
         XCUIDevice.shared.system.open(app.pairingLink(to: other))
         app.acceptPairingLink()
@@ -87,8 +86,8 @@ final class TranscriptUITests: XCTestCase {
 
     /// The owner's ask: a transcript shows the actual time, "6:15pm instead of 3:15:24". The player says how
     /// far into the audio it is, and the audio leaves out the pause of 4 minutes.
-    func testShowsWhenWordsWereSaidAfterAPause() async throws {
-        let server = try await StandInServer()
+    func testShowsWhenWordsWereSaidAfterAPause() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
@@ -120,8 +119,8 @@ final class TranscriptUITests: XCTestCase {
     }
 
     /// ROADMAP.md, "Ask your recordings, with links to the exact moment".
-    func testAnswersAQuestionAndPlaysTheMomentItCameFrom() async throws {
-        let server = try await StandInServer()
+    func testAnswersAQuestionAndPlaysTheMomentItCameFrom() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
@@ -167,7 +166,7 @@ final class TranscriptUITests: XCTestCase {
         app.show("Recordings")
         XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
         server.release()
-        await fulfillment(of: [expectation(for: NSPredicate { _, _ in server.asked == 3 }, evaluatedWith: nil)], timeout: 5)
+        wait(for: [expectation(for: NSPredicate { _, _ in server.asked == 3 }, evaluatedWith: nil)], timeout: 5)
         app.show("Search")
         XCTAssertTrue(app.staticTexts["You wanted to call the dentist."].waitForExistence(timeout: 5))
         let moment = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
@@ -189,14 +188,14 @@ final class TranscriptUITests: XCTestCase {
         XCTAssertEqual(server.asked, 3)
     }
 
-    func testSaysWhyThereIsNoTranscriptAndKeepsTheOnesItHas() async throws {
+    func testSaysWhyThereIsNoTranscriptAndKeepsTheOnesItHas() throws {
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Transcript not ready"].exists)
         app.attachScreenshot(to: self, named: "Recording without a server")
         app.goBack()
 
-        let server = try await StandInServer()
+        let server = try StandInServer()
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
@@ -230,7 +229,7 @@ final class TranscriptUITests: XCTestCase {
 
     /// The intent is that a person can ask for a recording's transcript again, that the old one stays
     /// until the new one is ready, and that without a server the menu says what is missing.
-    func testTranscribesAgainAndKeepsTheOldWordsMeanwhile() async throws {
+    func testTranscribesAgainAndKeepsTheOldWordsMeanwhile() throws {
         app.staticTexts[long].firstMatch.tap()
         openMenu()
         XCTAssertFalse(transcribeAgain.isEnabled)
@@ -239,7 +238,7 @@ final class TranscriptUITests: XCTestCase {
         closeMenu()
         app.goBack()
 
-        let server = try await StandInServer()
+        let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
@@ -281,8 +280,8 @@ final class TranscriptUITests: XCTestCase {
     }
 
     /// DESIGN.md: "Could not transcribe" has a button now that the server can try again.
-    func testTriesAgainWhenARecordingCouldNotBeTranscribed() async throws {
-        let server = try await StandInServer()
+    func testTriesAgainWhenARecordingCouldNotBeTranscribed() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript") { Examples.withoutWords("failed", for: $0) }
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()

@@ -19,7 +19,7 @@ final class PendantUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Recordings")
 
         // The newest demo recording is 15 repeats of 11.74 seconds.
-        app.staticTexts["2 min, 56 sec"].firstMatch.tap()
+        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
         let elapsed = app.staticTexts["elapsed"]
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "0:00")
@@ -34,7 +34,7 @@ final class PendantUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Connect pendant"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["2 min, 56 sec"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].firstMatch.waitForExistence(timeout: 5))
     }
 
     /// The Sync history screen is how someone sees what ran while the app was in the

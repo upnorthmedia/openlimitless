@@ -20,7 +20,7 @@ final class SampleUITests: XCTestCase {
         app.buttons["Try sample recordings"].tap()
 
         // The pendant connects and syncs by itself.
-        XCTAssertTrue(app.staticTexts["19 sec"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 19)].waitForExistence(timeout: patience))
         for (hour, minute) in [(8, 12), (14, 40)] {
             // As this iPhone's clock writes it: "2:40 PM" or "14:40".
             let day = try XCTUnwrap(Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: .now))
@@ -48,7 +48,7 @@ final class SampleUITests: XCTestCase {
         app.staticTexts["3 action items"].tap()
         XCTAssertTrue(item.waitForNonExistence(timeout: patience))
 
-        app.staticTexts["19 sec"].tap()
+        app.staticTexts[app.length(seconds: 19)].tap()
         XCTAssertTrue(line("Okay, no problem.").waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["Engine light, and a time at the garage"].exists)
         XCTAssertTrue(line("Bring the car in tomorrow at nine").exists)
@@ -138,7 +138,7 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Connect pendant"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.tabBars.buttons["Recordings"].isSelected)
         XCTAssertFalse(app.staticTexts["Sample recordings"].exists)
-        XCTAssertFalse(app.staticTexts["19 sec"].exists)
+        XCTAssertFalse(app.staticTexts[app.length(seconds: 19)].exists)
         app.show("Search")
         XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: patience))
     }
@@ -161,12 +161,12 @@ final class SampleUITests: XCTestCase {
         for _ in 0..<3 where !open.isHittable { app.swipeUp() }
         app.attachScreenshot(to: self, named: "The way to the samples in Settings")
         open.tap()
-        XCTAssertTrue(app.staticTexts["19 sec"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 19)].waitForExistence(timeout: patience))
         // The person's own are under the samples, not among them.
-        XCTAssertFalse(app.staticTexts["2 min, 56 sec"].exists)
+        XCTAssertFalse(app.staticTexts[app.length(seconds: 176)].exists)
         // Nor can VoiceOver read them there, such as the backup on the Settings underneath.
         XCTAssertFalse(app.staticTexts["Backed up"].exists)
-        app.staticTexts["19 sec"].tap()
+        app.staticTexts[app.length(seconds: 19)].tap()
         XCTAssertTrue(line("Okay, no problem.").waitForExistence(timeout: patience))
         app.goBack()
 
@@ -174,8 +174,8 @@ final class SampleUITests: XCTestCase {
         app.buttons["Select recordings"].tap()
         // The one that was only opened is not picked.
         XCTAssertTrue(app.staticTexts["0 selected"].waitForExistence(timeout: patience))
-        app.staticTexts["19 sec"].tap()
-        app.staticTexts["12 sec"].tap()
+        app.staticTexts[app.length(seconds: 19)].tap()
+        app.staticTexts[app.length(seconds: 12)].tap()
         XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: patience))
         assertSaysTheyAreSamples()
         app.attachScreenshot(to: self, named: "Selecting samples")
@@ -198,14 +198,14 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Up to date"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: patience))
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts["2 min, 56 sec"].firstMatch.waitForExistence(timeout: patience))
-        XCTAssertFalse(app.staticTexts["19 sec"].exists)
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].firstMatch.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts[app.length(seconds: 19)].exists)
         XCTAssertFalse(app.staticTexts["Three reminders"].exists)
         XCTAssertEqual(pages.stored, backedUp)
         // 2026 is the storage that every sample page and request names.
         XCTAssertEqual(server.requests.filter { $0.contains("storage_instance=2026") }, [])
 
-        app.staticTexts["2 min, 56 sec"].firstMatch.tap()
+        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: patience))
         let title = app.pageTitle
         let request = expectation(for: NSPredicate { _, _ in server.requests.contains { $0.contains("/v1/transcript?") } }, evaluatedWith: nil)

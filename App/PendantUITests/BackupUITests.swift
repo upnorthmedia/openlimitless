@@ -19,7 +19,7 @@ final class BackupUITests: XCTestCase {
         // No server is set up, so nothing is said about a backup.
         for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts["2 min, 56 sec"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].firstMatch.waitForExistence(timeout: 5))
         for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
         XCTAssertEqual(app.images.matching(identifier: "Backed up").count, 0)
         app.attachScreenshot(to: self, named: "No server")
@@ -75,7 +75,7 @@ final class BackupUITests: XCTestCase {
         app.attachScreenshot(to: self, named: "Settings, server not reachable")
         app.show("Recordings")
         // A list only knows the rows near the screen, and the oldest recording can start below it.
-        let oldest = app.staticTexts["1 min, 46 sec"]
+        let oldest = app.staticTexts[app.length(seconds: 106)]
         for _ in 1...4 where !oldest.exists { app.swipeUp(velocity: .slow) }
         XCTAssertGreaterThanOrEqual(app.staticTexts.matching(identifier: "Waiting to back up").count, 3)
         app.attachScreenshot(to: self, named: "Server not reachable")
@@ -189,7 +189,7 @@ final class BackupUITests: XCTestCase {
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         app.show("Recordings")
-        let length = app.staticTexts["35 sec"]
+        let length = app.staticTexts[app.length(seconds: 35)]
         for _ in 1...4 where !length.isHittable { app.swipeUp(velocity: .slow) }
         // The words need two lines here. On one, they are cut off.
         for state in app.staticTexts.matching(identifier: "Waiting to back up").allElementsBoundByIndex {

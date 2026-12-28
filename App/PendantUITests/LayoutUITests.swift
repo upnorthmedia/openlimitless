@@ -17,7 +17,7 @@ final class LayoutUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "Connect pendant").count, 1)
         app.attachScreenshot(to: self, named: "Before the first connection")
         app.connectPendant()
-        XCTAssertTrue(app.staticTexts["2 min, 56 sec"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].waitForExistence(timeout: 40))
         // All is well, so nothing stands above the days.
         XCTAssertFalse(connect.exists)
         XCTAssertFalse(app.buttons["Sync now"].exists)
@@ -71,7 +71,7 @@ final class LayoutUITests: XCTestCase {
 
     func testARecordingHidesTheMenuUnderItsPlayer() {
         openSynced()
-        app.staticTexts["2 min, 56 sec"].firstMatch.tap()
+        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForNonExistence(timeout: 5))
         app.goBack()

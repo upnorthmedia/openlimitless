@@ -25,7 +25,7 @@ final class PrivacyUITests: XCTestCase {
         connect.tap()
         XCTAssertTrue(agree.waitForExistence(timeout: 5))
         agree.tap()
-        XCTAssertTrue(app.staticTexts["2 min, 56 sec"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].waitForExistence(timeout: 40))
 
         // Once is enough. The argument would hide the saved yes.
         app.terminate()
@@ -33,7 +33,7 @@ final class PrivacyUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
         connect.tap()
-        XCTAssertTrue(app.staticTexts["2 min, 56 sec"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].waitForExistence(timeout: 40))
         XCTAssertFalse(agree.exists)
     }
 

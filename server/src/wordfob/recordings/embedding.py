@@ -78,7 +78,8 @@ def files() -> list[str]:
     """Where the model and its tokenizer are on disk, downloaded if they are not there yet."""
     from huggingface_hub import hf_hub_download
 
-    folder = os.environ.get("WORDFOB_EMBEDDING_FOLDER")
+    # The image names the folder it brings the model in apart, so that it never passes for a setting.
+    folder = os.environ.get("WORDFOB_EMBEDDING_FOLDER") or os.environ.get("WORDFOB_BUNDLED_EMBEDDING_FOLDER")
     return [
         hf_hub_download(_REPOSITORY, name, revision=_REVISION, cache_dir=folder)
         for name in ("onnx/model.onnx", "tokenizer.json")

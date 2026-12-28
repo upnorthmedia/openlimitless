@@ -65,7 +65,7 @@ For a server that is already running, installing again erases its disk, and the 
 1. Put a backup and your `.env` on another disk.
 2. If the backup's name ends in `.age`, [check that you have its recovery key](backups.md#check-your-copy-before-you-erase-a-server) somewhere else. It is not in `.env`, and without it you cannot get your recordings back from that backup.
 
-Once Linux is back, follow [Move to another computer](backups.md#move-to-another-computer). If your `.env` is from when this project was called OpenLimitless, [give its settings their new names](setup.md#if-your-server-was-called-openlimitless) first. With the old ones, the server takes the new computer for one that lost its storage, and does not start.
+Once Linux is back, follow [Move to another computer](backups.md#move-to-another-computer). If your `.env` is from when this project was called OpenLimitless, first remove `OPENLIMITLESS_IMAGE` if it is there, and [give the other settings their new names](setup.md#if-your-server-was-called-openlimitless). With the old ones, the server takes the new computer for one that lost its storage, and does not start.
 
 ### A backup disk on a Mac
 

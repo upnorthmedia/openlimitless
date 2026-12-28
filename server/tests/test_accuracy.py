@@ -6,13 +6,17 @@ read the baselines it saved, which are counts from real runs of the engines.
 
 import copy
 import json
+import os
+import sys
+from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import numpy as np
 import pytest
 from pendant import captured_page, invoice
 
-from accuracy.__main__ import BASELINES
+from accuracy.__main__ import BASELINES, main
 from accuracy.score import align, compare, count_names, count_words, count_wrong_names, word_starts, wrong
 from accuracy.sets import GROUPS, pendant_packets
 from wordfob.recordings.flash_page import read_page
@@ -50,6 +54,28 @@ def test_sound_is_squeezed_into_the_pendants_own_kind_of_packets() -> None:
     out = stretch(packets, 0)
     shifted = [np.corrcoef(spoken[: len(spoken) - by], out[by:])[0, 1] for by in range(80)]
     assert max(shifted) > 0.9
+
+
+class Prepared(Exception):
+    """Ends the check once it knows its folder and its engine, before it downloads anything."""
+
+
+@mock.patch.dict(os.environ)
+def test_the_check_reads_settings_from_before_the_name_wordfob(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The rename's brief: "read an old setting when the new one is absent"."""
+
+    def prepare(folder: Path) -> None:
+        raise Prepared(folder, os.environ.get("WORDFOB_TRANSCRIBE_ENGINE"))
+
+    monkeypatch.setattr("accuracy.__main__.prepare", prepare)
+    monkeypatch.setattr(sys, "argv", ["accuracy"])
+    for name in ("WORDFOB_ACCURACY_DIR", "WORDFOB_TRANSCRIBE_ENGINE"):
+        os.environ.pop(name, None)
+    os.environ["OPENLIMITLESS_ACCURACY_DIR"] = "/Volumes/Speech"
+    os.environ["OPENLIMITLESS_TRANSCRIBE_ENGINE"] = "parakeet"
+    with pytest.raises(Prepared) as ready:
+        main()
+    assert ready.value.args == (Path("/Volumes/Speech"), "parakeet")
 
 
 def test_words_names_and_times_are_counted_as_a_person_would() -> None:

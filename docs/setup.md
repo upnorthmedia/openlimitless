@@ -283,13 +283,9 @@ It closes nothing. It keeps the copy only if it is what the app held at one mome
 That was this project's name until the end of December 2026. A server from before keeps everything when you [upgrade](#upgrade) it: recordings, transcripts, backups, settings, and the phones and browsers that are connected. Nothing has to be done at once.
 
 - **Its storage.** Run `server/scripts/setup` once, in the folder the server is in. It writes the name Docker has for the storage to `.env`, as `COMPOSE_PROJECT_NAME`. From then on you can give the folder another name. If you did that before, see [the server is empty](#the-server-is-empty).
-- **Its settings** start with `WORDFOB_` now. One in your `.env` that starts with `OPENLIMITLESS_` still counts where the new one is missing, and `docker compose logs api` names it. This changes them all, and the server's name if you never chose one:
+- **Its settings** start with `WORDFOB_` now. Leave those in your `.env` as they are: one that starts with `OPENLIMITLESS_` still counts, as long as there is no line with its new name. `docker compose logs api` names them.
 
-  ```sh
-  sed -i.old -e 's/^OPENLIMITLESS_SERVER_NAME=OpenLimitless$/WORDFOB_SERVER_NAME=Wordfob/' -e 's/^OPENLIMITLESS_/WORDFOB_/' .env && rm .env.old
-  docker compose up --detach --wait
-  ```
-
+  To give them their new names anyway, wait until `docker compose exec api wordfob --help` works: a version from before knows only the old names. Then write `WORDFOB_` in place of `OPENLIMITLESS_` at the start of each line. If a setting is there under both names, delete the line with the old one: it no longer counts, even if the new one has nothing after the `=`.
 - **Its command** is `wordfob`. `openlimitless` still works.
 - **Its image** is `ghcr.io/upnorthmedia/wordfob`. If you keep to one version with `OPENLIMITLESS_IMAGE`, that one still runs until you remove the line.
 - **Its backups** start with `wordfob-`. Those that start with `openlimitless-` are listed, restored and deleted in their turn like the others.
@@ -380,7 +376,7 @@ The recordings are gone, phones and browsers have to connect again, and `pair` s
 
 4. Start it with `docker compose up --detach --wait`. Phones and browsers that were connected still are.
 
-If the server does not start and it really is a new one, its `.env` came from an older server. Remove the lines that start with `OPENLIMITLESS_`, or [give them their new name](#if-your-server-was-called-openlimitless).
+If the server does not start and it really has to start empty, such as on another computer, its `.env` came from an older server. Remove the lines that start with `OPENLIMITLESS_`, or [give them their new names](#if-your-server-was-called-openlimitless).
 
 ### `pair` does not know the address
 

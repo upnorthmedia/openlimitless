@@ -242,11 +242,28 @@ def test_pair_says_what_to_set_when_it_has_no_address(
         command("pair")
 
 
-def test_pair_says_that_a_server_is_new(client: TestClient, command: Command) -> None:
+def test_pair_says_that_a_server_is_new(
+    client: TestClient, conn: Connection, command: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The rename's brief: "a renamed folder must never start an empty server in silence". Whoever finds
     their phone refused by an empty server runs this command next."""
     note = '"The server is empty"'
     assert note in command("pair")
+    # What somebody else has on this server says nothing about its owner's recordings.
+    conn.execute("""
+        WITH other AS (INSERT INTO owner (name) VALUES ('Someone else') RETURNING id),
+        theirs AS (INSERT INTO device (owner_id, name, platform, token_hash)
+            SELECT id, 'Their iPhone', 'ios', sha256('their token') FROM other)
+        INSERT INTO page (owner_id, pendant_id, storage_instance, page_index, sha256, body, session, run)
+        SELECT id, 1, 1, 7, sha256('a page'), 'a page', 1, 1 FROM other""")
+    assert note in command("pair")
+    # Without its .env the server has no address either.
+    with monkeypatch.context() as without_env:
+        without_env.delenv("WORDFOB_PUBLIC_URL")
+        with pytest.raises(SystemExit) as refused:
+            command("pair")
+    assert note in str(refused.value)
+
     send_code(client, new_code(command), "iPhone")
     assert note not in command("pair")
 

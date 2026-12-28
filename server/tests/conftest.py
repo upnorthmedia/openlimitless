@@ -230,8 +230,10 @@ def work(pool: Pool, data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 @pytest.fixture(autouse=True)
 def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("PROVIDER", "URL", "MODEL", "KEY", "CONTEXT_TOKENS"):
-        monkeypatch.delenv(f"WORDFOB_AI_{name}", raising=False)
+    """Nothing goes to a model that the shell's settings name. A command would take over the old ones."""
+    for name in list(os.environ):
+        if name.startswith(("WORDFOB_AI_", "OPENLIMITLESS_")):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture

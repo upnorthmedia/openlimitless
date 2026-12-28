@@ -11,6 +11,7 @@ from typing import Any
 from accuracy.hear import hear
 from accuracy.score import compare, report, score
 from accuracy.sets import GROUPS, SETS, prepare
+from wordfob import old_names
 
 BASELINES = Path(__file__).parent / "baselines"
 
@@ -45,6 +46,7 @@ def main() -> None:
         help="write everything the engine heard here, or score it if the file is there",
     )
     asked = parser.parse_args()
+    old_names.take_over(os.environ)
 
     folder = Path(os.environ.get("WORDFOB_ACCURACY_DIR") or _downloads())
     prepare(folder)
@@ -97,7 +99,7 @@ def _save(name: str, scores: dict[str, Any], heard: list[str]) -> None:
 
 def _downloads() -> Path:
     cache = Path.home() / ".cache"
-    # Whoever ran this before the project was called Wordfob has 15 GB in this one already.
+    # Whoever ran this before the project was called Wordfob has it here, and need not download 15 GB again.
     before = cache / "openlimitless/accuracy"
     return before if before.exists() else cache / "wordfob/accuracy"
 

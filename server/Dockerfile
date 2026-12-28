@@ -33,7 +33,7 @@ ARG UV_EXTRAS=""
 RUN uv sync --frozen --no-dev --no-install-project $UV_EXTRAS
 # The model that search by meaning uses, 165 MB, so that neither the API nor the worker has to
 # download it. Only a change to this one file fetches it again.
-ENV WORDFOB_EMBEDDING_FOLDER=/app/embedding
+ENV WORDFOB_BUNDLED_EMBEDDING_FOLDER=/app/embedding
 COPY src/wordfob/recordings/embedding.py ./
 RUN .venv/bin/python embedding.py && rm embedding.py
 COPY src ./src

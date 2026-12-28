@@ -62,7 +62,7 @@ Nothing is copied. A recording's file is made again in the new place when somebo
 
 When you [delete a recording](backups.md#recordings-you-deleted), its file is erased from both places, as long as the bucket's settings are still in `.env`. If you take them out, delete what is in the bucket yourself.
 
-To go back to the server's disk, remove `WORDFOB_AUDIO_STORAGE` from `.env` and start it again. It works the same way.
+To go back to the server's disk, write `WORDFOB_AUDIO_STORAGE=local` in `.env` and start it again. It works the same way.
 
 `docker compose down --volumes` deletes the server's data but not what is in the bucket. Delete that there too if you are removing the server.
 

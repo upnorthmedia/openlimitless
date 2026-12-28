@@ -70,6 +70,10 @@ def main() -> None:
     if "WORDFOB_SIMULATOR_TURN" not in os.environ:
         line = str(ROOT / "scripts/simulator-line")
         os.execv(line, [line, "15", __file__, *sys.argv[1:]])
+    # What the shell has for a server of its own would change this one.
+    for name in set(os.environ) - {"WORDFOB_IMAGE", "WORDFOB_SIMULATOR_TURN"}:
+        if name.startswith(("WORDFOB_", "OPENLIMITLESS_", "COMPOSE_")):
+            del os.environ[name]
     with tempfile.TemporaryDirectory(prefix=NAME) as folder:
         settings = Path(folder) / "compose.yaml"
         settings.write_text(SETTINGS)

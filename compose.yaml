@@ -6,9 +6,10 @@ x-server: &server
   # Built from main for Intel, AMD and ARM computers. WORDFOB_IMAGE in .env keeps to one
   # version, and compose.build.yaml builds the server from this checkout instead.
   #
-  # Before it was called Wordfob, the server's settings had another name. Where the new one is not
-  # set, the old one counts: here for what Docker needs to know, and in the server for the rest.
-  image: &image ${WORDFOB_IMAGE:-${OPENLIMITLESS_IMAGE:-ghcr.io/upnorthmedia/wordfob:latest}}
+  # Before it was called Wordfob, the server's settings had another name. Where .env has no line with
+  # the new one, the old one counts: here for what Docker needs to know, and in the server for the
+  # rest. A new one with nothing after it gives the usual value, which is why it is in here twice.
+  image: &image ${WORDFOB_IMAGE:-${WORDFOB_IMAGE+ghcr.io/upnorthmedia/wordfob:latest}${WORDFOB_IMAGE-${OPENLIMITLESS_IMAGE:-ghcr.io/upnorthmedia/wordfob:latest}}}
   restart: unless-stopped
   init: true
   depends_on:
@@ -36,7 +37,7 @@ services:
     <<: *server
     command: ["sh", "-c", "exec $$(command -v wordfob || echo openlimitless) api"]
     ports:
-      - "127.0.0.1:${WORDFOB_PORT:-${OPENLIMITLESS_PORT:-8080}}:8080"
+      - "127.0.0.1:${WORDFOB_PORT:-${WORDFOB_PORT+8080}${WORDFOB_PORT-${OPENLIMITLESS_PORT:-8080}}}:8080"
     volumes:
       - secrets:/secrets:ro
       - data:/data
@@ -73,11 +74,11 @@ services:
     command: ["sh", "-c", "exec $$(command -v wordfob || echo openlimitless) backup"]
     # A folder on another disk belongs to someone there, and a backup is readable only by its
     # owner. server/scripts/setup writes the folder and its owner together.
-    user: ${WORDFOB_BACKUP_USER:-${OPENLIMITLESS_BACKUP_USER:-10001}}
+    user: ${WORDFOB_BACKUP_USER:-${WORDFOB_BACKUP_USER+10001}${WORDFOB_BACKUP_USER-${OPENLIMITLESS_BACKUP_USER:-10001}}}
     volumes:
       - secrets:/secrets:ro
       - backup-lock:/backup-lock:ro
-      - ${WORDFOB_BACKUP_FOLDER:-${OPENLIMITLESS_BACKUP_FOLDER:-backups}}:/backups
+      - ${WORDFOB_BACKUP_FOLDER:-${WORDFOB_BACKUP_FOLDER+backups}${WORDFOB_BACKUP_FOLDER-${OPENLIMITLESS_BACKUP_FOLDER:-backups}}}:/backups
     healthcheck:
       # Whether backups succeed is in /healthz. This says at once that they cannot.
       test: ["CMD", "test", "-w", "/backups"]
@@ -114,21 +115,26 @@ services:
     # Postgres keeps the password it was created with.
     #
     # Docker finds a server's storage by the name of this folder, or by COMPOSE_PROJECT_NAME in .env,
-    # which server/scripts/setup writes. An .env with old settings is from a server that has storage.
-    # When there is none, the folder has another name now, and a new server would look like lost
-    # recordings.
+    # which server/scripts/setup writes. An .env with old settings is from a server that has a
+    # database. When there is none, the folder has another name now, and a new server would look like
+    # lost recordings. The password says nothing about that: it is in another volume, and either can
+    # be lost without the other.
     entrypoint:
       - bash
       - -euc
       - |
-        file=/secrets/database-password
-        if [ ! -s "$$file" ]; then
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
           if [ -n "$$OLD_SETTINGS" ]; then
             echo "Nothing was started: Docker has no storage for a server called $$SERVER, but the" \
               "settings in .env are from a server that ran before. Was this folder renamed?" \
               "docs/setup.md says how to get that server back, under \"The server is empty\"." >&2
             exit 1
           fi
+          echo "This server is new: Docker has no storage for one called $$SERVER. If it should have" \
+            "recordings, docs/setup.md says how to get them back, under \"The server is empty\"." >&2
+        fi
+        file=/secrets/database-password
+        if [ ! -s "$$file" ]; then
           printf %s "$${FIRST_PASSWORD:-$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}" > "$$file.new"
           chmod 444 "$$file.new"
           mv "$$file.new" "$$file"
@@ -137,7 +143,16 @@ services:
     environment:
       FIRST_PASSWORD: ${POSTGRES_PASSWORD:-}
       SERVER: ${COMPOSE_PROJECT_NAME}
-      OLD_SETTINGS: ${OPENLIMITLESS_PUBLIC_URL:-}${OPENLIMITLESS_SERVER_NAME:-}${OPENLIMITLESS_PORT:-}
+      # A 1 for each old setting that .env has. It holds none of what they say, such as a key.
+      OLD_SETTINGS: "${OPENLIMITLESS_IMAGE+1}${OPENLIMITLESS_PORT+1}${OPENLIMITLESS_PUBLIC_URL+1}\
+        ${OPENLIMITLESS_SERVER_NAME+1}${OPENLIMITLESS_TIME_ZONE+1}${OPENLIMITLESS_BACKUP_FOLDER+1}\
+        ${OPENLIMITLESS_BACKUP_USER+1}${OPENLIMITLESS_BACKUP_EVERY_HOURS+1}${OPENLIMITLESS_BACKUP_KEEP+1}\
+        ${OPENLIMITLESS_AI_PROVIDER+1}${OPENLIMITLESS_AI_URL+1}${OPENLIMITLESS_AI_MODEL+1}\
+        ${OPENLIMITLESS_AI_KEY+1}${OPENLIMITLESS_AI_CONTEXT_TOKENS+1}${OPENLIMITLESS_AUDIO_STORAGE+1}\
+        ${OPENLIMITLESS_S3_BUCKET+1}${OPENLIMITLESS_S3_ENDPOINT+1}${OPENLIMITLESS_S3_REGION+1}\
+        ${OPENLIMITLESS_S3_ACCESS_KEY_ID+1}${OPENLIMITLESS_S3_SECRET_ACCESS_KEY+1}${OPENLIMITLESS_TRANSCRIBE_ENGINE+1}\
+        ${OPENLIMITLESS_TRANSCRIBE_MODEL+1}${OPENLIMITLESS_TRANSCRIBE_SIZE+1}${OPENLIMITLESS_TRANSCRIBE_LANGUAGE+1}\
+        ${OPENLIMITLESS_TRANSCRIBE_DEVICE+1}${OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE+1}"
       POSTGRES_USER: openlimitless
       POSTGRES_DB: openlimitless
       POSTGRES_PASSWORD_FILE: /secrets/database-password

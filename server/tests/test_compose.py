@@ -18,27 +18,31 @@ from wordfob.backup_lock import RecoveryKey
 
 type Compose = Callable[..., str]
 
-# Docker picks the port, and backups go in a volume of this project whatever an .env here says.
 SETTINGS = {
+    # Docker picks one.
     "WORDFOB_PORT": "0",
-    "WORDFOB_BACKUP_FOLDER": "backups",
-    "WORDFOB_BACKUP_USER": "10001",
     # As server/scripts/setup writes it.
     "POSTGRES_PASSWORD": secrets.token_hex(16),
 }
 
 
+def without_settings() -> dict[str, str]:
+    """The environment of the shell that runs the tests, without what it has for a server of its own."""
+    ours = ("WORDFOB_", "OPENLIMITLESS_", "COMPOSE_")
+    return {name: value for name, value in os.environ.items() if not name.startswith(ours)}
+
+
 def project(settings: dict[str, str], *files: str) -> Compose:
     """Runs `docker compose` under a project name of its own, with what `settings` hold at the time."""
-    chosen = [part for file in files for part in ("--file", file)]
+    chosen = [part for file in (*files, "server/tests/no-env-file.yaml") for part in ("--file", file)]
     name = f"wordfob-test-{secrets.token_hex(6)}"
 
     def run(*args: str, refused: bool = False, typed: str = "", timeout: float | None = None) -> str:
         """Gives what the command printed, or what it complained of when it should be refused."""
         done = subprocess.run(
-            ["docker", "compose", *chosen, "--project-name", name, *args],
+            ["docker", "compose", "--env-file", os.devnull, *chosen, "--project-name", name, *args],
             cwd=ROOT,
-            env=os.environ | settings,
+            env=without_settings() | settings,
             capture_output=True,
             text=True,
             input=typed,
@@ -69,14 +73,13 @@ def compose() -> Iterator[Compose]:
         run("--profile", "recovery-key", "down", "--volumes", "--rmi", "local", "--timeout", "2")
 
 
-def services_with(env_file: str | Path) -> dict[str, dict]:
+def services_with(env_file: str | Path, *files: str) -> dict[str, dict]:
     """What Docker is told to run with these settings, and none from the shell that runs the tests."""
-    ours = ("WORDFOB_", "OPENLIMITLESS_", "COMPOSE_")
-    environment = {name: value for name, value in os.environ.items() if not name.startswith(ours)}
+    chosen = [part for file in ("compose.yaml", *files) for part in ("--file", file)]
     config = subprocess.run(
-        ["docker", "compose", "--file", "compose.yaml", "--env-file", str(env_file),
-         "config", "--format", "json"],
-        cwd=ROOT, env=environment, capture_output=True, text=True, check=True,
+        ["docker", "compose", *chosen, "--env-file", str(env_file),
+         "--profile", "*", "config", "--format", "json"],
+        cwd=ROOT, env=without_settings(), capture_output=True, text=True, check=True,
     )  # fmt: skip
     return json.loads(config.stdout)["services"]
 
@@ -107,14 +110,37 @@ def test_what_an_older_server_told_docker_still_counts(tmp_path: Path) -> None:
     assert backups["user"] == "501:20"
     assert "/Volumes/Second disk/backups" in {volume["source"] for volume in backups["volumes"]}
 
+    # Whoever empties a setting wants what a server without it does, not what the old one said.
+    env.write_text(
+        f"{env.read_text()}OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE=float32\n"
+        "WORDFOB_IMAGE=\nWORDFOB_PORT=\nWORDFOB_BACKUP_FOLDER=\nWORDFOB_BACKUP_USER=\n"
+        "WORDFOB_TRANSCRIBE_COMPUTE_TYPE=\n"
+    )
+    services = services_with(env)
+    assert services["api"]["image"] == "ghcr.io/upnorthmedia/wordfob:latest"
+    assert services["api"]["ports"][0]["published"] == "8080"
+    assert services["backup"]["user"] == "10001"
+    assert "backups" in {volume["source"] for volume in services["backup"]["volumes"]}
+    with_gpu = services_with(env, "compose.gpu.yaml")
+    assert with_gpu["worker"]["environment"]["WORDFOB_TRANSCRIBE_COMPUTE_TYPE"] == "default"
+
 
 def test_a_renamed_folder_does_not_start_an_empty_server() -> None:
     """The rename's brief: "a renamed folder must never start an empty server in silence". Docker has no
-    storage under this name, and the settings are those of a server that ran before."""
-    compose = project(SETTINGS | {"OPENLIMITLESS_PORT": "0"}, "compose.yaml")
+    database under this name, and one setting is enough to know that a server ran before."""
+    settings = SETTINGS | {"OPENLIMITLESS_IMAGE": "ghcr.io/upnorthmedia/openlimitless:latest"}
+    compose = project(settings, "compose.yaml")
+    start = ("up", "--detach", "--wait", "--wait-timeout", "60", "db")
     try:
-        compose("up", "--detach", "--wait", "--wait-timeout", "60", "db", refused=True)
+        # A database can be lost while its password, which is in another volume, is still there.
+        password = "echo left > /secrets/database-password"
+        compose("run", "--rm", "--no-TTY", "--entrypoint", "sh", "db", "-c", password)
+        compose(*start, refused=True)
         assert "Was this folder renamed?" in compose("logs", "db")
+        # Without any such setting it may be new. Then it starts, and says that it is.
+        del settings["OPENLIMITLESS_IMAGE"]
+        compose(*start)
+        assert "This server is new" in compose("logs", "db")
     finally:
         compose("down", "--volumes", "--timeout", "2")
 
@@ -214,12 +240,8 @@ def compose_files() -> list[str]:
 
 @pytest.mark.parametrize("file", compose_files())
 def test_no_compose_file_opens_a_port_to_other_computers(file: str) -> None:
-    files = ["--file", "compose.yaml"] + (["--file", file] if file != "compose.yaml" else [])
-    config = subprocess.run(
-        ["docker", "compose", *files, "--profile", "*", "config", "--format", "json"],
-        cwd=ROOT, env=os.environ | SETTINGS, capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    for name, service in json.loads(config.stdout)["services"].items():
+    services = services_with(os.devnull, *([file] if file != "compose.yaml" else []))
+    for name, service in services.items():
         assert service.get("network_mode") != "host", name
         ports = service.get("ports", [])
         assert {port.get("host_ip") for port in ports} <= {"127.0.0.1"}, name
@@ -370,11 +392,15 @@ def test_docker_keeps_no_copy_of_the_recovery_key(compose: Compose) -> None:
     assert KEY not in compose("logs")
 
 
-def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(compose: Compose) -> None:
+def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(
+    compose: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The plan makes backups fail when the key is lost, and lets no older key lock what is new.
 
-    The password for the database is in that volume too. It comes back from .env, so the server starts.
+    The password for the database is in that volume too. It comes back from .env, so the server starts,
+    also when that .env is from before it was called Wordfob.
     """
+    monkeypatch.setitem(SETTINGS, "OPENLIMITLESS_SERVER_NAME", "Attic")
     changed = RecoveryKey.new().secret
     key_command = ("run", "--rm", "--no-TTY", "recovery-key")
     # `change` shows the new key, so it asks for a terminal. This saves one as it does.

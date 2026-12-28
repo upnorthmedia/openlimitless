@@ -392,6 +392,8 @@ def settle_upgrade(conn: Connection, folder: Path) -> None:
     ending = upgrade_ending(conn)
     for locked in ("", SUFFIX):
         for file in folder.glob(f"*{ending}{locked}"):
+            if not re.match(_OURS, file.name):
+                continue
             name = file.name.replace(ending, ".dump")
             if conn.execute("SELECT FROM backup_run WHERE file = %s", [name]).fetchall():
                 _rename(file, name)

@@ -511,6 +511,7 @@ def test_only_the_files_of_an_upgrade_are_cleared_away(folder: Path, key: str) -
         ending = backup.upgrade_ending(conn)
     stopped = folder / f"wordfob-20261224-090000{ending}.age"
     saved = [stopped.with_name(f"{stopped.name}{more}") for more in (".saved", ".age")]
+    saved += [stopped.with_name(f"copy-of-{name}") for name in (stopped.name, stopped.stem)]
     for file in (stopped, *saved):
         file.write_bytes(b"what an upgrade wrote before the power went")
     file = back_up(folder)

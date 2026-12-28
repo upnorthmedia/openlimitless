@@ -21,6 +21,7 @@ Then run: docker compose up --detach --wait"""
 
 
 _NEW_SERVER = """
+
 This server is new: it has no recordings, and nothing was connected to it before.
 If it should have some, Docker did not find them. docs/setup.md says why, under "The server is empty"."""
 
@@ -34,13 +35,19 @@ def run(args: argparse.Namespace) -> None:
         address = public_address(args.address) if args.address else configured_address()
     except ValueError as error:
         sys.exit(str(error))
-    if not address:
-        sys.exit(_NO_ADDRESS)
     with ready_connection() as conn:
-        code = make_code(conn, server_owner(conn))
+        owner = server_owner(conn)
         used = conn.execute(
-            "SELECT EXISTS (SELECT FROM page) OR EXISTS (SELECT FROM device) AS used"
+            """
+            SELECT EXISTS (SELECT FROM page WHERE owner_id = %(owner)s)
+                OR EXISTS (SELECT FROM device WHERE owner_id = %(owner)s) AS used
+            """,
+            {"owner": owner},
         ).fetchone()["used"]
+        note = "" if used else _NEW_SERVER
+        if not address:
+            sys.exit(_NO_ADDRESS + note)
+        code = make_code(conn, owner)
     link = f"{address}/pair?code={code}"
     minutes = CODE_LIFETIME.seconds // 60
     print(terminal_qr(link))
@@ -51,9 +58,7 @@ def run(args: argparse.Namespace) -> None:
     print(f"Address  {address}")
     print(f"Code     {code}")
     print("\nTo use a web browser, open the address in it and enter the code.")
-    print(f"\nThe code works once, within {minutes} minutes. Making another one ends it.")
-    if not used:
-        print(_NEW_SERVER)
+    print(f"\nThe code works once, within {minutes} minutes. Making another one ends it.{note}")
 
 
 def terminal_qr(text: str) -> str:

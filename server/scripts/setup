@@ -200,14 +200,13 @@ touch .env
 chmod 600 .env
 if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
 
-# has_run NAME: whether Docker has the storage of a server that ran. A start that compose.yaml refused
-# leaves empty volumes, and only a server that ran has a password. Prints yes, no, or nothing when Docker
-# does not answer.
+# has_run NAME: whether Docker has the database of a server that ran, as compose.yaml looks for it. A
+# start that was refused there leaves empty volumes. Prints yes, no, or nothing when Docker does not answer.
 has_run() {
     if ! volumes=$(docker volume ls --quiet); then return; fi
-    if echo "$volumes" | grep -qx "$1_secrets"; then
+    if echo "$volumes" | grep -qx "$1_database"; then
         docker compose run --rm --no-deps --no-TTY --entrypoint sh db -c \
-            'if [ -s /secrets/database-password ]; then echo yes; else echo no; fi' || true
+            'if [ -s "$PGDATA/PG_VERSION" ]; then echo yes; else echo no; fi' || true
     else
         echo no
     fi
@@ -233,7 +232,7 @@ if ! has COMPOSE_PROJECT_NAME; then
     fi
 fi
 if grep -q "^OPENLIMITLESS_" .env; then
-    echo "The settings in .env that start with OPENLIMITLESS_ still count. They start with WORDFOB_ now, and docs/setup.md says how to change them."
+    echo "The settings in .env that start with OPENLIMITLESS_ still count. They can stay as they are: docs/setup.md says more."
 fi
 
 add POSTGRES_PASSWORD "$(random)" "Read once, when the database is first made. Changing it later does nothing."

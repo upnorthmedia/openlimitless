@@ -188,7 +188,8 @@ def test_the_settings_of_an_older_server_are_kept_as_they_are(setup: Setup, tmp_
     folder = tmp_path / "backups"
     folder.mkdir()
     (tmp_path / ".env").write_text(f"{OLD_ENV}OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
-    server_in_docker(tmp_path, "openlimitless", "openlimitless_database", "openlimitless_secrets", ran=True)
+    # The volume with the database's password can be lost: .env has that too.
+    server_in_docker(tmp_path, "openlimitless", "openlimitless_database", ran=True)
     settings = setup(HTTPS_ON)
     assert (tmp_path / ".env").read_text().startswith(OLD_ENV)
     assert not settings.keys() & {

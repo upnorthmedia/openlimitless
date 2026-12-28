@@ -232,16 +232,11 @@ This undoes the last change an update made to the database, and keeps every page
    docker compose up --detach --wait
    ```
 
-It stays on that version until you remove the line and update again. If that version does not fit the newer `compose.yaml`, `git checkout <commit>` gets the files that belong to it.
+It stays on that version until you remove the line, and one with `OPENLIMITLESS_IMAGE` if there is one, and update again. If that version does not fit the newer `compose.yaml`, `git checkout <commit>` gets the files that belong to it.
 
 **A version from when this project was called OpenLimitless** knows only its old names, and the command says when it is one. Its image is `ghcr.io/upnorthmedia/openlimitless`, and it runs with the newer `compose.yaml`.
 
-- It reads only settings that start with `OPENLIMITLESS_`. If you changed them in `.env`, change them back before step 4:
-
-  ```sh
-  sed -i.old -e '/^WORDFOB_IMAGE=/!s/^WORDFOB_/OPENLIMITLESS_/' .env && rm .env.old
-  ```
-
+- It reads only settings that start with `OPENLIMITLESS_`. Look into `.env` before step 4. For each line that starts with `WORDFOB_`, except `WORDFOB_IMAGE`, delete the line with the old name if there is one, and write `OPENLIMITLESS_` in place of `WORDFOB_`. The new one is what counted until now.
 - Where it tells you to set `OPENLIMITLESS_IMAGE`, set `WORDFOB_IMAGE`: the newer `compose.yaml` reads that one first.
 - Its command is `openlimitless`, as in `docker compose exec api openlimitless pair`.
 - It restores only backups whose names start with `openlimitless-`. To restore a newer one there, make a copy with such a name, and delete the copy afterwards:

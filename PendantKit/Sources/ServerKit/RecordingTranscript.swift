@@ -61,7 +61,8 @@ public final class RecordingTranscript {
 
     private struct Answered { let nextIn: Duration? }
 
-    /// The server's own name for the recording, once it has answered.
+    /// The server's own name for the recording that the words in `state` are from, once it has answered. A
+    /// recording that loses its end gets another one, so what is asked for with this never lands on what is left.
     private var recordingID: ServerRecording.ID?
     /// How many times something was changed on the server from here. An answer that was asked for before the
     /// last of them would bring back what was there first.
@@ -119,19 +120,22 @@ public final class RecordingTranscript {
         _ = try await correct { try await $0.removeCorrection(correction.id, from: $1) }
     }
 
-    /// Changes something about this recording on the server, and shows what it has then.
+    /// Changes something about this recording on the server, and shows what it has then. What is changed was read
+    /// here, so it can tell of every page the words are from, and none of it may be written to fewer.
     private func correct(
         _ request: @Sendable (ServerClient, ServerRecording.ID) async throws -> CorrectionAnswer
     ) async throws -> SameWords? {
+        guard let saidThrough else { throw ServerError.notFound }
         let key = key, serverID = connection.serverID, known = recordingID, changes = changes
         do {
             let answer = try await connection.perform { client in
-                let id = if let known { known } else {
-                    try await client.transcript(
-                        pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: key.firstPage
-                    ).recording.id
-                }
-                return try await request(client, id)
+                if let known { return try await request(client, known) }
+                // The words may only have come from the cache so far.
+                let recording = try await client.transcript(
+                    pendantId: key.pendantId, storageInstance: key.storageInstance, firstPage: key.firstPage
+                ).recording
+                guard recording.lastPage >= saidThrough else { throw ServerError.notFound }
+                return try await request(client, recording.id)
             }
             guard connection.serverID == serverID else { return nil }
             timesCorrected += 1
@@ -211,7 +215,10 @@ public final class RecordingTranscript {
     /// Shows and keeps what the server has now.
     /// - Returns: when to ask again, or nil when that would change nothing.
     private func take(_ answer: TranscriptAnswer, from serverID: String?) async -> Duration? {
-        recordingID = answer.recording.id
+        // Without words of its own, a shorter recording leaves those on screen that are from the one before it.
+        if answer.transcript.status == .ready || madeThrough.map({ $0 <= answer.recording.lastPage }) ?? true {
+            recordingID = answer.recording.id
+        }
         switch answer.transcript.status {
         case .ready:
             guard let serverID else { return nil }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum SettingsPage: Hashable { case syncHistory, server, wordList, alerts, words }
+enum SettingsPage: Hashable { case syncHistory, server, wordList, alerts, words, recentlyDeleted }
 
 /// The pendant and the server: how each is doing, and what to do about it. Then who gets the words.
 struct SettingsView: View {
@@ -52,6 +52,7 @@ struct SettingsView: View {
                 case .wordList: WordListView()
                 case .alerts: AlertsView()
                 case .words: WordsView()
+                case .recentlyDeleted: RecentlyDeletedView()
                 }
             }
         }

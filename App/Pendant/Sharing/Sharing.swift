@@ -12,6 +12,7 @@ final class Sharing {
     fileprivate var shareFailed = false
     private var work: Task<Void, Never>?
     private var files: RecordingSharing?
+    private var preparing: [Recording] = []
 
     var isPreparing: Bool { work != nil }
     var progress: RecordingSharing.Progress? { files?.progress }
@@ -19,19 +20,23 @@ final class Sharing {
     /// - Parameter asksFirst: whether to say what is left out. An open recording says so itself.
     func share(_ recordings: [Recording], asksFirst: Bool, model: AppModel, server: ServerConnection, transcripts: TranscriptCache) {
         guard work == nil else { return }
-        let sharing = RecordingSharing(connection: server, cache: transcripts, folder: model.sharedFolder)
+        let sharing = RecordingSharing(
+            connection: server, cache: transcripts, hidden: { [model] in model.hidden }, copies: model.copies
+        )
+        preparing = recordings
         files = sharing
         work = Task {
             do {
                 let files = try await sharing.files(for: recordings) { try await model.opusPackets(in: $0) }
-                if Task.isCancelled {
+                // Something can be deleted between the last look at the files and this.
+                if Task.isCancelled || !files.canBeShared(without: model.hidden) {
                     files.remove()
                 } else if asksFirst, files.encrypted + files.withoutWords > 0 {
                     questioned = files
                 } else {
                     offered = files
                 }
-            } catch where Task.isCancelled {
+            } catch where Task.isCancelled || error is RecordingSharing.Deleted {
             } catch {
                 shareFailed = true
             }
@@ -41,9 +46,30 @@ final class Sharing {
 
     func cancel() { work?.cancel() }
 
-    fileprivate func answer(_ files: SharedFiles, share: Bool) {
+    /// Takes back what holds a deleted recording and wasn't given to anything yet.
+    fileprivate func takeBack(_ deleted: DeletedPages) {
+        if preparing.contains(where: { deleted.overlap($0.pages, from: $0.source) }) { cancel() }
+        if let files = questioned, !files.canBeShared(without: deleted) {
+            questioned = nil
+            files.remove()
+        }
+        if let files = offered, !files.canBeShared(without: deleted) {
+            offered = nil
+            files.remove()
+        }
+    }
+
+    /// SwiftUI ends the question when a button is pressed. It can do so before the button's action runs, so
+    /// the files go a moment later.
+    fileprivate func endQuestion() {
+        guard let files = questioned else { return }
         questioned = nil
-        if share { offered = files } else { files.remove() }
+        Task { if offered?.id != files.id { files.remove() } }
+    }
+
+    fileprivate func answer(_ files: SharedFiles, share: Bool, without deleted: DeletedPages) {
+        questioned = nil
+        if share, files.canBeShared(without: deleted) { offered = files } else { files.remove() }
     }
 }
 
@@ -60,8 +86,11 @@ private struct SharePresentation: ViewModifier {
     @Bindable var sharing: Sharing
     let whenShared: () -> Void
 
+    @Environment(AppModel.self) private var model
+
     func body(content: Content) -> some View {
         content
+            .onChange(of: model.hidden) { sharing.takeBack(model.hidden) }
             .background {
                 ShareSheet(files: sharing.offered) { shared in
                     sharing.offered = nil
@@ -69,9 +98,9 @@ private struct SharePresentation: ViewModifier {
                 }
                 .accessibilityHidden(true)
             }
-            .alert("Something is left out", isPresented: isPresented(\.questioned), presenting: sharing.questioned) { files in
-                Button("Share anyway") { sharing.answer(files, share: true) }
-                Button("Cancel", role: .cancel) { sharing.answer(files, share: false) }
+            .alert("Something is left out", isPresented: isAsking, presenting: sharing.questioned) { files in
+                Button("Share anyway") { sharing.answer(files, share: true, without: model.hidden) }
+                Button("Cancel", role: .cancel) { sharing.answer(files, share: false, without: model.hidden) }
             } message: {
                 Text($0.leftOut)
             }
@@ -83,8 +112,8 @@ private struct SharePresentation: ViewModifier {
             .onDisappear { sharing.cancel() }
     }
 
-    private func isPresented<Value>(_ value: ReferenceWritableKeyPath<Sharing, Value?>) -> Binding<Bool> {
-        Binding { sharing[keyPath: value] != nil } set: { if !$0 { sharing[keyPath: value] = nil } }
+    private var isAsking: Binding<Bool> {
+        Binding { sharing.questioned != nil } set: { if !$0 { sharing.endQuestion() } }
     }
 }
 
@@ -111,7 +140,14 @@ private struct ShareSheet: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
-        guard let files, controller.presentedViewController == nil else { return }
+        let shown = controller.presentedViewController
+        guard let files else {
+            // The files were taken back while it was open. When it closes by itself it is on its way out.
+            // `presentedViewController` also names what a page further up shows, such as a question.
+            if let shown = shown as? UIActivityViewController, !shown.isBeingDismissed { shown.dismiss(animated: true) }
+            return
+        }
+        guard shown == nil else { return }
         let sheet = UIActivityViewController(activityItems: files.urls, applicationActivities: nil)
         sheet.completionWithItemsHandler = { activity, completed, _, _ in
             // Leaving one app's form goes back to the sheet, which still needs the files.

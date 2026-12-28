@@ -8,7 +8,8 @@ import XCTest
 final class SharingUITests: XCTestCase {
     private let app = XCUIApplication()
     /// 15 repeats of the simulated pendant's speech, and 3.
-    private let long = "2 min, 56 sec", short = "35 sec"
+    private var long: String { app.length(seconds: 176) }
+    private var short: String { app.length(seconds: 35) }
 
     override func setUp() async throws { continueAfterFailure = false }
 
@@ -86,7 +87,7 @@ final class SharingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         app.goBack()
         app.buttons["Select recordings"].tap()
-        XCTAssertTrue(app.staticTexts["Select recordings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["0 selected"].waitForExistence(timeout: 5))
         for (length, status) in [(long, "1 selected"), (short, "2 selected")] {
             app.staticTexts[length].firstMatch.tap()
             XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 5), status)
@@ -120,6 +121,49 @@ final class SharingUITests: XCTestCase {
         XCTAssertEqual(try sharedFiles().map(\.pathExtension), ["m4a", "m4a"])
     }
 
+    /// Nobody shares a recording that is deleted while the app asks or while the sheet is open.
+    func testTakesBackWhatIsDeletedElsewhere() async throws {
+        app.launchArguments = ["-NothingSaved", "-EmptyStoreID", UUID().uuidString]
+        app.launch()
+        app.forgetServer()
+        app.goBack()
+        app.syncPendant()
+        let server = try await StandInServer()
+        let deletions = StandInDeletions(on: server)
+        connect(to: server)
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 10))
+        let request = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
+        app.goBack()
+
+        app.buttons["Select recordings"].tap()
+        for length in [long, short] { app.staticTexts[length].firstMatch.tap() }
+        app.buttons["Share"].tap()
+        let question = app.alerts["Something is left out"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20))
+        XCTAssertNotEqual(try sharedFiles(), [])
+        deletions.delete(SimulatedRecording.short.pages, knownFrom: request)
+        comeBack()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 20))
+        try waitUntilNothingIsLeft()
+        XCTAssertFalse(sheet.exists)
+        XCTAssertFalse(app.staticTexts[short].exists)
+        app.attachScreenshot(to: self, named: "A question that was taken back")
+
+        app.buttons["Cancel"].tap()
+        app.staticTexts[long].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
+        app.buttons["Share"].tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 20))
+        deletions.delete(SimulatedRecording.long.pages, knownFrom: request)
+        comeBack()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 20))
+        try waitUntilNothingIsLeft()
+        XCTAssertTrue(app.buttons["Select recordings"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts[long].exists)
+        app.attachScreenshot(to: self, named: "A sheet that was taken back")
+    }
+
     func testSaysWhatToDoWhenSavedAudioCantBeRead() throws {
         let storeID = UUID()
         app.launchArguments = ["-NothingSaved", "-EmptyStoreID", storeID.uuidString]
@@ -130,7 +174,7 @@ final class SharingUITests: XCTestCase {
         app.staticTexts[long].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
 
-        let store = try temporaryPageStore(id: storeID)
+        let store = try XCUIApplication.temporaryPageStore(id: storeID)
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         XCTAssertEqual(sqlite3_open_v2(store.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
@@ -150,12 +194,11 @@ final class SharingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 selected"].exists)
     }
 
-    private func temporaryPageStore(id: UUID) throws -> URL {
-        let manager = FileManager.default
-        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
-        let folders = try manager.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
-        return try XCTUnwrap(folders.lazy.map { $0.appending(path: "tmp/\(id.uuidString)/pages.sqlite") }
-            .first { manager.fileExists(atPath: $0.path) })
+    /// The app asks for deletions when it comes to the front.
+    private func comeBack() {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
     }
 
     private var sheet: XCUIElement { app.shareSheet }

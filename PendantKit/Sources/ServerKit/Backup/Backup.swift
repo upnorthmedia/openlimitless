@@ -40,7 +40,16 @@ public final class Backup {
     @ObservationIgnored private var backgroundUploadsHelped = false
     /// iOS can be done before anyone asks, so this is kept until someone does.
     @ObservationIgnored private var eventsAreFinished = false
+    /// Tells the server what was deleted here and hears what was deleted elsewhere. It comes before the
+    /// pages, so that none of a deleted recording is asked about or sent.
+    @ObservationIgnored var agreeOnDeletions: ((ServerConnection.Pairing) async throws -> Void)?
+    /// Whether the server still has to hear of a deletion, which is worth trying again for.
+    @ObservationIgnored var hasDeletionsToSend = false
     @ObservationIgnored private var waitingForEvents: [CheckedContinuation<Void, Never>] = []
+    /// The last that touched what iOS is given to send.
+    @ObservationIgnored private var changingUploads: Task<Void, Never>?
+    /// Runs between reading pages and giving them to iOS, where a test deletes them.
+    @ObservationIgnored var hasReadBatch: @MainActor () async -> Void = {}
 
     private let server: ServerConnection
     private let store: BackupStore
@@ -210,8 +219,9 @@ public final class Backup {
             let hasEverything = try await backUp()
             // Not after each answer: a server that keeps changing its mind answers some requests well,
             // and would be asked again without a pause for as long as it does.
-            failures = 0
+            failures = hasDeletionsToSend ? failures + 1 : 0
             problem = hasEverything ? nil : .refusedPages
+            if hasDeletionsToSend { retryLater() }
         } catch {
             fail(with: error)
         }
@@ -249,7 +259,7 @@ public final class Backup {
     /// Only while the app is in front. Otherwise it is about to be suspended, and tries again after
     /// the next sync or when it is opened.
     private func retryLater() {
-        guard isInForeground, snapshot?.pending.isEmpty != true else { return }
+        guard isInForeground, snapshot?.pending.isEmpty != true || hasDeletionsToSend else { return }
         let delay = min(firstRetry * (1 << min(failures - 1, 10)), Self.longestRetry)
         retry?.cancel()
         retry = Task { [weak self] in
@@ -263,6 +273,8 @@ public final class Backup {
     /// - Returns: false when the server refused some pages and has everything else.
     private func backUp() async throws -> Bool {
         guard let pairing = try await signIn() else { return true }
+        try await agreeOnDeletions?(pairing)
+        try await look()
         if isInForeground {
             await uploads?.cancelAll()
             for question in try await store.deletedPages() { try await ask(question, as: pairing) }
@@ -350,6 +362,26 @@ public final class Backup {
         .init(serverId: pairing.server.id, ownerId: pairing.owner.id, restoreId: pairing.server.restoreId)
     }
 
+    /// Stops what iOS was given to send of a recording that has been deleted since. After it, nothing that was
+    /// read before the deletion can still be given to iOS.
+    func stopUploadsOfDeletedPages() async throws {
+        try await changeUploads { [uploads, store] in
+            try await uploads?.cancel { try await store.hasDeleted($0.rows) }
+        }
+    }
+
+    /// One after the other. Pages that were read before a deletion could otherwise be written for iOS after
+    /// the deletion had looked for them.
+    private func changeUploads<Result: Sendable>(_ change: @escaping @MainActor () async throws -> Result) async throws -> Result {
+        let before = changingUploads
+        let changing = Task {
+            await before?.value
+            return try await change()
+        }
+        changingUploads = Task { _ = await changing.result }
+        return try await changing.value
+    }
+
     // MARK: - While the app isn't in front
 
     private func handOver(as pairing: ServerConnection.Pairing) async throws {
@@ -357,9 +389,14 @@ public final class Backup {
         let deliveries = await uploads.deliveries()
         var rows = deliveries.reduce(into: IndexSet()) { $0.formUnion($1.rows) }
         for _ in deliveries.count..<max(deliveries.count, Self.batchesInBackground) {
-            guard let batch = try await store.nextBatch(skipping: rows) else { return }
-            try await uploads.send(batch, with: client, for: pairing.device.id)
-            rows.formUnion(batch.rows)
+            let handedOver = try await changeUploads { [store, rows] () -> IndexSet? in
+                guard let batch = try await store.nextBatch(skipping: rows) else { return nil }
+                await self.hasReadBatch()
+                try await uploads.send(batch, with: client, for: pairing.device.id)
+                return batch.rows
+            }
+            guard let handedOver else { return }
+            rows.formUnion(handedOver)
         }
     }
 

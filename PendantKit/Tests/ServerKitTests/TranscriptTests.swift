@@ -1,4 +1,5 @@
 import Foundation
+import PendantKit
 import Testing
 @testable import ServerKit
 
@@ -30,10 +31,12 @@ final class RecordingTranscriptTests {
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
-    private func transcript(on connection: ServerConnection, lastPage: Int = lastPage) -> RecordingTranscript {
+    private func transcript(
+        on connection: ServerConnection, lastPage: Int = lastPage, hidden: @escaping @MainActor () -> DeletedPages = { .init() }
+    ) -> RecordingTranscript {
         RecordingTranscript(
             of: key, lastPage: lastPage, connection: connection, cache: TranscriptCache(folder: folder),
-            retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
+            hidden: hidden, retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }
 
@@ -59,14 +62,67 @@ final class RecordingTranscriptTests {
         #expect(!later.isMissingTheEnd)
     }
 
-    /// The transcript example, with something else as its summary, which is where the recording's title is from.
-    private func transcript(with summary: String) throws -> StandInServer.Answer {
+    @MainActor private final class Hidden { var pages = DeletedPages() }
+
+    /// What is left of a recording whose last pages are deleted keeps its first page, by which its words are found.
+    @Test func wordsOfAPartThatWasDeletedAreShownNeitherFromThisIPhoneNorFromALateAnswer() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        let hidden = Hidden()
+        let open = transcript(on: connection, lastPage: 106, hidden: { hidden.pages })
+        await open.follow()
+        #expect(text(open) != nil && open.summary != nil)
+
+        hidden.pages = DeletedPages([Deletion(
+            source: .init(deviceID: key.pendantId, storageInstance: key.storageInstance), pages: 107...108, askedAt: .now
+        )])
+        #expect(open.state == .notReady && open.summary == nil && open.isOutdated)
+        // Saved on this iPhone, and then what the server said before it heard.
+        let later = transcript(on: connection, lastPage: 106, hidden: { hidden.pages })
+        let asked = server.requests.count
+        async let _ = later.follow()
+        try await wait { server.requests.count >= asked + 2 }
+        #expect(later.state == .notReady && later.summary == nil)
+
+        try server.answer("GET /v1/transcript", transcript(through: 106))
+        try await wait { text(later) != nil && later.summary != nil }
+        #expect(!later.isOutdated && !later.isMissingTheEnd)
+    }
+
+    /// Somebody deleted its last pages elsewhere, and the server's words for what is left come before this
+    /// iPhone has heard of that.
+    @Test func aSummaryOfMorePagesIsNotKeptForWhatIsLeft() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript")
+        await transcript(on: connection, lastPage: 106).follow()
+
+        let hidden = Hidden()
+        try server.answer("GET /v1/transcript", transcript(with: queued, through: 106))
+        for _ in ["open", "opened again"] {
+            let transcript = transcript(on: connection, lastPage: 106, hidden: { hidden.pages })
+            let asked = server.requests.count
+            async let _ = transcript.follow()
+            try await wait { server.requests.count > asked + 1 }
+            #expect(text(transcript) != nil && transcript.summary?.title == nil)
+            hidden.pages = DeletedPages([Deletion(
+                source: .init(deviceID: key.pendantId, storageInstance: key.storageInstance), pages: 107...108, askedAt: .now
+            )])
+            #expect(text(transcript) != nil && transcript.summary?.title == nil)
+        }
+    }
+
+    /// The transcript example, with something else as its summary, which is where the recording's title is from, or
+    /// made from fewer pages.
+    private func transcript(with summary: String? = nil, through lastPage: Int = lastPage) throws -> StandInServer.Answer {
         var answer = try #require(JSONSerialization.jsonObject(with: example("transcript")) as? [String: Any])
         var recording = try #require(answer["recording"] as? [String: Any])
-        let summary = try JSONSerialization.jsonObject(with: Data(summary.utf8), options: .fragmentsAllowed)
-        recording["title"] = (summary as? [String: Any])?["title"] ?? NSNull()
+        recording["last_page"] = lastPage
+        if let summary {
+            let summary = try JSONSerialization.jsonObject(with: Data(summary.utf8), options: .fragmentsAllowed)
+            recording["title"] = (summary as? [String: Any])?["title"] ?? NSNull()
+            answer["summary"] = summary
+        }
         answer["recording"] = recording
-        answer["summary"] = summary
         return try .json(200, JSONSerialization.data(withJSONObject: answer))
     }
 

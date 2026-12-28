@@ -231,7 +231,7 @@ For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings
 
 ### Move your recordings from Pendant to Wordfob
 
-An app with a new bundle identifier starts empty, it cannot copy recordings back from the server, and the pendant no longer has what the old app cleared from it. `scripts/move-recordings` takes the recordings and the sync history from the old app to the new one, through a folder on your Mac. It checks every page against its hash and stops at the first thing that doesn't match. It never changes the old app. It has moved the recordings of a real iPhone with iOS 27.
+An app with a new bundle identifier starts empty, it cannot copy recordings back from the server, and the pendant no longer has what the old app cleared from it. `scripts/move-recordings` takes the recordings, what you deleted and the sync history from the old app to the new one, through a folder on your Mac. It checks every page against its hash and stops at the first thing that doesn't match. It never changes the old app. It has moved the recordings of a real iPhone with iOS 27.
 
 You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and free space for about four times what the recordings take, while it compares them. Install both apps from Xcode: iOS keeps the files of an app from the App Store closed. A Wordfob from TestFlight worked too.
 
@@ -259,7 +259,7 @@ You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and free space fo
 
 If your apps have other bundle identifiers, add `--app` and the identifier to each command. `save` is about the old app and `load` about the new one.
 
-`load` writes only to a Wordfob that has no recordings and no syncs, and says `Copying to Wordfob` when it starts to.
+`load` writes only to a Wordfob that has no recordings, no deletions and no syncs, and says `Copying to Wordfob` when it starts to.
 
 - If no `load` got that far, nothing was written. Don't delete Wordfob: what it has may be nowhere else.
 - If one did and then stopped, Wordfob may have only a part of your recordings. As long as no pendant was connected to it since, everything in it is also in the folder on your Mac. Then delete Wordfob, repeat step 3, with its look at the server, and run `load` again.

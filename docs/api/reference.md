@@ -1365,6 +1365,7 @@ Sent as `application/json`.
       "asked_at": "2026-12-20T07:31:00Z",
       "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
       "erase_after": "2026-12-20T07:31:45Z",
+      "seconds_to_undo": null,
       "erased_at": "2026-12-20T07:31:47Z",
       "undone_at": null,
       "in_backups_until": "2026-12-27T09:00:00Z"
@@ -1381,6 +1382,7 @@ Sent as `application/json`.
       "asked_at": "2026-12-25T18:00:00Z",
       "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
       "erase_after": "2027-01-24T18:00:00Z",
+      "seconds_to_undo": 2505600,
       "erased_at": null,
       "undone_at": null,
       "in_backups_until": "2027-01-31T18:00:00Z"
@@ -1490,7 +1492,8 @@ Needs a device token or a browser's session.
 
 Deletes these pages, in every stored copy, and everything made from them. From this answer
 on their recording is gone from lists, search, transcripts, audio and recaps, and its pages
-are neither asked for nor taken. It can be undone for 30 days, and then it is erased.
+are neither asked for nor taken. It can be undone for 30 days, and then it is erased. A device
+that could not reach the server for a while says how much of that time is left.
 
 Safe to send again: the client makes the id, and the same id with the same pages gets the
 same deletion.
@@ -1506,6 +1509,7 @@ Sent as `application/json`.
 | `storage_instance` | [UInt64](#uint64) | yes |  |
 | `first_page` | integer (int64) | yes | At least 0. |
 | `last_page` | integer (int64) | yes | Not before `first_page`. At least 0. |
+| `seconds_to_undo` | integer | no | How much is left of the 30 days, by the clock of the device it was deleted on. 0 when they are over, or somebody there chose to erase it at once. The server counts from this request, and from the first one with this id when it is sent again. At least 0, at most 2592000, `2592000` unless given. |
 
 <details>
 <summary>Example: nine pages</summary>
@@ -1517,6 +1521,22 @@ Sent as `application/json`.
   "storage_instance": "1733774400123",
   "first_page": 100,
   "last_page": 108
+}
+```
+
+</details>
+
+<details>
+<summary>Example: deleted a day ago</summary>
+
+```json
+{
+  "id": "0f7c9a52-6f0e-4c53-9b8e-2f5f3f1f7a10",
+  "pendant_id": "17293822569102707538",
+  "storage_instance": "1733774400123",
+  "first_page": 100,
+  "last_page": 108,
+  "seconds_to_undo": 2505600
 }
 ```
 
@@ -1552,6 +1572,7 @@ Sent as `application/json`.
     "asked_at": "2026-12-25T18:00:00Z",
     "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
     "erase_after": "2027-01-24T18:00:00Z",
+    "seconds_to_undo": 2505600,
     "erased_at": null,
     "undone_at": null,
     "in_backups_until": "2027-01-31T18:00:00Z"
@@ -1739,6 +1760,7 @@ Sent as `application/json`.
     "asked_at": "2026-12-25T18:00:00Z",
     "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
     "erase_after": "2027-01-24T18:00:00Z",
+    "seconds_to_undo": null,
     "erased_at": null,
     "undone_at": "2026-12-26T08:12:30Z",
     "in_backups_until": null
@@ -1903,6 +1925,7 @@ Sent as `application/json`.
     "asked_at": "2026-12-25T18:00:00Z",
     "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
     "erase_after": "2026-12-26T08:12:30Z",
+    "seconds_to_undo": null,
     "erased_at": null,
     "undone_at": null,
     "in_backups_until": "2027-01-02T08:12:30Z"
@@ -9302,6 +9325,7 @@ What was deleted, by its pages. It holds no title and no words. New kinds may be
 | `asked_at` | [Time](#time) | yes |  |
 | `asked_by` | [Id](#id) or null | yes | The id of the device it was deleted on, if the server still knows it. |
 | `erase_after` | [Time](#time) | yes |  |
+| `seconds_to_undo` | integer or null | yes | How much of the time to undo it is left, by the server's clock. A device whose clock differs counts these seconds and doesn't compare `erase_after` with its own time. Null unless the status is `waiting`. |
 | `erased_at` | [Time](#time) or null | yes | When nothing of its pages was left on the server. That is before `asked_at` when the same recording had been deleted and erased before. |
 | `undone_at` | [Time](#time) or null | yes |  |
 | `in_backups_until` | [Time](#time) or null | yes | When the last of the server's own backups that holds the recording is replaced by a newer one, if they go as they should. While they fail it moves on. Null once none is left, and for a deletion that was undone. Copies of backups kept elsewhere are not counted. |

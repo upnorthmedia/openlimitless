@@ -1,4 +1,5 @@
 import Foundation
+import PendantKit
 import Testing
 @testable import ServerKit
 
@@ -79,9 +80,11 @@ final class SpeakersTests {
 
     private var cache: TranscriptCache { TranscriptCache(folder: folder) }
 
-    private func transcript(of key: RecordingKey = key, on connection: ServerConnection) -> RecordingTranscript {
+    private func transcript(
+        of key: RecordingKey = key, on connection: ServerConnection, hidden: @escaping @MainActor () -> DeletedPages = { DeletedPages() }
+    ) -> RecordingTranscript {
         RecordingTranscript(
-            of: key, lastPage: 100, connection: connection, cache: cache,
+            of: key, lastPage: 100, connection: connection, cache: cache, hidden: hidden,
             retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }
@@ -123,6 +126,41 @@ final class SpeakersTests {
         #expect(try server.requests.last?.json == JSONSerialization.jsonObject(with: example("name-request")) as? NSDictionary)
         #expect(names(transcript) == [nil, "Anna"])
         #expect(await names(cache.entry(for: key, from: try #require(connection.serverID))?.transcript) == [nil, "Anna"])
+    }
+
+    /// The server numbers the speakers anew for what is left. The transcript in the example ends at page 118.
+    @Test func aNumberFromBeforeTheEndWasDeletedNamesNobody() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript-speakers")
+        try server.answer("PUT /v1/recordings/\(recordingID)/speakers/2", example: "transcript-speakers")
+        var hidden = DeletedPages()
+        let first = transcript(on: connection) { hidden }
+        await first.follow()
+        #expect(first.saidThrough == 118)
+        let source = PageStore.Source(deviceID: key.pendantId, storageInstance: key.storageInstance)
+        // Another recording, and one that comes after.
+        hidden = DeletedPages([Deletion(source: source, pages: 119...140, askedAt: .now)])
+        #expect(first.saidThrough == 118)
+        hidden = DeletedPages([Deletion(source: source, pages: 118...118, askedAt: .now)])
+        #expect(first.saidThrough == nil)
+        await #expect(throws: ServerError.notFound) { try await first.name(.init(number: 2, person: nil), "Anna") }
+
+        // This one has the words from the cache only, and has not heard of the deletion.
+        hidden = DeletedPages()
+        server.answer("GET /v1/transcript", .failure(.cannotConnectToHost))
+        let second = transcript(on: connection) { hidden }
+        let following = Task { await second.follow() }
+        try await wait { second.saidThrough == 118 }
+        following.cancel()
+        await following.value
+        let shorter = String(decoding: try example("transcript-speakers"), as: UTF8.self).replacing("\"last_page\": 118", with: "\"last_page\": 117")
+        server.answer("GET /v1/transcript", .json(200, Data(shorter.utf8)))
+        await #expect(throws: ServerError.notFound) { try await second.name(.init(number: 2, person: nil), "Anna") }
+        #expect(second.saidThrough == 117)
+        #expect(!server.requests.contains { $0.line.hasPrefix("PUT") })
+        // Asked anew, about the words that are left, it goes through.
+        try await second.name(.init(number: 2, person: nil), "Anna")
+        #expect(server.requests.last?.line.hasPrefix("PUT") == true)
     }
 
     /// Someone can name a speaker while the app asks for the transcript once more.

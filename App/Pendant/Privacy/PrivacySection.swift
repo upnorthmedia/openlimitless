@@ -1,7 +1,7 @@
 import ServerKit
 import SwiftUI
 
-/// Who gets the words now, and the pages that say the rest.
+/// Who gets the words now, what was deleted, and the pages that say the rest.
 struct PrivacySection: View {
     @Environment(ServerConnection.self) private var server
 
@@ -24,6 +24,9 @@ struct PrivacySection: View {
                 .accessibilityIdentifier("Who gets your words")
                 // The server's settings may name another company since the app last asked.
                 .task { await server.check() }
+            }
+            NavigationLink(value: SettingsPage.recentlyDeleted) {
+                IconColumn { Text("Recently deleted") } icon: { Image(systemName: "trash") }
             }
             PageLink("Privacy policy", systemImage: "hand.raised", destination: PrivacyPages.policy)
             PageLink("Recording other people", systemImage: "person.2", destination: PrivacyPages.recordingOthers)

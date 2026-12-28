@@ -51,6 +51,12 @@ public final class Correcting {
     /// What `opened` says by now, after another device changed it. The next save takes the place of that.
     public private(set) var changedTo: String?
 
+    /// The last page of what the words in `opened` and `offer` were made from. When fewer are left, somebody
+    /// deleted the rest, and nothing from here may tell of it any more.
+    private var readThrough: Int?
+    /// How often `stop()` ended what was open or on its way.
+    private var timesStopped = 0
+
     private let transcript: RecordingTranscript
 
     public init(_ transcript: RecordingTranscript) { self.transcript = transcript }
@@ -60,11 +66,17 @@ public final class Correcting {
 
     /// - Parameter word: the one that was pressed. Pressing a word can also count as pressing its line.
     public func open(_ line: Transcript.Segment, id: Transcript.LineID, at word: Int? = nil) {
-        if word != nil || opened == nil { opened = .line(line, id: id, word: word) }
+        if word != nil || opened == nil { open(.line(line, id: id, word: word)) }
     }
 
     public func openTitle() {
-        if let title = transcript.summary?.title { opened = .title(title, was: givenTitle) }
+        if let title = transcript.summary?.title { open(.title(title, was: givenTitle)) }
+    }
+
+    private func open(_ words: Opened) {
+        if offer != nil, !isLeft(readThrough) { stop() }
+        opened = words
+        readThrough = transcript.saidThrough
     }
 
     private var givenTitle: String? { writtenTitle == nil ? nil : transcript.summary?.title }
@@ -77,8 +89,9 @@ public final class Correcting {
         changedTo = nil
     }
 
-    /// Nothing is open or offered any more.
+    /// Nothing is open or offered any more, also not by what the server still has to answer.
     public func stop() {
+        timesStopped += 1
         opened = nil
         offer = nil
         forgetProblem()
@@ -172,17 +185,39 @@ public final class Correcting {
     /// - Parameter work: gives what is offered afterwards.
     private func change(_ place: Place, _ work: () async throws -> Offer?) async -> Bool {
         guard changing == nil else { return false }
+        let from = opened == nil && offer == nil ? transcript.saidThrough : readThrough
+        guard isLeft(from) else {
+            stop()
+            return false
+        }
         changing = place
         forgetProblem()
         defer { changing = nil }
-        do {
-            offer = try await work()
-            return true
-        } catch let error as ServerError {
+        let stops = timesStopped
+        let result: Result<Offer?, any Error>
+        do { result = .success(try await work()) } catch { result = .failure(error) }
+        let isDone = if case .success = result { true } else { false }
+        guard timesStopped == stops else { return isDone }
+        guard isLeft(from) else {
+            stop()
+            return isDone
+        }
+        switch result {
+        case .success(let offer):
+            self.offer = offer
+            if opened == nil { readThrough = from }
+        case .failure(let error as ServerError):
             failure = (place, error)
             if error.saysItChanged, opened?.id == place { openAgain() }
-        } catch {} // Cancelled.
-        return false
+        case .failure: break // Cancelled.
+        }
+        return isDone
+    }
+
+    /// Whether the recording still has all that was read here.
+    private func isLeft(_ lastPage: Int?) -> Bool {
+        guard let lastPage, let saidThrough = transcript.saidThrough else { return false }
+        return saidThrough >= lastPage
     }
 
     /// The transcript has what is on the server now, and whoever is typing has to see that before they replace it.
@@ -195,7 +230,7 @@ public final class Correcting {
             // Of several lines that start together, nobody can tell which one this is by now.
             guard id.count == 1, case .ready(let words) = transcript.state, let index = words.lineIDs.firstIndex(of: id),
                   words.segments[index].text != line.text else { return }
-            opened = .line(words.segments[index], id: id, word: nil)
+            open(.line(words.segments[index], id: id, word: nil))
             changedTo = words.segments[index].text
         case nil: break
         }

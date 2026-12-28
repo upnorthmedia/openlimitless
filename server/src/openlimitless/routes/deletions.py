@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from math import ceil
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -21,6 +22,7 @@ router = APIRouter()
 _MOST_LISTED = 200
 
 PageIndex = Annotated[int, Field(strict=True, ge=0, lt=2**63)]
+_SECONDS_TO_UNDO = int(deletions.TIME_TO_UNDO.total_seconds())
 
 
 class Pages(BaseModel):
@@ -31,6 +33,7 @@ class Pages(BaseModel):
     storage_instance: UInt64
     first_page: PageIndex
     last_page: PageIndex
+    seconds_to_undo: Annotated[int, Field(strict=True, ge=0, le=_SECONDS_TO_UNDO)] = _SECONDS_TO_UNDO
 
     @model_validator(mode="after")
     def _in_order(self) -> "Pages":
@@ -47,7 +50,8 @@ def delete_pages(
 ) -> dict[str, Any]:
     source = Source(caller.owner_id, asked.pendant_id, asked.storage_instance)
     try:
-        row = deletions.ask(conn, source, asked.id, asked.first_page, asked.last_page, caller.device_id)
+        time = timedelta(seconds=asked.seconds_to_undo)
+        row = deletions.ask(conn, source, asked.id, asked.first_page, asked.last_page, caller.device_id, time)
     except deletions.Refused as error:
         raise ApiError(409, "id_taken", str(error)) from None
     return _answer(conn, caller, row)
@@ -130,6 +134,7 @@ def _wire(conn: Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "asked_at": wire_time(row["asked_at"]),
             "asked_by": row["asked_by"] and str(row["asked_by"]),
             "erase_after": wire_time(row["erase_after"]),
+            "seconds_to_undo": _seconds_to_undo(row, now),
             "erased_at": wire_time(row["erased_at"]),
             "undone_at": wire_time(row["undone_at"]),
             "in_backups_until": wire_time(_in_backups_until(row, now, runs)),
@@ -144,6 +149,11 @@ def _status(row: dict[str, Any]) -> str:
     if row["erased_at"]:
         return "erased"
     return "erasing" if row["erasing_since"] else "waiting"
+
+
+def _seconds_to_undo(row: dict[str, Any], now: datetime) -> int | None:
+    """Rounded up, or a phone could take it for over while it can still be undone here."""
+    return ceil((row["erase_after"] - now).total_seconds()) if _status(row) == "waiting" else None
 
 
 def _in_backups_until(row: dict[str, Any], now: datetime, runs: list[dict[str, Any]]) -> datetime | None:

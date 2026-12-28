@@ -8,15 +8,16 @@ struct RecordingsView: View {
     @Environment(RecordingSummaries.self) private var summaries
     @Environment(Navigation.self) private var navigation
     @State private var selecting = Selecting()
-    @State private var isMissingLinked = false
+    /// Why a link opened nothing.
+    @State private var missing: MissingRecording?
     /// The recaps whose action items are unfolded.
     @State private var openRecaps: Set<String> = []
 
     var body: some View {
-        let recaps = summaries.recaps(for: model.recordings.map(\.key))
+        let recaps = summaries.recaps(for: model.recordings.map(\.key), without: model.hidden)
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.recordingsPath) {
-            List(selection: $selecting.picked) {
+            List(selection: selecting.selection(from: model.recordings)) {
                 if model.storageProblem != nil {
                     Section { StorageProblemRow() }
                 } else if let alert = model.pendant.alert, !isEmpty || model.pendant.link == .connected {
@@ -70,10 +71,12 @@ struct RecordingsView: View {
         }
         .onChange(of: navigation.wantedRecording, initial: true) { openWanted() }
         .onChange(of: model.hasReadRecordings) { openWanted() }
-        .alert("This recording isn't on this iPhone", isPresented: $isMissingLinked) {
+        .alert(
+            missing?.title ?? "", isPresented: Binding { missing != nil } set: { if !$0 { missing = nil } }, presenting: missing
+        ) { _ in
             Button("Close") {}
         } message: {
-            Text("The link works on the iPhone that has the recording.")
+            Text($0.detail)
         }
     }
 
@@ -85,7 +88,7 @@ struct RecordingsView: View {
             if let latest = model.latestPlayable { open(LatestRecording(latest)) }
         case .moment(let link):
             guard let recording = model.recordings.first(where: { $0.key == link.recording }) else {
-                isMissingLinked = true
+                missing = MissingRecording(link.recording, deletions: model.deletions)
                 return
             }
             open(LinkedMoment(moment: RecordingMoment(recording: recording, milliseconds: link.milliseconds)))
@@ -123,6 +126,30 @@ struct RecordingsView: View {
     }
 }
 
+private enum MissingRecording {
+    case notHere, deleted(Deletions.Fate)
+
+    @MainActor init(_ recording: RecordingKey, deletions: Deletions?) {
+        self = deletions?.fate(of: recording).map(Self.deleted) ?? .notHere
+    }
+
+    var title: String {
+        switch self {
+        case .notHere: "This recording isn't on this iPhone"
+        case .deleted: "This recording was deleted"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .notHere: "The link works on the iPhone that has the recording."
+        case .deleted(.canBePutBack): "You can put it back, under Recently deleted in Settings."
+        case .deleted(.isNotHere): "If another iPhone of yours still has it, you can put it back there, under Recently deleted in Settings."
+        case .deleted(.isOver): "Nobody can put it back."
+        }
+    }
+}
+
 extension Date {
     /// "Today", "Yesterday", then the full date.
     var dayTitle: String {
@@ -133,11 +160,15 @@ extension Date {
 }
 
 private struct StorageProblemRow: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         IconColumn {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Could not save recordings").font(.headline)
-                Text("Your pendant keeps what isn't saved yet. Check that this iPhone has free space, then close the app and open it again.")
+                Text(model.needsNewerApp ? "Update Wordfob" : "Could not save recordings").font(.headline)
+                Text(model.needsNewerApp
+                    ? "A newer version saved your recordings, and this one can't open them. They're still on this iPhone, and your pendant keeps what isn't saved yet."
+                    : "Your pendant keeps what isn't saved yet. Check that this iPhone has free space, then close the app and open it again.")
                     .font(.subheadline)
             }
         } icon: {
@@ -208,7 +239,7 @@ private struct RecordingRow: View {
                     }
                 }
             }
-            if let title = summaries.title(of: recording.key) { Text(title) }
+            if let title = summaries.title(of: recording.key, without: model.hidden) { Text(title) }
             if let backup, backup != .backedUp { BackupLabel(state: backup) }
         }
     }
@@ -219,7 +250,9 @@ extension Recording {
         startedAt?.formatted(date: .omitted, time: .shortened) ?? "Recording \(pages.lowerBound)"
     }
 
-    var durationText: String {
+    var durationText: String { Self.text(for: duration) }
+
+    static func text(for duration: TimeInterval) -> String {
         Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 }

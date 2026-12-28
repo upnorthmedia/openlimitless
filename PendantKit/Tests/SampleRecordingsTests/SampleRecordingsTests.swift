@@ -254,7 +254,8 @@ final class SampleRecordingsTests {
         let samples = try await open()
         let recording = try #require(try await sync(samples).first)
         let sharing = RecordingSharing(
-            connection: samples.server, cache: samples.transcripts, folder: samples.folder, timeZone: calendar.timeZone
+            connection: samples.server, cache: samples.transcripts, hidden: { DeletedPages() },
+            copies: TemporaryCopies(folder: samples.folder), timeZone: calendar.timeZone
         )
         let files = try await sharing.files(for: [recording]) { try await samples.store.opusPackets(in: $0) }
         #expect(files.urls.map(\.lastPathComponent) == ["2026-12-26_10-10-00.m4a", "2026-12-26_10-10-00.txt"])
@@ -263,6 +264,30 @@ final class SampleRecordingsTests {
 
         samples.close()
         #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty)
+    }
+
+    @Test func aSampleIsDeletedAndNoServerIsWaitedFor() async throws {
+        let samples = try await open()
+        let recordings = try await sync(samples)
+        let deletions = Deletions(
+            store: samples.store, server: samples.server, backup: nil, cache: samples.transcripts,
+            copies: TemporaryCopies(folder: samples.folder)
+        )
+        try await deletions.delete([recordings[0], recordings[1]])
+        #expect(try await samples.store.recordings() == [recordings[2]])
+        #expect(deletions.hidden.overlap(recordings[0].pages, from: recordings[0].source))
+        #expect(!deletions.isWaitingForServer)
+
+        let newest = try #require(deletions.recentlyDeleted.first { $0.startedAt == recordings[0].startedAt })
+        try await deletions.putBack(newest)
+        let older = try #require(deletions.recentlyDeleted.first)
+        try await deletions.deleteNow(older)
+        #expect(deletions.recentlyDeleted.isEmpty)
+        // The simulated pendant has cleared every conversation, so nothing is left to wait for.
+        #expect((deletions.waitingForPendant, deletions.notErasedYet) == (0, 0))
+        #expect(!deletions.isWaitingForServer)
+        #expect(try await samples.store.recordings() == [recordings[0], recordings[2]])
+        #expect(try await samples.store.deletions().filter { $0.erasedAt != nil }.map(\.pages) == [recordings[1].pages])
     }
 
     @Test func leavingDeletesEverything() async throws {

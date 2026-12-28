@@ -3,7 +3,10 @@ import Foundation
 import SQLite3
 import Synchronization
 
-public struct StorageError: Error, LocalizedError {
+public struct StorageError: Error, LocalizedError, Equatable {
+    /// A newer version of the app has changed the saved pages. This one leaves them as they are.
+    public static let newerApp = StorageError(message: "a newer version of the app saved them")
+
     let message: String
     public var errorDescription: String? { "Could not save recordings: \(message)" }
 }
@@ -69,10 +72,10 @@ public actor PageStore {
     /// No page has this number.
     private static let anyPage = -1
 
-    // Used only from this actor, and closed once nothing else can reach it.
-    private nonisolated(unsafe) let database: OpaquePointer
-    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    private let url: URL?
+    // Used only from this actor and its extensions, and closed once nothing else can reach it.
+    nonisolated(unsafe) let database: OpaquePointer
+    static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    let url: URL?
     /// What this run of the app noted of each pendant, oldest first: the row of `missed_page` before each
     /// sync's own, and how many arrivals the app knew of then. A skip counts nothing else. Never written
     /// down: a page can come when the drive takes no write, and once the app is closed nothing tells that
@@ -102,81 +105,11 @@ public actor PageStore {
             sqlite3_close(handle)
             throw StorageError(message: String(cString: sqlite3_errstr(result)))
         }
-        // The primary key includes a content hash because the pendant can send an unfinished
-        // copy of a page before the finished one. Both are kept; readers use the fullest.
-        // fullfsync keeps commits and checkpoints in order on disk. See `flushToDisk` for
-        // why it is not enough before a pendant frees anything.
-        let schema = """
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = FULL;
-            PRAGMA fullfsync = ON;
-            CREATE TABLE IF NOT EXISTS page (
-                device_id INTEGER NOT NULL,
-                storage_instance INTEGER NOT NULL,
-                page_index INTEGER NOT NULL,
-                sha256 BLOB NOT NULL,
-                session INTEGER NOT NULL,
-                run INTEGER NOT NULL,
-                started_at_ms INTEGER NOT NULL,
-                packet_count INTEGER NOT NULL,
-                encrypted_count INTEGER NOT NULL,
-                body BLOB NOT NULL,
-                evidence INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (device_id, storage_instance, page_index, sha256)
-            );
-            CREATE INDEX IF NOT EXISTS page_audio ON page (device_id, storage_instance, page_index)
-                WHERE packet_count > 0 OR encrypted_count > 0;
-            -- `FlashPage.audio` of each page with audio, noted when the list first needs it. A table of
-            -- its own, so noting it never writes to a saved page.
-            CREATE TABLE IF NOT EXISTS page_sound (
-                device_id INTEGER NOT NULL,
-                storage_instance INTEGER NOT NULL,
-                page_index INTEGER NOT NULL,
-                sha256 BLOB NOT NULL,
-                from_ms INTEGER NOT NULL,
-                to_ms INTEGER NOT NULL,
-                PRIMARY KEY (device_id, storage_instance, page_index, sha256)
-            ) WITHOUT ROWID;
-            -- A row for each download that ended without a proven copy of a page the pendant holds.
-            -- `kind` is one of `Miss`, `copies` is what `copies(of:)` gave then, and `id` keeps the order
-            -- when the clock does not. No row says a page may be freed.
-            CREATE TABLE IF NOT EXISTS missed_page (
-                id INTEGER PRIMARY KEY,
-                device_id INTEGER NOT NULL,
-                storage_instance INTEGER NOT NULL,
-                page_index INTEGER NOT NULL,
-                connection INTEGER NOT NULL,
-                missed_at_ms INTEGER NOT NULL,
-                kind INTEGER NOT NULL,
-                copies INTEGER NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS missed_page_page ON missed_page (device_id, storage_instance, page_index);
-            -- What may have arrived without a trace in `missed_page`: the page it names, or any page of a
-            -- download that was not noted, which has `anyPage`.
-            CREATE TABLE IF NOT EXISTS unnoted_arrival (
-                device_id INTEGER NOT NULL,
-                storage_instance INTEGER NOT NULL,
-                page_index INTEGER NOT NULL,
-                count INTEGER NOT NULL,
-                PRIMARY KEY (device_id, storage_instance, page_index)
-            ) WITHOUT ROWID;
-            """
-        // Version 1 had no evidence column. Its pages count as unproven until they arrive again.
-        let upgrade = """
-            BEGIN IMMEDIATE;
-            ALTER TABLE page ADD COLUMN evidence INTEGER NOT NULL DEFAULT 0;
-            PRAGMA user_version = 2;
-            COMMIT;
-            """
-        var version: OpaquePointer?
-        let isVersion1 = sqlite3_prepare_v2(handle, "PRAGMA user_version", -1, &version, nil) == SQLITE_OK
-            && sqlite3_step(version) == SQLITE_ROW && sqlite3_column_int(version, 0) == 1
-        sqlite3_finalize(version)
-        guard sqlite3_exec(handle, schema, nil, nil, nil) == SQLITE_OK,
-              sqlite3_exec(handle, isVersion1 ? upgrade : "PRAGMA user_version = 2", nil, nil, nil) == SQLITE_OK else {
-            let message = String(cString: sqlite3_errmsg(handle))
+        do {
+            try PageSchema.prepare(handle)
+        } catch {
             sqlite3_close(handle)
-            throw StorageError(message: message)
+            throw error
         }
         database = handle
     }
@@ -193,8 +126,15 @@ public actor PageStore {
         try execute("BEGIN IMMEDIATE")
         do {
             // Writing the body again repairs a saved copy that no longer matches its hash.
+            // The row is numbered here because SQLite would give an erased page's number to a new one.
             let statement = try prepare("""
-                INSERT INTO page VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO page (
+                    device_id, storage_instance, page_index, sha256, session, run,
+                    started_at_ms, packet_count, encrypted_count, body, evidence, rowid
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    1 + max((SELECT last FROM page_row), (SELECT ifnull(max(rowid), 0) FROM page))
+                )
                 ON CONFLICT (device_id, storage_instance, page_index, sha256)
                 DO UPDATE SET body = excluded.body, evidence = evidence + excluded.evidence
                 """)
@@ -491,7 +431,7 @@ public actor PageStore {
         let statement = try prepare("""
             SELECT device_id, storage_instance, page_index, started_at_ms, packet_count, encrypted_count,
                 from_ms, to_ms, page.rowid, max(packet_count + encrypted_count)
-            FROM page LEFT JOIN page_sound USING (device_id, storage_instance, page_index, sha256)
+            FROM page LEFT JOIN page_times USING (device_id, storage_instance, page_index, sha256)
             WHERE packet_count > 0 OR encrypted_count > 0
             GROUP BY device_id, storage_instance, page_index
             ORDER BY device_id, storage_instance, page_index
@@ -500,6 +440,7 @@ public actor PageStore {
         let body = try prepare("SELECT body FROM page WHERE rowid = ?")
         defer { sqlite3_finalize(body) }
         var builder = RecordingBuilder()
+        builder.deleted = try deletedPages().ranges
         var unnoted: [(row: Int64, audio: Range<Int64>)] = []
         while try step(statement) {
             var audio: Range<Int64> = 0..<0
@@ -538,7 +479,7 @@ public actor PageStore {
         try execute("BEGIN IMMEDIATE")
         do {
             let statement = try prepare("""
-                INSERT OR REPLACE INTO page_sound
+                INSERT OR REPLACE INTO page_times
                 SELECT device_id, storage_instance, page_index, sha256, ?, ? FROM page WHERE rowid = ?
                 """)
             defer { sqlite3_finalize(statement) }
@@ -583,7 +524,7 @@ public actor PageStore {
     /// write-ahead log until SQLite has synced them into the main file, so flushing the log
     /// and then the folder covers both. The main file is left alone because closing a
     /// second descriptor for it would drop SQLite's locks.
-    private func flushToDisk(_ url: URL) throws {
+    func flushToDisk(_ url: URL) throws {
         let log = url.path + "-wal"
         for path in [log, url.deletingLastPathComponent().path] {
             let descriptor = open(path, O_RDONLY)
@@ -597,11 +538,11 @@ public actor PageStore {
 
     // MARK: - SQLite
 
-    private func execute(_ sql: String) throws {
+    func execute(_ sql: String) throws {
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else { throw lastError() }
     }
 
-    private func prepare(_ sql: String, on connection: OpaquePointer? = nil) throws -> OpaquePointer {
+    func prepare(_ sql: String, on connection: OpaquePointer? = nil) throws -> OpaquePointer {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(connection ?? database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw lastError(connection)
@@ -609,7 +550,7 @@ public actor PageStore {
         return statement
     }
 
-    private func step(_ statement: OpaquePointer) throws -> Bool {
+    func step(_ statement: OpaquePointer) throws -> Bool {
         switch sqlite3_step(statement) {
         case SQLITE_ROW: true
         case SQLITE_DONE: false
@@ -638,7 +579,7 @@ public actor PageStore {
         }
     }
 
-    private func lastError(_ connection: OpaquePointer? = nil) -> StorageError {
+    func lastError(_ connection: OpaquePointer? = nil) -> StorageError {
         StorageError(message: String(cString: sqlite3_errmsg(connection ?? database)))
     }
 }

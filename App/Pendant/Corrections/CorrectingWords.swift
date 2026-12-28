@@ -37,7 +37,7 @@ private struct WordCorrector: ViewModifier {
             }
             .onChange(of: isOn) { correcting?.stop() }
             .onChange(of: correcting?.offer) { _, offer in
-                guard let offer else { return }
+                guard isOn, let offer else { return }
                 // The sheet closes at the same time, and VoiceOver would leave this out for what it finds under it.
                 var said = AttributedString(offer.summary)
                 said.accessibilitySpeechAnnouncementPriority = .high

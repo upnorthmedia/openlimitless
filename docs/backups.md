@@ -186,11 +186,11 @@ If the live database was itself damaged, so that its fresh backup fails the chec
 
 ## Recordings you deleted
 
-A deleted recording is hidden at once: from lists, search, transcripts, summaries and playback. You have 30 days to undo that. Then the server erases it, or sooner if you ask it to: its pages in every copy, its audio, its transcript with what you corrected, and all that was made from them. A recap that used it is written again without it.
+A deleted recording is hidden at once: from lists, search, transcripts, summaries and playback. You have 30 days to undo that. Then the server erases it, or sooner if you ask it to: its pages in every copy, its audio, its transcript with what you corrected, and all that was made from them. A recap that used it is written again without it. If you deleted it on an iPhone while the server was away, the 30 days still begin on that day: when they are over, the iPhone tells the server to erase it.
 
 **Backups made before then still hold it, until newer ones replace them.** With the settings above, that is 7 days after it was erased, so 37 days after you deleted it. If backups stop working, the old ones stay longer. `GET /v1/deletions` gives the date for each deletion, and says how backups are doing.
 
-Putting a backup back does not bring back what you deleted since. The server keeps a list of deletions, and applies it to the backup before anything can connect to it. The same goes for a person you removed, and their voice. [A new computer](#move-to-another-computer) has only the list in the backup itself. Going back to the version before an update [keeps to the list too](#go-back-to-the-version-before).
+Putting a backup back does not bring back what you deleted since. The server keeps a list of deletions, and applies it to the backup before anything can connect to it. The same goes for a person you removed, and their voice. [A new computer](#move-to-another-computer) has only the list in the backup itself, until an iPhone that deleted more connects and sends its own list again. Going back to the version before an update [keeps to the list too](#go-back-to-the-version-before).
 
 The server knows nothing of copies made outside it, such as [an export](export.md), backups in a folder you used before, one you copied or a snapshot of the disk. Delete those yourself.
 

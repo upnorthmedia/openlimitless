@@ -89,6 +89,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
 | `docs/privacy.md`, `App/Pendant/Privacy/` | What is recorded, stored and sent, and where the app says so | Privacy in the app |
 | `docs/export.md`, `server/src/openlimitless/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
+| `App/Pendant/Deleting/`, `PendantKit/Sources/ServerKit/Deleting/`, `PageStore+Deletions.swift` | Deleting on the iPhone, and agreeing on it with the server | Deleting on the iPhone |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |
 | `App/Pendant/Summaries/AddToReminders.swift`, `PendantKit/Sources/ServerKit/Sharing/MomentLink.swift` | Action items in Reminders, and the link back | Reminders |
 | `App/Pendant/Extras/`, `App/PendantWidget/`, `PendantKit/Sources/ExtrasKit`, `PendantKit/Sources/WidgetSupport` | The lock, alerts, shortcuts and the widget | iPhone extras |
@@ -125,7 +126,7 @@ A page the pendant has freed is gone for good. The Safety section of `README.md`
 - It happens only after the pendant has answered this app's own requests, and stops until a restart if the answers do not fit.
 - Resetting the pendant, erasing its storage, changing its firmware and turning on encryption stay out of the code.
 
-Only a part about freeing edits `PageStore.swift`, `PendantCommand.swift` or the freeing rounds in `PendantSession.swift`. The tests in `FreeingTests.swift` are not loosened to make a change pass. Nobody removes a rule from the Safety section.
+Only a part about freeing edits `PageStore.swift`, `PendantCommand.swift` or the freeing rounds in `PendantSession.swift`. A page leaves the phone only through `PageStore.eraseDue`, by the rules in the README's "Erasing what you deleted". The tests in `FreeingTests.swift` are not loosened to make a change pass. Nobody removes a rule from the Safety section.
 
 Four more, for the server:
 

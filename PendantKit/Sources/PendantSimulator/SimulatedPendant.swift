@@ -67,8 +67,12 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         public var unnamedReplies: Set<Reply> = []
         /// Requests it hears and never answers.
         public var unansweredRequests: Set<Reply> = []
+        /// Replies that say the request failed, and still carry what was asked for.
+        public var refusedReplies: Set<Reply> = []
         /// Says who it is only after it has said what it holds, though the app asks first.
         public var answersInfoLast = false
+        /// The same, from when it is told to free storage.
+        public var answersInfoLastOnceFreed = false
         /// Numbers its messages from the start again in every download.
         public var numbersMessagesAgain = false
         /// Starts writing a new page just before sending each of these, and says so unasked.
@@ -99,6 +103,8 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     private var restoresLink: Bool
     /// The request it has yet to say who it is for.
     private var infoRequest: UInt64?
+    /// The last question about who it is and about what it holds.
+    private var asked: [Reply: UInt64] = [:]
     private var messageIndex: UInt64 = 0
     private var transfer = 0
     private var received: [Data] = []
@@ -159,6 +165,16 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         queue.sync {
             guard isConnected else { return }
             reply { $0.message(5) { self.writeStatus(&$0, withStorage: withStorage) } }
+        }
+    }
+
+    /// Answers its last question of this kind once more, with what is so now.
+    public func answerAgain(_ kind: Reply) {
+        queue.sync {
+            guard isConnected, let request = asked[kind] else { return }
+            reply(kind, to: request) {
+                if kind == .info { $0.message(1, self.writeInfo) } else { $0.message(5) { self.writeStatus(&$0) } }
+            }
         }
     }
 
@@ -232,9 +248,11 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
             received.append(packet.payload)
             let request = (try? command.message(30))?.varint(1)
             if command.bytes(14) != nil {
+                asked[.info] = request
                 if faults.answersInfoLast { infoRequest = request } else { reply(.info, to: request) { $0.message(1, self.writeInfo) } }
             }
             if command.bytes(21) != nil {
+                asked[.status] = request
                 reply(.status, to: request) { $0.message(5) { self.writeStatus(&$0) } }
                 if let infoRequest { reply(.info, to: infoRequest) { $0.message(1, self.writeInfo) } }
                 infoRequest = nil
@@ -295,6 +313,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
     /// Frees every page up to and including `index`, whatever state it is in. A real
     /// pendant has no way to check that the phone saved them.
     private func free(through index: Int, request: UInt64?) {
+        if faults.answersInfoLastOnceFreed { faults.answersInfoLast = true }
         guard faults.freeing != .refused else {
             return reply(.freeing, to: request, error: "refused") { _ in }
         }
@@ -360,6 +379,7 @@ public final class SimulatedPendant: PendantTransport, @unchecked Sendable {
         _ build: (inout ProtobufWriter) -> Void
     ) {
         if let kind, faults.unansweredRequests.contains(kind) { return }
+        let error = error ?? (kind.map(faults.refusedReplies.contains) == true ? "failed" : nil)
         var writer = ProtobufWriter()
         build(&writer)
         if let request, let kind, !faults.unnamedReplies.contains(kind) {

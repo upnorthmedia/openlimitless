@@ -4,8 +4,9 @@
     scripts/move-recordings save FOLDER    copies them from the old app, Pendant, and checks every page
     scripts/move-recordings load FOLDER    puts them into the new app, Wordfob, and compares every page
 
-It moves the saved pages and the sync history. The connection to a server is in the iPhone's Keychain
-and stays with the old app. It stops at the first thing that doesn't match, and never changes the old app.
+It moves the saved pages, what was deleted and the sync history. The connection to a server is in the
+iPhone's Keychain and stays with the old app. It stops at the first thing that doesn't match, and never
+changes the old app.
 
 `save` also works while the app is open and its pendant connected. It keeps a copy only if that holds the
 app's files as they were at one moment.
@@ -38,9 +39,11 @@ TRIES = 8
 
 
 class Recordings(NamedTuple):
-    """What an app holds: every page as its row without the audio, and every sync."""
+    """What an app holds: every page as its row without the audio, every deletion as the pages it is about,
+    and every sync."""
 
     pages: set[tuple[Any, ...]]
+    deletions: set[tuple[Any, ...]]
     syncs: list[dict[str, Any]]
 
 
@@ -197,7 +200,7 @@ def connected_iphone() -> str:
 
 def read(folder: Path, whose: str) -> Recordings:
     """What is in a copy of an app's files, once every page's bytes match the hash saved with them."""
-    pages, damaged, syncs = set(), 0, []
+    pages, deletions, damaged, syncs = set(), set(), 0, []
     try:
         if (folder / PAGES).exists():
             with closing(sqlite3.connect(f"{(folder / PAGES).as_uri()}?mode=ro", uri=True)) as database:
@@ -211,6 +214,15 @@ def read(folder: Path, whose: str) -> Recordings:
                     ):
                         damaged += hashlib.sha256(body).digest() != sha256
                         pages.add((sha256, *rest))
+                # Apps from before recordings could be deleted have no such table. When it was erased and what
+                # the server last said change by themselves once an app is open, and hide nothing.
+                if database.execute("SELECT 1 FROM sqlite_schema WHERE name = 'deletion'").fetchone():
+                    deletions = set(
+                        database.execute(
+                            "SELECT id, device_id, storage_instance, first_page, last_page, scope, reason, "
+                            "asked_at_ms, erase_after_ms, undone_at_ms FROM deletion"
+                        )
+                    )
         if (folder / HISTORY).exists():
             syncs = json.loads((folder / HISTORY).read_text())
     except (sqlite3.DatabaseError, ValueError) as error:
@@ -218,7 +230,7 @@ def read(folder: Path, whose: str) -> Recordings:
     if damaged:
         raise Stop(f"{damaged:,} of the {len(pages):,} pages {whose} don't match their hash.")
     # A sync that was running when the app closed has no ending, and the next start of an app gives it this.
-    return Recordings(pages, [{"ending": {"interrupted": {}}} | sync for sync in syncs])
+    return Recordings(pages, deletions, [{"ending": {"interrupted": {}}} | sync for sync in syncs])
 
 
 def digest(file: Path) -> str:
@@ -278,12 +290,13 @@ def load(app: App, folder: Path) -> None:
         if present == saved:
             print(holds)
             return
-        if present.pages or present.syncs:
+        if present.pages or present.deletions or present.syncs:
             raise Stop(
-                f"{app.name} already has recordings or syncs, and they are not just the saved ones. Nothing "
-                "was changed. Deleting it deletes them, and they may be nowhere else. Only if an earlier "
-                f"load stopped after it said 'Copying to {app.name}', and no pendant was connected since, "
-                "are they all in the saved folder. docs/setup.md then says how to start again."
+                f"{app.name} already has recordings, deletions or syncs, and they are not just the saved "
+                "ones. Nothing was changed. Deleting it deletes them, and they may be nowhere else. Only if "
+                f"an earlier load stopped after it said 'Copying to {app.name}', and no pendant was "
+                "connected since, are they all in the saved folder. docs/setup.md then says how to start "
+                "again."
             )
         # The guide and the message above go by this line: until it is printed, nothing was written.
         print(f"Copying to {app.name}.", flush=True)

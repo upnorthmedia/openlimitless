@@ -65,6 +65,11 @@ extension EnvironmentValues {
     @Entry fileprivate var pageHeight: CGFloat = 0
 }
 
+extension View {
+    /// Tells `MiddleOfPage` how high the page is. The menu's screens already do.
+    func measuresPage() -> some View { modifier(PageMeasure()) }
+}
+
 private struct PageMeasure: ViewModifier {
     @State private var height: CGFloat = 0
 

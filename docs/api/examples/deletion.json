@@ -12,6 +12,7 @@
     "asked_at": "2026-12-25T18:00:00Z",
     "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
     "erase_after": "2027-01-24T18:00:00Z",
+    "seconds_to_undo": 2505600,
     "erased_at": null,
     "undone_at": null,
     "in_backups_until": "2027-01-31T18:00:00Z"

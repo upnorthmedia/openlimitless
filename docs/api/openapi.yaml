@@ -398,7 +398,8 @@ paths:
       description: |
         Deletes these pages, in every stored copy, and everything made from them. From this answer
         on their recording is gone from lists, search, transcripts, audio and recaps, and its pages
-        are neither asked for nor taken. It can be undone for 30 days, and then it is erased.
+        are neither asked for nor taken. It can be undone for 30 days, and then it is erased. A device
+        that could not reach the server for a while says how much of that time is left.
 
         Safe to send again: the client makes the id, and the same id with the same pages gets the
         same deletion.
@@ -415,8 +416,18 @@ paths:
                 storage_instance: { $ref: "#/components/schemas/UInt64" }
                 first_page: { type: integer, format: int64, minimum: 0 }
                 last_page: { type: integer, format: int64, minimum: 0, description: Not before `first_page`. }
+                seconds_to_undo:
+                  description: |
+                    How much is left of the 30 days, by the clock of the device it was deleted on. 0 when
+                    they are over, or somebody there chose to erase it at once. The server counts from this
+                    request, and from the first one with this id when it is sent again.
+                  type: integer
+                  minimum: 0
+                  maximum: 2592000
+                  default: 2592000
             examples:
               nine_pages: { externalValue: examples/deletion-request.json }
+              deleted_a_day_ago: { externalValue: examples/deletion-request-late.json }
       responses:
         "200":
           description: |
@@ -1930,6 +1941,7 @@ components:
         - asked_at
         - asked_by
         - erase_after
+        - seconds_to_undo
         - erased_at
         - undone_at
         - in_backups_until
@@ -1957,6 +1969,12 @@ components:
           description: The id of the device it was deleted on, if the server still knows it.
           oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
         erase_after: { $ref: "#/components/schemas/Time" }
+        seconds_to_undo:
+          description: |
+            How much of the time to undo it is left, by the server's clock. A device whose clock differs
+            counts these seconds and doesn't compare `erase_after` with its own time. Null unless the
+            status is `waiting`.
+          oneOf: [{ type: integer, minimum: 0, maximum: 2592000 }, { type: "null" }]
         erased_at:
           description: |
             When nothing of its pages was left on the server. That is before `asked_at` when the same

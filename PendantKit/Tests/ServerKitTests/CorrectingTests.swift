@@ -1,4 +1,5 @@
 import Foundation
+import PendantKit
 import Testing
 @testable import ServerKit
 
@@ -36,10 +37,13 @@ final class CorrectingTests {
         }
     }
 
-    private func opened(on connection: ServerConnection) -> RecordingTranscript {
+    private func opened(
+        on connection: ServerConnection, hidden: @escaping @MainActor () -> DeletedPages = { DeletedPages() }
+    ) -> RecordingTranscript {
         RecordingTranscript(
             of: RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123, firstPage: 100), lastPage: 108,
-            connection: connection, cache: TranscriptCache(folder: folder), retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
+            connection: connection, cache: TranscriptCache(folder: folder), hidden: hidden,
+            retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }
 
@@ -61,8 +65,10 @@ final class CorrectingTests {
         server.answer("GET /v1/transcript", answer)
         let transcript = opened(on: connection)
         let following = Task { await transcript.follow() }
-        defer { following.cancel() }
         try await wait { transcript.state != .loading }
+        following.cancel()
+        // The words are on the page before they are saved, and some tests read the saved ones next.
+        await following.value
         return transcript
     }
 
@@ -285,6 +291,113 @@ final class CorrectingTests {
         #expect(await !correcting.correct(line, id: first, to: "Hello"))
         server.answer("PUT /v1/recordings/another/lines", renamed)
         #expect(await correcting.correct(line, id: first, to: "Hello"))
+    }
+
+    // MARK: After a part was deleted on another device
+
+    /// What the server has under another id, for a recording that starts at the same page.
+    private func another(through lastPage: Int, status: String = "ready") throws -> StandInServer.Answer {
+        try answer("transcript-corrected") { answer in
+            answer["recording"] = (answer["recording"] as! [String: Any]).merging(["id": "another", "last_page": lastPage]) { $1 }
+            answer["transcript"] = (answer["transcript"] as! [String: Any]).merging(["status": status]) { $1 }
+        }
+    }
+
+    /// The words that this iPhone kept, while the server is away.
+    private func kept(hidden: @escaping @MainActor () -> DeletedPages = { DeletedPages() }) async throws -> RecordingTranscript {
+        _ = try await read(misheard())
+        server.answer("GET /v1/transcript", .failure(.cannotConnectToHost))
+        let transcript = try opened(on: #require(connection), hidden: hidden)
+        let following = Task { await transcript.follow() }
+        try await wait { transcript.state != .loading }
+        following.cancel()
+        await following.value
+        return transcript
+    }
+
+    private var written: [String] { server.requests.map(\.line).filter { !$0.hasPrefix("GET") && !$0.hasPrefix("POST") } }
+
+    /// The review's case: a title that tells of the deleted end would have been kept for the pages before it.
+    @Test(arguments: ["ready", "queued"]) func writesNothingToWhatIsLeftOfARecording(status: String) async throws {
+        let transcript = try await kept(), correcting = Correcting(transcript), line = try firstLine(transcript)
+        correcting.openTitle()
+        try server.answer("GET /v1/transcript", another(through: 104, status: status))
+        #expect(await !correcting.save("Recording test with four reminders"))
+        // Without words for what is left, the old ones stay, and saving them again must not get there either.
+        #expect((correcting.opened == nil) == (status == "ready"))
+        #expect(correcting.problem(with: .title)?.saysItChanged == (status == "ready" ? nil : true))
+        if status == "queued" {
+            #expect(await !correcting.save("Recording test with four reminders"))
+            #expect(await !correcting.correct(line, id: first, to: right))
+        }
+        #expect(written == [])
+    }
+
+    /// The page asks by itself too, so this iPhone can know the id of what is left before somebody saves.
+    @Test func writesNothingToWhatIsLeftThatThePageHeardOfFirst() async throws {
+        let transcript = try await read(misheard()), correcting = Correcting(transcript)
+        correcting.openTitle()
+        try server.answer("GET /v1/transcript", another(through: 104, status: "queued"))
+        let asked = server.requests.count
+        let following = Task { await transcript.follow() }
+        defer { following.cancel() }
+        try await wait { server.requests.count > asked + 1 }
+        try server.answer(title, 404, example: "error-not-found")
+        #expect(await !correcting.save("Recording test with four reminders"))
+        #expect(written == [title])
+        #expect(correcting.problem(with: .title)?.saysItChanged == true)
+
+        // Its own words have come, and the sheet has not closed yet.
+        try server.answer("GET /v1/transcript", another(through: 104))
+        try await wait { transcript.saidThrough == 104 }
+        #expect(await !correcting.save("Recording test with four reminders"))
+        #expect(written == [title])
+        #expect(correcting.opened == nil)
+    }
+
+    @Test func correctsARecordingThatHasGrownSinceItWasKept() async throws {
+        let transcript = try await kept(), correcting = Correcting(transcript)
+        correcting.openTitle()
+        try server.answer("GET /v1/transcript", another(through: 120, status: "queued"))
+        try server.answer("PUT /v1/recordings/another/title", another(through: 120))
+        #expect(await correcting.save("Recording test with four reminders"))
+        #expect(written == ["PUT /v1/recordings/another/title"])
+    }
+
+    @MainActor private final class Hidden { var pages = DeletedPages() }
+
+    /// The answer to a correction, or to taking the other lines back, names words that somebody deleted meanwhile.
+    @Test(arguments: [true, false], [true, false])
+    func offersNothingOnceItsWordsAreGone(isStopped: Bool, takesBack: Bool) async throws {
+        let transcript: RecordingTranscript, hidden = Hidden()
+        transcript = try await kept(hidden: { hidden.pages })
+        let correcting = Correcting(transcript), line = try firstLine(transcript)
+        let offering = try answer("transcript-corrected") {
+            $0["same_words"] = [
+                "words": [["heard": "notes", "corrected": "nodes"]],
+                "lines": [["start_ms": 9800, "number": 1, "count": 1, "was": "notes", "text": "nodes"]],
+            ]
+        }
+        guard case .json(let status, let data) = offering else { throw ServerError.notFound }
+        try server.answer("GET /v1/transcript", misheard())
+        if takesBack {
+            server.answer(lines, offering)
+            #expect(await correcting.correct(line, id: first, to: right))
+            try #require(correcting.offer != nil)
+        }
+        let arrives = DispatchSemaphore(value: 0), asked = server.requests.count
+        server.answer(lines, .held(arrives, status, data))
+        let saving = Task { takesBack ? await correcting.takeOffer() : await correcting.correct(line, id: first, to: right) }
+        try await wait { server.requests.dropFirst(asked).contains { $0.line == lines } }
+        if isStopped { correcting.stop() } else {
+            hidden.pages = DeletedPages([Deletion(
+                source: .init(deviceID: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123), pages: 107...108, askedAt: .now
+            )])
+        }
+        arrives.signal()
+        #expect(await saving.value)
+        #expect(correcting.offer == nil)
+        #expect(correcting.opened == nil)
     }
 
     /// - Parameter written: what the model called it, or nil if this is the model's title.

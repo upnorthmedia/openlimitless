@@ -12,7 +12,7 @@ struct PendantApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        SharedFiles.removeAll()
+        TemporaryCopies.app.removeAll()
         let server = ServerConnection(
             storage: KeychainPairingStorage(),
             deviceName: UIDevice.current.name,

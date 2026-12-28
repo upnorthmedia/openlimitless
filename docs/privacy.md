@@ -26,6 +26,7 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | The audio exactly as the pendant recorded it, with its times and the pendant's number | In the app's own storage. It is part of the iPhone's backups, so iCloud has it if you use iCloud Backup. |
 | When each sync ran and what it copied | The same |
 | Which parts of the audio did not arrive, when and over which connection to the pendant, and which of them may have come late | The same |
+| A list of what you deleted: the pendant's number, which pages and when, without words or audio | The same |
 | To read without the server: transcripts you opened, with their summaries, chapters and action items, what was heard before you corrected it and corrections that no longer fit. The title of every recording and the recap of every day. | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
 | Whether the lock is on, which alerts, shortcuts and widget you turned on or off, and what the alerts go by: the last sync, since when something was wrong, and when each is due | In the app's own storage, and in the iPhone's backups |
 | The pendant's battery, the time of the last sync and whether everything is backed up, for the widget | In a file that only the app and its widget can read, and in the iPhone's backups. It holds nothing else, and none of this while the lock is on or the widget is off. |
@@ -52,7 +53,7 @@ A server you connect gets every recording, always over https. It turns them into
 - speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
 - titles, summaries, chapters, action items and recaps, if you chose [a language model](summaries.md)
 - the words you taught it to know
-- a list of what you deleted, without its words or audio. With it, the server refuses a recording you deleted even if a phone sends it again, and a backup that you [put back on this server](backups.md#recordings-you-deleted) doesn't return it. [A new computer](backups.md#move-to-another-computer) knows only the deletions in the backup you give it.
+- a list of what you deleted, without its words or audio. With it, the server refuses a recording you deleted even if a phone sends it again, and a backup that you [put back on this server](backups.md#recordings-you-deleted) doesn't return it. [A new computer](backups.md#move-to-another-computer) knows only the deletions in the backup you give it, until an iPhone that knows of more connects to it.
 - the name, kind and last use of each phone, browser and [tool](mcp.md) that may connect, and a hash of its token
 - a daily [backup](backups.md) of the database, the newest 7 unless you change that
 - once you put a backup back, the ID of each phone, browser and tool you took access from, and when, in a file beside the backups
@@ -86,7 +87,12 @@ The server downloads its speech and speaker models from Hugging Face the first t
 - **From the iPhone:** deleting the app deletes its recordings, and those that aren't on a server are then gone. iCloud and other backups of the iPhone keep theirs until they expire. The connection to your server stays in the Keychain, so disconnect in Settings first.
 - **From the server:** `docker compose down --volumes` [deletes everything it keeps](setup.md#stop-or-remove-it), except what is in a bucket or a backup folder you chose.
 - **One person:** removing a speaker's name deletes their voice too. Their words stay.
-- **One recording:** the app can't do this yet, but [the server's API](api/README.md) can. The server hides the recording at once and erases it after 30 days, or sooner if you ask. [Its backups](backups.md#recordings-you-deleted) hold it until newer ones replace them, and your iPhone keeps its copy.
+- **One recording, or several:** delete them in the iPhone app, or with [the server's API](api/README.md). They are hidden at once, on every iPhone of yours that reaches the server. For 30 days you can put them back, under **Recently deleted** in the app's Settings. Then they are erased, or sooner if you choose **Delete now**:
+  - **From the pendant** as always, once a checked copy is on the iPhone.
+  - **From the iPhone** with their transcripts, as soon as the pendant has shown that it no longer has them. If the pendant doesn't come back, the iPhone waits 30 more days for it. The app has to run for this, and does so whenever you open it or the pendant connects.
+  - **From your server** with everything made from them. If it is away, the app says so and tells it later. [Its backups](backups.md#recordings-you-deleted) hold them until newer ones replace them.
+  - **Not from backups of the iPhone**, such as in iCloud, which keep theirs until they expire. If you restore one, your server's list removes the recordings again. Without a server they are back.
+  - **Not from what you shared, exported or added to Reminders.** Delete that yourself.
 - **What a company or a tool already got** is no longer in your hands. Its own rules say what it does with it.
 
 ## Recording other people

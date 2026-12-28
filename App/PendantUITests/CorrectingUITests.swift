@@ -25,6 +25,7 @@ final class CorrectingUITests: XCTestCase {
         let server = try await openTranscript()
         app.startCorrecting()
         XCTAssertFalse(app.buttons["Share"].exists)
+        XCTAssertFalse(app.buttons["Delete"].exists)
         app.attachScreenshot(to: self, named: "Correcting words")
 
         try app.correct("stimulated", to: "simulated")

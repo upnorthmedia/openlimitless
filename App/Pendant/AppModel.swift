@@ -17,8 +17,14 @@ final class AppModel {
     private(set) var syncs: [SyncRecord] = []
     /// Set when saved recordings cannot be read or written.
     private(set) var storageProblem: String?
+    /// The saved recordings are from a newer version of the app, and this one leaves them alone.
+    private(set) var needsNewerApp = false
     /// Nil when saved recordings cannot be opened.
     private(set) var backup: Backup?
+    /// Nil when saved recordings cannot be opened.
+    private(set) var deletions: Deletions?
+    /// What was deleted, which nothing on screen may show.
+    var hidden: DeletedPages { deletions?.hidden ?? DeletedPages() }
     /// Nil on the simulator, which has no accessory setup, unless a test stands in for it, and for the
     /// samples, whose "Connect pendant" would otherwise set up the real one.
     let setup: PendantSetup?
@@ -31,6 +37,8 @@ final class AppModel {
     /// What iOS names when it starts the app again for its uploads.
     nonisolated static let uploadsIdentifier = "backup"
 
+    /// The files made to play or share a recording. Those of a sample are deleted with it.
+    let copies: TemporaryCopies
     /// Nil when this is the person's own recordings.
     private let samples: SampleRecordings?
     private var store: PageStore?
@@ -44,9 +52,13 @@ final class AppModel {
     /// and without a backup nothing can send them anywhere.
     init(samples: SampleRecordings) {
         self.samples = samples
+        copies = TemporaryCopies(folder: samples.folder)
         setup = nil
         let session = PendantSession(transport: samples.pendant, store: samples.store, history: samples.history)
         store = samples.store
+        followDeletions(Deletions(
+            store: samples.store, server: samples.server, backup: nil, cache: samples.transcripts, copies: copies
+        ))
         follow(session, samples.history)
         pendant.link = .searching
         Task { await session.connect() }
@@ -54,6 +66,7 @@ final class AppModel {
 
     init(server: ServerConnection) {
         samples = nil
+        copies = .app
         setup = Self.makeSetup()
         do {
             let pages = Self.folder.appending(path: "pages.sqlite")
@@ -63,7 +76,7 @@ final class AppModel {
                 transport: Self.makeTransport(), store: store, history: history, updatePacing: Self.updatePacing, now: Self.now
             )
             self.store = store
-            backup = Backup(
+            let backup = Backup(
                 pages: pages, ledger: Self.folder.appending(path: "backup.sqlite"), server: server,
                 uploads: BackgroundUploads(
                     configuration: BackgroundUploads.configuration(identifier: Self.uploadsIdentifier),
@@ -74,6 +87,8 @@ final class AppModel {
                     return time.end
                 }
             )
+            self.backup = backup
+            followDeletions(Deletions(store: store, server: server, backup: backup, cache: .app, copies: copies))
             follow(session, history)
             // Reconnect on launch, but leave the first Bluetooth permission prompt to a tap.
             let reconnects = hasPendant
@@ -102,18 +117,22 @@ final class AppModel {
     private func storageFailed(_ error: any Error) {
         Logger(subsystem: "Pendant", category: "storage").error("\(error.localizedDescription, privacy: .public)")
         storageProblem = error.localizedDescription
+        needsNewerApp = error as? StorageError == .newerApp
     }
 
     var isSample: Bool { samples != nil }
-
-    /// Where files made to be shared go. Those of a sample are deleted with it.
-    var sharedFolder: URL { samples?.folder ?? .shared }
 
     /// Ends the samples and deletes them.
     func closeSamples() async {
         await session?.disconnect()
         for task in following { task.cancel() }
         samples?.close()
+    }
+
+    /// Call it before `follow`, which reads the recordings and must not show what is deleted.
+    private func followDeletions(_ deletions: Deletions) {
+        deletions.listChanged = { [weak self] in await self?.reloadRecordings() }
+        self.deletions = deletions
     }
 
     private func follow(_ session: PendantSession, _ history: SyncHistory) {
@@ -127,7 +146,12 @@ final class AppModel {
             Task { [weak self] in
                 for await records in history.changes { self?.syncs = records }
             },
-            Task { await reloadRecordings() },
+            Task {
+                await deletions?.look()
+                // It has read them already if something is deleted.
+                if !hasReadRecordings { await reloadRecordings() }
+                await deletions?.tidy()
+            },
         ]
     }
 
@@ -199,6 +223,7 @@ final class AppModel {
             await session?.sync(.opened)
             await setup?.forgetIfRemoved()
         }
+        Task { await deletions?.tidy() }
     }
 
     func wentToTheBackground() {
@@ -211,18 +236,12 @@ final class AppModel {
         return try await store.opusPackets(in: recording)
     }
 
-    func audioFile(for recording: Recording) async throws -> URL {
+    func openSound(of recording: Recording, _ open: (URL) throws -> Void) async throws {
         #if targetEnvironment(simulator)
         // `-AudioTakes 8` makes this take 8 seconds longer, so a UI test can leave the app meanwhile.
         try await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "AudioTakes")))
         #endif
-        return try await Self.writeAudio(opusPackets(in: recording), in: samples?.folder ?? .temporaryDirectory)
-    }
-
-    @concurrent private static func writeAudio(_ packets: [Data], in folder: URL) async throws -> URL {
-        let url = folder.appending(path: "\(UUID().uuidString).caf")
-        try OpusFile.write(packets, to: url)
-        return url
+        try await copies.sound(of: recording, packets: opusPackets, open: open)
     }
 
     #if targetEnvironment(simulator)
@@ -340,6 +359,8 @@ final class AppModel {
         if hasNewPages {
             await reloadRecordings()
             backup?.start()
+            // The pendant may have shown that it no longer has what was deleted.
+            await deletions?.tidy()
         } else if case .running = snapshot.sync, case .backedUp = backup?.status(of: recordings) {
             // The first page this sync saves ends "Backed up", not the last.
             await backup?.refresh()

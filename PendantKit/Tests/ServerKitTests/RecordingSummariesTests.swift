@@ -85,7 +85,7 @@ final class RecordingSummariesTests {
             let asked = timesAsked("GET /v1/recaps")
             try await wait { timesAsked("GET /v1/recaps") > asked }
         }
-        await summaries.corrected(page(1), title: "Anna")
+        await summaries.corrected(page(1), title: "Anna", lastPage: 1)
         // Nothing newer comes after the old answer, or it would put the title right again before anybody looks.
         server.answer("GET /v1/recordings", .nothing)
         let asked = timesAsked("GET /v1/recordings")

@@ -14,6 +14,7 @@
       "asked_at": "2026-12-20T07:31:00Z",
       "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
       "erase_after": "2026-12-20T07:31:45Z",
+      "seconds_to_undo": null,
       "erased_at": "2026-12-20T07:31:47Z",
       "undone_at": null,
       "in_backups_until": "2026-12-27T09:00:00Z"
@@ -30,6 +31,7 @@
       "asked_at": "2026-12-25T18:00:00Z",
       "asked_by": "019b56a1-3c40-7e0b-9a55-0c8f3a0f7c11",
       "erase_after": "2027-01-24T18:00:00Z",
+      "seconds_to_undo": 2505600,
       "erased_at": null,
       "undone_at": null,
       "in_backups_until": "2027-01-31T18:00:00Z"

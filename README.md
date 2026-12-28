@@ -25,6 +25,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 - Recordings come over from the pendant by themselves, also while the app is in the background.
 - Once a recording is [proven to be saved](#safety) on the phone, the app frees its space on the pendant.
 - You can play recordings and share them as files.
+- **Delete** one or several, and put them back for 30 days. After that the app [erases them](#erasing-what-you-deleted) from the phone, and from your server if you have one.
 - If you turn them on, alerts tell you when the pendant is nearly full or nothing was synced for a day, and a lock hides the app until you unlock it with Face ID.
 - Siri can sync and play the latest recording, and a widget shows the battery and the last sync.
 
@@ -61,7 +62,7 @@ Next is a version of Wordfob that anyone can install:
 
 These are planned too:
 
-- Deleting a recording everywhere, and keeping audio only as long as you choose.
+- Keeping audio only as long as you choose, and deleting in the web app.
 
 The [roadmap](ROADMAP.md) has the whole list.
 
@@ -122,6 +123,22 @@ After a sync, this iPhone holds the only copy of a recording until it is backed 
 **Backed up** means your server has answered that it stored every page saved on this iPhone, each matching its hash. Freeing does not wait for the server: the rules above decide alone, with a server or without. Backing up deletes nothing, and the app cannot copy recordings back from the server.
 
 Freeing has run on one real pendant, with firmware 1.1.20. In its first sync it freed 16,773 pages in 68 rounds, and every one was then found intact in the phone's database.
+
+### Erasing what you deleted
+
+A recording you delete is hidden at once and stays on the phone for now. The app erases a page from the phone only when all of this holds:
+
+- Somebody deleted a recording that the page is part of. The deletion names its pages, and a page outside of them is never touched. Nothing else erases pages.
+- Its time is up: 30 days have passed since they deleted it, or somebody chose **Delete now** or did the same on your server. Until then it can be put back.
+- The pendant no longer needs the phone's copy. In answer to this app's own requests, it has said that its oldest page is a later one, or that its storage is a new one. While the pendant may still have the page, the phone keeps it, hidden, because freeing needs that proven copy.
+- If the pendant doesn't come back, the wait ends 30 days after the recording's time was up, or 30 days after the pendant last answered if that is later. An iPhone that first hears of a deletion when its time is already up counts from when it heard.
+- What was made from the page is gone first: the transcript on this phone, its title and recaps, its sound, any file made to share it, any upload that is still waiting and any file that an interrupted upload left behind. Erasing waits while the share sheet still offers one of those files.
+
+Then the app looks again, and counts the recording as erased only when nothing of it is left. The app keeps the list of what was deleted, without words or audio, and sends it to your server when that answers.
+
+Deleting changes none of the rules for freeing. If the pendant still has a page of a deleted recording, the page is copied, stays hidden and is proven like any other before the pendant is told to free it. Then it is erased too.
+
+A backup of the iPhone from before still has the recording. After you restore one, your server's list removes it again at the next contact. Without a server it stays, until you delete it again.
 
 ## Documentation
 

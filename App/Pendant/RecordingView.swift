@@ -15,6 +15,7 @@ struct RecordingView: View {
     @Environment(ServerConnection.self) private var server
     @Environment(\.transcripts) private var transcripts
     @Environment(Extras.self) private var extras
+    @Environment(\.dismiss) private var dismiss
     @State private var player: RecordingPlayer?
     /// The app can have been locked again while the audio was being prepared, and nobody may hear it start then.
     @State private var isYetToPlay = false
@@ -52,6 +53,7 @@ struct RecordingView: View {
         // The player takes the menu's place.
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            if !isCorrecting { ToolbarItem(placement: .topBarTrailing) { DeleteButton(recordings: [recording]) } }
             // All of a recording that is only encrypted is left out, so it has nothing to share.
             if recording.duration > 0, !isCorrecting {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -72,8 +74,16 @@ struct RecordingView: View {
             isYetToPlay = false
             player?.play()
         }
+        // Someone may also delete it on another phone or in the web app while it plays here.
+        .onChange(of: isDeleted, initial: true) { _, isDeleted in
+            guard isDeleted else { return }
+            close()
+            dismiss()
+        }
         .onDisappear(perform: close)
     }
+
+    private var isDeleted: Bool { model.hidden.overlap(recording.pages, from: recording.source) }
 
     private func open() async {
         guard player == nil else { return }
@@ -82,16 +92,16 @@ struct RecordingView: View {
             return
         }
         do {
-            let url = try await model.audioFile(for: recording)
-            let opened = try RecordingPlayer(contentsOf: url)
-            // The view may have closed while the file was being prepared.
-            guard !Task.isCancelled else {
-                try? FileManager.default.removeItem(at: url)
-                return
+            try await model.openSound(of: recording) { file in
+                // The page may have closed, or somebody deleted the recording, while the file was being prepared.
+                guard !Task.isCancelled, !isDeleted else { throw CancellationError() }
+                let opened = try RecordingPlayer(contentsOf: file)
+                opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
+                player = opened
             }
-            opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
-            player = opened
             isYetToPlay = playsAtOnce
+        } catch where error is CancellationError || error is TemporaryCopies.Erased {
+            // The page is closing.
         } catch {
             // The error's own words are the database's or the audio system's, which say nothing to do.
             problem = "This iPhone couldn't read it. Close the app and open it again."
@@ -101,7 +111,7 @@ struct RecordingView: View {
     private func close() {
         guard let player else { return }
         player.close()
-        try? FileManager.default.removeItem(at: player.url)
+        model.copies.remove(player.url)
         self.player = nil
     }
 }

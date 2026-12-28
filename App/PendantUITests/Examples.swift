@@ -5,6 +5,9 @@ enum Examples {
     /// What the server calls the recording in the examples, with words and without.
     static let recordingID = "019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4", wordlessID = "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77"
 
+    /// Where every transcript ends. Past the end of every simulated recording, so none of it is missing.
+    static let lastPage = 100_000
+
     /// How often the speech is repeated in the long recording before its pause of 4 minutes, and that
     /// in milliseconds. The pause is not in the audio.
     private static let beforeThePause = 5 * 11740
@@ -63,6 +66,56 @@ enum Examples {
         }
         answer["transcript"] = transcript
         return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
+    /// What a server has written about two recordings, or found in them: the example, and the same again for the
+    /// other one, each with its own pages.
+    struct AboutTwo: Sendable {
+        /// The app's request for a transcript, which names the pendant's storage.
+        let request: String
+        let first: ClosedRange<Int>, second: ClosedRange<Int>
+        static let titles = ["Test recording and three reminders", "The same three reminders"]
+        static let claims = ["You wanted to call the dentist.", "You also wanted to buy coffee."]
+
+        func recordings() -> Data? {
+            var answer = example("recordings")
+            answer["recordings"] = both((answer["recordings"] as! [Any])[0])
+            return try? JSONSerialization.data(withJSONObject: answer)
+        }
+
+        /// A recap of the first one's day.
+        func recaps() -> Data? {
+            var answer = example("recaps")
+            var recap = (answer["recaps"] as! [[String: Any]])[0]
+            recap["recordings"] = [both((recap["recordings"] as! [Any])[0])[0]]
+            answer["recaps"] = [recap]
+            return try? JSONSerialization.data(withJSONObject: answer)
+        }
+
+        func search(_ query: [String: String], for words: String) -> Data? {
+            var answer = example("search-by-meaning")
+            let result = (answer["results"] as! [[String: Any]])[0]
+            answer["results"] = query["q"] == words ? both(result["recording"]).map { result.merging(["recording": $0]) { $1 } } : []
+            return try? JSONSerialization.data(withJSONObject: answer)
+        }
+
+        func answer() -> Data {
+            var answer = example("ask")
+            let claim = (answer["claims"] as! [[String: Any]])[0]
+            let citation = (claim["citations"] as! [[String: Any]])[0]
+            answer["claims"] = zip(Self.claims, both(citation["recording"])).map { text, recording in
+                ["text": text, "citations": [citation.merging(["recording": recording]) { $1 }]]
+            }
+            return try! JSONSerialization.data(withJSONObject: answer)
+        }
+
+        private func both(_ example: Any?) -> [[String: Any]] {
+            zip([first, second], zip([recordingID, wordlessID], Self.titles)).map { pages, named in
+                recording(example, for: query(of: request)).merging([
+                    "id": named.0, "first_page": pages.lowerBound, "last_page": pages.upperBound, "title": named.1,
+                ]) { $1 }
+            }
+        }
     }
 
     /// One the server gave up on, or hasn't made yet.
@@ -160,8 +213,7 @@ enum Examples {
         recording["pendant_id"] = query["pendant_id"]
         recording["storage_instance"] = query["storage_instance"]
         recording["first_page"] = Int(query["first_page"] ?? "")
-        // Past the end of every simulated recording, so none of it is missing.
-        recording["last_page"] = 100_000
+        recording["last_page"] = lastPage
         recording["duration_ms"] = 15 * 11740
         return recording
     }

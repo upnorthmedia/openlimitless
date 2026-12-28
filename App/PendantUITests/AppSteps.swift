@@ -17,6 +17,13 @@ extension XCUIApplication {
         XCTAssertTrue(staticTexts["Up to date"].waitForExistence(timeout: 40))
     }
 
+    /// From anywhere on Settings, whose first rows are gone once it is scrolled far enough.
+    func syncAgain() {
+        let sync = buttons["Sync now"]
+        for _ in 1...4 where !(sync.exists && sync.isHittable) { swipeDown() }
+        sync.tap()
+    }
+
     /// The first time on a simulator, the app says what is recorded before it connects.
     func connectPendant() {
         let connect = buttons["Connect pendant"], agree = buttons["Agree and connect"]
@@ -92,6 +99,16 @@ extension XCUIApplication {
     func acceptPairingLink() {
         XCTAssertTrue(navigationBars["Pairing link"].waitForExistence(timeout: 5))
         buttons["Connect to server"].firstMatch.tap()
+    }
+
+    /// Where an app that was started with `-NothingSaved -EmptyStoreID` keeps its pages. The simulator
+    /// keeps every app's folder beside this test's own.
+    static func temporaryPageStore(id: UUID) throws -> URL {
+        let manager = FileManager.default
+        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
+        let folders = try manager.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
+        return try XCTUnwrap(folders.lazy.map { $0.appending(path: "tmp/\(id.uuidString)/pages.sqlite") }
+            .first { manager.fileExists(atPath: $0.path) })
     }
 
     func goBack() { navigationBars.buttons.firstMatch.tap() }

@@ -45,6 +45,7 @@ struct PlayerWithTranscript<Player: View>: View {
     @Binding var isCorrecting: Bool
     @ViewBuilder let controls: Player
 
+    @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
     @Environment(RecordingSummaries.self) private var summaries
     @Environment(\.transcripts) private var cache
@@ -126,13 +127,22 @@ struct PlayerWithTranscript<Player: View>: View {
             hasLeftSearchedServer = true
             asked = nil
         }
+        // A part was deleted, so nobody may be asked about its words, nor would the number be the same person's.
+        // What is open to be corrected can be of that part too.
+        .onChange(of: transcript?.saidThrough) { old, new in
+            if let old, new.map({ $0 < old }) ?? true {
+                asked = nil
+                isCorrecting = false
+            }
+        }
         .sheet(item: $asked) { speaker in
             if let transcript, let people { SpeakerSheet(speaker: speaker, transcript: transcript, people: people) }
         }
         .correctsWords($isCorrecting, with: correcting)
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
-                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache
+                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache,
+                hidden: { [model] in model.hidden }
             )
             self.transcript = transcript
             people = NamedPeople(connection: server)
@@ -147,7 +157,9 @@ struct PlayerWithTranscript<Player: View>: View {
         }
         .task(id: transcript?.lastChange) {
             // The list shows a title that was corrected here as soon as somebody goes back to it.
-            if let change = transcript?.lastChange { await summaries.corrected(recording.key, title: change.title) }
+            if let change = transcript?.lastChange {
+                await summaries.corrected(recording.key, title: change.title, lastPage: change.lastPage)
+            }
         }
     }
 
@@ -156,11 +168,13 @@ struct PlayerWithTranscript<Player: View>: View {
         let transcript: ObjectIdentifier
         let timesAskedAgain: Int
         let timesCorrected: Int
+        let isOutdated: Bool
 
         @MainActor init(_ transcript: RecordingTranscript) {
             self.transcript = ObjectIdentifier(transcript)
             timesAskedAgain = transcript.timesAskedAgain
             timesCorrected = transcript.timesCorrected
+            isOutdated = transcript.isOutdated
         }
     }
 

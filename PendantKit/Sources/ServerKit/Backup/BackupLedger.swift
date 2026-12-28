@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a server has confirmed of the pages saved on this phone. Pages go by their row in the page
-/// database: rows are numbered in the order they were saved, and none is ever removed.
+/// database: rows are numbered in the order they were saved, and no number is ever given to another page.
 struct BackupLedger: Codable, Equatable {
     /// Whose answers these are. A server that was restored may have lost pages it had confirmed.
     struct Holder: Codable, Equatable {
@@ -78,6 +78,14 @@ struct BackupLedger: Codable, Equatable {
         confirmed.subtract(doubted)
         deletedRows = deleted.union(rows)
         for row in rows { refusals[row] = nil }
+    }
+
+    /// Forgets every other row.
+    mutating func keep(only rows: IndexSet) {
+        confirmed.formIntersection(rows)
+        doubted.formIntersection(rows)
+        deletedRows?.formIntersection(rows)
+        refusals = refusals.filter { rows.contains($0.key) }
     }
 
     /// iOS can hand over an answer long after the server gave it, so when two disagree, nothing says

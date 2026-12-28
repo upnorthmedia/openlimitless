@@ -11,7 +11,7 @@ private let title = "Test recording and three reminders"
 @MainActor
 final class RecordingSummariesTests {
     private let server = StandInServer()
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let folder = Scratch.run.folder()
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 

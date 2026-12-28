@@ -38,7 +38,7 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
     static func holding(_ pages: [SimulatedPendant.Page]) async throws -> Data {
         let key = Dictionary(uniqueKeysWithValues: pages.map { ($0.index, $0.body) })
         let file = files[key] ?? Task {
-            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            let folder = Scratch.run.folder()
             defer { try? FileManager.default.removeItem(at: folder) }
             let url = folder.appending(path: "pages.sqlite")
             let store = try PageStore(url: url)
@@ -81,16 +81,12 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
     var filesOnTheirWay: [String]? { try? FileManager.default.contentsOfDirectory(atPath: uploadsFolder.path) }
     var uploadsFolder: URL { folder.appending(path: "uploads") }
 
-    /// What is left after its pages were saved by an earlier launch.
-    private let holdsFolder: Bool
-
     /// - Parameter firstRetry: long unless the test is about trying again.
     init(
         _ pages: [SimulatedPendant.Page], pairedWith server: PageServer?, firstRetry: Duration = .seconds(3600),
         handsOver: Bool = false, folder earlier: URL? = nil
     ) async throws {
-        folder = earlier ?? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        holdsFolder = earlier == nil
+        folder = earlier ?? Scratch.run.folder()
         self.server = server ?? PageServer()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if earlier == nil { try await PagesFile.holding(pages).write(to: folder.appending(path: "pages.sqlite")) }
@@ -108,8 +104,6 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
         deletions.listChanged = { [backup] in await backup.refresh() }
         LeavesNothingRunning.phones?.all.append(self)
     }
-
-    deinit { if holdsFolder { try? FileManager.default.removeItem(at: folder) } }
 
     /// The app after it was closed and opened again, with its deletions. This one has to stay until the test ends.
     func reopened() async throws -> Phone {

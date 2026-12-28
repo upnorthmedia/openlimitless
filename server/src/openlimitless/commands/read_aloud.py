@@ -1,6 +1,7 @@
 """Say how well each engine heard a page you read aloud, or show that page."""
 
 import argparse
+import os
 import re
 import sys
 from datetime import datetime, timedelta
@@ -27,6 +28,10 @@ from openlimitless.recordings.store import find_recording
 from openlimitless.summaries.store import time_zone
 
 _ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_NO_ZONE = (
+    "Warning: OPENLIMITLESS_TIME_ZONE is not set to a time zone, so this command takes and shows times "
+    "in UTC, while the apps show local time."
+)
 _HEADER = ("", "wrong in 100", "changed", "missing", "added", "names right")
 
 
@@ -51,7 +56,12 @@ def run(args: argparse.Namespace) -> None:
     with ready_connection() as conn:
         # Postgres itself then refuses to save anything.
         conn.execute("SET TRANSACTION READ ONLY")
-        recording = _named(conn, server_owner(conn), args.recording)
+        zone = time_zone(conn)
+        if zone != os.environ.get("OPENLIMITLESS_TIME_ZONE"):
+            print(_NO_ZONE, flush=True)
+        recording = _named(conn, server_owner(conn), args.recording, zone)
+        # Said before anything can fail, so a recording that was not meant is noticed.
+        print(_opened(recording, zone), flush=True)
         readings = find_readings(_words(conn, recording))
         if not readings:
             sys.exit("The page is not in this recording's transcript. Is it the right recording?")
@@ -69,7 +79,7 @@ def run(args: argparse.Namespace) -> None:
         sys.exit("No engine could be compared.")
 
 
-def _named(conn: Connection, owner_id: str, name: str) -> dict[str, Any]:
+def _named(conn: Connection, owner_id: str, name: str, zone: str) -> dict[str, Any]:
     """The one recording that is meant. No other is looked into."""
     if given := _ID.search(name.lower()):
         which, value = "id = %(id)s::uuid", {"id": given[0]}
@@ -80,17 +90,27 @@ def _named(conn: Connection, owner_id: str, name: str) -> dict[str, Any]:
             sys.exit(f'{name!r} is neither a time, such as "2026-12-24 15:54", nor a recording\'s address.')
         started = started.replace(second=0, microsecond=0)
         if not started.tzinfo:
-            started = started.replace(tzinfo=ZoneInfo(time_zone(conn)))
+            started = started.replace(tzinfo=ZoneInfo(zone))
         which = "started_at >= %(from)s AND started_at < %(to)s"
         value = {"from": started, "to": started + timedelta(minutes=1)}
     rows = conn.execute(
         f"SELECT * FROM {SHOWN_RECORDING} WHERE owner_id = %(owner)s AND {which}", value | {"owner": owner_id}
     ).fetchall()
     if not rows:
-        sys.exit(f"There is no recording {name}. Times here are in the time zone {time_zone(conn)}.")
+        sys.exit(f"There is no recording {name}. Times here are in the time zone {zone}.")
     if len(rows) > 1:
         sys.exit("More than one recording started in that minute. Name it by its address in the web app.")
     return rows[0]
+
+
+def _opened(recording: dict[str, Any], zone: str) -> str:
+    """Which recording it is, so that one named by a time can be seen to be the one that was meant."""
+    seconds = recording["duration_ms"] // 1000
+    length = f"{seconds // 3600}:{seconds // 60 % 60:02}:{seconds % 60:02} long"
+    if not recording["started_at"]:
+        return f"Opened a recording whose start time is unknown, {length}."
+    started = recording["started_at"].astimezone(ZoneInfo(zone))
+    return f"Opened the recording that started {started:%Y-%m-%d %H:%M}, time zone {zone}, {length}."
 
 
 def _words(conn: Connection, recording: dict[str, Any]) -> list[Word]:

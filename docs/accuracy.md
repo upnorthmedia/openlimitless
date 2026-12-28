@@ -129,6 +129,8 @@ One more check goes by a page that you read aloud, because no public recording h
    docker compose exec worker openlimitless read-aloud "2026-12-24 15:54"
    ```
 
+   It first says which recording it opened: when it started, in which time zone, and how long it is. That zone is `OPENLIMITLESS_TIME_ZONE` in `.env`. Without it, the command warns you and takes times in UTC, while the apps show local time, so the same time can name another recording. [The day](summaries.md#the-day) shows how to set it.
+
 For each reading and each engine, it shows how many of every 100 words came out wrong, and how many of the page's 6 names were right. It then does the same with those names on a word list. Your own list is neither used nor changed. This is a computer voice reading the page into the pendant's format, with Whisper's smallest model:
 
 ```
@@ -141,7 +143,7 @@ parakeet parakeet-tdt-0.6b-v3               2.2        3        0      0       4
   with the names on the word list           2.2        3        0      0       4 of 6
 ```
 
-**It opens only the recording you name, shows only counts, saves nothing and sends nothing.** It finds the page in that recording's transcript, and the engines hear those minutes and 10 seconds on either side.
+**It opens only the recording you name, shows only its start, its length and counts, saves nothing and sends nothing.** It finds the page in that recording's transcript, and the engines hear those minutes and 10 seconds on either side.
 
 - **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 1.7 GB for all three. Whisper `small` also spells the names for Cohere Transcribe, so without it that line is missing.
 - **It is one short page.** One word more or less is 0.7 in 100, so a small difference between two engines says nothing.

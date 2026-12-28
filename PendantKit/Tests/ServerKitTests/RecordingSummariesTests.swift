@@ -19,7 +19,7 @@ final class RecordingSummariesTests {
         RecordingSummaries(cache: TranscriptCache(folder: folder), pause: .milliseconds(10))
     }
 
-    @Test func readsTitlesAndRecapsAlsoWhileTheServerIsAway() async throws {
+    @Test(.needsUnlockedScreen) func readsTitlesAndRecapsAlsoWhileTheServerIsAway() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/recordings", example: "recordings")
         try server.answer("GET /v1/recaps", example: "recaps")

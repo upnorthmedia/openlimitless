@@ -571,7 +571,7 @@ struct DeletingTests {
     }
 
     /// The server's answer comes in while the words of another recording are being removed.
-    @Test func aDeletionThatArrivesDuringErasingIsCleanedBeforeItCountsAsErased() async throws {
+    @Test(.needsUnlockedScreen) func aDeletionThatArrivesDuringErasingIsCleanedBeforeItCountsAsErased() async throws {
         let phone = try await Phone(Array(saved), pairedWith: nil)
         try await keep(phone, from: "one")
         try await phone.pendantHasCleared(before: 10_000)
@@ -602,7 +602,8 @@ struct DeletingTests {
 
     /// What is left of a recording can keep its first page, by which its title is found. Versions before this
     /// one saved a title without the last page it is about.
-    @Test(arguments: [false, true]) func theTitleOfADeletedPartIsNotShownForTheRest(savedBefore: Bool) async throws {
+    @Test(.needsUnlockedScreen, arguments: [false, true])
+    func theTitleOfADeletedPartIsNotShownForTheRest(savedBefore: Bool) async throws {
         let phone = try await Phone(Array(saved), pairedWith: server)
         let (whole, other) = (phone.recordings[1], phone.recordings[0])
         try await keep(phone, from: "server-1")
@@ -648,7 +649,7 @@ struct DeletingTests {
         try await phone.cache.save(.init(titles: titles, recaps: recaps), from: serverID)
     }
 
-    @Test func theWordsOfAnErasedRecordingAreGoneFromEveryFileAndAllOthersStay() async throws {
+    @Test(.needsUnlockedScreen) func theWordsOfAnErasedRecordingAreGoneFromEveryFileAndAllOthersStay() async throws {
         let phone = try await Phone(Array(saved), pairedWith: nil)
         let (erased, others) = (phone.recordings[1], [phone.recordings[0], phone.recordings[2]])
         for server in ["one", "two"] { try await keep(phone, from: server) }
@@ -804,7 +805,7 @@ struct DeletingTests {
     }
 
     /// An answer that was on its way when the recording was erased.
-    @Test func erasedWordsThatArriveLateAreNotKept() async throws {
+    @Test(.needsUnlockedScreen) func erasedWordsThatArriveLateAreNotKept() async throws {
         let phone = try await Phone(Array(saved), pairedWith: nil)
         let erased = phone.recordings[1]
         try await phone.deletions.delete([erased])
@@ -820,7 +821,7 @@ struct DeletingTests {
     }
 
     /// A recap tells of the day's other recordings too, so it waits until the server has written it again.
-    @Test func aRecapWrittenFromADeletedRecordingIsHiddenAtOnce() async throws {
+    @Test(.needsUnlockedScreen) func aRecapWrittenFromADeletedRecordingIsHiddenAtOnce() async throws {
         let phone = try await Phone(Array(saved), pairedWith: server)
         try await keep(phone, from: "server-1")
         let summaries = RecordingSummaries(cache: phone.cache, pause: .seconds(3600))

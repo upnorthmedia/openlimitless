@@ -44,7 +44,7 @@ final class RecordingTranscriptTests {
         if case .ready(let words) = transcript.state { words.text } else { nil }
     }
 
-    @Test func readsAFetchedTranscriptWhileTheServerIsAway() async throws {
+    @Test(.needsUnlockedScreen) func readsAFetchedTranscriptWhileTheServerIsAway() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript")
         await transcript(on: connection).follow()
@@ -65,7 +65,7 @@ final class RecordingTranscriptTests {
     @MainActor private final class Hidden { var pages = DeletedPages() }
 
     /// What is left of a recording whose last pages are deleted keeps its first page, by which its words are found.
-    @Test func wordsOfAPartThatWasDeletedAreShownNeitherFromThisIPhoneNorFromALateAnswer() async throws {
+    @Test(.needsUnlockedScreen) func wordsOfAPartThatWasDeletedAreShownNeitherFromThisIPhoneNorFromALateAnswer() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript")
         let hidden = Hidden()
@@ -91,7 +91,7 @@ final class RecordingTranscriptTests {
 
     /// Somebody deleted its last pages elsewhere, and the server's words for what is left come before this
     /// iPhone has heard of that.
-    @Test func aSummaryOfMorePagesIsNotKeptForWhatIsLeft() async throws {
+    @Test(.needsUnlockedScreen) func aSummaryOfMorePagesIsNotKeptForWhatIsLeft() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript")
         await transcript(on: connection, lastPage: 106).follow()
@@ -154,7 +154,7 @@ final class RecordingTranscriptTests {
     }
 
     /// A summary is written again whenever its transcript changes.
-    @Test func keepsTheSummaryItHasWhileANewOneIsWritten() async throws {
+    @Test(.needsUnlockedScreen) func keepsTheSummaryItHasWhileANewOneIsWritten() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript")
         await transcript(on: connection).follow()
@@ -277,7 +277,7 @@ final class RecordingTranscriptTests {
         #expect(transcript.state == .notReady)
     }
 
-    @Test func showsNothingSavedFromAnotherServer() async throws {
+    @Test(.needsUnlockedScreen) func showsNothingSavedFromAnotherServer() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript")
         await transcript(on: connection).follow()

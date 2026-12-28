@@ -114,7 +114,7 @@ final class SpeakersTests {
         #expect(words.segments.count == 6)
     }
 
-    @Test func aNameShowsAtOnceAndIsKept() async throws {
+    @Test(.needsUnlockedScreen) func aNameShowsAtOnceAndIsKept() async throws {
         let connection = try await pairedConnection(to: server)
         server.answer("GET /v1/transcript", .json(200, try conversation {
             $0["speakers"] = [["number": 1, "person": NSNull()], ["number": 2, "person": NSNull()]]
@@ -129,7 +129,7 @@ final class SpeakersTests {
     }
 
     /// The server numbers the speakers anew for what is left. The transcript in the example ends at page 118.
-    @Test func aNumberFromBeforeTheEndWasDeletedNamesNobody() async throws {
+    @Test(.needsUnlockedScreen) func aNumberFromBeforeTheEndWasDeletedNamesNobody() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript-speakers")
         try server.answer("PUT /v1/recordings/\(recordingID)/speakers/2", example: "transcript-speakers")
@@ -164,7 +164,7 @@ final class SpeakersTests {
     }
 
     /// Someone can name a speaker while the app asks for the transcript once more.
-    @Test func anAnswerFromBeforeANameDoesNotUndoIt() async throws {
+    @Test(.needsUnlockedScreen) func anAnswerFromBeforeANameDoesNotUndoIt() async throws {
         let connection = try await pairedConnection(to: server)
         let unnamed = try conversation { $0["speakers"] = [["number": 1, "person": NSNull()], ["number": 2, "person": NSNull()]] }
         let first = transcript(on: connection)
@@ -192,7 +192,7 @@ final class SpeakersTests {
     }
 
     /// The same while the server takes a request to transcribe again, whose answer has the transcript too.
-    @Test func anAnswerToTranscribingAgainFromBeforeANameDoesNotUndoIt() async throws {
+    @Test(.needsUnlockedScreen) func anAnswerToTranscribingAgainFromBeforeANameDoesNotUndoIt() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript-speakers")
         let transcript = transcript(on: connection)
@@ -215,7 +215,7 @@ final class SpeakersTests {
 
     /// The brief: "changing the name everywhere" and "removing the person". Other recordings are read from
     /// this iPhone first, and must not bring the old name back.
-    @Test func aChangedNameChangesInEveryRecordingOnThisIPhone() async throws {
+    @Test(.needsUnlockedScreen) func aChangedNameChangesInEveryRecordingOnThisIPhone() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/transcript", example: "transcript-speakers")
         let transcript = transcript(on: connection)

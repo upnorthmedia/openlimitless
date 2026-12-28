@@ -290,7 +290,7 @@ final class SampleRecordingsTests {
         #expect(try await samples.store.deletions().filter { $0.erasedAt != nil }.map(\.pages) == [recordings[1].pages])
     }
 
-    @Test func leavingDeletesEverything() async throws {
+    @Test(.needsUnlockedScreen) func leavingDeletesEverything() async throws {
         let samples = try await open()
         let recording = try #require(try await sync(samples).first)
         let answer = try await transcript(of: recording, in: samples)

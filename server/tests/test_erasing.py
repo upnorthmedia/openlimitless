@@ -155,7 +155,9 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
     monkeypatch.setattr(parts, "_SHORTEST_END", 50)
     three_recordings(conn, owner, work, ears)
     for first_page, wrong, right in ((100, "teeth", "tooth"), (109, "the unicorn", "her unicorn")):
-        name(api, first_page, 1, "Emma")
+        # A recording the owner is not heard in has no place in the recap.
+        owner_voice = name(api, first_page, 1, "Emma")["speakers"][0]["person"]["id"]
+        assert api.put("/v1/people/self", json={"person_id": owner_voice}).status_code == 204
         line = transcript_at(api, first_page)["segments"][0]
         text = line["text"].replace(wrong, right)
         asked = {"start_ms": line["start_ms"], "number": 1, "count": 1, "was": line["text"], "text": text}
@@ -397,7 +399,7 @@ def test_nothing_more_of_a_recording_goes_to_the_model_once_it_is_deleted(
         last = text.split()[-1]
         # The notes for a recap hold these. Two of them fit in one request, and three do not.
         written = {
-            "title": f"About a {last}", "summary": f"Someone spoke of a {last} " * 32, "action_items": [],
+            "title": f"About a {last}", "summary": f"Someone spoke of a {last} " * 32,
             "text": f"A day with a {last}",
         }  # fmt: skip
         asked = model.requests[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]

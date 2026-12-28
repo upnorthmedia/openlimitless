@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from pendant import conversation
-from stand_in_model import StandInModel, asks_for_voices
+from stand_in_model import StandInModel, asks_for_voices, to_do
 from test_speakers import ask, name, recording_at, script, store_garage, store_kitchen
 from test_summaries import model
 
@@ -75,11 +75,10 @@ def test_a_recording_of_only_a_tv_says_so_and_is_not_part_of_the_day(
 ) -> None:
     model.played = {"speaker_1", "speaker_2"}
     model.reply = lambda text: (
-        {"title": "A plumber", "summary": "One comes.", "action_items": [
-            {"text": "Call him", "line": 1, "quote": ""}]}
+        {"title": "A plumber", "summary": "One comes."}
         if "[1] " in text
         else {"text": f"{text.count('A plumber')} plumbers, {text.count('TV')} shows"}
-    )  # fmt: skip
+    )
     store_kitchen(conn, owner)
     work()
     summary = summary_at(api, 100)
@@ -115,11 +114,14 @@ def test_a_recording_the_owner_only_listened_to_keeps_its_summary_and_is_not_par
     kitchen = ask(api, "GET", f"recordings/{recording_at(api, 100)}/transcript")["transcript"]
     assert "Me myself" not in [one["person"] and one["person"]["name"] for one in kitchen["speakers"]]
     model.reply = lambda text: (
-        {"title": "A plumber", "summary": "One comes.", "action_items": [
-            {"text": "Call him", "line": 1, "quote": ""}]}
+        {"title": "A plumber", "summary": "One comes."}
         if "[1] " in text
         else {"text": f"{text.count('A plumber')} plumbers"}
-    )  # fmt: skip
+    )
+    model.to_dos = lambda text: [
+        to_do("Call the plumber", int(line), words)
+        for line, words in re.findall(r"^\[(\d+)\] Me: (\S+ \S+ \S+)", text, re.MULTILINE)
+    ]
     write_again(conn, work)
     listened, spoke = summary_at(api, 100), summary_at(api, 200)
     assert (listened["title"], listened["summary"]) == ("A plumber", "One comes.")

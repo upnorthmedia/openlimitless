@@ -163,7 +163,7 @@ def test_a_long_recording_from_before_the_update_gets_chapters_and_keeps_its_sum
         {"title": "Dinner", "line": 3, "quote": "dinner is almost ready"},
     ]
     # Not a title, which would be refused: only the chapters are missing.
-    model.reply = lambda _: {"summary": "Another one.", "action_items": [], "chapters": chapters}
+    model.reply = lambda _: {"summary": "Another one.", "chapters": chapters}
     catch_up(conn)
     write(work)
     after = opened(api)["summary"]
@@ -194,7 +194,7 @@ def test_a_title_corrected_while_the_chapters_are_written_leaves_both(
             {"title": "Leaving home", "line": 1, "quote": "we pack the car"},
             {"title": "Dinner", "line": 3, "quote": "dinner is almost ready"},
         ]
-        return {"summary": "Another one.", "action_items": [], "chapters": chapters}
+        return {"summary": "Another one.", "chapters": chapters}
 
     model.reply = reply
     catch_up(conn)

@@ -1,6 +1,6 @@
 # Titles, summaries, a daily recap and answers
 
-A language model you choose can read each transcript once it is ready and write a title, a short summary and a list of action items. Each action item links to the second it was said. A recording of 15 minutes or more also gets up to 12 chapters, each with the time it starts. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
+A language model you choose can read each transcript once it is ready and write a title and a short summary. Once it knows [which voice is yours](#your-action-items), it also lists action items: what you still have to do. Each links to the second it was said. A recording of 15 minutes or more also gets up to 12 chapters, each with the time it starts. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
 
 The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items above the transcript, and each day's recap under the day. In both you can [correct](transcription.md#correct-what-was-heard) a title, and yours stays when the summary is written again.
 
@@ -51,7 +51,15 @@ OPENLIMITLESS_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. Before each summary it gets the same words once or twice more, to [tell a TV from people](#your-day-and-a-tv), with a number for each voice and which one is yours, but no names. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. Before each summary it gets the same words once or twice more, to [tell a TV from people](#your-day-and-a-tv), with a number for each voice and which one is yours, but no names. If you speak in it, it gets your lines and what was said around them once more, to find your action items. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+
+## Your action items
+
+**There are none until you [say which voice is yours](speakers.md#which-speaker-is-you).** Without that the server cannot tell your plans from what a TV or somebody else said, and a list with those in it is no use. Titles, summaries, chapters and recaps do not wait for it.
+
+After that, the model gets your own lines and what was said within 20 seconds of them. It lists what you said you will do, or were asked to do, if it is clear what that is. Wishes, ideas, advice, things done right there and what somebody else will do are left out. So is whatever is in doubt, so expect it to miss one now and then.
+
+On 40 short made-up conversations, `gemma4:e4b-it-qat` listed 24 of the 30 tasks in them, and 6 that were none, such as putting on shoes before leaving. Those were written in English. In other languages it may list more that nobody can use later, such as "Talk to him".
 
 ## Your day, and a TV
 
@@ -65,7 +73,7 @@ A pendant also hears the TV. Before the server has a summary written, it asks th
 | You never speak in it, such as a meeting you listen to | Yes | No |
 | Only a TV or a video, and the model notices | Yes, and the title starts with "TV or video:" | No |
 
-Until you say which voice is yours, a recording without you counts like any other. If the server could not tell any voices apart in a recording, it counts too.
+Until you say which voice is yours, a recording without you counts for the recap like any other. If the server could not tell any voices apart in a recording, it counts too.
 
 What to expect was measured on 39 short made-up recordings, with `gemma4:e4b-it-qat` and the owner's voice known. Real recordings are harder, because the server also mixes up voices.
 

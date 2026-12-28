@@ -33,7 +33,7 @@ from test_deletions import delete_for_good, in_the_middle
 from test_search_by_meaning import CAR, GARDEN, add
 from test_speakers import ScriptEngine, store_kitchen
 from test_speakers import name as name_speaker
-from test_summaries import reminders
+from test_summaries import calls_the_dentist, reminders, write_for_the_owner
 from test_transcripts import ask
 
 from openlimitless import tools
@@ -104,10 +104,11 @@ def knock(address: str, authorization: str | None, **headers: str) -> httpx2.Res
 def dentist(conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch) -> str:
     """The simulated pendant's speech, transcribed for real, with a stand-in's summary. Its id."""
     with StandInModel(reminders) as model:
+        model.to_dos = calls_the_dentist
         for name, value in {"PROVIDER": "local", "URL": model.url, "MODEL": "stand-in"}.items():
             monkeypatch.setenv(f"OPENLIMITLESS_AI_{name}", value)
         store(conn, owner, audio_pages(speech()))
-        work()
+        write_for_the_owner(conn, owner, work)
     return conn.execute("SELECT id::text FROM recording").fetchone()["id"]
 
 

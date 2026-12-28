@@ -17,10 +17,11 @@ from conftest import Ears, until_stopped
 from deleting import SOURCE, ask, delete, move_clock
 from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, speech, store
-from stand_in_model import Reply, StandInModel, said
+from stand_in_model import Reply, StandInModel, said, to_do
 from test_asking import AskedModel
 from test_export import unzipped
 from test_pages import page
+from test_summaries import write_for_the_owner
 
 from openlimitless import deletions
 from openlimitless.auth import token_hash
@@ -45,6 +46,7 @@ def model(choose: Callable[..., None]) -> Iterator[AskedModel]:
     """A model that has been chosen. Whatever it writes repeats the last word it was given."""
     with AskedModel() as model:
         model.reply = repeats
+        model.to_dos = lambda text: [to_do(f"think of the {text.split()[-1]}", 1, text.split()[-1])]
         choose(provider="local", url=model.url, model="stand-in")
         yield model
 
@@ -53,11 +55,7 @@ def repeats(text: str) -> Reply:
     if "[1] " not in text:
         return {"text": f"A day with: {text}"}
     last = text.split()[-1]
-    return {
-        "title": f"About a {last}",
-        "summary": f"Someone spoke of a {last}.",
-        "action_items": [{"text": f"think of the {last}", "line": 1, "quote": last}],
-    }
+    return {"title": f"About a {last}", "summary": f"Someone spoke of a {last}."}
 
 
 def three_recordings(conn: Connection, owner: str, work: Work, ears: Ears) -> None:
@@ -66,7 +64,7 @@ def three_recordings(conn: Connection, owner: str, work: Work, ears: Ears) -> No
         ears.words = words
         store(conn, owner, audio_pages(speech(), first, STARTED + hour * HOUR))
         work("derive_recordings", "transcribe")
-    work()
+    write_for_the_owner(conn, owner, work)
 
 
 def everything(api: httpx2.Client) -> dict[str, Any]:

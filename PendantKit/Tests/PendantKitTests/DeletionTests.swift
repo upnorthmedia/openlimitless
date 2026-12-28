@@ -596,8 +596,9 @@ private func piece(of page: SimulatedPendant.Page) -> Data { Data(page.body.drop
         #expect(try await relaunched.unfinished() == (0, 0))
     }
 
-    /// Many recordings, pendants, wipes, deletions and clocks in an order nobody thought of.
-    @Test(arguments: 1...12) func nothingButDueDeletionsIsEverErased(seed: UInt64) async throws {
+    /// Many recordings, pendants, wipes, deletions and clocks in an order nobody thought of. One after another,
+    /// because each waits for the drive hundreds of times, and all at once held up tests with a deadline.
+    @Test(.serialized, arguments: 1...12) func nothingButDueDeletionsIsEverErased(seed: UInt64) async throws {
         var chance = Chance(seed: seed)
         let folder = Folder()
         var store = try PageStore(url: folder.database)

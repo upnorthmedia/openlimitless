@@ -29,6 +29,35 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
     Dictionary(uniqueKeysWithValues: pages.map { (onServer($0), $0.body) })
 }
 
+/// `pages.sqlite` as a phone has it once it saved and listed some pages, made once for each set of pages.
+/// Both read every page, and doing so again in each test kept the processor busy for so long that other
+/// tests missed their deadlines.
+@MainActor private enum PagesFile {
+    private static var files: [[Int: Data]: Task<Data, any Error>] = [:]
+
+    static func holding(_ pages: [SimulatedPendant.Page]) async throws -> Data {
+        let key = Dictionary(uniqueKeysWithValues: pages.map { ($0.index, $0.body) })
+        let file = files[key] ?? Task {
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let url = folder.appending(path: "pages.sqlite")
+            let store = try PageStore(url: url)
+            try await store.save(pages.map { StoredPage(session: 1, run: 1, index: $0.index, body: $0.body) }, from: source)
+            _ = try await store.recordings()
+            // Until then, what was saved is only in the log beside the file.
+            var isBusy: Int?
+            try SQLiteFile(url, readOnly: false).run("PRAGMA wal_checkpoint(TRUNCATE)") {
+                isBusy = $0.integer(0)
+                return true
+            }
+            try #require(isBusy == 0)
+            return try Data(contentsOf: url)
+        }
+        files[key] = file
+        return try await file.value
+    }
+}
+
 /// The saved pages, the pairing and the backup of one iPhone.
 @MainActor final class Phone {
     let folder: URL
@@ -64,8 +93,8 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
         holdsFolder = earlier == nil
         self.server = server ?? PageServer()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if earlier == nil { try await PagesFile.holding(pages).write(to: folder.appending(path: "pages.sqlite")) }
         store = try PageStore(url: folder.appending(path: "pages.sqlite"))
-        try await store.save(pages.map { StoredPage(session: 1, run: 1, index: $0.index, body: $0.body) }, from: source)
         recordings = try await store.recordings()
         connection = ServerConnection(storage: StandInStorage(), deviceName: "iPhone", appVersion: "0.1", session: self.server.http.session)
         if let server { try await connection.pair(with: PairingLink(address: server.http.address, code: "Kx7Qw9Tb")) }

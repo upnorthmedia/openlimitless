@@ -192,6 +192,10 @@ def test_only_the_recording_that_is_named_is_opened(
         with pytest.raises(SystemExit, match="No engine could be compared"):
             command("read-aloud", name)
         shown = capsys.readouterr().out
+        assert "Warning" not in shown
+        # Each recording is named by its own start and length.
+        hour = 9 if name == AT else 10
+        assert f"started 2026-12-24 {hour:02}:04, time zone America/Chicago, 0:03:27 long." in shown
         assert "The page was read once." in shown
         assert shown.count("was not compared: a model it needs is not on this server.") == 3
     # The reading, at half a second a word, and 10 seconds on either side of it.
@@ -202,3 +206,38 @@ def test_only_the_recording_that_is_named_is_opened(
         command("read-aloud", "2026-12-24 09:05")
     with pytest.raises(SystemExit, match="is neither a time"):
         command("read-aloud", "yesterday")
+
+
+@pytest.mark.parametrize("zone_set", [None, "Mars/Olympus"])
+def test_without_a_time_zone_it_warns_before_it_says_what_it_opened(
+    conn: Connection,
+    owner: str,
+    work: Callable[..., None],
+    command: Command,
+    capsys: pytest.CaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    zone_set: str | None,
+) -> None:
+    """A time is then read as UTC, which can name another recording than the one the app shows at it."""
+    if zone_set:
+        monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", zone_set)
+    else:
+        monkeypatch.delenv("OPENLIMITLESS_TIME_ZONE")
+    store(conn, owner, audio_pages(page_read_aloud()))
+    work("derive_recordings")
+    conn.commit()
+
+    # It fails for want of a transcript, and has still said which recording that was.
+    with pytest.raises(SystemExit, match="no finished transcript"):
+        command("read-aloud", "2026-12-24 15:04")
+    warning, opened = capsys.readouterr().out.splitlines()
+    assert warning.startswith("Warning: OPENLIMITLESS_TIME_ZONE is not set to a time zone")
+    assert "in UTC, while the apps show local time" in warning
+    assert opened.startswith("Opened the recording that started 2026-12-24 15:04, time zone UTC, 0:")
+
+    # A pendant that did not know the date gives a recording no start, and only its address names it.
+    recording = conn.execute("UPDATE recording SET started_at = NULL RETURNING id::text").fetchone()
+    conn.commit()
+    with pytest.raises(SystemExit, match="no finished transcript"):
+        command("read-aloud", recording["id"])
+    assert "Opened a recording whose start time is unknown, 0:" in capsys.readouterr().out

@@ -38,10 +38,17 @@ final class RemindersUITests: UITestCase {
         let form = app.navigationBars["Reminders"]
         choice.tap()
         XCTAssertTrue(form.waitForExistence(timeout: 10))
-        // Leaving the form goes back to the sheet, which goes on from there.
         form.buttons["Cancel"].tap()
+        // Reminders can ask before discarding the draft. While it asks, XCTest already sees the
+        // share sheet behind it and no longer sees the form's navigation bar.
+        let discard = app.buttons["Discard Changes"]
+        if discard.waitForExistence(timeout: 5) {
+            discard.tap()
+            XCTAssertTrue(discard.waitForNonExistence(timeout: 5))
+        }
         XCTAssertTrue(form.waitForNonExistence(timeout: 5))
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        app.closeShareSheet()
 
         // It isn't said a second time, also after the app was closed.
         app.terminate()

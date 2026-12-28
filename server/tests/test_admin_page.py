@@ -603,8 +603,12 @@ def test_nothing_on_the_page_scrolls_sideways(
     app.set_viewport_size({"width": width, "height": 844})
     open_page(app)
     app.evaluate("(size) => { document.documentElement.style.fontSize = size }", text)
+    # A question takes the focus once it is drawn, which scrolls the page. During the next press, the
+    # mouse would come up on something else, and the browser then sees no click.
     app.get_by_role("button", name="Revoke The_iPhone").click()
+    expect(app.get_by_role("button", name="Keep device")).to_be_focused()
     app.get_by_role("button", name="Revoke The_Claude").click()
+    expect(app.get_by_role("button", name="Keep tool")).to_be_focused()
     app.get_by_role("button", name="Pair a device").click()
     expect(app.get_by_role("button", name="Hide code")).to_be_visible()
     app.get_by_text("What went wrong").click()

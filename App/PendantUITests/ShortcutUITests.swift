@@ -1,3 +1,4 @@
+import notify
 import XCTest
 
 /// The intent is the approved plan's "Siri shortcuts through App Intents (sync now, search recordings, play the
@@ -97,16 +98,24 @@ final class ShortcutUITests: UITestCase {
     func testARecordingStartsOnlyOnceTheAppIsUnlocked() throws {
         FaceID.enroll()
         app.turnOnLock()
+        // The audio is ready when this test says so, however long the steps before take on a slow Mac.
+        var sound: Int32 = 0
+        notify_register_check("com.upnorthmedia.wordfob.soundReady", &sound)
+        notify_set_state(sound, 0)
+        defer { notify_cancel(sound) }
         app.terminate()
-        app.launchArguments += ["-AudioTakes", "8"]
+        app.launchArguments += ["-AudioWaits", "YES"]
         app.launch()
         app.unlock()
         run("Play the latest recording")
         app.unlock()
         XCTAssertTrue(app.descendants(matching: .any)["Opening recording"].waitForExistence(timeout: 15))
         XCUIDevice.shared.press(.home)
+        // A slow Mac can carry out the press half a minute late, which would send the reopened app away again.
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 60) || app.state == .runningBackgroundSuspended)
         app.activate()
         try app.assertOnlyTheCoverShows()
+        notify_set_state(sound, 1)
         // Audio that started behind the cover would be far along by the end of this.
         _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 20)
         try app.assertOnlyTheCoverShows()

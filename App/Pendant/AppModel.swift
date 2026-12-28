@@ -6,6 +6,9 @@ import PendantSimulator
 import SampleRecordings
 import ServerKit
 import UIKit
+#if targetEnvironment(simulator)
+import notify
+#endif
 
 @MainActor @Observable
 final class AppModel {
@@ -238,13 +241,24 @@ final class AppModel {
 
     func openSound(of recording: Recording, _ open: (URL) throws -> Void) async throws {
         #if targetEnvironment(simulator)
-        // `-AudioTakes 8` makes this take 8 seconds longer, so a UI test can leave the app meanwhile.
-        try await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "AudioTakes")))
+        // With `-AudioWaits YES` the sound is ready once a UI test says so, so it can leave the app meanwhile.
+        if UserDefaults.standard.bool(forKey: "AudioWaits") { try await Self.untilSoundIsReady() }
         #endif
         try await copies.sound(of: recording, packets: opusPackets, open: open)
     }
 
     #if targetEnvironment(simulator)
+    private static func untilSoundIsReady() async throws {
+        var token: Int32 = 0
+        notify_register_check("com.upnorthmedia.wordfob.soundReady", &token)
+        defer { notify_cancel(token) }
+        var state: UInt64 = 0
+        while state == 0 {
+            try await Task.sleep(for: .milliseconds(100))
+            notify_get_state(token, &state)
+        }
+    }
+
     /// With this launch argument the simulated pendant goes on recording and says so every
     /// few seconds, and the app syncs from those updates without the usual wait, so a UI
     /// test can watch one happen.

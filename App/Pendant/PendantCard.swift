@@ -1,5 +1,7 @@
+import ExtrasKit
 import PendantKit
 import SwiftUI
+import WidgetSupport
 
 /// Connection, battery, storage and sync state of the pendant.
 struct PendantCard: View {
@@ -46,15 +48,14 @@ struct PendantCard: View {
         return layout {
             Text(pendant.link.title).font(.headline)
             if !textSize.isAccessibilitySize { Spacer() }
-            if let battery = pendant.battery, pendant.link == .connected {
-                let isLow = battery.percent <= 15 && !battery.isCharging
+            if let battery = pendant.battery.map(PendantNews.Battery.init), pendant.link == .connected {
                 HStack(spacing: 4) {
-                    Image(systemName: battery.symbolName).foregroundStyle(isLow ? .red : .secondary)
-                    Text("\(battery.percent)%").monospacedDigit().foregroundStyle(isLow ? .primary : .secondary)
+                    Image(systemName: battery.symbolName).foregroundStyle(battery.isLow ? .red : .secondary)
+                    Text("\(battery.percent)%").monospacedDigit().foregroundStyle(battery.isLow ? .primary : .secondary)
                 }
                 .font(.subheadline)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Battery \(battery.percent) percent\(battery.isCharging ? ", charging" : "")")
+                .accessibilityLabel(battery.spoken)
             }
         }
     }
@@ -95,13 +96,5 @@ private struct StorageMeter: View {
                 .font(.subheadline)
             }
         }
-    }
-}
-
-private extension PendantBattery {
-    var symbolName: String {
-        if isCharging { return "battery.100percent.bolt" }
-        let nearestQuarter = Int((Double(percent) / 25).rounded()) * 25
-        return "battery.\(min(max(nearestQuarter, 0), 100))percent"
     }
 }

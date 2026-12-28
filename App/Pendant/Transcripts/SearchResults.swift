@@ -53,6 +53,12 @@ struct SearchView: View {
         }
         // What one server found says nothing about another.
         .onChange(of: server.isPaired ? server.serverID : nil) { search.text = "" }
+        .onChange(of: navigation.wantedSearch, initial: true) {
+            guard let words = navigation.wantedSearch else { return }
+            path = NavigationPath()
+            search.text = words
+            navigation.wantedSearch = nil
+        }
         .task(id: Asked(query: search.query, timesCorrected: summaries.timesCorrected)) {
             await search.run(on: server, recordings: { Set(model.recordings.filter { $0.duration > 0 }.map(\.key)) })
         }

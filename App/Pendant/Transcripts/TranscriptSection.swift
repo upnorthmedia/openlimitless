@@ -48,6 +48,7 @@ struct PlayerWithTranscript<Player: View>: View {
     @Environment(ServerConnection.self) private var server
     @Environment(RecordingSummaries.self) private var summaries
     @Environment(\.transcripts) private var cache
+    @Environment(Extras.self) private var extras
     @State private var transcript: RecordingTranscript?
     @State private var correcting: Correcting?
     @State private var people: NamedPeople?
@@ -115,9 +116,9 @@ struct PlayerWithTranscript<Player: View>: View {
             // Said only to someone who was waiting for it.
             guard case .ready(let words) = new else { return }
             if old == .notReady {
-                AccessibilityNotification.Announcement("Transcript ready").post()
+                extras.lock.announce("Transcript ready")
             } else if case .ready(let replaced) = old, replaced.isBeingReplaced, !words.isBeingReplaced {
-                AccessibilityNotification.Announcement(words.again == nil ? "New transcript ready" : "Could not make a new transcript").post()
+                extras.lock.announce(words.again == nil ? "New transcript ready" : "Could not make a new transcript")
             }
         }
         .offersMore(with: transcript, correct: canCorrect ? { isCorrecting = true } : nil, isHidden: isCorrecting)

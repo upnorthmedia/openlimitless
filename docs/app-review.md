@@ -23,6 +23,8 @@ What to try:
 
 Three things are left out of the samples, because they need a real recording or a server: "Add to Reminders" beside an action item, "Transcribe again" in the menu of an open recording, and "Word list" in Settings. Chapters appear in the summary of recordings of about 15 minutes and longer, and the samples are shorter.
 
+Four things belong to the app itself, so they are in its own Settings, under "This iPhone", once you tap "Leave samples". "Lock with Face ID" covers the app, and the samples too, until the iPhone's owner unlocks it. "Alerts" tells you about a full pendant, a day without a sync or a backup that stopped, and asks for notifications only when you turn one on. "Siri and shortcuts" is for the actions "Sync now", "Search recordings" and "Play the latest" in the Shortcuts app. "Widget" shows the pendant's battery, the last sync and the backup on the Home Screen.
+
 Apart from those web pages, the samples need no network, no Bluetooth and no permission. All voices are computer-generated. A line at the top of every screen says these are samples. "Leave samples" deletes them and returns to the app as it was.
 
 With a real pendant, "Connect pendant" first shows a page on what is recorded, that it records other people too and that asking them is up to the wearer. After "Agree and connect", iPhone's own sheet for adding a Bluetooth accessory opens. If the user's server uses a company's language model, the app names that company and asks before it sends the first question. The camera is used only to scan the pairing code that the user's own server shows.

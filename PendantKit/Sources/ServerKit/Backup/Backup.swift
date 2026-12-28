@@ -111,6 +111,12 @@ public final class Backup {
         return .waiting(recordings: waiting, for: problem)
     }
 
+    /// When the server last confirmed a page. Others can still wait then.
+    public var confirmedAt: Date? {
+        guard let pairing = knownPairing, let snapshot, isHolder(of: snapshot, pairing) else { return nil }
+        return snapshot.confirmedAt
+    }
+
     /// Nil when no server is set up.
     public func state(of recording: Recording) -> RecordingBackup? {
         guard let pairing = knownPairing, let snapshot, isHolder(of: snapshot, pairing) else { return nil }

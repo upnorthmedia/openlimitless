@@ -6,12 +6,18 @@ import SwiftUI
 @MainActor @Observable
 final class Navigation {
     enum Place { case recordings, settings, search }
+    enum WantedRecording: Hashable {
+        case latest
+        case moment(MomentLink)
+    }
 
     var place = Place.recordings
     var settingsPath: [SettingsPage] = []
     var recordingsPath = NavigationPath()
-    /// From a link, until the saved recordings have been read and it can be found among them.
-    var wantedMoment: MomentLink?
+    /// From a link or a shortcut, until the saved recordings have been read and it can be found among them.
+    var wantedRecording: WantedRecording?
+    /// Words from a shortcut, until Search has taken them.
+    var wantedSearch: String?
 
     /// The app's own Settings, not iPhone's.
     func openSettings() {
@@ -23,8 +29,6 @@ final class Navigation {
 
 /// The app's screens, in the system's own menu. iOS 26 draws it as floating glass.
 struct MainTabs: View {
-    @Environment(AppModel.self) private var model
-    @Environment(SampleMode.self) private var samples
     @State private var navigation = Navigation()
 
     var body: some View {
@@ -34,18 +38,10 @@ struct MainTabs: View {
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
         .opensSearchField()
+        .opensWhatWasAsked()
         .environment(navigation)
         .announcesBackup()
         .explainsRecordingFirst()
-        // `handlesPairingLinks` gets every link too.
-        .onOpenURL { url in
-            // The samples' tabs, over the real ones, get it as well, and only the real ones can have the recording.
-            guard !model.isSample, let moment = MomentLink(url) else { return }
-            samples.leave {
-                navigation.place = .recordings
-                navigation.wantedMoment = moment
-            }
-        }
     }
 }
 

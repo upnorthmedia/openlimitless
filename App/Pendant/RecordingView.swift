@@ -14,7 +14,10 @@ struct RecordingView: View {
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
     @Environment(\.transcripts) private var transcripts
+    @Environment(Extras.self) private var extras
     @State private var player: RecordingPlayer?
+    /// The app can have been locked again while the audio was being prepared, and nobody may hear it start then.
+    @State private var isYetToPlay = false
     @State private var problem: String?
     @State private var sharing = Sharing()
     @State private var isCorrecting = false
@@ -64,6 +67,11 @@ struct RecordingView: View {
         }
         .presents(sharing)
         .task { await open() }
+        .onChange(of: isYetToPlay && !extras.lock.isCovering) { _, isDue in
+            guard isDue else { return }
+            isYetToPlay = false
+            player?.play()
+        }
         .onDisappear(perform: close)
     }
 
@@ -83,7 +91,7 @@ struct RecordingView: View {
             }
             opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
             player = opened
-            if playsAtOnce { opened.play() }
+            isYetToPlay = playsAtOnce
         } catch {
             // The error's own words are the database's or the audio system's, which say nothing to do.
             problem = "This iPhone couldn't read it. Close the app and open it again."

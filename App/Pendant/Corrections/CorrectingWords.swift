@@ -22,6 +22,8 @@ private struct WordCorrector: ViewModifier {
     @Binding var isOn: Bool
     let correcting: Correcting?
 
+    @Environment(Extras.self) private var extras
+
     func body(content: Content) -> some View {
         content
             .environment(\.correcting, isOn ? correcting : nil)
@@ -39,7 +41,7 @@ private struct WordCorrector: ViewModifier {
                 // The sheet closes at the same time, and VoiceOver would leave this out for what it finds under it.
                 var said = AttributedString(offer.summary)
                 said.accessibilitySpeechAnnouncementPriority = .high
-                AccessibilityNotification.Announcement(said).post()
+                extras.lock.announce(said)
             }
     }
 }

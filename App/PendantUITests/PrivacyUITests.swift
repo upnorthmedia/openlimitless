@@ -80,7 +80,11 @@ final class PrivacyUITests: XCTestCase {
         let row = app.buttons["Who gets your words"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Only your server"), row.label)
-        for page in ["Privacy policy", "Recording other people"] { XCTAssertTrue(app.buttons[page].exists, page) }
+        // They come last on a long page, and a list has no rows for what is far below the screen.
+        for page in ["Privacy policy", "Recording other people"] {
+            app.bringIntoView(app.buttons[page])
+            XCTAssertTrue(app.buttons[page].exists, page)
+        }
 
         server.useModel(at: "api.openai.com")
         server.letIn("Claude on my laptop")
@@ -117,7 +121,7 @@ final class PrivacyUITests: XCTestCase {
     }
 }
 
-private extension XCUIElement {
+extension XCUIElement {
     var valueText: String { value as? String ?? "" }
 }
 

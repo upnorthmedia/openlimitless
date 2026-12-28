@@ -7,6 +7,7 @@ OpenLimitless is an iPhone app, a Swift package it is built on, a server in Pyth
 | Path | What it is |
 | --- | --- |
 | `App/Pendant` | The SwiftUI app |
+| `App/PendantWidget` | The widget, which shows what the app writes for it |
 | `App/PendantUITests` | The app's tests in the iOS simulator |
 | `PendantKit/Sources/PendantKit` | Bluetooth, protocol, sync and storage. Also builds for macOS |
 | `PendantKit/Sources/PendantSimulator` | A simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there |

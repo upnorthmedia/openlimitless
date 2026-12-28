@@ -52,6 +52,8 @@ public final class PendantSetup {
     public private(set) var isRunning = false
     /// Called when the person has the system forget the pendant.
     @ObservationIgnored public var pendantRemoved: () -> Void = {}
+    /// Asked right before the sheet goes up, which lies over whatever the app shows, such as its lock.
+    @ObservationIgnored public var mayShowSheet: () -> Bool = { true }
 
     private enum Step { case shown, closed, moved, refused, silence }
 
@@ -88,6 +90,14 @@ public final class PendantSetup {
     /// at the app for that, so a start in the background goes ahead without it.
     public var isDue: Bool { isIncomplete && !hasRun && !defaults.bool(forKey: Self.offeredKey) }
 
+    /// Whether to go on to `run` without being asked. Only one caller gets a yes: an unlock and the app coming to
+    /// the front happen together, and both offer the setup.
+    public func takeOffer() -> Bool {
+        guard isDue, mayShowSheet() else { return false }
+        hasRun = true
+        return true
+    }
+
     /// Whether the app has a pendant to connect to. Until then, `run` adds one.
     public var hasPendant: Bool { known != nil }
 
@@ -109,7 +119,7 @@ public final class PendantSetup {
     }
 
     /// Shows the system's sheet if the pendant still needs it, and returns when it is over.
-    /// - Returns: Whether to connect. False if the person chose no pendant.
+    /// - Returns: Whether to connect. False if the person chose no pendant, or had no chance to.
     public func run() async -> Bool {
         guard !isRunning else { return false }
         isRunning = true
@@ -118,11 +128,14 @@ public final class PendantSetup {
         defer { isRunning = false }
         var sheetOpened = false
         if await waitUntilActive() {
-            if let known {
-                sheetOpened = accessories.identifiers.contains(known) ? true : await showSheet(.move(known))
-            } else {
-                sheetOpened = accessories.identifiers.isEmpty ? await showSheet(.add) : true
+            let isListed = known.map(accessories.identifiers.contains) ?? !accessories.identifiers.isEmpty
+            guard isListed || mayShowSheet() else {
+                // Not over, so it stays due.
+                hasRun = false
+                refresh()
+                return hasPendant
             }
+            sheetOpened = if isListed { true } else { await showSheet(known.map(AccessoryRequest.move) ?? .add) }
         } else {
             Self.log.error("The accessory session did not start")
         }

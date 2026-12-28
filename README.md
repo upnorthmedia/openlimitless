@@ -25,13 +25,15 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 - Recordings come over from the pendant by themselves, also while the app is in the background.
 - Once a recording is [proven to be saved](#safety) on the phone, the app frees its space on the pendant.
 - You can play recordings and share them as files.
+- If you turn them on, alerts tell you when the pendant is nearly full or nothing was synced for a day, and a lock hides the app until you unlock it with Face ID.
+- Siri can sync and play the latest recording, and a widget shows the battery and the last sync.
 
 **With your own server**
 
-- **Backup.** The app sends every saved page to the server, which checks each one. The server backs its database up once a day, tries every backup, and can [lock them with a key](docs/backups.md#lock-backups-with-a-recovery-key).
+- **Backup.** The app sends every saved page to the server, which checks each one. The server backs its database up once a day, tries every backup, and can [lock them with a key](docs/backups.md#lock-backups-with-a-recovery-key). The widget shows whether everything is backed up, and an alert can tell you when the backup fails.
 - **Transcripts.** Tap a word to hear it, and [correct](docs/transcription.md#correct-what-was-heard) one that is wrong. You choose between [three engines](docs/transcription.md), which all run on your server, and can list the names they should know.
 - **Speakers.** The server works out [who said what](docs/speakers.md). You name people on the iPhone or in the browser.
-- **Search** by words and by meaning.
+- **Search** by words and by meaning, also through Siri.
 - **Titles, summaries, chapters in long recordings, action items, a recap of each day and answers to your questions**, once you [choose a language model](docs/summaries.md). An answer links to the second it was said. The iPhone app can add an action item to Apple's Reminders, with a link back to that second.
 - **A web app** for Safari, Chrome and Firefox. Its Server page manages devices, tools and backups, shows what takes up storage, and tries failed work again.
 - **Claude and other tools** can [search and read](docs/mcp.md) your recordings if you let them. They can change nothing.
@@ -60,7 +62,6 @@ Next is a version of Wordfob that anyone can install:
 These are planned too:
 
 - Deleting a recording everywhere, and keeping audio only as long as you choose.
-- Alerts, widgets, Siri shortcuts and a Face ID lock.
 
 The [roadmap](ROADMAP.md) has the whole list.
 

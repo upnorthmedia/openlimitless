@@ -125,6 +125,7 @@ Use semantic system colors, plus five named ones from `App/Pendant/Assets.xcasse
 | Things you can press | the default tint, which `PendantApp` sets to `AccentColor` |
 | Words on a filled button | `Color(.onAccent)`, through `.filledButton()` |
 | A button that is only words, such as "Try again" | the default tint, or the red of a `.destructive` role, semibold |
+| A switch that is on | `.green`, which `PendantApp` sets |
 | Live connection | `.green`, on the icon |
 | Act now | `.red`, on the icon |
 | Word being spoken | `Color(.spoken)` behind `.primary` text, with a `.primary` underline |
@@ -148,6 +149,7 @@ Apple's colors miss 4.5:1 in several places. What we do about it:
 
 - **Red and green go on the icon, and the words beside them stay `.primary`.** Small red text on white is 3.57:1, on the one message you must not miss.
 - **The green icon is 2.22:1 on white, so it never stands alone.** The word "Connected" beside it carries the meaning.
+- **A switch that is on is green, as in iOS's own Settings, not the accent.** iOS draws its knob in white, which is 1.15:1 on the dark mode accent.
 - **`.secondary` never holds the only copy of something you need to act on.** It's fine for details, and Increase Contrast lifts it to 5.97:1.
 - **Every filled button uses `.filledButton()`**, never `.borderedProminent` by itself. It's Apple's filled style with the label in `OnAccent`, or in `.secondary` while the button is disabled and its fill is gray. On its own iOS writes the label in white, which is 1.15:1 on the dark mode accent. Keep the system's button styles and don't draw your own. At accessibility sizes its corners are tighter, because a label on two lines runs into the round ends.
 
@@ -199,7 +201,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 | Screen | Holds | Icon |
 | --- | --- | --- |
 | Recordings, first | one row when the pendant needs you, then the days, each with its recap | `waveform` |
-| Settings | the pendant and Sync history, then the server, its backup and the word list, then privacy | `gearshape` |
+| Settings | the pendant and Sync history, then the server, its backup and the word list, then this iPhone, then privacy | `gearshape` |
 | Search, with the `.search` role | the field, what it found and the offer to ask | `magnifyingglass` |
 
 - **Main screens have no title.** The menu already says where you are, so the first day or section leads the page. Hide the navigation bar with `.mainScreen()`, which keeps the title for VoiceOver and for the way back. iOS 18 keeps the bar in Search, because the search field is in it.
@@ -245,8 +247,38 @@ Someone without a pendant or a server can open made-up recordings, with a button
 - Leaving needs no confirmation. Nothing of yours is in there.
 - Settings has no server there, only a sentence on where transcripts come from.
 - What the app can do works there: asking, sharing and saying who speaks too. The titles, summaries, recap and answers are written in advance.
-- What would do nothing there, or outlive the samples, is left out: "Add to Reminders", whose link would lead nowhere, "Transcribe again" and the word list.
-- A link to a moment in a recording, or to a server's pairing, is about the real app. It leaves the samples first.
+- What would do nothing there, or outlive the samples, is left out: "Add to Reminders", whose link would lead nowhere, "Transcribe again", the word list, and the switches under This iPhone.
+- A link, a tapped alert, the widget and a shortcut are about the real app. They leave the samples first.
+- The lock covers the samples too.
+
+### The lock
+
+Settings turns it on, under This iPhone, and asks for Face ID, Touch ID or the passcode both to turn it on and off. Then the app is locked at every start and each time somebody leaves it.
+
+- **Whatever isn't a clear yes keeps it locked.** A wrong face, a closed question, an iPhone without a passcode and a setting that can't be read all count as no.
+- **The cover is a window over everything the app shows**, sheets and dialogs included. It's up before iOS takes the picture for the app switcher, and again before the first screen is drawn. It says "Wordfob is locked" and nothing about what's under it, not even that there are recordings.
+- The question comes by itself, once each time the app comes to the front. After a no, "Unlock Wordfob" asks again.
+- A link, a tapped alert, a shortcut, a recording that is about to play and iOS's own page for setting up the pendant wait behind the cover, and go on after the unlock.
+- **The lock covers what the app says elsewhere too.** An alert says only "Something needs you. Unlock Wordfob to see it in Settings.", the widget says "Wordfob is locked", and Siri doesn't say how a sync went. VoiceOver says no announcement either (`AppLock.announce`).
+- A recording that plays goes on when somebody leaves the app, as it does without the lock.
+
+### Alerts
+
+They are for what goes wrong while nobody looks: the pendant's storage is over 80% after a sync, nothing synced for a day, or nothing was backed up for a day. All are off until somebody turns one on, which is when iOS asks for notifications.
+
+- The title says what happened and the text what it costs and what to do, in the words of the status card. Nothing in one says what was recorded.
+- **One alert for each time something goes wrong**, not one a day. It goes away by itself once all is well.
+- A server that no longer accepts this iPhone is told at once, because waiting doesn't help.
+- Tapping one opens Settings.
+- An alert that can't come isn't offered: "Backup failing" is there only with a server, and while iOS keeps notifications off the switches can't be moved and a card says why.
+
+### The widget and shortcuts
+
+- The widget says what the app knew last: the pendant's battery, the last sync and the backup's status word. Small and medium sizes hold the same three. Tapping it opens Settings.
+- It uses the app's words, symbols and system colors. A battery level older than a day isn't shown, because a pendant lasts only a few.
+- The shortcuts are "Sync now", "Search recordings" and "Play the latest". Siri answers in one sentence, in the app's own words.
+- iOS doesn't show what goes wrong in a shortcut that opens the app, so the app shows it: Recordings when there is nothing to play, and the switch in Settings while shortcuts are off.
+- Both are on from the start, because nothing happens until somebody adds the widget or runs a shortcut. Each has a switch.
 
 ### Glass
 
@@ -316,6 +348,10 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Privacy policy | `hand.raised` | |
 | Other people in a recording | `person.2` | |
 | Opens the browser | `arrow.up.right` | |
+| Lock with Face ID, Touch ID or the passcode | `faceid`, `touchid`, `lock` | |
+| Alerts, notifications are off | `bell`, `bell.slash` | |
+| Siri and shortcuts | `mic` | |
+| Widget | `widget.small` | |
 | Skip 15 seconds | `gobackward.15`, `goforward.15` | `rotate-ccw`, `rotate-cw` with "15" inside |
 
 ## Components

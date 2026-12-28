@@ -9,6 +9,8 @@ let package = Package(
         .library(name: "PendantSimulator", targets: ["PendantSimulator"]),
         .library(name: "ServerKit", targets: ["ServerKit"]),
         .library(name: "SampleRecordings", targets: ["SampleRecordings"]),
+        .library(name: "ExtrasKit", targets: ["ExtrasKit"]),
+        .library(name: "WidgetSupport", targets: ["WidgetSupport"]),
     ],
     targets: [
         .target(name: "PendantKit"),
@@ -22,6 +24,8 @@ let package = Package(
                 .copy("Resources/samples.json"), .copy("Resources/kitchen.opuspackets"), .copy("Resources/garage.opuspackets"),
             ]
         ),
+        .target(name: "ExtrasKit", dependencies: ["PendantKit", "ServerKit", "WidgetSupport"]),
+        .target(name: "WidgetSupport"),
         .testTarget(
             name: "PendantKitTests",
             dependencies: ["PendantKit", "PendantSimulator"],
@@ -29,5 +33,6 @@ let package = Package(
         ),
         .testTarget(name: "ServerKitTests", dependencies: ["ServerKit", "PendantSimulator"]),
         .testTarget(name: "SampleRecordingsTests", dependencies: ["SampleRecordings"]),
+        .testTarget(name: "ExtrasKitTests", dependencies: ["ExtrasKit"]),
     ]
 )

@@ -1,2 +1,4 @@
-// Put DEVELOPMENT_TEAM = <your team ID> in Local.xcconfig, which git ignores.
+// The widget's identifier and the group it shares with the app are made from the app's own.
+APP_ID = com.upnorthmedia.wordfob
+// Put DEVELOPMENT_TEAM = <your team ID> in Local.xcconfig, which git ignores. It can also set another APP_ID.
 #include? "Local.xcconfig"

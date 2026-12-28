@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Brings a version of the app to TestFlight, from this checkout's folder.
 
-    scripts/release build NUMBER              builds it from a commit on main. Needs no key and signs nothing
+    scripts/release build NUMBER              builds it from a commit on main. Needs no key and no certificate
     scripts/release upload --dry-run          signs it and has Apple check it, and sends nothing
     scripts/release upload                    the same, then sends it and waits until Apple has processed it
     scripts/release installed PHONE NUMBER    asks the iPhone itself which version it runs
@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -27,6 +28,7 @@ APP = "com.upnorthmedia.wordfob"
 FOLDER = Path(".build/release")
 ARCHIVE, LOG = FOLDER / "App.xcarchive", FOLDER / "release.log"
 PROFILES = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+GROUPS = "com.apple.security.application-groups"
 # How long TestFlight offers a version after it was sent.
 TESTFLIGHT_DAYS = 90
 
@@ -53,15 +55,22 @@ def git(*command):
     return subprocess.run(["git", *command], capture_output=True, text=True, check=False)
 
 
-def built():
-    """The version in the archive, such as 1.0 (3)."""
-    apps = list((ARCHIVE / "Products/Applications").glob("*.app"))
+def signed_parts(folder):
+    """What has a signature of its own, as (path, Info.plist): the app, then the extensions in it."""
+    apps = list(folder.glob("*.app"))
     if not apps:
         raise Stop("There is no build. Run 'scripts/release build NUMBER' first.")
-    info = plistlib.loads((apps[0] / "Info.plist").read_bytes())
+    parts = [apps[0], *sorted((apps[0] / "PlugIns").glob("*.appex"))]
+    return [(part, plistlib.loads((part / "Info.plist").read_bytes())) for part in parts]
+
+
+def built():
+    """The app and its extensions in the archive, and the version, such as 1.0 (3)."""
+    parts = signed_parts(ARCHIVE / "Products/Applications")
+    info = parts[0][1]
     if info["CFBundleIdentifier"] != APP:
         raise Stop(f"The build is {info['CFBundleIdentifier']}, not {APP}.")
-    return f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})"
+    return parts, f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})"
 
 
 def build(args):
@@ -77,24 +86,55 @@ def build(args):
         "-derivedDataPath", str(FOLDER / "DerivedData"),
         f"CURRENT_PROJECT_VERSION={args.number}", "CODE_SIGNING_ALLOWED=NO",
     )  # fmt: skip
+    parts, version = built()
+    # The export copies what the app may do, such as sharing a folder with its widget, from the archive's
+    # signature. This one has no certificate, and Xcode makes none like it for an app with an app group.
+    allowed = FOLDER / "allowed.plist"
+    allowed.write_text(Path("App/Pendant.entitlements").read_text().replace("$(APP_ID)", APP))
+    # The app's signature covers what is in it, so that goes first.
+    for part, _ in reversed(parts):
+        run("codesign", "--force", "--sign", "-", "--entitlements", str(allowed), str(part))
     commit = git("rev-parse", "--short", "HEAD").stdout.strip()
-    say(f"Built {built()} from {commit}. Nothing was signed or sent.")
+    say(f"Built {version} from {commit}. It has no certificate yet, and nothing was sent.")
 
 
-def store_profile():
-    """The App Store profile made for this app by hand. Xcode's own one only works with signing at Apple."""
+def store_profiles(parts):
+    """A team, and the names of its App Store profiles by identifier: one for the app and one for each extension,
+    made by hand. Xcode's own ones only work with signing at Apple."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    groups = {info["CFBundleIdentifier"]: info["AppGroup"] for _, info in parts}
+    teams = {}
     for file in PROFILES.glob("*.mobileprovision"):
         data = file.read_bytes()
         profile = plistlib.loads(data[data.index(b"<?xml") : data.index(b"</plist>") + len(b"</plist>")])
+        may = profile["Entitlements"]
+        identifier = may["application-identifier"].partition(".")[2]
         if (
-            profile["Entitlements"]["application-identifier"].endswith(f".{APP}")
+            identifier in groups
+            and groups[identifier] in may.get(GROUPS, [])
             and "ProvisionedDevices" not in profile
             and not profile.get("IsXcodeManaged")
             and profile["ExpirationDate"] > now
         ):
-            return profile
-    raise Stop("This Mac has no valid App Store profile for the app. docs/release.md says how to make one.")
+            teams.setdefault(profile["TeamIdentifier"][0], {})[identifier] = profile["Name"]
+    for team, profiles in teams.items():
+        if profiles.keys() == groups.keys():
+            return team, profiles
+    raise Stop(
+        "This Mac needs a valid App Store profile of one team, with the app group, for each of "
+        f"{', '.join(groups)}. docs/release.md says how to make them."
+    )
+
+
+def check_groups(signed, folder):
+    """An app signed without its group still runs and Apple accepts it, but its widget stays empty."""
+    with zipfile.ZipFile(signed) as package:
+        package.extractall(folder)
+    for part, info in signed_parts(folder / "Payload"):
+        asked = ["xcrun", "codesign", "-d", "--entitlements", "-", "--xml", str(part)]
+        answer = subprocess.run(asked, capture_output=True, check=False).stdout
+        if info["AppGroup"] not in (plistlib.loads(answer) if answer else {}).get(GROUPS, []):
+            raise Stop(f"{info['CFBundleIdentifier']} was signed without the app group. Nothing was sent.")
 
 
 def upload(args):
@@ -102,7 +142,8 @@ def upload(args):
     kept = os.environ.pop("APPLE_KEY", None)
     if not kept:
         raise Stop("APPLE_KEY is not set. docs/release.md says what it holds.")
-    version, profile = built(), store_profile()
+    parts, version = built()
+    team, profiles = store_profiles(parts)
     with tempfile.TemporaryDirectory() as temporary:
         options, key = Path(temporary, "options.plist"), Path(temporary, "key.p8")
         options.write_bytes(
@@ -111,8 +152,8 @@ def upload(args):
                     "method": "app-store-connect",
                     "signingStyle": "manual",
                     "signingCertificate": "Apple Distribution",
-                    "teamID": profile["TeamIdentifier"][0],
-                    "provisioningProfiles": {APP: profile["Name"]},
+                    "teamID": team,
+                    "provisioningProfiles": profiles,
                     # Otherwise Xcode may send another number than the one asked for.
                     "manageAppVersionAndBuildNumber": False,
                 }
@@ -123,6 +164,7 @@ def upload(args):
             "-exportOptionsPlist", str(options),
         )  # fmt: skip
         signed = str(next(Path(temporary).glob("*.ipa")))
+        check_groups(signed, Path(temporary, "signed"))
         # Apple's tool takes the key only as a file. This folder is private and goes when this ends.
         account = json.loads(kept)
         key.write_text(account["key"])

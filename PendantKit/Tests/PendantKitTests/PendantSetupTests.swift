@@ -87,6 +87,44 @@ private final class Phone {
         #expect(restarted.problem == (asksAgain ? nil : .stopsWhenSwipedAway))
     }
 
+    /// The approved plan's lock: "nothing shows before unlock", and the system's sheet lies over everything the
+    /// app shows.
+    @Test func waitsWithTheSheetWhileTheAppIsLocked() async {
+        let phone = Phone(pairedWith: paired)
+        let accessories = SimulatedAccessories(.setsUp)
+        let setup = phone.startApp(accessories)
+        var isLocked = true
+        setup.mayShowSheet = { !isLocked }
+        #expect(await setup.run(), "It connects without the setup, so that recordings keep arriving.")
+        #expect(accessories.requests.isEmpty)
+        #expect(setup.isDue)
+
+        isLocked = false
+        #expect(await setup.run())
+        #expect(accessories.requests == [.move(paired)])
+        #expect(!setup.isDue)
+    }
+
+    /// From the same words. An unlock and the app coming to the front both offer the setup, and somebody who closed
+    /// the sheet would see it again at once.
+    @Test func offersTheSheetToOneOfTwoThatAskTogether() async {
+        let phone = Phone(pairedWith: paired)
+        let accessories = SimulatedAccessories(.closed)
+        let setup = phone.startApp(accessories)
+        #expect(setup.takeOffer())
+        #expect(!setup.takeOffer())
+
+        // Locked again before the sheet was up, so nobody has seen it.
+        setup.mayShowSheet = { false }
+        #expect(await setup.run())
+        #expect(!setup.takeOffer())
+        setup.mayShowSheet = { true }
+        #expect(setup.takeOffer())
+        #expect(await setup.run())
+        #expect(accessories.requests == [.move(paired)])
+        #expect(!setup.takeOffer())
+    }
+
     @Test func noticesAMoveThatFinishesLate() async throws {
         let phone = Phone(pairedWith: paired)
         let accessories = SimulatedAccessories(.silent)

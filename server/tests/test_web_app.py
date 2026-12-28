@@ -557,6 +557,48 @@ def test_older_recordings_come_when_asked_for(app: Page, conn: Connection, owner
     assert times[:3] == ["10:04 ", "9:04 ", "8:04 "]
 
 
+@pytest.mark.parametrize("width", [390, 1280])
+def test_recordings_without_words_are_hidden_until_they_are_asked_for(
+    app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    """The owner's ask: "Hide them, with a switch to show them", and one that waits for its words stays."""
+    app.set_viewport_size({"width": width, "height": 844})
+    switch = app.get_by_label("Show recordings without words")
+    monkeypatch.setattr(transcribe, "load_engine", HearsNothing)
+    record(conn, owner, STARTED + DAY + HOUR, first=400)
+    work()
+    app.reload()
+    expect(app.get_by_role("heading", name="No words found").first).to_be_visible()
+    expect(switch).not_to_be_checked()
+
+    monkeypatch.setattr(transcribe, "load_engine", Hears)
+    record(conn, owner)
+    work()
+    record(conn, owner, STARTED + HOUR, first=200)
+    store(conn, owner, {300: page(STARTED + 2 * HOUR, [], encrypted=3)})
+    work("derive_recordings")
+    app.reload()
+    rows = app.locator(".rows").get_by_role("link")
+    shown = ["11:04 AMEncrypted", "10:04 AMTranscript not ready12 sec", "9:04 AM12 sec"]
+    expect(rows).to_have_text(shown)
+    if width == 1280:
+        # What opens beside the list is in the list.
+        expect(rows.first).to_have_attribute("aria-current", "page")
+
+    switch.check()
+    expect(rows).to_have_text(["10:04 AM12 sec", *shown])
+    app.reload()
+    expect(rows).to_have_count(4)
+    switch.uncheck()
+    expect(rows).to_have_text(shown)
+
+    # docs/privacy.md: a browser keeps it until you sign out.
+    switch.check()
+    app.get_by_role("button", name="Sign out").click()
+    sign_in(app, make_code(conn, owner))
+    expect(rows).to_have_text(shown)
+
+
 def test_pressing_a_word_plays_from_it_and_marks_each_word_as_it_is_said(
     app: Page, conn: Connection, owner: str, work: Work
 ) -> None:

@@ -27,7 +27,7 @@ The app copies the audio from the pendant over Bluetooth. Once a copy is on the 
 | When each sync ran and what it copied | The same |
 | Which parts of the audio did not arrive, when and over which connection to the pendant, and which of them may have come late | The same |
 | A list of what you deleted: the pendant's number, which pages and when, without words or audio | The same |
-| To read without the server: transcripts you opened, with their summaries, chapters and action items, what was heard before you corrected it and corrections that no longer fit. The title of every recording and the recap of every day. | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
+| To read without the server: transcripts you opened, with their summaries, chapters and action items, what was heard before you corrected it and corrections that no longer fit. The title of every recording, or that it has no words, and the recap of every day. | In the app's own storage, but not in the iPhone's backups. They go when you disconnect from the server. |
 | Whether the lock is on, which alerts, shortcuts and widget you turned on or off, and what the alerts go by: the last sync, since when something was wrong, and when each is due | In the app's own storage, and in the iPhone's backups |
 | The pendant's battery, the time of the last sync and whether everything is backed up, for the widget | In a file that only the app and its widget can read, and in the iPhone's backups. It holds nothing else, and none of this while the lock is on or the widget is off. |
 | The server's address and name, this iPhone's token for it, and the company you allowed to get your questions | In the iPhone's Keychain, on this iPhone only |
@@ -61,7 +61,7 @@ A server you connect gets every recording, always over https. It turns them into
 
 It does not keep what you search for, your questions or the answers.
 
-A browser you sign in with keeps two things until you sign out: its sign-in, and which company you allowed to get your questions.
+A browser you sign in with keeps three things until you sign out: its sign-in, which company you allowed to get your questions, and that its list shows recordings without words, if you turned that on.
 
 **The server does not encrypt what it keeps, except its backups once you make a [recovery key](backups.md#lock-backups-with-a-recovery-key).** Everything else, and a backup made before that, is as private as [the disk it is on](encryption.md).
 

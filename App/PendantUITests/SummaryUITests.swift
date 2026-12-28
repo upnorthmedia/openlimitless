@@ -48,6 +48,45 @@ final class SummaryUITests: UITestCase {
         XCTAssertFalse(recap.exists)
     }
 
+    /// The owner's ask: "Hide them, with a switch to show them". One the server hasn't listened to stays.
+    func testRecordingsWithoutWordsAreHiddenUntilTheyAreAskedFor() throws {
+        let short = app.staticTexts[SimulatedRecording.short.length(in: app)].firstMatch
+        let waiting = app.staticTexts[SimulatedRecording.oldest.length(in: app)].firstMatch
+        let row = app.switches["Show recordings without words"]
+        let server = try StandInServer()
+        let asked = try readWithoutASummary(on: server)
+        app.goBack()
+        XCTAssertTrue(short.waitForExistence(timeout: 5))
+        XCTAssertFalse(row.exists)
+        app.attachScreenshot(to: self, named: "Before the server says which have no words")
+
+        server.answer("GET /v1/recordings") { (_: [String: String]) in Examples.recordings(asked, wordless: SimulatedRecording.short.pages) }
+        comeBack()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.value as? String, "0")
+        XCTAssertFalse(short.exists)
+        for shown in [app.staticTexts[long].firstMatch, waiting] { XCTAssertTrue(shown.exists) }
+        app.attachScreenshot(to: self, named: "Recordings without words are hidden")
+
+        row.switches.firstMatch.tap()
+        XCTAssertTrue(short.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Recordings without words are shown")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(short.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.value as? String, "1")
+
+        // Nobody shares or deletes a recording that they can't see.
+        app.buttons["Select recordings"].tap()
+        short.tap()
+        XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
+        row.switches.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["0 selected"].waitForExistence(timeout: 5))
+        XCTAssertFalse(short.exists)
+        app.attachScreenshot(to: self, named: "Selecting with recordings without words hidden")
+        app.buttons["Cancel"].tap()
+    }
+
     func testAnActionItemOfADayPlaysTheSecondItWasSaid() throws {
         let server = try StandInServer()
         let asked = try readWithoutASummary(on: server)

@@ -1,11 +1,37 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { Icon } from "./icon.tsx";
 import { Link } from "./link.tsx";
-import { ServerProblem, Waiting } from "./message.tsx";
+import { Message, ServerProblem, Waiting } from "./message.tsx";
 import { type Page, withNewest } from "./page.ts";
 import { DayRecap, type Recaps } from "./recaps.tsx";
-import { ask, type Recording, Refused, useAnswer, useEvery } from "./server.ts";
+import { ask, type Recording, Refused, session, useAnswer, useEvery } from "./server.ts";
+import { Store, useStore } from "./store.ts";
 import { day, length, nameOf } from "./text.ts";
+
+const SHOWN = "recordings-without-words";
+
+const wordlessShown = new Store(localStorage.getItem(SHOWN) !== null);
+addEventListener("storage", () => wordlessShown.set(localStorage.getItem(SHOWN) !== null));
+
+function showWordless(isShown: boolean): void {
+  if (isShown) localStorage.setItem(SHOWN, "shown");
+  else localStorage.removeItem(SHOWN);
+  wordlessShown.set(isShown);
+}
+
+// docs/privacy.md: what a browser keeps, it keeps until somebody signs out.
+session.watch(() => {
+  if (session.value.state === "out") showWordless(false);
+});
+
+/** Those the list shows. One without words stays out of it, unless somebody asks for them. */
+export function useListed(recordings: Recording[] | null): Recording[] {
+  const isShown = useStore(wordlessShown);
+  return useMemo(
+    () => (recordings ?? []).filter(({ has_words }) => isShown || has_words !== false),
+    [recordings, isShown],
+  );
+}
 
 export interface Timeline {
   /** Newest first. Null until the server has answered. */
@@ -107,16 +133,29 @@ export function Recordings({
   current: string | null;
 }) {
   const { recordings, older } = timeline;
+  const listed = useListed(recordings);
+  const isShown = useStore(wordlessShown);
   if (!recordings) {
     if (timeline.problem)
       return <ServerProblem title="Can't show your recordings" askAgain={timeline.askAgain} />;
     return <Waiting>Loading recordings</Waiting>;
   }
-  const days = Map.groupBy(recordings, ({ started_at }) =>
+  const days = Map.groupBy(listed, ({ started_at }) =>
     started_at ? day(new Date(started_at)) : "Date unknown",
   );
   return (
     <>
+      {recordings.some(({ has_words }) => has_words === false) && (
+        <label class="check">
+          <input type="checkbox" checked={isShown} onChange={() => showWordless(!isShown)} />
+          Show recordings without words
+        </label>
+      )}
+      {!listed.length && (
+        <Message icon="audio" title="No words found">
+          <p>Your server didn't hear anyone speak in these recordings.</p>
+        </Message>
+      )}
       {[...days].map(([name, recordings]) => (
         <section key={name}>
           <h2 class="day">{name}</h2>

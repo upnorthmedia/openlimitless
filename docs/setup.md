@@ -35,7 +35,7 @@ The app is called **Wordfob** on the iPhone.
 
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
 
-To look around first, tap **Try sample recordings**. It needs no pendant and no server: a simulated pendant brings three made-up conversations with summaries, and transcripts you can search and ask. They stay apart from your own recordings and are deleted when you tap **Leave samples**.
+To look around first, tap **Try sample recordings**. It needs no pendant and no server: a simulated pendant brings three made-up conversations with summaries, and transcripts you can search and ask, and a recording without words. They stay apart from your own recordings and are deleted when you tap **Leave samples**.
 
 Open the app and tap **Connect pendant**. The app first says what is recorded and where it goes. Tap **Agree and connect**, then pick your pendant in the sheet iPhone shows, and if it asks to pair, tap **Pair**. The pendant pairs with one device at a time, and it may not be discoverable while charging. If it is still paired to another device, see [the pendant didn't pair](#the-pendant-didnt-pair).
 
@@ -183,7 +183,7 @@ To move the server to another computer, or for the settings behind all this, see
 
 ## Use it in a browser
 
-Open the server's private https address, the same one the phone uses, in Safari, Chrome or Firefox on any computer or phone that can reach it. Recordings are listed by day. Press a word in a transcript to hear it, or search all of them at once.
+Open the server's private https address, the same one the phone uses, in Safari, Chrome or Firefox on any computer or phone that can reach it. Recordings are listed by day. Those in which nobody was heard stay out of the list until you turn on **Show recordings without words**. Press a word in a transcript to hear it, or search all of them at once.
 
 Sign in with a code from the same command, `docker compose exec api wordfob pair`. The browser is then a device like a phone: `devices list` shows it, and `devices revoke` signs it out. It is also signed out when nobody has used it for 90 days.
 

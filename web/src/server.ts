@@ -18,6 +18,8 @@ export interface Recording {
   duration_ms: number;
   has_encrypted_audio: boolean;
   transcript_status: "none" | "queued" | "running" | "ready" | "failed";
+  /** Null until its transcript is ready, and missing from a server older than this page. */
+  has_words?: boolean | null;
   /** What it is about, in a few words. Null without a summary. */
   title: string | null;
 }

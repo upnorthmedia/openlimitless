@@ -10,6 +10,7 @@
     "duration_ms": 26500,
     "has_encrypted_audio": false,
     "transcript_status": "ready",
+    "has_words": true,
     "title": null
   },
   "transcript": {

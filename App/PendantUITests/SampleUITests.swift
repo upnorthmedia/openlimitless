@@ -30,6 +30,14 @@ final class SampleUITests: UITestCase {
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: patience), title)
         }
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You had breakfast'")).firstMatch.exists)
+        // Nobody speaks in the fourth.
+        XCTAssertFalse(app.staticTexts["8 sec"].exists)
+        let wordless = app.switches["Show recordings without words"].switches.firstMatch
+        wordless.tap()
+        XCTAssertTrue(app.staticTexts["8 sec"].waitForExistence(timeout: patience))
+        app.attachScreenshot(to: self, named: "Samples with the one without words")
+        wordless.tap()
+        XCTAssertTrue(app.staticTexts["8 sec"].waitForNonExistence(timeout: patience))
         app.staticTexts["3 action items"].tap()
         let item = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Call the plumber about the kitchen sink'")).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: patience))

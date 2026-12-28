@@ -7,8 +7,9 @@ struct SampleContent: Decodable, Sendable {
     struct Recording: Decodable, Sendable {
         /// Which audio it has: a file in Resources, or the simulated pendant's own speech.
         let audio: String
-        let title: String
-        let summary: String
+        /// Both are nil when nobody speaks in it.
+        let title: String?
+        let summary: String?
         let actionItems: [ActionItem]
         let lines: [Line]
     }
@@ -43,7 +44,7 @@ struct SampleContent: Decodable, Sendable {
     }
 
     let recordings: [Recording]
-    /// About the day of the first two recordings.
+    /// About the day of the first two conversations.
     let recap: String
     let topics: [Topic]
 
@@ -78,6 +79,7 @@ struct SampleTimeline: Sendable {
     init(_ content: SampleContent, now: Date, calendar: Calendar) throws {
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now) ?? now
         let starts = [
+            calendar.date(bySettingHour: 7, minute: 50, second: 0, of: yesterday) ?? yesterday,
             calendar.date(bySettingHour: 8, minute: 12, second: 0, of: yesterday) ?? yesterday,
             calendar.date(bySettingHour: 14, minute: 40, second: 0, of: yesterday) ?? yesterday,
             now.addingTimeInterval(-20 * 60),

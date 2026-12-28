@@ -119,6 +119,7 @@ def test_speech_becomes_a_transcript_that_search_finds(
         "duration_ms": 11_740,
         "has_encrypted_audio": False,
         "transcript_status": "ready",
+        "has_words": True,
         "title": None,
     }
     transcript = found["transcript"]
@@ -260,6 +261,29 @@ def eventually(check: Callable[[], bool], seconds: float = 60) -> None:
     while not check():
         assert time.monotonic() < deadline, "it never happened"
         time.sleep(0.05)
+
+
+def test_a_recording_says_whether_words_were_heard_once_it_has_a_transcript(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner's ask: the apps hide recordings without words, and none that waits for its transcript."""
+    heard: list[Segment] = []
+    engine = StandIn(lambda: said("hello"))
+    monkeypatch.setattr(engine, "transcribe", lambda samples, vocabulary: Transcription("en", heard))
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    pages = audio_pages(speech())
+    store(conn, owner, {index: body for index, body in pages.items() if index < 105})
+    work("derive_recordings")
+    assert only_recording(api)["has_words"] is None
+    work()
+    assert only_recording(api)["has_words"] is False
+
+    heard.append(said("hello"))
+    store(conn, owner, pages)
+    work("derive_recordings")
+    assert only_recording(api)["has_words"] is None
+    work()
+    assert only_recording(api)["has_words"] is True
 
 
 def test_a_recording_that_grows_is_transcribed_again(

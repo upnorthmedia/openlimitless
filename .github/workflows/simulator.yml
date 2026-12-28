@@ -39,12 +39,12 @@ jobs:
   app:
     name: App on ${{ inputs.runner }}${{ matrix.part > 0 && format(', part {0} of 3', matrix.part) || '' }}
     needs: list
-    # The whole suite runs in three parts side by side on Avrea. A list of tests, and GitHub's own Mac, run as
-    # one job, which is part 0.
+    # The whole suite runs in three parts side by side, on Avrea and on GitHub's own Mac. A list of tests runs
+    # as one job, which is part 0.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.tests == '' && startsWith(inputs.runner, 'avrea') && '[1, 2, 3]' || '[0]') }}
+        part: ${{ fromJSON(inputs.tests == '' && '[1, 2, 3]' || '[0]') }}
     # A newer run of the same list on the same branch replaces the older one.
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-${{ needs.list.outputs.hash }}-${{ matrix.part }}
@@ -85,9 +85,9 @@ jobs:
           TESTS: ${{ inputs.tests }}
           ROUNDS: ${{ inputs.rounds }}
           PART: ${{ matrix.part }}
-          # Parts 1 and 2 of the whole suite name their classes, picked by their test times so that the parts end
-          # close together. Part 3 runs every class they do not name, so a new one is never left out. It is the
-          # lightest, to leave room for new classes.
+          # Parts 1 and 2 of the whole suite name their classes. Part 3 runs every class they do not name, so a new
+          # one is never left out. New classes pile up there: with 112 tests it took 71 minutes on GitHub's Mac and
+          # the others 50 and 54, so move a class to part 1 or 2 before it nears the job's time limit.
           PART_1: >-
             BackupUITests LockUITests TranscriptUITests WordListUITests RemindersUITests ServerUITests
             PendantUITests

@@ -84,6 +84,30 @@ final class BackupUITests: UITestCase {
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 45))
     }
 
+    /// A try that fails must neither move the rows under the server nor take away a press it falls into.
+    func testARowStaysAndOpensWhileTheBackupKeepsFailing() throws {
+        let server = try StandInServer()
+        let pages = StandInPages(on: server)
+        pages.fail(always: .serverError)
+        app.syncPendant()
+        connect(to: server)
+        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        let row = app.buttons["Word list"]
+        let place = row.frame
+
+        server.hold("POST /v1/pages")
+        wait(for: "the next try") { server.isHolding }
+        XCTAssertEqual(row.frame, place)
+        XCTAssertTrue(app.buttons["Try again"].exists)
+        app.attachScreenshot(to: self, named: "While trying again")
+
+        // The try fails while the finger is down.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { server.release() }
+        row.press(forDuration: 4)
+        XCTAssertFalse(server.isHolding)
+        XCTAssertTrue(app.navigationBars["Word list"].waitForExistence(timeout: 5))
+    }
+
     func testAServerThatWasRestoredGetsBackWhatItLost() throws {
         let server = try StandInServer()
         let pages = StandInPages(on: server)
@@ -211,6 +235,9 @@ final class BackupUITests: UITestCase {
         // Not before the button is in view, or the app can find the server by itself and take the button away.
         try server.listen()
         tryAgain.tap()
+        // It backs up once the server has confirmed something.
+        wait(for: "the first upload") { server.isHolding }
+        server.release(andHoldMore: true)
         XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Largest text, backing up")
         server.release()

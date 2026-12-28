@@ -72,6 +72,7 @@ The iPhone app and the web app use these six labels exactly, letter for letter. 
 
 - The label stands alone. Put times and counts on the line under it, never inside it.
 - Count recordings, not pages or bytes. That's the unit in the list below, and a recording counts once all of it is confirmed.
+- After a try failed, keep its label until the server confirms something from a new one. Showing "Backing up" for a try that fails moves the rows under it and back.
 - If everything is already confirmed and the server goes away, keep "Backed up" and its time. It's still true.
 - "Server not reachable" is about the server, so it appears once per screen. The recordings say "Waiting to back up".
 - With no server set up, show none of these, and no search field. On iPhone, Search says it needs a server and leads to Settings.

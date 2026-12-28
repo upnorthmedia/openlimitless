@@ -37,6 +37,8 @@ public final class Backup {
     @ObservationIgnored private(set) var retry: Task<Void, Never>?
     @ObservationIgnored private var isWanted = false
     @ObservationIgnored private var failures = 0
+    /// The device id of the last pairing that was tried.
+    @ObservationIgnored private var triedAs: String?
     @ObservationIgnored private var backgroundUploadsHelped = false
     /// iOS can be done before anyone asks, so this is kept until someone does.
     @ObservationIgnored private var eventsAreFinished = false
@@ -107,7 +109,7 @@ public final class Backup {
         }
         if snapshot.pending.isEmpty { return snapshot.confirmedAt.map { .backedUp(at: $0) } }
         let waiting = recordings.count { snapshot.pending.overlaps($0) }
-        if let work {
+        if let work = shownWork {
             let total = recordings.count { work.places.overlaps($0) }
             let confirmed = max(0, snapshot.confirmedRows - work.confirmedBefore)
             return .backingUp(
@@ -130,7 +132,15 @@ public final class Backup {
     public func state(of recording: Recording) -> RecordingBackup? {
         guard let pairing = knownPairing, let snapshot, isHolder(of: snapshot, pairing) else { return nil }
         if !snapshot.pending.overlaps(recording) { return .backedUp }
-        return sending.overlaps(recording) ? .backingUp : .waiting
+        return shownWork != nil && sending.overlaps(recording) ? .backingUp : .waiting
+    }
+
+    /// The run to show as backing up. A try that follows a failure shows once the server has confirmed
+    /// something. Shown any sooner, each try that fails would swap the failure for "Backing up" and back,
+    /// which moves what is under it on the screen and can take away a tap.
+    private var shownWork: Work? {
+        guard let work, let snapshot, problem == nil || snapshot.confirmedRows > work.confirmedBefore else { return nil }
+        return work
     }
 
     /// The server this phone is paired with, or was until the server stopped accepting it.
@@ -210,6 +220,8 @@ public final class Backup {
     }
 
     private func networkChanged(_ isOnline: Bool) {
+        // A try without a network says nothing about how the next one will go.
+        if isOnline, !self.isOnline, problem == .server(.notReachable) { problem = nil }
         self.isOnline = isOnline
         if isOnline { start() }
     }
@@ -302,6 +314,8 @@ public final class Backup {
     /// - Returns: nil when there is no server.
     private func signIn() async throws -> ServerConnection.Pairing? {
         if let pairing = knownPairing {
+            // What stopped an earlier pairing says nothing about this one.
+            if pairing.device.id != triedAs { (triedAs, problem) = (pairing.device.id, nil) }
             try await adoptIfNew(pairing)
             try await look()
         }

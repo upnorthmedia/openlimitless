@@ -4,7 +4,7 @@ import XCTest
 /// The intent is the brand plan's "every filled iPhone button uses OnAccent for its label, or dark
 /// mode is unreadable", and DESIGN.md's 4.5:1 for text.
 @MainActor
-final class FilledButtonUITests: XCTestCase {
+final class FilledButtonUITests: UITestCase {
     private typealias Pixel = (red: UInt8, green: UInt8, blue: UInt8)
 
     /// AccentColor in dark mode, which `--color-accent` in design/tokens.css owns.
@@ -12,13 +12,12 @@ final class FilledButtonUITests: XCTestCase {
     private let app = XCUIApplication()
     private let appearance = XCUIDevice.shared.appearance
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         XCUIDevice.shared.appearance = .dark
         app.launch()
     }
 
-    override func tearDown() async throws { XCUIDevice.shared.appearance = appearance }
+    override func finish() { XCUIDevice.shared.appearance = appearance }
 
     func testLabelsCanBeReadInDarkMode() throws {
         try assertLabelCanBeRead(on: app.buttons["Connect pendant"])

@@ -4,12 +4,10 @@ import XCTest
 /// can try every feature. The samples say what they are on every screen, never mix with the
 /// person's own recordings, never go to a server, and leaving them returns the app as it was.
 @MainActor
-final class SampleUITests: XCTestCase {
+final class SampleUITests: UITestCase {
     private let app = XCUIApplication()
     /// A busy Mac has taken more than 5 seconds to open a recording. Nothing here is about speed.
     private let patience: TimeInterval = 20
-
-    override func setUp() async throws { continueAfterFailure = false }
 
     func testTriesEveryFeatureWithoutAPendantOrAServer() throws {
         app.launchArguments = ["-NothingSaved"]
@@ -143,12 +141,12 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: patience))
     }
 
-    func testSamplesStayApartFromTheRecordingsAndTheServer() async throws {
+    func testSamplesStayApartFromTheRecordingsAndTheServer() throws {
         app.launch()
         app.forgetServer()
         app.goBack()
         app.syncPendant()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let pages = StandInPages(on: server)
         app.openServerScreen()
         app.connect(toServerAt: server.address, code: StandInServer.code)
@@ -209,7 +207,7 @@ final class SampleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: patience))
         let title = app.pageTitle
         let request = expectation(for: NSPredicate { _, _ in server.requests.contains { $0.contains("/v1/transcript?") } }, evaluatedWith: nil)
-        await fulfillment(of: [request], timeout: patience)
+        wait(for: [request], timeout: patience)
         let moment = try server.momentLink(at: 8280)
         app.goBack()
 

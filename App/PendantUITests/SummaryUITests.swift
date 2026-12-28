@@ -4,13 +4,12 @@ import XCTest
 /// DESIGN.md puts them. The simulated pendant's recordings repeat the speech the API's examples were made
 /// from, so what the action items are about is really said there.
 @MainActor
-final class SummaryUITests: XCTestCase {
+final class SummaryUITests: UITestCase {
     private let app = XCUIApplication()
     private var long: String { app.length(seconds: 176) }
     private let title = "Test recording and three reminders"
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launch()
         app.forgetServer()
         app.goBack()
@@ -21,8 +20,8 @@ final class SummaryUITests: XCTestCase {
         }
     }
 
-    func testReadsNormallyUntilTheServerHasWrittenSomething() async throws {
-        let server = try await StandInServer()
+    func testReadsNormallyUntilTheServerHasWrittenSomething() throws {
+        let server = try StandInServer()
         let asked = try readWithoutASummary(on: server)
         app.goBack()
         XCTAssertFalse(app.staticTexts[title].exists)
@@ -49,8 +48,8 @@ final class SummaryUITests: XCTestCase {
         XCTAssertFalse(recap.exists)
     }
 
-    func testAnActionItemOfADayPlaysTheSecondItWasSaid() async throws {
-        let server = try await StandInServer()
+    func testAnActionItemOfADayPlaysTheSecondItWasSaid() throws {
+        let server = try StandInServer()
         let asked = try readWithoutASummary(on: server)
         let title = app.pageTitle
         app.goBack()
@@ -90,8 +89,8 @@ final class SummaryUITests: XCTestCase {
         XCTAssertTrue(recap.waitForExistence(timeout: 5))
     }
 
-    func testASummaryStandsAboveTheTranscriptAndPlays() async throws {
-        let server = try await StandInServer()
+    func testASummaryStandsAboveTheTranscriptAndPlays() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .ready) }
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
@@ -108,7 +107,7 @@ final class SummaryUITests: XCTestCase {
         let heard = try app.seconds(app.staticTexts["elapsed"].label)
         XCTAssertGreaterThanOrEqual(heard, 9)
         XCTAssertLessThanOrEqual(Double(heard), 9.6 + Date.now.timeIntervalSince(tapped))
-        await fulfillment(of: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: line("the project notes"))], timeout: 10)
+        wait(for: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: line("the project notes"))], timeout: 10)
         app.attachScreenshot(to: self, named: "Playing an action item")
 
         // Its time plays too. "Buy coffee" is said from 7.32 seconds on.
@@ -125,8 +124,8 @@ final class SummaryUITests: XCTestCase {
 
     /// The owner's ask: a long recording shows a short list of headings above its transcript, each with the
     /// time it was, and a press opens that moment.
-    func testAChapterPlaysTheMomentItStarts() async throws {
-        let server = try await StandInServer()
+    func testAChapterPlaysTheMomentItStarts() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .withChapters) }
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
@@ -134,8 +133,8 @@ final class SummaryUITests: XCTestCase {
         let chapter = line("Things to remember")
         XCTAssertLessThan(line("The last reminders").frame.maxY, app.staticTexts["Action items"].frame.minY)
         // 63.38 seconds into the audio, which leaves out 4 minutes before it. No line in view is from then.
-        let written = try app.writtenOnScreen().map { plain($0.string) }
-        let times = try app.clock(63.38 + 240, after: app.pageTitle).map(plain)
+        let written = try app.writtenOnScreen().map(\.string.spaceless)
+        let times = try app.clock(63.38 + 240, after: app.pageTitle).map(\.spaceless)
         XCTAssertTrue(written.contains { line in times.contains(where: line.contains) }, "\(times) in \(written)")
         app.attachScreenshot(to: self, named: "Chapters")
 
@@ -146,15 +145,15 @@ final class SummaryUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(heard, 63)
         XCTAssertLessThanOrEqual(Double(heard), 63.38 + Date.now.timeIntervalSince(tapped))
         // The list has made way for the line that is heard, so only the transcript can say when that was.
-        await fulfillment(of: [expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: app.staticTexts["Chapters"])], timeout: 10)
-        let read = try app.writtenOnScreen().map { plain($0.string) }
+        wait(for: [expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: app.staticTexts["Chapters"])], timeout: 10)
+        let read = try app.writtenOnScreen().map(\.string.spaceless)
         XCTAssertTrue(read.contains { line in times.contains(where: line.contains) }, "\(times) in \(read)")
         app.attachScreenshot(to: self, named: "Playing a chapter")
     }
 
     /// Someone can be reading when the model is done.
-    func testASummaryThatArrivesLeavesTheWordsWhereTheyAre() async throws {
-        let server = try await StandInServer()
+    func testASummaryThatArrivesLeavesTheWordsWhereTheyAre() throws {
+        let server = try StandInServer()
         _ = try readWithoutASummary(on: server)
         app.goBack()
         server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .ready) }
@@ -173,8 +172,8 @@ final class SummaryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[title].isHittable)
     }
 
-    func testSaysWhenTheModelGaveUp() async throws {
-        let server = try await StandInServer()
+    func testSaysWhenTheModelGaveUp() throws {
+        let server = try StandInServer()
         server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .failed) }
         app.connect(to: server)
         app.staticTexts[long].firstMatch.tap()
@@ -230,9 +229,6 @@ final class SummaryUITests: XCTestCase {
         default: "the project notes"
         }
     }
-
-    /// Without the narrow space before AM and PM, which the picture of the screen doesn't tell from another.
-    private func plain(_ time: String) -> String { time.replacing("\u{202F}", with: " ") }
 
     /// The first line that starts with these words.
     private func line(_ start: String) -> XCUIElement {

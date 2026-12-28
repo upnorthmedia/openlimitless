@@ -2,11 +2,7 @@ import XCTest
 
 /// Drives the real app against the simulated pendant.
 @MainActor
-final class PendantUITests: XCTestCase {
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
+final class PendantUITests: UITestCase {
     func testConnectSyncAndPlay() {
         let app = XCUIApplication()
         app.launch()

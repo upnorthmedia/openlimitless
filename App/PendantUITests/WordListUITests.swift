@@ -4,11 +4,10 @@ import XCTest
 /// The intent is that a person can see, add and remove the words the server should know in Settings,
 /// and that without a server the list says it needs one.
 @MainActor
-final class WordListUITests: XCTestCase {
+final class WordListUITests: UITestCase {
     private let app = XCUIApplication()
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         // With saved recordings, each new try of a failing backup moves the rows, and a tap in that moment is lost.
         app.launchArguments = ["-NothingSaved"]
         app.launch()
@@ -25,8 +24,8 @@ final class WordListUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Scan QR code"].waitForExistence(timeout: 5))
     }
 
-    func testAddsAndRemovesWords() async throws {
-        let server = try await StandInServer()
+    func testAddsAndRemovesWords() throws {
+        let server = try StandInServer()
         let words = server.keepsWords(["Tavrin", "Oskeva Lane", "Kubernetes"])
         connect(to: server)
         openList()
@@ -49,7 +48,7 @@ final class WordListUITests: XCTestCase {
         app.images.matching(identifier: "minus.circle.fill").element(boundBy: 1).tap()
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Oskeva Lane"].waitForNonExistence(timeout: 5))
-        await fulfillment(of: [expectation(for: NSPredicate { _, _ in
+        wait(for: [expectation(for: NSPredicate { _, _ in
             words.withLock { $0 } == ["Tavrin", "Kubernetes", "Kofi", "Ngozi"]
         }, evaluatedWith: nil)], timeout: 5)
         app.buttons["Done"].tap()
@@ -65,8 +64,8 @@ final class WordListUITests: XCTestCase {
     }
 
     /// The keyboard covers the words that Edit is pressed for, all of them at the largest text.
-    func testEditPutsTheKeyboardAway() async throws {
-        let server = try await StandInServer()
+    func testEditPutsTheKeyboardAway() throws {
+        let server = try StandInServer()
         _ = server.keepsWords(["Tavrin"])
         connect(to: server)
         openList()
@@ -80,8 +79,8 @@ final class WordListUITests: XCTestCase {
     }
 
     /// The server takes 40, and refuses the whole list when there are more.
-    func testAFullListTakesNoMoreWords() async throws {
-        let server = try await StandInServer()
+    func testAFullListTakesNoMoreWords() throws {
+        let server = try StandInServer()
         _ = server.keepsWords((1...40).map { "Name \($0)" })
         connect(to: server)
         openList()

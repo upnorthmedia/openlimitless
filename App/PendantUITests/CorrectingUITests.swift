@@ -4,13 +4,12 @@ import XCTest
 /// from a word, and never loses a correction unsaid. The simulated pendant really says "simulated" where the stand-in
 /// heard "stimulated".
 @MainActor
-final class CorrectingUITests: XCTestCase {
+final class CorrectingUITests: UITestCase {
     private let app = XCUIApplication()
     private var long: String { app.length(seconds: 176) }
     private let written = "Test recording and three reminders"
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launch()
         app.forgetServer()
         app.goBack()
@@ -21,8 +20,8 @@ final class CorrectingUITests: XCTestCase {
         }
     }
 
-    func testCorrectsAWordInEveryLineAndTakesItBack() async throws {
-        let server = try await openTranscript()
+    func testCorrectsAWordInEveryLineAndTakesItBack() throws {
+        let server = try openTranscript()
         app.startCorrecting()
         XCTAssertFalse(app.buttons["Share"].exists)
         XCTAssertFalse(app.buttons["Delete"].exists)
@@ -64,8 +63,8 @@ final class CorrectingUITests: XCTestCase {
         withExtendedLifetime(server) {}
     }
 
-    func testATitleIsCorrectedInTheListToo() async throws {
-        let server = try await openTranscript()
+    func testATitleIsCorrectedInTheListToo() throws {
+        let server = try openTranscript()
         app.startCorrecting()
         app.buttons[written].tap()
         app.type("Three reminders", saving: "Save title")
@@ -87,8 +86,8 @@ final class CorrectingUITests: XCTestCase {
         withExtendedLifetime(server) {}
     }
 
-    func testListsACorrectionThatNoLongerFits() async throws {
-        let server = try await openTranscript(lost: (heard: "product", corrected: "budget"))
+    func testListsACorrectionThatNoLongerFits() throws {
+        let server = try openTranscript(lost: (heard: "product", corrected: "budget"))
         XCTAssertFalse(lost.exists)
         app.buttons["1 correction no longer fits"].tap()
         XCTAssertTrue(lost.waitForExistence(timeout: 5))
@@ -108,8 +107,8 @@ final class CorrectingUITests: XCTestCase {
         withExtendedLifetime(server) {}
     }
 
-    func testKeepsWhatWasTypedWhileTheServerIsAway() async throws {
-        let server = try await openTranscript()
+    func testKeepsWhatWasTypedWhileTheServerIsAway() throws {
+        let server = try openTranscript()
         app.startCorrecting()
         try app.coordinate(ofWord: "stimulated").tap()
         XCTAssertTrue(app.buttons["Save words"].waitForExistence(timeout: 5))
@@ -123,14 +122,14 @@ final class CorrectingUITests: XCTestCase {
         app.navigationBars["Correct words"].swipeDown()
         XCTAssertTrue(app.buttons["Save words"].isHittable)
 
-        try await server.listen()
+        try server.listen()
         app.buttons["Save words"].tap()
         XCTAssertTrue(app.buttons["Save words"].waitForNonExistence(timeout: 20))
         XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
     }
 
-    func testShowsWhatAnotherDeviceSavedBeforeItIsReplaced() async throws {
-        let server = try await StandInServer(), kept = StandInCorrections(on: server)
+    func testShowsWhatAnotherDeviceSavedBeforeItIsReplaced() throws {
+        let server = try StandInServer(), kept = StandInCorrections(on: server)
         try open(on: server)
         app.startCorrecting()
         try app.coordinate(ofWord: "stimulated").tap()
@@ -141,7 +140,7 @@ final class CorrectingUITests: XCTestCase {
         // What is typed while the server saves would go with the sheet.
         server.hold("PUT /v1/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4/lines")
         app.buttons["Save words"].tap()
-        await fulfillment(of: [expectation(for: NSPredicate { _, _ in server.isHolding }, evaluatedWith: nil)], timeout: 5)
+        wait(for: [expectation(for: NSPredicate { _, _ in server.isHolding }, evaluatedWith: nil)], timeout: 5)
         app.typeText(" twice")
         XCTAssertFalse(app.buttons["Cancel"].isEnabled)
         server.release()
@@ -154,8 +153,8 @@ final class CorrectingUITests: XCTestCase {
         XCTAssertTrue(app.buttons[simulated].waitForExistence(timeout: 5))
     }
 
-    func testAnOpenSearchLooksAgainAfterACorrection() async throws {
-        let server = try await StandInServer(), kept = StandInCorrections(on: server)
+    func testAnOpenSearchLooksAgainAfterACorrection() throws {
+        let server = try StandInServer(), kept = StandInCorrections(on: server)
         try open(on: server)
         let opened = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: opened, for: kept.isUnchanged ? "dentist" : "doctor") }
@@ -184,8 +183,8 @@ final class CorrectingUITests: XCTestCase {
     private let simulated = "Hello from the simulated pendant, this is a made up recording, used to test the app"
 
     /// - Returns: the server, which stops when nothing holds it.
-    private func openTranscript(lost: (heard: String, corrected: String)? = nil) async throws -> StandInServer {
-        let server = try await StandInServer()
+    private func openTranscript(lost: (heard: String, corrected: String)? = nil) throws -> StandInServer {
+        let server = try StandInServer()
         _ = StandInCorrections(on: server, lost: lost)
         try open(on: server)
         return server

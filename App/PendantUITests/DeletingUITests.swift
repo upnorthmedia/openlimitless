@@ -4,7 +4,7 @@ import XCTest
 /// The intent is the owner's answers on deleting: from the iPhone, with or without a server, hidden at
 /// once, 30 days to put it back or Delete now, and the app says who it waits for.
 @MainActor
-final class DeletingUITests: XCTestCase {
+final class DeletingUITests: UITestCase {
     private let app = XCUIApplication()
     private let store = UUID()
     /// The server that another phone uses too. It answers for as long as somebody holds it.
@@ -13,12 +13,11 @@ final class DeletingUITests: XCTestCase {
     private var short: String { SimulatedRecording.short.length(in: app) }
     private var oldest: String { SimulatedRecording.oldest.length(in: app) }
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    override func start() {
         app.launchArguments = ["-NothingSaved", "-EmptyStoreID", store.uuidString]
     }
 
-    override func tearDown() async throws {
+    override func finish() {
         XCUIDevice.shared.appearance = .light
         // XCTest keeps every test until the last one ends. The app stays connected and its simulated pendant
         // is always the same one, so the next test would follow what this one deleted.
@@ -67,9 +66,9 @@ final class DeletingUITests: XCTestCase {
 
     /// Hidden at once everywhere: titles, recaps, search and answers too. The server goes on answering as if it
     /// had heard of nothing, as one that is behind does.
-    func testADeletedRecordingLeavesTitlesRecapsSearchAndAnswers() async throws {
+    func testADeletedRecordingLeavesTitlesRecapsSearchAndAnswers() throws {
         openWithoutServer()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let pages = StandInPages(on: server), deletions = StandInDeletions(on: server)
         server.answer("GET /v1/transcript", Examples.transcript)
         connect(to: server)
@@ -234,8 +233,8 @@ final class DeletingUITests: XCTestCase {
 
     /// The words in the question are what someone agrees to. Meanwhile the recording can grow, as when a part
     /// that another phone deleted is put back, or a sync brings the pages between two recordings.
-    func testDeletesOnlyWhatWasThereWhenItWasPicked() async throws {
-        try await openWithoutTheMiddle()
+    func testDeletesOnlyWhatWasThereWhenItWasPicked() throws {
+        try openWithoutTheMiddle()
         try pickThePart()
         try expectTheMiddleToComeBack()
         app.attachScreenshot(to: self, named: "Grown after it was picked")
@@ -245,8 +244,8 @@ final class DeletingUITests: XCTestCase {
     }
 
     /// The question also stays open while the list behind it changes, so that it can be read during a sync.
-    func testDeletesOnlyWhatWasThereWhenItWasAsked() async throws {
-        try await openWithoutTheMiddle()
+    func testDeletesOnlyWhatWasThereWhenItWasAsked() throws {
+        try openWithoutTheMiddle()
         try pickThePart()
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Delete this recording?"].waitForExistence(timeout: 5))
@@ -256,8 +255,8 @@ final class DeletingUITests: XCTestCase {
         try expectOnlyThePartIsDeleted()
     }
 
-    func testDeletesOnlyWhatWasThereWhenAPageAsked() async throws {
-        try await openWithoutTheMiddle()
+    func testDeletesOnlyWhatWasThereWhenAPageAsked() throws {
+        try openWithoutTheMiddle()
         app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
@@ -275,9 +274,9 @@ final class DeletingUITests: XCTestCase {
     }
 
     /// As when another phone deletes something while someone here reads what Delete now does.
-    func testAsksOnWhileTheListOfDeletedRecordingsGrows() async throws {
+    func testAsksOnWhileTheListOfDeletedRecordingsGrows() throws {
         openWithoutServer()
-        try await connectWhereAnotherPhoneDeleted(SimulatedRecording.long.pages)
+        try connectWhereAnotherPhoneDeleted(SimulatedRecording.long.pages)
         openRecentlyDeleted()
         XCTAssertTrue(row(of: long).waitForExistence(timeout: 20))
         button("Delete now").tap()
@@ -290,9 +289,9 @@ final class DeletingUITests: XCTestCase {
         XCTAssertTrue(row(of: short).exists)
     }
 
-    func testTellsTheServerOnceItAnswersAndFollowsWhatOthersDelete() async throws {
+    func testTellsTheServerOnceItAnswersAndFollowsWhatOthersDelete() throws {
         openWithoutServer()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let pages = StandInPages(on: server), deletions = StandInDeletions(on: server)
         connect(to: server)
         XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
@@ -312,7 +311,7 @@ final class DeletingUITests: XCTestCase {
         XCTAssertTrue(row(of: short).exists)
         app.attachScreenshot(to: self, named: "Waiting for the server")
 
-        try await server.listen()
+        try server.listen()
         XCTAssertTrue(waitingLine("Waiting for your server").waitForNonExistence(timeout: 45))
         XCTAssertEqual(deletions.statuses, ["waiting"])
         button("Put back").tap()
@@ -333,9 +332,9 @@ final class DeletingUITests: XCTestCase {
     }
 
     /// "Hidden at once" also holds for what lies over the recording's page.
-    func testClosesTheQuestionWhoSpeaksWhenTheRecordingIsDeletedElsewhere() async throws {
+    func testClosesTheQuestionWhoSpeaksWhenTheRecordingIsDeletedElsewhere() throws {
         openWithoutServer()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         elsewhere = (server, StandInDeletions(on: server))
         let people = StandInPeople(on: server)
         connect(to: server)
@@ -354,9 +353,9 @@ final class DeletingUITests: XCTestCase {
     }
 
     /// The server has the recording's end from another iPhone, so only the words here are about what was deleted.
-    func testClosesTheQuestionWhoSpeaksWhenOnlyAnEndThatIsNotHereIsDeleted() async throws {
+    func testClosesTheQuestionWhoSpeaksWhenOnlyAnEndThatIsNotHereIsDeleted() throws {
         openWithoutServer()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         elsewhere = (server, StandInDeletions(on: server))
         let people = StandInPeople(on: server)
         connect(to: server)
@@ -376,9 +375,9 @@ final class DeletingUITests: XCTestCase {
     }
 
     /// What is open to be corrected can be words of the part that was deleted.
-    func testClosesACorrectionWhenOnlyAnEndThatIsNotHereIsDeleted() async throws {
+    func testClosesACorrectionWhenOnlyAnEndThatIsNotHereIsDeleted() throws {
         openWithoutServer()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         elsewhere = (server, StandInDeletions(on: server))
         let corrections = StandInCorrections(on: server)
         connect(to: server)
@@ -400,10 +399,10 @@ final class DeletingUITests: XCTestCase {
     }
 
     /// The samples' plan: every feature works there, and they never mix with the person's own recordings.
-    func testASampleAndARecordingAreDeletedApartFromEachOther() async throws {
+    func testASampleAndARecordingAreDeletedApartFromEachOther() throws {
         openWithoutServer()
         let before = try savedPages()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let deletions = StandInDeletions(on: server)
         connect(to: server)
         app.show("Recordings")
@@ -526,15 +525,15 @@ final class DeletingUITests: XCTestCase {
     private static let untilTheAppAsksAgain: TimeInterval = 90
 
     /// Ends on Recordings, with one on each side of what another phone deleted from the long one.
-    private func openWithoutTheMiddle() async throws {
+    private func openWithoutTheMiddle() throws {
         openWithoutServer()
-        try await connectWhereAnotherPhoneDeleted(Self.middle)
+        try connectWhereAnotherPhoneDeleted(Self.middle)
         app.show("Recordings")
         XCTAssertTrue(app.staticTexts[try lengthOfThePart()].waitForExistence(timeout: 20))
     }
 
-    private func connectWhereAnotherPhoneDeleted(_ pages: ClosedRange<Int>) async throws {
-        let server = try await StandInServer()
+    private func connectWhereAnotherPhoneDeleted(_ pages: ClosedRange<Int>) throws {
+        let server = try StandInServer()
         elsewhere = (server, StandInDeletions(on: server))
         try deleteElsewhere(pages)
         connect(to: server)

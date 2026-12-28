@@ -3,10 +3,8 @@ import XCTest
 /// The intent is DESIGN.md's navigation rules: what each screen of the menu holds, and when
 /// Recordings asks for something.
 @MainActor
-final class LayoutUITests: XCTestCase {
+final class LayoutUITests: UITestCase {
     private let app = XCUIApplication()
-
-    override func setUp() async throws { continueAfterFailure = false }
 
     func testTheFirstConnectionStartsInTheMiddleOfRecordings() {
         app.launchArguments = ["-NothingSaved"]

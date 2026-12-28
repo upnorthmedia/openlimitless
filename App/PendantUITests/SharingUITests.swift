@@ -1,17 +1,16 @@
 import AVFoundation
 import SQLite3
+import os
 import XCTest
 
 /// The intent is the roadmap's "Export from the iPhone and the server": the system's share sheet gets
 /// one recording or several, as sound and words, and the app keeps no copy, not even after a crash.
 @MainActor
-final class SharingUITests: XCTestCase {
+final class SharingUITests: UITestCase {
     private let app = XCUIApplication()
     /// 15 repeats of the simulated pendant's speech, and 3.
     private var long: String { app.length(seconds: 176) }
     private var short: String { app.length(seconds: 35) }
-
-    override func setUp() async throws { continueAfterFailure = false }
 
     private func openRecordings() {
         app.launch()
@@ -24,9 +23,9 @@ final class SharingUITests: XCTestCase {
         }
     }
 
-    func testSharesAnOpenRecordingAndKeepsNoCopy() async throws {
+    func testSharesAnOpenRecordingAndKeepsNoCopy() throws {
         openRecordings()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         connect(to: server)
         app.staticTexts[long].firstMatch.tap()
@@ -39,8 +38,14 @@ final class SharingUITests: XCTestCase {
 
         let files = try sharedFiles()
         XCTAssertEqual(files.map(\.pathExtension), ["m4a", "txt"])
-        let duration = try await AVURLAsset(url: files[0]).load(.duration).seconds
-        XCTAssertEqual(duration, 15 * 11.74, accuracy: 0.001)
+        let duration = OSAllocatedUnfairLock(initialState: 0.0), loaded = expectation(description: "the length")
+        Task { [sound = files[0]] in
+            let length = try? await AVURLAsset(url: sound).load(.duration).seconds
+            duration.withLock { $0 = length ?? 0 }
+            loaded.fulfill()
+        }
+        wait(for: [loaded], timeout: 10)
+        XCTAssertEqual(duration.withLock { $0 }, 15 * 11.74, accuracy: 0.001)
         let words = try String(contentsOf: files[1], encoding: .utf8)
         XCTAssertEqual(words.components(separatedBy: "call the dentist").count - 1, 15)
         app.closeShareSheet()
@@ -56,7 +61,7 @@ final class SharingUITests: XCTestCase {
         XCTAssertEqual(try sharedFiles(), [])
     }
 
-    func testSharesSeveralRecordings() async throws {
+    func testSharesSeveralRecordings() throws {
         openRecordings()
         app.buttons["Select recordings"].tap()
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
@@ -98,10 +103,10 @@ final class SharingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
     }
 
-    func testSaysWhatIsLeftOutBeforeItShares() async throws {
+    func testSaysWhatIsLeftOutBeforeItShares() throws {
         openRecordings()
         // It has the recordings and no transcript of them yet.
-        let server = try await StandInServer()
+        let server = try StandInServer()
         connect(to: server)
         app.buttons["Select recordings"].tap()
         for length in [long, short] { app.staticTexts[length].firstMatch.tap() }
@@ -122,13 +127,13 @@ final class SharingUITests: XCTestCase {
     }
 
     /// Nobody shares a recording that is deleted while the app asks or while the sheet is open.
-    func testTakesBackWhatIsDeletedElsewhere() async throws {
+    func testTakesBackWhatIsDeletedElsewhere() throws {
         app.launchArguments = ["-NothingSaved", "-EmptyStoreID", UUID().uuidString]
         app.launch()
         app.forgetServer()
         app.goBack()
         app.syncPendant()
-        let server = try await StandInServer()
+        let server = try StandInServer()
         let deletions = StandInDeletions(on: server)
         connect(to: server)
         app.staticTexts[long].firstMatch.tap()

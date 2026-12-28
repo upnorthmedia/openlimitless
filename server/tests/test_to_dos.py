@@ -1,0 +1,110 @@
+"""To-dos are what the owner has to do, and nothing else.
+
+The owner's ask: most of theirs came from TV shows and videos and had nothing to do with them, and others
+made no sense. So one counts only near the owner's own words, and one in doubt is left out. The model is a
+stand-in, so these tests are about what is done with its answer.
+"""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from stand_in_model import StandInModel, to_do
+from test_summaries import model
+
+from openlimitless import llm
+from openlimitless.summaries.to_dos import find_to_dos
+
+__all__ = ["model"]
+
+
+def talk(*said: tuple[int, str, str]) -> list[dict[str, Any]]:
+    """Lines of 4 seconds: the second each starts at, who says it, and the words, three in each second."""
+    lines = []
+    for second, who, text in said:
+        start = second * 1000
+        words = [
+            {"w": word, "s": start + place * 300, "e": start + place * 300 + 250, "p": 0.9}
+            for place, word in enumerate(text.split())
+        ]
+        line = {
+            "start_ms": start,
+            "end_ms": start + 4000,
+            "text": text,
+            "words": words,
+            "is_self": who == "Me",
+        }
+        lines.append(line)
+    return lines
+
+
+def test_nothing_is_looked_for_until_the_owners_voice_is_known(model: StandInModel) -> None:
+    assert find_to_dos(llm.load_model(), talk((0, "Other", "remember to call the dentist"))) == []
+    assert model.requests == []
+
+
+def test_only_what_is_said_around_the_owners_own_words_is_looked_at(model: StandInModel) -> None:
+    lines = talk(
+        (0, "Other", "Call the dentist, says the show"),
+        (100, "Other", "Can you call the dentist?"),
+        (105, "Me", "Sure, I will"),
+        (110, "Other", "Thank you"),
+        (200, "Other", "Call the dentist, says the next show"),
+    )
+    [found] = find_to_dos(llm.load_model(), lines)
+    assert model.texts == ["[2] Other: Can you call the dentist?\n[3] Me: Sure, I will\n[4] Other: Thank you"]
+    assert found == {"text": "Call the dentist", "start_ms": 100_600, "end_ms": 101_450}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        to_do("Call the dentist", 1, "call the dentist", who="Other"),
+        to_do("Call the dentist", 1, "call the dentist", who="nobody"),
+        to_do("Call the dentist", 1, "call the dentist", kind="wish or idea"),
+        to_do("Call the dentist", 1, "call the dentist", kind="right there"),
+        to_do("Call the dentist", 1, "call the dentist", kind="vague"),
+        to_do("Call the plumber", 1, "call the plumber"),
+        to_do(" . ", 1, "call the dentist"),
+    ],
+)
+def test_what_is_in_doubt_or_was_never_said_is_left_out(model: StandInModel, answer: dict[str, Any]) -> None:
+    model.to_dos = lambda _: [
+        answer,
+        to_do("buy coffee.", 1, "buy coffee"),
+        to_do("Buy coffee", 1, "buy coffee"),
+    ]
+    found = find_to_dos(llm.load_model(), talk((0, "Me", "buy coffee and call the dentist")))
+    assert [item["text"] for item in found] == ["Buy coffee"]
+
+
+def test_an_answer_that_cannot_be_used_leaves_out_the_to_dos_and_not_the_summary(
+    model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = talk((0, "Me", "call the dentist"))
+    monkeypatch.setattr(model, "reply_to", lambda _: {"wrong": True})
+    assert find_to_dos(llm.load_model(), lines) == []
+    # A model that is away can answer later, so the summary waits for it too.
+    monkeypatch.setattr(model, "reply_to", lambda _: (503, {}))
+    with pytest.raises(llm.ModelAway):
+        find_to_dos(llm.load_model(), lines)
+
+
+def test_a_long_recording_is_searched_in_parts_that_fit_and_keeps_its_times(
+    model: StandInModel, choose: Callable[..., None]
+) -> None:
+    """Four hours of the owner's reminders, with the dentist once in each hour."""
+    usual = "remember to buy coffee and send the project notes on Friday"
+    hours = {500 + hour * 900: "remember to call the dentist" for hour in range(4)}
+    lines = talk(*((at * 4, "Me", hours.get(at, usual)) for at in range(3600)))
+    model.to_dos = lambda text: [
+        to_do(f"Call the dentist, line {number}", number, "call the dentist")
+        for number in (at + 1 for at in hours)
+        if f"[{number}] " in text
+    ]
+    choose(context_tokens="4096")
+    found = find_to_dos(llm.load_model(), lines)
+    assert [item["start_ms"] for item in found] == [at * 4000 + 600 for at in hours]
+    assert "\n".join(model.texts).count("Me: ") == 3600
+    # English has about four characters for each token. A third of the context is left for the answer.
+    assert max(len(text) for text in model.texts) / 4 < 4096 * 2 / 3

@@ -177,7 +177,7 @@ def entitled(
     monkeypatch.setattr(transcribe, "load_engine", lambda: ears)
     titles = iter(["Coughing for breakfast", "Coffee and bread"])
     model.reply = lambda text: (
-        {"title": next(titles), "summary": "Emma makes breakfast.", "action_items": []}
+        {"title": next(titles), "summary": "Emma makes breakfast."}
         if "[1] " in text
         else {"text": "A quiet day."}
     )

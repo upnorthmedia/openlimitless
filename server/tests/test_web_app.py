@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -35,9 +36,10 @@ from playwright.sync_api import (
     Route,
     expect,
 )
-from stand_in_model import Reply, StandInModel
+from stand_in_model import Reply, StandInModel, to_do
 from test_asking import AskedModel, says
 from test_speakers import ScriptEngine, StandInListener
+from test_summaries import write_for_the_owner
 
 from openlimitless import llm
 from openlimitless.app import create_app
@@ -229,10 +231,13 @@ def writes(text: str) -> Reply:
     """What a model wrote about the simulated pendant's speech, and about a day with it."""
     if "[1] " not in text:
         return {"text": TOLD["text"]}
-    # It names the last line, and the server looks for the words nearest to it.
+    return {"title": WRITTEN["title"], "summary": WRITTEN["summary"]}
+
+
+def finds(text: str) -> list[dict[str, Any]]:
+    """It names the last line, and the server looks for the words nearest to it."""
     last = text.count("\n") + 1
-    items = [{"text": to_do, "line": last, "quote": to_do} for to_do in TO_DO]
-    return {"title": WRITTEN["title"], "summary": WRITTEN["summary"], "action_items": items}
+    return [to_do(item, last, item) for item in TO_DO]
 
 
 @pytest.fixture
@@ -240,6 +245,7 @@ def model(choose: Callable[..., None], monkeypatch: pytest.MonkeyPatch) -> Itera
     """A model that the server's owner has chosen, on a server in the same time zone as the browser."""
     monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
     with StandInModel(writes) as model:
+        model.to_dos = finds
         # Room for the longest recording here, which would otherwise be read in parts.
         choose(provider="local", url=model.url, model="stand-in", context_tokens="64000")
         yield model
@@ -682,7 +688,7 @@ def test_every_moment_has_the_time_it_was_said_also_after_a_pause(
     # From 9:04:05, and again from 9:08:16.
     after = audio_pages(speech(), first=109, started_at_ms=STARTED + SPEECH_MS + 4 * MINUTE)
     store(conn, owner, audio_pages(speech()) | after)
-    work()
+    write_for_the_owner(conn, owner, work)
     refresh(app)
     transcript, items = app.locator(".transcript"), app.get_by_role("main").locator(".items")
     expect(transcript.locator("button")).to_have_text(["9:04 AM"] * 2 + ["9:08 AM"] * 3)
@@ -694,7 +700,7 @@ def test_every_moment_has_the_time_it_was_said_also_after_a_pause(
 
     app.get_by_text("3 action items").click()
     left_to_do = app.get_by_role("navigation").locator(".items").get_by_role("link")
-    expect(left_to_do).to_have_text([f"9:08 AM{to_do}" for to_do in TO_DO])
+    expect(left_to_do).to_have_text([f"9:08 AM{item}" for item in TO_DO])
 
     with AskedModel() as asked:
         asked.reply = says(DENTIST, "call the dentist")
@@ -1111,7 +1117,7 @@ def test_a_recording_shows_its_title_its_summary_and_what_to_do_above_its_words(
     """The brief of titles and summaries on the web: "each recording's title in the list, its summary and
     action items above the transcript"."""
     record(conn, owner)
-    work()
+    write_for_the_owner(conn, owner, work)
     refresh(app)
     expect(app.locator(".rows").get_by_role("link")).to_have_text([f"9:04 AM12 sec{WRITTEN['title']}"])
     main = app.get_by_role("main")
@@ -1201,7 +1207,7 @@ def test_a_day_shows_its_recap_and_plays_what_there_is_to_do(
     "from the newest recording to the oldest" """
     record(conn, owner, STARTED - HOUR)
     record(conn, owner, first=200)
-    work()
+    write_for_the_owner(conn, owner, work)
     app.set_viewport_size({"width": 390, "height": 844})
     refresh(app)
     day = app.get_by_role("heading", name="Yesterday").locator("xpath=..")
@@ -1209,7 +1215,7 @@ def test_a_day_shows_its_recap_and_plays_what_there_is_to_do(
     items = day.locator(".items").get_by_role("link")
     expect(items.first).to_be_hidden()
     app.get_by_text("6 action items").click()
-    expect(items).to_have_text([f"{time}{to_do}" for time in ("9:04 AM", "8:04 AM") for to_do in TO_DO])
+    expect(items).to_have_text([f"{time}{item}" for time in ("9:04 AM", "8:04 AM") for item in TO_DO])
     items.nth(1).click()
     expect(app).to_have_url(re.compile(r"/recordings/[0-9a-f-]+\?t=8280$"))
     until(app, "!playing.paused && playing.currentTime > 8.28")

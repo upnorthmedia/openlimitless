@@ -6,7 +6,6 @@ rule is the one RecordingTimesTests.swift tests on the phone, with the same page
 """
 
 import hashlib
-import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -15,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, invoice, page, speech, store
 from test_asking import AskedModel, answer, model, says
+from test_summaries import calls_the_dentist, write_for_the_owner
 from test_transcripts import ask, only_recording, transcript_of
 
 from openlimitless.db import Connection
@@ -113,17 +113,15 @@ def test_every_answer_gives_the_time_something_was_said(
     def notes(text: str) -> dict[str, Any]:
         if "[1] " not in text:
             return {"text": "A day."}
-        [line] = re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
-        item = {"text": "Call the dentist", "line": int(line), "quote": "call the dentist"}
-        return {"title": "Reminders", "summary": "Reminders.", "action_items": [item]}
+        return {"title": "Reminders", "summary": "Reminders."}
 
-    model.reply = notes
+    model.reply, model.to_dos = notes, calls_the_dentist
     # 4.08 seconds of speech, 4 minutes of quiet, and other speech. Whisper writes words that are said twice
     # differently on every run: they look to it like a loop of its own, so it guesses at random.
     pause = 4080
     after = audio_pages(speech(), first=103, started_at_ms=STARTED + pause + 240_000)
     store(conn, owner, audio_pages(invoice()) | after)
-    work()
+    write_for_the_owner(conn, owner, work)
     listed = only_recording(api)
     # "call the dentist" is said from 8.28 to 8.98 seconds of the speech: docs/api/examples/transcript.json.
     dentist = STARTED / 1000 + 4.08 + 240 + 8.5

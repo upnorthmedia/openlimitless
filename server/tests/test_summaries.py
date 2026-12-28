@@ -17,7 +17,7 @@ from conftest import docker
 from description import API
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, speech, store
-from stand_in_model import Reply, StandInModel, blank_tail, said
+from stand_in_model import Reply, StandInModel, blank_tail, said, to_do
 from test_transcripts import StandIn, ask, only_recording
 
 from openlimitless import llm
@@ -32,26 +32,43 @@ from openlimitless.summaries.writing import summarize
 type Work = Callable[..., None]
 
 HOUR = 3_600_000
-DENTIST = {"title": "Reminders", "summary": "Three reminders.", "action_items": []}
+DENTIST = {"title": "Reminders", "summary": "Three reminders."}
 
 
 @pytest.fixture
 def model(choose: Callable[..., None]) -> Iterator[StandInModel]:
     """A local model that has been chosen. It writes about reminders until a test says otherwise."""
     with StandInModel(reminders) as model:
+        model.to_dos = calls_the_dentist
         choose(provider="local", url=model.url, model="stand-in")
         yield model
 
 
 def reminders(text: str) -> Reply:
-    """Points at the line it was given that has the dentist in it, as a model is asked to."""
     if "[1] " not in text:
         return {"text": f"A day with {text.count('Reminders')} recordings."}
-    items = [
-        {"text": "call the dentist.", "line": int(line), "quote": "call the dentist"}
-        for line in re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
-    ]
-    return DENTIST | {"action_items": items}
+    return dict(DENTIST)
+
+
+def calls_the_dentist(text: str) -> list[dict[str, Any]]:
+    """Points at the line it was given that has the dentist in it, as a model is asked to."""
+    lines = re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
+    return [to_do("call the dentist.", int(line), "call the dentist") for line in lines]
+
+
+def write_for_the_owner(conn: Connection, owner: str, work: Work) -> None:
+    """Does all the work, with every recording in the owner's voice. Only then are there to-dos."""
+    work("derive_recordings", "transcribe", "label_speakers")
+    conn.execute(
+        """
+        WITH me AS (
+            INSERT INTO person (owner_id, name, is_self) VALUES (%(owner)s, 'Me myself', true) RETURNING id
+        )
+        UPDATE segment SET speaker = 1, person_id = me.id FROM me WHERE owner_id = %(owner)s
+        """,
+        {"owner": owner},
+    )
+    work()
 
 
 @pytest.fixture
@@ -95,7 +112,7 @@ def test_a_recording_gets_a_title_a_summary_and_action_items_that_open_the_right
     assert (waiting["transcript"]["status"], waiting["summary"]["status"]) == ("ready", "queued")
     assert only_recording(api)["title"] is None
 
-    work()
+    write_for_the_owner(conn, owner, work)
     summary = opened(api)["summary"]
     [item] = summary.pop("action_items")
     assert summary == {
@@ -414,38 +431,21 @@ def test_a_recap_is_asked_again_when_its_reply_keeps_writing_blanks(
     assert first == retry
 
 
-def test_a_long_recording_is_read_in_parts_that_fit_and_keeps_its_times(
-    model: StandInModel, choose: Callable
-) -> None:
-    """Four hours of the simulated pendant's reminders, with the dentist once in each hour."""
+def test_a_long_recording_is_read_in_parts_that_fit(model: StandInModel, choose: Callable) -> None:
+    """Four hours of the simulated pendant's reminders."""
 
     def sentence(at: int) -> dict[str, Any]:
         text = "remember to buy coffee and send the project notes on Friday"
-        if at % 900 == 500:
-            text = "remember to call the dentist"
-        words = [
-            {"w": word, "s": at * 4000 + place * 300, "e": at * 4000 + place * 300 + 250, "p": 0.9}
-            for place, word in enumerate(text.split())
-        ]
-        return {"start_ms": at * 4000, "end_ms": at * 4000 + 3600, "text": text, "words": words}
+        return {"start_ms": at * 4000, "end_ms": at * 4000 + 3600, "text": text, "words": []}
 
     def reply(text: str) -> Reply:
         asked = model.requests[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]
-        items = [
-            {"text": f"Call the dentist, line {line}", "line": int(line), "quote": "call the dentist"}
-            for line in re.findall(r"^\[(\d+)\].*dentist", text, re.MULTILINE)
-        ]
-        filled = {"title": "Reminders", "summary": "Coffee and notes. " * 20, "action_items": items}
-        filled["chapters"] = []
+        filled = {"title": "Reminders", "chapters": []}
         return {name: filled.get(name, "Coffee and notes. " * 20) for name in asked}
 
     model.reply = reply
     choose(context_tokens="4096")
-    written = summarize(llm.load_model(), [sentence(at) for at in range(3600)])
-    assert written.title == "Reminders"
-    assert [item["start_ms"] for item in written.action_items] == [
-        (hour * 900 + 500) * 4000 + 600 for hour in range(4)
-    ]
+    assert summarize(llm.load_model(), [sentence(at) for at in range(3600)]).title == "Reminders"
     # English has about four characters for each token. A third of the context is left for the answer.
     longest = max(len(text) for text in model.texts)
     assert longest / 4 < 4096 * 2 / 3
@@ -465,7 +465,7 @@ def test_each_day_gets_a_recap_of_its_recordings_where_the_person_lives(
     starts = {100: STARTED, 200: STARTED + 14 * HOUR, 300: STARTED + 24 * HOUR, 400: 5000}
     for first, start in starts.items():
         store(conn, owner, audio_pages(speech()[:72], first, start))
-    work()
+    write_for_the_owner(conn, owner, work)
     answer = ask(api, "/v1/recaps")
     assert answer["time_zone"] == "America/Chicago"
     assert [(day["day"], day["status"], day["text"]) for day in answer["recaps"]] == [

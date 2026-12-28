@@ -170,7 +170,7 @@ def listed(api: TestClient) -> list[tuple[str, str]]:
 
 
 def titled(title: str) -> dict[str, Any]:
-    return {"title": title, "summary": "They have breakfast.", "action_items": []}
+    return {"title": title, "summary": "They have breakfast."}
 
 
 def test_a_corrected_line_keeps_what_was_heard_and_every_words_time(api: TestClient, heard: None) -> None:

@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field, create_model
 
 from openlimitless.llm import Model, ModelAway, ModelError, Shape
+from openlimitless.summaries.to_dos import find_to_dos
 from openlimitless.summaries.writing import Summary, fit, summarize
 
 log = logging.getLogger("openlimitless.summaries")
@@ -58,17 +59,17 @@ def summarize_day(model: Model, segments: list[dict[str, Any]], is_owner_known: 
     """The summary, and whether the recording is part of the owner's day.
 
     What a TV said is left out. If that was everything, the title says so. If the owner said which voice is
-    theirs and it is not heard, they only listened: to a meeting, or to a show that passes for people. Either
-    way there is nothing for them to do.
+    theirs and it is not heard, they only listened: to a meeting, or to a show that passes for people. There
+    are to-dos only where the owner is heard, and none until they said which voice is theirs.
     """
     there = said_there(model, segments)
     if not any(segment["text"].strip() for segment in there):
         summary = summarize(model, segments)
-        return replace(summary, title=f"TV or video: {summary.title}", action_items=[]), False
+        return replace(summary, title=f"TV or video: {summary.title}"), False
     summary = summarize(model, there)
     if is_owner_known and _only_listened(segments):
-        return replace(summary, action_items=[]), False
-    return summary, True
+        return summary, False
+    return replace(summary, action_items=find_to_dos(model, there)), True
 
 
 def _only_listened(segments: list[dict[str, Any]]) -> bool:

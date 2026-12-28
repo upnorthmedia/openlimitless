@@ -485,6 +485,18 @@ def test_the_list_lines_up_and_no_backup_looks_empty(tmp_path: Path) -> None:
     assert backup.listing(tmp_path / "nothing") == []
 
 
+def test_the_list_goes_by_time_whichever_name_a_backup_has(tmp_path: Path) -> None:
+    """After going back to a version from before the name Wordfob, the newest backup has the first name."""
+    files = [
+        "openlimitless-20261229-090000-6fba4067699d91d1.dump",
+        "wordfob-20261228-090000-4004d2bd0209f71d.dump",
+        "openlimitless-20261227-090000-1c0f83a9d2ce5b17.dump",
+    ]
+    for file in files:
+        (tmp_path / file).write_bytes(b"PGDMP")
+    assert [line.split()[0] for line in backup.listing(tmp_path)] == files
+
+
 @pytest.mark.parametrize("renamed", [1, 2], ids=["written", "proven"])
 def test_a_name_that_cannot_be_flushed_is_not_kept(
     folder: Path, monkeypatch: pytest.MonkeyPatch, renamed: int
@@ -641,13 +653,10 @@ def test_a_backup_from_before_the_name_wordfob_is_one_of_the_others(folder: Path
     with live() as conn:
         conn.execute("UPDATE backup_run SET file = %s", [old])
         conn.execute("DELETE FROM page")
-    # Its records are dated by the second, and so is the order of the list.
-    time.sleep(1)
-    assert backup.back_up(folder, keep=2)
-    assert [line.split()[0] for line in backup.listing(folder)] == [newest()["file"], old]
-
+    # The restore makes a backup too.
     backup.restore(folder, old)
     assert stored_pages() == PAGES
+    assert (folder / old).exists()
 
     assert backup.back_up(folder, keep=2)
     assert not (folder / old).exists()

@@ -52,7 +52,7 @@ KEPT = {
         "OPENLIMITLESS_PORT=9090", "OPENLIMITLESS_SERVER_NAME=OpenLimitless", "OPENLIMITLESS_PUBLIC_URL=https",
         "{OLD_ENV}OPENLIMITLESS_", '"openlimitless_database"', '"COMPOSE_PROJECT_NAME"] == "openlimitless"',
     ),
-    "server/tests/test_backup.py": ('"openlimitless"', "openlimitless-*.dump"),
+    "server/tests/test_backup.py": ('"openlimitless"', "openlimitless-*.dump", "openlimitless-2026122"),
     "server/tests/test_session.py": ('f"__Host-openlimitless={', '"__Host-wordfob", "__Host-openlimitless"}'),
     "server/tests/test_upgrade.py": ("openlimitless:40d6809b", "with OPENLIMITLESS_"),
     "README.md": ("this project was called OpenLimitless", "if-your-server-was-called-openlimitless"),

@@ -210,7 +210,7 @@ def test_everything_that_reads_a_transcript_has_the_owners_words(
     assert finds("coughing", "words") == ["Coughing"]
     assert MAKING in " ".join(finds("brewing a cup of coffee", "meaning"))
 
-    [summarized] = model.texts
+    [summarized] = model.written_about
     assert "making coffee now" in summarized
     assert "making coughing" not in summarized
 
@@ -1211,7 +1211,7 @@ def test_the_old_summary_stays_until_one_is_written_from_all_the_corrections(
     made_again(api, work)
     work("summarize")
     assert opened(api)["summary"]["title"] == "Coughing"
-    asked = len(model.texts)
+    asked = len(model.written_about)
 
     waiting = correct(api, "making coughing now", "making coffee now")["summary"]
     assert (waiting["status"], waiting["title"], waiting["summary"]) == (
@@ -1221,9 +1221,9 @@ def test_the_old_summary_stays_until_one_is_written_from_all_the_corrections(
     work("summarize")
     correct(api, "Coughing sounds", "Coffee sounds")
     work("summarize")
-    assert len(model.texts) == asked
+    assert len(model.written_about) == asked
     later(conn, work, "summarize")
-    assert len(model.texts) == asked + 1
+    assert len(model.written_about) == asked + 1
     summary = opened(api)["summary"]
     assert (summary["status"], summary["title"]) == ("ready", "Coffee")
 

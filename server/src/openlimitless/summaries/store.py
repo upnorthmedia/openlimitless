@@ -21,7 +21,8 @@ AWAY = timedelta(hours=1)
 CORRECTING = timedelta(minutes=1)
 
 # The summaries that say something of the owner's day, each with the day its recording started. A TV that
-# played is not part of it, and a recording from before the pendant knew the time belongs to no day.
+# played is not part of it, nor is talk they only listened to. A recording from before the pendant knew the
+# time belongs to no day.
 TOLD = f"""
     SELECT summary.owner_id, summary.id, title, summary.summary, action_items, recording.id AS recording_id,
         started_at AT TIME ZONE %(zone)s AS started, (started_at AT TIME ZONE %(zone)s)::date AS day

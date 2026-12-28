@@ -55,6 +55,8 @@ If a recording gets more pages after it was labeled, its new part is transcribed
 
 For [questions](summaries.md#questions) such as "What did I say yesterday?", name your voice as you would anyone else's. Then press your name above something you said, in either app, and check "This is me".
 
+It also keeps recordings you never speak in out of [your day's recap](summaries.md#your-day-and-a-tv). For recordings that already have a summary, have it written again as described there.
+
 The choice applies to all your devices. Check it for another person to switch, or uncheck it to clear it. Renaming the person keeps the choice. Removing them clears it. No speaker labels change.
 
 Through the API, find your `id` in `GET /v1/people` and send `PUT /v1/people/self` with `{"person_id": "<your id>"}`. The server answers `204` and shows that id as `self_id` in `GET /v1/people`. Send `{"person_id": null}` to clear it.

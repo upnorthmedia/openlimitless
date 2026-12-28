@@ -381,7 +381,7 @@ def test_a_summary_that_never_stops_writing_blanks_lets_the_next_recording_throu
     pending = ask(api, f"/v1/recordings/{by_page[100]['id']}/transcript")["summary"]
     assert (pending["status"], pending["title"]) == ("queued", None)
     assert "600-token local reply limit" in pending["error"]
-    first, retry, next_recording = [request["body"] for request in model.requests]
+    first, retry, next_recording = [request["body"] for request in model.writing]
     assert [body["max_tokens"] for body in (first, retry, next_recording)] == [600, 600, 600]
     assert retry["frequency_penalty"] > first.get("frequency_penalty", 0)
     assert first["messages"][1] == retry["messages"][1]
@@ -410,7 +410,7 @@ def test_a_recap_is_asked_again_when_its_reply_keeps_writing_blanks(
     work("derive_recordings", "transcribe", "summarize", "recap")
     [recap] = ask(api, "/v1/recaps")["recaps"]
     assert (recap["status"], recap["text"]) == ("ready", "A day with 1 recordings.")
-    [_, first, retry] = model.texts
+    [_, first, retry] = model.written_about
     assert first == retry
 
 

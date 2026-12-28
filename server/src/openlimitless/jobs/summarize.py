@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from psycopg.types.json import Jsonb
 
-from openlimitless import llm
+from openlimitless import llm, people
 from openlimitless.db import Connection
 from openlimitless.deletions import hold
 from openlimitless.queue import Job
@@ -48,11 +48,12 @@ def run(conn: Connection, job: Job) -> None:
             """,
             mine,
         ).fetchall()
+        _, owner_voice = people.named_people(conn, job.owner_id)
     if not row:
         return
     mine["id"] = row["id"]
     try:
-        _summarize(conn, mine, segments)
+        _summarize(conn, mine, segments, owner_voice is not None)
     except Gone:
         # Undoing the deletion goes on from this. If it was not deleted, a new summary has a job of its own.
         conn.execute(
@@ -128,7 +129,7 @@ def _is_there(conn: Connection, mine: dict) -> bool:
         return bool(found.rowcount)
 
 
-def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
+def _summarize(conn: Connection, mine: dict, segments: list[dict], is_owner_known: bool) -> None:
     model = llm.load_model()
     if not model:
         # Turned off since this was queued. The next worker that has a model finds the transcript. What was
@@ -140,7 +141,7 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
     written, in_day = None, True
     if any(segment["text"].strip() for segment in segments):
         there = WhileThere(model, lambda: _is_there(conn, mine))
-        written, in_day = summarize_day(there, segments)
+        written, in_day = summarize_day(there, segments, is_owner_known)
         # The last answer can take minutes. If the recording was deleted meanwhile, the owner can have given
         # the rest of it a title since, and that one is not for this summary.
         hold(conn, mine["owner_id"])

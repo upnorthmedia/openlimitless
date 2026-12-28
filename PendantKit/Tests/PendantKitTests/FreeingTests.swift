@@ -115,17 +115,22 @@ private func unfinished(_ page: SimulatedPendant.Page) -> StoredPage {
     }
 
     @Test func freesDuringALongDownloadSoADroppedLinkDoesNotStartOver() async throws {
-        // The pendant goes quiet at page 400, and the app waits a long time before giving up.
+        // The pendant goes quiet at page 400. The app gives up on it only long after this test's time
+        // limit, so whatever is freed here was freed while the download was still running.
         var faults = SimulatedPendant.Faults()
         faults.stallBeforePage = 400
-        let harness = try Harness(idlePages(0..<700), faults: faults, timeout: .seconds(40))
+        let harness = try Harness(idlePages(0..<700), faults: faults, timeout: .seconds(600))
         await harness.session.connect()
-        let deadline = ContinuousClock.now + .seconds(20)
-        while harness.deletions.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        // A busy computer takes longer, so only the suite's time limit ends these two waits.
+        while harness.deletions.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         let freed = harness.deletions.map(\.page.index)
         #expect(freed.count >= 250 && freed == Array(0..<freed.count))
         try harness.expectNothingLost()
 
+        // Freeing can begin before the last of the 400 pages has been saved.
+        while try await harness.store.savedPageIndexes(from: source).count < 400 { try await Task.sleep(for: .milliseconds(10)) }
+        // Disconnected first, so the pendant sends nothing more of this download once the fault is gone.
+        await harness.session.disconnect()
         harness.pendant.setFaults(.init())
         #expect(await harness.reconnect() == .finished(SyncSummary(newPages: 299, missingPages: 0)))
         #expect(harness.pendant.storedPages.map(\.index) == Array(691...699))

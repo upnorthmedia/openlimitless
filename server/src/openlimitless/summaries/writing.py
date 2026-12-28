@@ -29,6 +29,8 @@ Every line starts with its number in brackets. An action item is something a per
 or was asked to do. List each one once, and leave the list empty if there are none.
 """
 
+# Without this, a small model often titles a short recording "Recording Notes".
+_TITLE = " The title names the subject that was talked about, even if only a little was said."
 _SUMMARIZE = f"""\
 {_ABOUT}{_ACTION_ITEMS}The summary is one to four sentences: what was talked about, decided and planned."""
 _CHAPTERS = """
@@ -119,12 +121,12 @@ def summarize(model: Model, segments: list[dict[str, Any]]) -> Summary:
     parts, most = _fit(model, _numbered(segments)), _most_chapters(segments)
     instructions = _instructions(parts, most)
     if len(parts) == 1:
-        whole = model.write(instructions, parts[0], _LongWhole if most else _Whole)
+        whole = model.write(instructions + _TITLE, parts[0], _LongWhole if most else _Whole)
         title, summary, written = whole.title, whole.summary, [whole]
     else:
         written = [model.write(instructions, part, _LongPart if most else _Part) for part in parts]
         notes = _shorten(model, _COMBINE, [part.summary for part in written])
-        combined = model.write(_COMBINE, notes, _Combined)
+        combined = model.write(_COMBINE + _TITLE, notes, _Combined)
         title, summary = combined.title, combined.summary
 
     items = {}

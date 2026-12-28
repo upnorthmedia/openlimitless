@@ -1,0 +1,190 @@
+"""Titles, summaries, action items and recaps are about the owner's own day, not what a TV said near them.
+
+The recordings are the two computer-generated conversations of test_speakers.py. The model is a stand-in
+that says which voices are from a TV, so these tests are about what is done with its answer.
+"""
+
+import argparse
+import re
+from collections.abc import Callable
+from datetime import date
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pendant import conversation
+from stand_in_model import StandInModel, asks_for_voices
+from test_speakers import ask, name, recording_at, script, store_garage, store_kitchen
+from test_summaries import model
+
+from openlimitless import llm
+from openlimitless.commands import summarize_again
+from openlimitless.db import Connection
+from openlimitless.jobs import summarize as summarize_job
+from openlimitless.queue import claim
+from openlimitless.summaries.voices import said_there
+
+__all__ = ["model", "script"]
+
+type Work = Callable[..., None]
+
+EMMA, ADAM = (
+    [turn["text"] for turn in conversation("kitchen")[1] if turn["voice"] == voice]
+    for voice in ("Emma", "Adam")
+)
+
+
+def summary_at(api: TestClient, first_page: int) -> dict[str, Any]:
+    return ask(api, "GET", f"recordings/{recording_at(api, first_page)}/transcript")["summary"]
+
+
+def sent(model: StandInModel) -> list[str]:
+    """The transcripts it was given to write about, without the recaps."""
+    texts = [request["body"]["messages"][-1]["content"] for request in model.writing]
+    return [text for text in texts if "[1] " in text]
+
+
+def said(speaker: int | None, text: str = "hello", is_self: bool = False) -> dict[str, Any]:
+    return {"start_ms": 0, "end_ms": 1, "text": text, "words": [], "speaker": speaker, "is_self": is_self}
+
+
+def test_what_a_tv_said_is_not_written_about(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None, model: StandInModel
+) -> None:
+    model.played = {"Speaker 2"}
+    store_kitchen(conn, owner)
+    work()
+    [text] = sent(model)
+    assert all(line in text for line in EMMA)
+    assert not any(line in text for line in ADAM)
+    # The people there still make it a recording of the day.
+    assert summary_at(api, 100)["title"] == "Reminders"
+    assert len(ask(api, "GET", "recaps")["recaps"]) == 1
+    # The transcript keeps everything.
+    transcript = ask(api, "GET", f"recordings/{recording_at(api, 100)}/transcript")["transcript"]
+    assert all(line in transcript["text"] for line in ADAM)
+
+
+def test_a_recording_of_only_a_tv_says_so_and_is_not_part_of_the_day(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None, model: StandInModel
+) -> None:
+    model.played = {"Speaker 1", "Speaker 2"}
+    model.reply = lambda text: (
+        {"title": "A plumber", "summary": "One comes.", "action_items": [
+            {"text": "Call him", "line": 1, "quote": ""}]}
+        if "[1] " in text
+        else {"text": f"{text.count('A plumber')} plumbers, {text.count('TV')} shows"}
+    )  # fmt: skip
+    store_kitchen(conn, owner)
+    work()
+    summary = summary_at(api, 100)
+    assert (summary["title"], summary["summary"]) == ("TV or video: A plumber", "One comes.")
+    assert summary["action_items"] == []
+    assert ask(api, "GET", "recaps")["recaps"] == []
+
+    model.played = set()
+    store_garage(conn, owner)
+    work()
+    assert summary_at(api, 200)["title"] == "A plumber"
+    [recap] = ask(api, "GET", "recaps")["recaps"]
+    assert recap["text"] == "1 plumbers, 0 shows"
+
+
+def test_the_model_is_told_which_voice_is_the_owners(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None, model: StandInModel
+) -> None:
+    store_kitchen(conn, owner)
+    work()
+    asked = [request["body"]["messages"] for request in model.requests if asks_for_voices(request["body"])]
+    [[instructions, lines]] = asked
+    assert '"Me"' not in instructions["content"]
+    assert set(re.findall(r"^[^:]+", lines["content"], re.MULTILINE)) == {"Speaker 1", "Speaker 2"}
+
+    transcript = name(api, 100, 1, "Emma")
+    emma = transcript["speakers"][0]["person"]["id"]
+    assert api.put("/v1/people/self", json={"person_id": emma}).status_code == 204
+    model.requests.clear()
+    # Even a model that takes the owner for a TV cannot leave them out.
+    model.played = {"Me", "Speaker 2"}
+    summarize_again.run(argparse.Namespace(since=None, all=True))
+    conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    work()
+    instructions, lines = model.requests[0]["body"]["messages"]
+    assert '"Me"' in instructions["content"]
+    assert "Emma" not in instructions["content"] + lines["content"]
+    assert set(re.findall(r"^[^:]+", lines["content"], re.MULTILINE)) == {"Me", "Speaker 2"}
+    [text] = sent(model)
+    assert all(line in text for line in EMMA)
+
+
+def test_an_answer_about_the_voices_that_cannot_be_used_costs_no_summary(
+    model: StandInModel, choose: Callable, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [said(1), said(2)]
+    monkeypatch.setattr(model, "reply_to", lambda _: {"wrong": True})
+    assert said_there(llm.load_model(), lines) == lines
+    monkeypatch.setattr(model, "reply_to", lambda _: (503, {}))
+    with pytest.raises(llm.ModelAway):
+        said_there(llm.load_model(), lines)
+
+
+def test_only_voices_that_can_be_a_tv_are_asked_about(model: StandInModel) -> None:
+    alone, unknown = [said(1, is_self=True)], [said(None), said(None)]
+    assert said_there(llm.load_model(), alone) == alone
+    assert said_there(llm.load_model(), unknown) == unknown
+    assert model.requests == []
+    # A line nobody was found for stays beside a TV.
+    model.played = {"speaker 1:"}
+    mixed = [said(1), said(None), said(2)]
+    assert said_there(llm.load_model(), mixed) == mixed[1:]
+
+
+def test_a_long_recording_is_sorted_part_by_part(model: StandInModel) -> None:
+    lines = [said(1 + number % 2, f"line {number} " + "word " * 40) for number in range(100)]
+    model.played = {"Speaker 2"}
+    assert said_there(llm.load_model(), lines) == lines[::2]
+    assert len(model.requests) > 1
+    assert "".join(text + "\n" for text in model.texts).count("line ") == 100
+
+
+def test_a_summary_waits_while_another_worker_tells_the_voices_apart(
+    conn: Connection, owner: str, work: Work, script: None, model: StandInModel
+) -> None:
+    store_kitchen(conn, owner)
+    work("derive_recordings", "transcribe")
+    assert claim(conn, ["label_speakers"], "another worker", 60)
+    work("summarize")
+    assert model.requests == []
+    [waits] = conn.execute("""
+        SELECT run_at - now() AS time FROM job WHERE kind = 'summarize' AND status = 'queued'""").fetchall()
+    assert waits["time"] <= summarize_job.LABELING
+    # The other worker went silent, so this one takes both.
+    conn.execute("""
+        UPDATE job SET run_at = now(), locked_until = CASE WHEN status = 'running' THEN now() END
+        WHERE status IN ('queued', 'running')""")
+    work()
+    assert len(sent(model)) == 1
+
+
+def test_what_is_written_can_be_written_again(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None, model: StandInModel,
+    capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    store_kitchen(conn, owner)
+    store_garage(conn, owner)
+    work()
+    assert len(sent(model)) == 2
+    summarize_again.run(argparse.Namespace(since=date(2100, 1, 1), all=False))
+    assert capsys.readouterr().out.startswith("Queued 0 recordings.")
+    summarize_again.run(argparse.Namespace(since=None, all=True))
+    assert capsys.readouterr().out.startswith("Queued 2 recordings.")
+    # What was written stays until the new summary is there.
+    assert (summary_at(api, 100)["status"], summary_at(api, 100)["title"]) == ("queued", "Reminders")
+    conn.execute("UPDATE job SET run_at = now() WHERE status = 'queued'")
+    work()
+    assert len(sent(model)) == 4
+    assert summary_at(api, 100)["status"] == "ready"
+
+    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    with pytest.raises(SystemExit, match="No language model"):
+        summarize_again.run(argparse.Namespace(since=None, all=True))

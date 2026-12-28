@@ -3,6 +3,8 @@
 Payload: transcript_id.
 """
 
+from datetime import timedelta
+
 from psycopg.types.json import Jsonb
 
 from openlimitless import llm
@@ -12,14 +14,20 @@ from openlimitless.queue import Job
 from openlimitless.recordings.corrections import keep_written_title
 from openlimitless.recordings.shown import SHOWN_RECORDING
 from openlimitless.summaries import store
-from openlimitless.summaries.writing import Gone, WhileThere, summarize
+from openlimitless.summaries.voices import summarize_day
+from openlimitless.summaries.writing import Gone, WhileThere
 
 slow = 2
+LABELING = timedelta(minutes=1)
 
 
 def run(conn: Connection, job: Job) -> None:
     mine = {"owner_id": job.owner_id, "transcript_id": job.payload["transcript_id"]}
     with conn.transaction():
+        if _is_being_labeled(conn, mine):
+            # By another worker. Whose voices there are says what a TV said.
+            store.try_summary(conn, job.owner_id, job.payload["transcript_id"], LABELING)
+            return
         row = conn.execute(
             f"""
             UPDATE summary SET status = 'running', error = NULL
@@ -34,8 +42,9 @@ def run(conn: Connection, job: Job) -> None:
         ).fetchone()
         segments = conn.execute(
             """
-            SELECT start_ms, end_ms, text, words FROM segment
-            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s ORDER BY idx
+            SELECT start_ms, end_ms, text, words, speaker, coalesce(is_self, false) AS is_self
+            FROM segment LEFT JOIN person ON person.owner_id = segment.owner_id AND person.id = person_id
+            WHERE segment.owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s ORDER BY idx
             """,
             mine,
         ).fetchall()
@@ -93,6 +102,17 @@ def retried(conn: Connection, job: Job) -> None:
     )
 
 
+def _is_being_labeled(conn: Connection, mine: dict) -> bool:
+    found = conn.execute(
+        """
+        SELECT FROM job WHERE owner_id = %(owner_id)s AND kind = 'label_speakers'
+            AND dedup_key = %(transcript_id)s AND status = 'running' AND locked_until > now()
+        """,
+        mine,
+    )
+    return bool(found.rowcount)
+
+
 def _is_there(conn: Connection, mine: dict) -> bool:
     with conn.transaction():
         found = conn.execute(
@@ -117,9 +137,10 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
         conn.execute(f"DELETE FROM summary {here} AND summary IS NULL", mine)
         conn.execute(f"UPDATE summary SET status = 'ready' {here}", mine)
         return
-    written = None
+    written, in_day = None, True
     if any(segment["text"].strip() for segment in segments):
-        written = summarize(WhileThere(model, lambda: _is_there(conn, mine)), segments)
+        there = WhileThere(model, lambda: _is_there(conn, mine))
+        written, in_day = summarize_day(there, segments)
         # The last answer can take minutes. If the recording was deleted meanwhile, the owner can have given
         # the rest of it a title since, and that one is not for this summary.
         hold(conn, mine["owner_id"])
@@ -131,7 +152,7 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
         """
         UPDATE summary SET status = 'ready', title = %(title)s, summary = %(summary)s,
             action_items = %(action_items)s, chapters = %(chapters)s,
-            provider = %(provider)s, model = %(model)s, is_outdated = false
+            provider = %(provider)s, model = %(model)s, in_day = %(in_day)s, is_outdated = false
         WHERE owner_id = %(owner_id)s AND id = %(id)s
         """,
         mine
@@ -142,6 +163,7 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict]) -> None:
             "chapters": Jsonb(written.chapters if written else []),
             "provider": model.provider if written else None,
             "model": model.name if written else None,
+            "in_day": in_day,
         },
     )
     store.queue_recaps(conn, mine["owner_id"])

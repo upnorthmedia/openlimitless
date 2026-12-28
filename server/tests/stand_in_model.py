@@ -18,6 +18,8 @@ class StandInModel:
 
     def __init__(self, reply: Callable[[str], Reply], certificate: Path | None = None) -> None:
         self.reply = reply
+        self.played: set[str] = set()
+        """The voices it says are from a TV, when it is asked whose they are. Such as "Speaker 2"."""
         self.requests: list[dict[str, Any]] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         if certificate:
@@ -38,11 +40,18 @@ class StandInModel:
         self.server.server_close()
 
     @property
+    def writing(self) -> list[dict[str, Any]]:
+        """The requests for something to show: all but those that tell a TV from people first."""
+        return [request for request in self.requests if not asks_for_voices(request["body"])]
+
+    @property
     def texts(self) -> list[str]:
         """What it was given to write about, one for each request."""
         return [request["body"]["messages"][-1]["content"] for request in self.requests]
 
     def reply_to(self, body: dict[str, Any]) -> Reply:
+        if asks_for_voices(body):
+            return {"voices": [{"voice": one, "says": "", "source": "broadcast"} for one in self.played]}
         return self.reply(body["messages"][-1]["content"])
 
     def _handler(self) -> type[BaseHTTPRequestHandler]:
@@ -67,6 +76,11 @@ class StandInModel:
                 pass
 
         return Handler
+
+
+def asks_for_voices(body: dict[str, Any]) -> bool:
+    """Whether it is to tell a TV from people, which comes before a summary once speakers have numbers."""
+    return set(body["response_format"]["json_schema"]["schema"]["properties"]) == {"voices"}
 
 
 def blank_tail(body: dict[str, Any], content: dict[str, Any]) -> Reply:

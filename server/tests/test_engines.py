@@ -17,14 +17,14 @@ from description import described
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, invoice, speech, store
 
-from openlimitless.__main__ import main
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
-from openlimitless.recordings import engine as engines
-from openlimitless.recordings import parakeet
-from openlimitless.recordings.engine import EngineUnavailable, Segment, Transcription, Word, load_engine
-from openlimitless.recordings.samples import RATE, stretch
+from wordfob.__main__ import main
+from wordfob.auth import token_hash
+from wordfob.db import Connection
+from wordfob.jobs import transcribe
+from wordfob.recordings import engine as engines
+from wordfob.recordings import parakeet
+from wordfob.recordings.engine import EngineUnavailable, Segment, Transcription, Word, load_engine
+from wordfob.recordings.samples import RATE, stretch
 
 type Work = Callable[..., None]
 type ChooseEngine = Callable[..., None]
@@ -145,7 +145,7 @@ def test_cohere_is_the_default_and_a_server_that_chose_an_engine_keeps_it(
     """The plan the owner approved: the default for a server whose .env names no engine."""
     choose_engine("", "")
     for name, value in settings.items():
-        monkeypatch.setenv(f"OPENLIMITLESS_TRANSCRIBE_{name}", value)
+        monkeypatch.setenv(f"WORDFOB_TRANSCRIBE_{name}", value)
     for name in engines.ENGINES:
         unloaded = SimpleNamespace(name=name, model="", reads_vocabulary=True)
         monkeypatch.setitem(engines.ENGINES, name, lambda unloaded=unloaded: unloaded)
@@ -166,7 +166,7 @@ def test_a_setting_cohere_cannot_follow_is_named_as_the_reason(
     choose_engine("cohere")
     # Also on a computer that has a graphics card.
     monkeypatch.setattr(transcribe_cpp, "backend_available", lambda name: False)
-    monkeypatch.setenv(f"OPENLIMITLESS_TRANSCRIBE_{setting}", value)
+    monkeypatch.setenv(f"WORDFOB_TRANSCRIBE_{setting}", value)
     with pytest.raises(EngineUnavailable, match=f"^The cohere engine did not load. .*{reason}"):
         load_engine()
 
@@ -176,7 +176,7 @@ def test_the_language_can_be_set(
     monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine, engine: str
 ) -> None:
     choose_engine(engine)
-    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_LANGUAGE", "de")
+    monkeypatch.setenv("WORDFOB_TRANSCRIBE_LANGUAGE", "de")
     assert load_engine().transcribe(stretch(invoice(), 0)).language == "de"
 
 
@@ -185,7 +185,7 @@ def test_whisper_listens_on_the_processor_where_the_card_is_for_vulkan(
 ) -> None:
     """A server that chose Whisper keeps it, also when it starts with compose.vulkan.yaml."""
     choose_engine("", "tiny")
-    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_DEVICE", "vulkan")
+    monkeypatch.setenv("WORDFOB_TRANSCRIBE_DEVICE", "vulkan")
     engine = load_engine()
     assert (engine.name, engine.model) == ("faster-whisper", "tiny")
     heard = engine.transcribe(stretch(invoice(), 0))
@@ -378,7 +378,7 @@ def test_the_commands_change_the_vocabulary_and_ask_for_recordings_again(
     capsys: pytest.CaptureFixture,
 ) -> None:  # fmt: skip
     def run(*words: str) -> str:
-        monkeypatch.setattr(sys, "argv", ["openlimitless", *words])
+        monkeypatch.setattr(sys, "argv", ["wordfob", *words])
         main()
         return capsys.readouterr().out
 

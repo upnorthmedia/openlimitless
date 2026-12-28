@@ -6,7 +6,7 @@
 services:
   worker:
     environment:
-      OPENLIMITLESS_TRANSCRIBE_DEVICE: vulkan
+      WORDFOB_TRANSCRIBE_DEVICE: vulkan
     deploy:
       resources:
         reservations:

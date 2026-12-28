@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from openlimitless import queue
-from openlimitless.db import Connection, Pool, connect
-from openlimitless.queue import Job
-from openlimitless.worker import Handler, Worker
+from wordfob import queue
+from wordfob.db import Connection, Pool, connect
+from wordfob.queue import Job
+from wordfob.worker import Handler, Worker
 
 
 @pytest.fixture

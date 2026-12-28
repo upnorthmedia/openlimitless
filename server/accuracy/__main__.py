@@ -46,9 +46,7 @@ def main() -> None:
     )
     asked = parser.parse_args()
 
-    folder = Path(
-        os.environ.get("OPENLIMITLESS_ACCURACY_DIR") or Path.home() / ".cache/openlimitless/accuracy"
-    )
+    folder = Path(os.environ.get("WORDFOB_ACCURACY_DIR") or Path.home() / ".cache/wordfob/accuracy")
     prepare(folder)
     chosen = _chosen(asked.only)
     if asked.heard and asked.heard.exists():

@@ -14,15 +14,15 @@ from pathlib import Path
 import pytest
 from conftest import ROOT, docker
 
-from openlimitless.backup_lock import RecoveryKey
+from wordfob.backup_lock import RecoveryKey
 
 type Compose = Callable[..., str]
 
 # Docker picks the port, and backups go in a volume of this project whatever an .env here says.
 SETTINGS = {
-    "OPENLIMITLESS_PORT": "0",
-    "OPENLIMITLESS_BACKUP_FOLDER": "backups",
-    "OPENLIMITLESS_BACKUP_USER": "10001",
+    "WORDFOB_PORT": "0",
+    "WORDFOB_BACKUP_FOLDER": "backups",
+    "WORDFOB_BACKUP_USER": "10001",
     # As server/scripts/setup writes it.
     "POSTGRES_PASSWORD": secrets.token_hex(16),
 }
@@ -31,7 +31,7 @@ SETTINGS = {
 def project(settings: dict[str, str], *files: str) -> Compose:
     """Runs `docker compose` under a project name of its own, with what `settings` hold at the time."""
     chosen = [part for file in files for part in ("--file", file)]
-    name = f"openlimitless-test-{secrets.token_hex(6)}"
+    name = f"wordfob-test-{secrets.token_hex(6)}"
 
     def run(*args: str, refused: bool = False, typed: str = "", timeout: float | None = None) -> str:
         """Gives what the command printed, or what it complained of when it should be refused."""
@@ -71,7 +71,7 @@ def compose() -> Iterator[Compose]:
 
 def test_the_server_runs_from_the_published_image_unless_told_otherwise() -> None:
     """The roadmap's "published Docker images": nobody who only runs the server has to build it."""
-    environment = {name: value for name, value in os.environ.items() if name != "OPENLIMITLESS_IMAGE"}
+    environment = {name: value for name, value in os.environ.items() if name != "WORDFOB_IMAGE"}
     config = subprocess.run(
         ["docker", "compose", "--file", "compose.yaml", "--env-file", os.devnull,
          "config", "--format", "json"],
@@ -80,7 +80,7 @@ def test_the_server_runs_from_the_published_image_unless_told_otherwise() -> Non
     services = json.loads(config.stdout)["services"]
     assert not [name for name, service in services.items() if "build" in service]
     assert {services[name]["image"] for name in ("api", "worker", "backup")} == {
-        "ghcr.io/upnorthmedia/openlimitless:latest"
+        "ghcr.io/upnorthmedia/wordfob:latest"
     }
 
 
@@ -223,7 +223,7 @@ def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
         except urllib.error.HTTPError as error:
             return error.code, error.read()
 
-    printed = compose("exec", "-T", "api", "openlimitless", "pair", "--address", server)
+    printed = compose("exec", "-T", "api", "wordfob", "pair", "--address", server)
     link = next(line for line in printed.splitlines() if line.startswith(server))
     status, page = ask(link.removeprefix(server))
     assert (status, b"wordfob://pair?" in page) == (200, True)
@@ -238,8 +238,8 @@ def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
     status, answer = ask("/v1/pages", sent, paired["token"])
     assert (status, json.loads(answer)["results"]) == (200, [{"status": "stored"}] * 2)
 
-    assert paired["device"]["id"] in compose("exec", "-T", "api", "openlimitless", "devices", "list")
-    compose("exec", "-T", "api", "openlimitless", "devices", "revoke", paired["device"]["id"])
+    assert paired["device"]["id"] in compose("exec", "-T", "api", "wordfob", "devices", "list")
+    compose("exec", "-T", "api", "wordfob", "devices", "revoke", paired["device"]["id"])
     assert ask("/v1/me", token=paired["token"])[0] == 401
 
 
@@ -298,7 +298,7 @@ def test_the_server_backs_itself_up_and_a_backup_can_be_put_back(compose: Compos
     sql(compose, """
         INSERT INTO page (owner_id, pendant_id, storage_instance, page_index, sha256, body, session, run)
         SELECT id, 1, 1, 7, sha256('a page'), 'a page', 1, 1 FROM owner""")  # fmt: skip
-    command = ("exec", "-T", "backup", "openlimitless")
+    command = ("exec", "-T", "backup", "wordfob")
     compose(*command, "backup", "--now")
     file = compose(*command, "restore").split()[0]
     assert file.endswith(".age")
@@ -322,7 +322,7 @@ def test_the_server_backs_itself_up_and_a_backup_can_be_put_back(compose: Compos
 
 def test_docker_keeps_no_copy_of_the_recovery_key(compose: Compose) -> None:
     """The plan for locked backups: the key is never in a log. Docker keeps what a container prints."""
-    shown = f"openlimitless-test-{secrets.token_hex(6)}"
+    shown = f"wordfob-test-{secrets.token_hex(6)}"
     compose("run", "--detach", "--name", shown, "recovery-key")
     try:
         assert docker("wait", shown).strip() == "0"
@@ -343,7 +343,7 @@ def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(comp
     changed = RecoveryKey.new().secret
     key_command = ("run", "--rm", "--no-TTY", "recovery-key")
     # `change` shows the new key, so it asks for a terminal. This saves one as it does.
-    save = "from openlimitless.backup_lock import *; had = read_keys(); "
+    save = "from wordfob.backup_lock import *; had = read_keys(); "
     save += "save_keys([RecoveryKey.typed(input()), *had], instead_of=had)"
     compose(*key_command[:-1], "--entrypoint", "python", "recovery-key", "-c", save, typed=changed)
     compose("down", "--timeout", "2")
@@ -352,7 +352,7 @@ def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(comp
     # So it is before the first locked backup: no record of one says that this server locks them.
     sql(compose, "DELETE FROM backup_run")
 
-    command = ("exec", "-T", "backup", "openlimitless")
+    command = ("exec", "-T", "backup", "wordfob")
     files = compose(*command, "restore")
     said = compose(*command, "backup", "--now", refused=True)
     assert "does not have its newest recovery key" in said
@@ -367,7 +367,7 @@ def test_a_failed_backup_shows_in_health(compose: Compose) -> None:
     good = eventually(compose, lambda answer: answer["backups"] == "ok")
     compose("exec", "-T", "backup", "chmod", "500", "/backups")
     try:
-        compose("exec", "-T", "backup", "openlimitless", "backup", "--now", refused=True)
+        compose("exec", "-T", "backup", "wordfob", "backup", "--now", refused=True)
         status, answer = health(compose)
         assert (status, answer["status"], answer["backups"]) == (200, "ok", "failed")
         assert answer["last_backup_at"] == good["last_backup_at"]

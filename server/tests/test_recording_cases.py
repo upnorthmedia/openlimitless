@@ -13,8 +13,8 @@ from deleting import delete
 from fastapi.testclient import TestClient
 from pendant import captured_page, page, store
 
-from openlimitless.db import Connection
-from openlimitless.recordings.flash_page import DamagedPage, read_page
+from wordfob.db import Connection
+from wordfob.recordings.flash_page import DamagedPage, read_page
 
 CASES = json.loads((ROOT / "contracts/recording-cases.json").read_text())
 

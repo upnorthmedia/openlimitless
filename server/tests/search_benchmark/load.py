@@ -11,9 +11,9 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from openlimitless.db import Connection, connect
-from openlimitless.jobs import embed_segments
-from openlimitless.recordings.embedding import files, load_embedder
+from wordfob.db import Connection, connect
+from wordfob.jobs import embed_segments
+from wordfob.recordings.embedding import files, load_embedder
 
 from .corpus import LINE_MS, fingerprint, library, started
 

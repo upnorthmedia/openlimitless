@@ -7,9 +7,9 @@ import sys
 import threading
 from pathlib import Path
 
-from openlimitless.db import Connection, open_pool
-from openlimitless.queue import Job
-from openlimitless.worker import Handler, Worker
+from wordfob.db import Connection, open_pool
+from wordfob.queue import Job
+from wordfob.worker import Handler, Worker
 
 
 def never_ends(conn: Connection, job: Job) -> None:

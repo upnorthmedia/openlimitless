@@ -1,4 +1,4 @@
-"""A browser signs in with a code from `openlimitless pair`, and only the server's own pages use its session.
+"""A browser signs in with a code from `wordfob pair`, and only the server's own pages use its session.
 
 From the web app's brief: "the browser gets a session cookie (HttpOnly, Secure, SameSite=Strict) tied to a
 device row that devices revoke can end; state-changing requests are protected against cross-site use".
@@ -12,11 +12,11 @@ from description import API, SPEC, described
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from openlimitless.app import create_app
-from openlimitless.auth import COOKIE
-from openlimitless.commands import devices
-from openlimitless.db import Connection
-from openlimitless.pairing import make_code
+from wordfob.app import create_app
+from wordfob.auth import COOKIE
+from wordfob.commands import devices
+from wordfob.db import Connection
+from wordfob.pairing import make_code
 
 OWN_PAGE = {"Sec-Fetch-Site": "same-origin"}
 
@@ -46,7 +46,7 @@ def test_a_code_signs_one_browser_in_with_a_cookie_no_script_can_read(
     assert answer.status_code == 201
     assert described(answer)["device"]["name"] == "Safari on Mac"
     cookie, *rules = answer.headers["Set-Cookie"].split("; ")
-    assert cookie.startswith("__Host-openlimitless=")
+    assert cookie.startswith("__Host-wordfob=")
     assert {rule.lower() for rule in rules} == {
         "httponly", "secure", "samesite=strict", "path=/", "max-age=34560000",
     }  # fmt: skip

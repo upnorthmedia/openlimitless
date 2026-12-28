@@ -18,11 +18,11 @@ from conftest import Command, Ears
 from huggingface_hub.constants import HF_HUB_CACHE
 from pendant import STARTED, audio_pages, conversation, page_read_aloud, store
 
-from openlimitless.commands import read_aloud
-from openlimitless.db import Connection
-from openlimitless.recordings.engine import Word
-from openlimitless.recordings.read_aloud import PAGE, Heard, find_readings, hear, score
-from openlimitless.recordings.samples import RATE
+from wordfob.commands import read_aloud
+from wordfob.db import Connection
+from wordfob.recordings.engine import Word
+from wordfob.recordings.read_aloud import PAGE, Heard, find_readings, hear, score
+from wordfob.recordings.samples import RATE
 
 # STARTED, in the time zone the tests choose.
 AT = "2026-12-24 09:04"
@@ -66,7 +66,7 @@ def asked_for(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[
 
 @pytest.fixture(autouse=True)
 def zone(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "America/Chicago")
 
 
 def spoken(text: str) -> list[Word]:
@@ -220,9 +220,9 @@ def test_without_a_time_zone_it_warns_before_it_says_what_it_opened(
 ) -> None:
     """A time is then read as UTC, which can name another recording than the one the app shows at it."""
     if zone_set:
-        monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", zone_set)
+        monkeypatch.setenv("WORDFOB_TIME_ZONE", zone_set)
     else:
-        monkeypatch.delenv("OPENLIMITLESS_TIME_ZONE")
+        monkeypatch.delenv("WORDFOB_TIME_ZONE")
     store(conn, owner, audio_pages(page_read_aloud()))
     work("derive_recordings")
     conn.commit()
@@ -231,7 +231,7 @@ def test_without_a_time_zone_it_warns_before_it_says_what_it_opened(
     with pytest.raises(SystemExit, match="no finished transcript"):
         command("read-aloud", "2026-12-24 15:04")
     warning, opened = capsys.readouterr().out.splitlines()
-    assert warning.startswith("Warning: OPENLIMITLESS_TIME_ZONE is not set to a time zone")
+    assert warning.startswith("Warning: WORDFOB_TIME_ZONE is not set to a time zone")
     assert "in UTC, while the apps show local time" in warning
     assert opened.startswith("Opened the recording that started 2026-12-24 15:04, time zone UTC, 0:")
 

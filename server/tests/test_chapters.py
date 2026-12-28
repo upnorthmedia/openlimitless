@@ -15,12 +15,12 @@ from pendant import STARTED, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel, said
 from test_summaries import DENTIST, model, opened
 
-from openlimitless import llm
-from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
-from openlimitless.recordings.engine import Segment, Transcription, Word
-from openlimitless.summaries.store import catch_up
-from openlimitless.summaries.writing import summarize
+from wordfob import llm
+from wordfob.db import Connection
+from wordfob.jobs import transcribe
+from wordfob.recordings.engine import Segment, Transcription, Word
+from wordfob.summaries.store import catch_up
+from wordfob.summaries.writing import summarize
 
 __all__ = ["model"]
 

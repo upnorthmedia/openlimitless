@@ -8,12 +8,12 @@ from fastapi.testclient import TestClient
 from test_backup import newest
 from test_upgrade import NEW, NEXT_SQL, REAL, TOOL_TOKENS, OneTry, become, make_older
 
-from openlimitless import backup, migrate, upgrade
-from openlimitless.__main__ import main
-from openlimitless.app import create_app
-from openlimitless.db import connect
-from openlimitless.pairing import make_code, pair_device, server_owner
-from openlimitless.tool_access import make_token
+from wordfob import backup, migrate, upgrade
+from wordfob.__main__ import main
+from wordfob.app import create_app
+from wordfob.db import connect
+from wordfob.pairing import make_code, pair_device, server_owner
+from wordfob.tool_access import make_token
 
 
 @pytest.mark.parametrize("older", [TOOL_TOKENS - 1, max(REAL)], ids=["without-tools", "with-tools"])
@@ -33,7 +33,7 @@ def test_revoked_tokens_stay_refused_when_an_old_daily_backup_is_restored_after_
     daily = newest()["file"]
 
     def command(*args: str) -> str:
-        monkeypatch.setattr(sys, "argv", ["openlimitless", *args])
+        monkeypatch.setattr(sys, "argv", ["wordfob", *args])
         main()
         return capsys.readouterr().out
 
@@ -85,7 +85,7 @@ def test_a_restore_refuses_a_damaged_revocation_record(
     with connect() as conn:
         conn.execute("UPDATE device SET revoked_at = now() WHERE name = 'iPhone'")
         before = conn.execute("SELECT restore_id FROM server_state").fetchone()
-    args = ["openlimitless", "restore", "--folder", str(backups), daily, "--replace-live-database"]
+    args = ["wordfob", "restore", "--folder", str(backups), daily, "--replace-live-database"]
     monkeypatch.setattr(sys, "argv", args)
     with pytest.raises(SystemExit, match=r"saved token revocations.*are damaged\. Nothing was restored"):
         main()

@@ -40,12 +40,12 @@ from test_backup import (
 )
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, everything, make_older
 
-from openlimitless import backup, upgrade
-from openlimitless.__main__ import main
-from openlimitless.backup import BackupError
-from openlimitless.backup_lock import RecoveryKey, as_text, read_keys, save_keys
-from openlimitless.db import connect
-from openlimitless.migrate import migrate
+from wordfob import backup, upgrade
+from wordfob.__main__ import main
+from wordfob.backup import BackupError
+from wordfob.backup_lock import RecoveryKey, as_text, read_keys, save_keys
+from wordfob.db import connect
+from wordfob.migrate import migrate
 
 SAID = "The dentist moved my appointment to Friday"
 # How much age encrypts at a time, and what it adds to that to prove it.
@@ -64,15 +64,15 @@ def volumes_of(server: str, on: Path, patch: pytest.MonkeyPatch) -> Path:
     marker = on / server / "backup-lock" / "backups-are-locked"
     for volume in (file.parent, marker.parent):
         volume.mkdir(parents=True)
-    patch.setenv("OPENLIMITLESS_RECOVERY_KEY_FILE", str(file))
-    patch.setenv("OPENLIMITLESS_BACKUPS_ARE_LOCKED_FILE", str(marker))
+    patch.setenv("WORDFOB_RECOVERY_KEY_FILE", str(file))
+    patch.setenv("WORDFOB_BACKUPS_ARE_LOCKED_FILE", str(marker))
     return file
 
 
 @pytest.fixture
 def marker(key_file: Path) -> Path:
     """What says which key is the newest, and that there has been one."""
-    return Path(os.environ["OPENLIMITLESS_BACKUPS_ARE_LOCKED_FILE"])
+    return Path(os.environ["WORDFOB_BACKUPS_ARE_LOCKED_FILE"])
 
 
 @pytest.fixture
@@ -115,7 +115,7 @@ def folder(key_file: Path, backups: Path) -> Path:
 
 def run(patch: pytest.MonkeyPatch, *command: str, typed: str = "") -> str | None:
     """Runs a command with something typed, and gives why it stopped, or None when it did all of it."""
-    patch.setattr(sys, "argv", ["openlimitless", *command])
+    patch.setattr(sys, "argv", ["wordfob", *command])
     patch.setattr(sys, "stdin", io.StringIO(typed))
     try:
         main()
@@ -489,8 +489,8 @@ def test_a_backup_of_someone_else_hides_no_other(
 ) -> None:
     """Several servers can use one folder, and a backup is readable only by its owner."""
     own = made_on("20261201", back_up(folder))
-    plain = folder / f"openlimitless-20261202-090000-{'0' * 16}.dump"
-    locked = folder / f"openlimitless-20261203-090000-{'0' * 16}.dump.age"
+    plain = folder / f"wordfob-20261202-090000-{'0' * 16}.dump"
+    locked = folder / f"wordfob-20261203-090000-{'0' * 16}.dump.age"
     for file in (plain, locked):
         file.write_bytes(own.read_bytes())
         file.chmod(0)
@@ -509,7 +509,7 @@ def test_only_the_files_of_an_upgrade_are_cleared_away(folder: Path, key: str) -
     """docs/backups.md: "The server deletes only files that it made itself." Longer names are not its own."""
     with live() as conn:
         ending = backup.upgrade_ending(conn)
-    stopped = folder / f"openlimitless-20261224-090000{ending}.age"
+    stopped = folder / f"wordfob-20261224-090000{ending}.age"
     saved = [stopped.with_name(f"{stopped.name}{more}") for more in (".saved", ".age")]
     for file in (stopped, *saved):
         file.write_bytes(b"what an upgrade wrote before the power went")
@@ -577,7 +577,7 @@ def test_a_locked_backup_that_stops_half_way_leaves_no_file(folder: Path, key: s
     program.write_text(whole)
     with live() as conn:
         conn.execute("INSERT INTO backup_run (started_at) VALUES ('2026-12-24T09:00:00Z')")
-    (folder / "openlimitless-20261224-090000.partial.age").write_bytes(b"cut off by a power cut")
+    (folder / "wordfob-20261224-090000.partial.age").write_bytes(b"cut off by a power cut")
     file = back_up(folder)
     assert list(folder.iterdir()) == [file]
 
@@ -620,7 +620,7 @@ def test_an_upgrade_and_the_way_back_work_with_locked_backups(
     assert "That key does not open" in run(monkeypatch, *go_back, typed=RecoveryKey.new().secret)
     assert everything() == before
     assert run(monkeypatch, *go_back, typed=key) is None
-    assert f"OPENLIMITLESS_IMAGE={OLD}" in capsys.readouterr().out
+    assert f"WORDFOB_IMAGE={OLD}" in capsys.readouterr().out
     assert stored_pages() == PAGES | {7: b"recorded after the upgrade"}
     assert one("SELECT max(number) AS newest FROM schema_migration")["newest"] == max(REAL)
 
@@ -669,7 +669,7 @@ class Terminal:
             signal.signal(signal.SIGINT, signal.SIG_DFL)
 
         self._running = subprocess.Popen(
-            [sys.executable, "-m", "openlimitless", "recovery-key", *command], preexec_fn=sit_down
+            [sys.executable, "-m", "wordfob", "recovery-key", *command], preexec_fn=sit_down
         )
         os.close(theirs)
 

@@ -24,15 +24,15 @@ from stand_in_model import StandInModel
 from test_summaries import DENTIST, hears, model, opened  # noqa: F401
 from test_transcripts import only_recording, said, transcript_of, use_engine  # noqa: F401
 
-from openlimitless import backup, queue
-from openlimitless.app import create_app
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection, connect
-from openlimitless.jobs import label_speakers
-from openlimitless.pairing import make_code
-from openlimitless.recordings.again import transcribe_again
-from openlimitless.recordings.speakers import Heard
-from openlimitless.tool_access import make_token
+from wordfob import backup, queue
+from wordfob.app import create_app
+from wordfob.auth import token_hash
+from wordfob.db import Connection, connect
+from wordfob.jobs import label_speakers
+from wordfob.pairing import make_code
+from wordfob.recordings.again import transcribe_again
+from wordfob.recordings.speakers import Heard
+from wordfob.tool_access import make_token
 
 type Work = Callable[..., None]
 
@@ -278,7 +278,7 @@ def test_a_code_made_in_the_browser_pairs_one_device(
     kept = json.dumps(everything(conn, "pairing_code", "server_change"), default=str)
     assert made["code"] not in kept
 
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.com")
+    monkeypatch.setenv("WORDFOB_PUBLIC_URL", "https://recorder.example.com")
     assert ask(api, "POST", "/v1/pairing-codes", 201)["address"] == "https://recorder.example.com"
 
 
@@ -321,7 +321,7 @@ def test_no_code_is_made_for_an_address_only_the_server_can_reach(
     api: TestClient, conn: Connection, monkeypatch: pytest.MonkeyPatch, host: str, configured: str | None
 ) -> None:
     if configured:
-        monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", configured)
+        monkeypatch.setenv("WORDFOB_PUBLIC_URL", configured)
     refused = ask(api, "POST", "/v1/pairing-codes", 409, headers={"Host": host})
     assert refused == json.loads((API / "examples/error-no-address.json").read_text())
     assert everything(conn, "pairing_code", "server_change") == {"pairing_code": [], "server_change": []}

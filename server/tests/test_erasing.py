@@ -45,14 +45,14 @@ from test_speakers import (
     transcript_at,
 )
 
-from openlimitless import queue
-from openlimitless.db import Connection
-from openlimitless.jobs import derive_recordings, label_speakers, transcribe
-from openlimitless.recordings import parts
-from openlimitless.recordings.audio_storage import LocalStorage, Unavailable
-from openlimitless.recordings.engine import Segment, Transcription
-from openlimitless.recordings.speakers import Turn
-from openlimitless.routes import recordings as routes
+from wordfob import queue
+from wordfob.db import Connection
+from wordfob.jobs import derive_recordings, label_speakers, transcribe
+from wordfob.recordings import parts
+from wordfob.recordings.audio_storage import LocalStorage, Unavailable
+from wordfob.recordings.engine import Segment, Transcription
+from wordfob.recordings.speakers import Turn
+from wordfob.routes import recordings as routes
 
 type Work = Callable[..., None]
 
@@ -307,7 +307,7 @@ def test_no_recap_says_what_was_deleted_once_no_model_writes_another(
     ask(api, "POST", f"recordings/{middle['id']}/transcript", 202)
     ears.words = SAID[109]
     work("transcribe_again", "summarize")
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    monkeypatch.delenv("WORDFOB_AI_PROVIDER")
 
     erase(api, *MIDDLE)
     work()
@@ -352,7 +352,7 @@ def test_a_recap_that_is_saved_while_a_recording_is_deleted_goes_too(
         def then_someone_deletes_it(working: Connection, job: queue.Job) -> bool:
             finished = real(working, job)
             if working.execute("SELECT FROM recap WHERE text LIKE '%unicorn%'").rowcount and not deleting:
-                monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+                monkeypatch.delenv("WORDFOB_AI_PROVIDER")
                 deleting.append(threads.submit(delete, api, *MIDDLE))
                 until_stopped_or_done(conn, deleting[0])
             return finished

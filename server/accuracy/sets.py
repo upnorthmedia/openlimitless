@@ -28,8 +28,8 @@ import numpy as np
 from huggingface_hub import HfFileSystem, hf_hub_download, snapshot_download
 from huggingface_hub.utils import disable_progress_bars
 
-from openlimitless.recordings.ogg import ogg_opus
-from openlimitless.recordings.samples import RATE
+from wordfob.recordings.ogg import ogg_opus
+from wordfob.recordings.samples import RATE
 
 # The averages are over these five. Settings may be chosen on the first group only: the second says
 # whether they also help speech nobody looked at.

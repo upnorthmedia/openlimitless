@@ -1,4 +1,4 @@
-# Working on OpenLimitless
+# Working on Wordfob
 
 What to build is in `ROADMAP.md`. How to build it is here.
 
@@ -52,21 +52,21 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `compose.build.yaml` | Builds the server from the checkout instead of using the published image | End-to-end proof |
 | `compose.gpu.yaml` | NVIDIA override | Recordings, transcripts and search, then GPU proof |
 | `compose.vulkan.yaml` | NVIDIA override for Cohere Transcribe | Better transcripts |
-| `server/src/openlimitless/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
-| `server/src/openlimitless/upgrade.py` | Trying an upgrade on a copy of the database first, and going back | Safe upgrades |
-| `server/src/openlimitless/backup_lock.py`, `commands/recovery_key.py` | Locking backup files, and the key that opens them | Locked backups |
-| `server/src/openlimitless/auth.py` | The token check | Server sign-in and upload |
-| `server/src/openlimitless/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
-| `server/src/openlimitless/recordings/corrections.py`, `rewording.py`, `routes/corrections.py` | What the owner corrected, and putting it back into a new transcript | Corrections |
+| `server/src/wordfob/*.py` | What every server part shares: start, migrations, queue, worker, errors | Server foundation |
+| `server/src/wordfob/upgrade.py` | Trying an upgrade on a copy of the database first, and going back | Safe upgrades |
+| `server/src/wordfob/backup_lock.py`, `commands/recovery_key.py` | Locking backup files, and the key that opens them | Locked backups |
+| `server/src/wordfob/auth.py` | The token check | Server sign-in and upload |
+| `server/src/wordfob/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
+| `server/src/wordfob/recordings/corrections.py`, `rewording.py`, `routes/corrections.py` | What the owner corrected, and putting it back into a new transcript | Corrections |
 | `web/src/correcting.tsx`, `App/Pendant/Corrections/`, `PendantKit/Sources/ServerKit/Corrections/` | Correcting words and titles in both apps | Corrections |
-| `server/src/openlimitless/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
-| `server/src/openlimitless/summaries/` | Titles, summaries, chapters, action items and recaps | Summaries and recap, then Chapters |
-| `server/src/openlimitless/asking/` | Finding what a question is about, and answers with links | Ask recordings |
-| `server/src/openlimitless/tools.py`, `tool_access.py` | What a tool can do at `/mcp`, and the check of its token | MCP server |
-| `server/src/openlimitless/routes/` | One module per group of routes | The part that adds the module |
-| `server/src/openlimitless/jobs/` | One module per kind of job | The part that adds the module |
-| `server/src/openlimitless/commands/` | One module per `openlimitless` command | The part that adds the module |
-| `server/src/openlimitless/migrations/` | Numbered SQL | The part that adds the file |
+| `server/src/wordfob/llm.py` | The one way to a language model, local or hosted | Summaries and recap |
+| `server/src/wordfob/summaries/` | Titles, summaries, chapters, action items and recaps | Summaries and recap, then Chapters |
+| `server/src/wordfob/asking/` | Finding what a question is about, and answers with links | Ask recordings |
+| `server/src/wordfob/tools.py`, `tool_access.py` | What a tool can do at `/mcp`, and the check of its token | MCP server |
+| `server/src/wordfob/routes/` | One module per group of routes | The part that adds the module |
+| `server/src/wordfob/jobs/` | One module per kind of job | The part that adds the module |
+| `server/src/wordfob/commands/` | One module per `wordfob` command | The part that adds the module |
+| `server/src/wordfob/migrations/` | Numbered SQL | The part that adds the file |
 | `docs/api/` | The API's one description, with examples | Whoever changes the API |
 | `contracts/` | Cases that the tests of two languages both read | Recordings, transcripts and search |
 | `scripts/journey`, `App/PendantUITests/JourneyUITests.swift` | The app and the server tested together | End-to-end proof |
@@ -74,30 +74,30 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `.github/workflows/image.yml` | Publishes the server's image | End-to-end proof |
 | `.github/workflows/simulator.yml` | The app's simulator tests on a Mac at GitHub or Avrea | Simulator tests on Avrea |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
-| `docs/speakers.md`, `server/src/openlimitless/people.py` | Who speaks, and whose voice is whose | Speaker labels |
+| `docs/speakers.md`, `server/src/wordfob/people.py` | Who speaks, and whose voice is whose | Speaker labels |
 | `scripts/move-recordings` | Moving an iPhone's recordings from one app to another | Phone move |
-| `server/src/openlimitless/deletions.py`, `server/src/openlimitless/erasing.py` | The list of deletions, and erasing what is on it | Deleting on the server |
+| `server/src/wordfob/deletions.py`, `server/src/wordfob/erasing.py` | The list of deletions, and erasing what is on it | Deleting on the server |
 | `docs/release.md`, `scripts/release` | Sending a version to TestFlight, and seeing it on the iPhone | TestFlight releases |
 | `docs/private-access.md`, `docs/backups.md` | Reaching the server, and its backups | Private access and backups |
 | `docs/encryption.md` | Encrypting the disks the server uses | Disk encryption |
 | `docs/summaries.md` | Choosing a model for summaries and answers | Summaries and recap |
 | `docs/setup.md`, `CONTRIBUTING.md`, `docs/api/README.md`, `scripts/api-reference` | Setting up, contributing and the API reference | Docs |
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
-| `docs/transcription.md`, `server/src/openlimitless/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
-| `server/src/openlimitless/recordings/cohere.py`, `loudness.py` | The default engine, and the loudness step ahead of every engine | Better transcripts |
+| `docs/transcription.md`, `server/src/wordfob/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
+| `server/src/wordfob/recordings/cohere.py`, `loudness.py` | The default engine, and the loudness step ahead of every engine | Better transcripts |
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
-| `server/src/openlimitless/commands/read_aloud.py`, `recordings/read_aloud.py`, `word_errors.py` | The engines on one page the owner reads aloud, and how wrong words are counted | Own voice check |
-| `server/src/openlimitless/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
+| `server/src/wordfob/commands/read_aloud.py`, `recordings/read_aloud.py`, `word_errors.py` | The engines on one page the owner reads aloud, and how wrong words are counted | Own voice check |
+| `server/src/wordfob/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
 | `docs/privacy.md`, `App/Pendant/Privacy/` | What is recorded, stored and sent, and where the app says so | Privacy in the app |
-| `docs/export.md`, `server/src/openlimitless/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
+| `docs/export.md`, `server/src/wordfob/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
 | `App/Pendant/Deleting/`, `PendantKit/Sources/ServerKit/Deleting/`, `PageStore+Deletions.swift` | Deleting on the iPhone, and agreeing on it with the server | Deleting on the iPhone |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |
 | `App/Pendant/Summaries/AddToReminders.swift`, `PendantKit/Sources/ServerKit/Sharing/MomentLink.swift` | Action items in Reminders, and the link back | Reminders |
 | `App/Pendant/Extras/`, `App/PendantWidget/`, `PendantKit/Sources/ExtrasKit`, `PendantKit/Sources/WidgetSupport` | The lock, alerts, shortcuts and the widget | iPhone extras |
 | `web/`, `server/tests/test_web_app.py` | The web app, and its browser tests | Web app |
-| `web/src/server-page/`, `server/src/openlimitless/changes.py`, `server/tests/test_admin*.py` | The page about the server itself, and who changed what | Admin page |
-| `server/src/openlimitless/routes/session.py`, `web.py` | A browser's sign-in, and serving the web app | Web app |
+| `web/src/server-page/`, `server/src/wordfob/changes.py`, `server/tests/test_admin*.py` | The page about the server itself, and who changed what | Admin page |
+| `server/src/wordfob/routes/session.py`, `web.py` | A browser's sign-in, and serving the web app | Web app |
 
 A folder in this table may not exist yet.
 
@@ -165,7 +165,7 @@ Someone without a pendant or a server, such as Apple's reviewer, sees the app's 
 
 ## The app's name
 
-- The iPhone app is **Wordfob**. The server and the project are still OpenLimitless. The Xcode project, its targets and the package keep Pendant and PendantKit, "pendant" is the device, and Limitless is its maker.
+- The iPhone app is **Wordfob**. The server and the project are still Wordfob. The Xcode project, its targets and the package keep Pendant and PendantKit, "pendant" is the device, and Limitless is its maker.
 - The bundle identifier is `com.upnorthmedia.wordfob`, and `.uitests` after it for the UI tests. It never changes: iOS takes another one for another app, with none of the recordings.
 - The app group is `group.com.upnorthmedia.wordfob`. It holds one file, `widget.json`, which the app writes and the widget reads. The widget's identifier is the app's with `.widget` after it. `Signing.xcconfig` has the app's identifier, from which the other two are made.
 - The pairing link starts with `wordfob://`, in the app, the server and the API description together.

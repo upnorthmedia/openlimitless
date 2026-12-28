@@ -15,8 +15,8 @@ import av
 import ctranslate2
 
 from accuracy.sets import LISTED, fingerprint, word_list
-from openlimitless.recordings.engine import load_engine
-from openlimitless.recordings.parts import Part
+from wordfob.recordings.engine import load_engine
+from wordfob.recordings.parts import Part
 
 
 def hear(folder: Path, sets: dict[str, list[dict[str, Any]]], workers: int) -> dict[str, Any]:

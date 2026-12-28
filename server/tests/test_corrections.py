@@ -25,13 +25,13 @@ from test_mcp import Tool, served
 from test_speakers import StandInEngine, StandInListener, name
 from test_transcripts import ask, only_recording
 
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection
-from openlimitless.jobs import embed_segments, label_speakers, learn_voice, transcribe
-from openlimitless.recordings.engine import Segment, Transcription, Word
-from openlimitless.recordings.speakers import Turn
-from openlimitless.summaries.store import catch_up
-from openlimitless.tool_access import make_token
+from wordfob.auth import token_hash
+from wordfob.db import Connection
+from wordfob.jobs import embed_segments, label_speakers, learn_voice, transcribe
+from wordfob.recordings.engine import Segment, Transcription, Word
+from wordfob.recordings.speakers import Turn
+from wordfob.summaries.store import catch_up
+from wordfob.tool_access import make_token
 
 __all__ = ["export", "model", "served"]
 
@@ -1255,10 +1255,10 @@ def test_without_a_model_the_summary_there_is_stays_and_is_written_again_once_th
     work("summarize")
     asked = len(model.texts)
     if turned_off == "before":
-        monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+        monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     correct(api, "making coughing now", "making coffee now")
     if turned_off == "after":
-        monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+        monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     later(conn, work)
     summary = opened(api)["summary"]
     assert (summary["status"], summary["title"]) == ("ready", "Breakfast")
@@ -1267,7 +1267,7 @@ def test_without_a_model_the_summary_there_is_stays_and_is_written_again_once_th
     later(conn, work)
     assert (opened(api)["summary"], len(model.texts)) == (summary, asked)
 
-    monkeypatch.setenv("OPENLIMITLESS_AI_PROVIDER", "local")
+    monkeypatch.setenv("WORDFOB_AI_PROVIDER", "local")
     catch_up(conn)
     waiting = opened(api)["summary"]
     assert (waiting["status"], waiting["title"]) == ("queued", "Breakfast")
@@ -1417,7 +1417,7 @@ def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
     api: TestClient, conn: Connection, work: Work, written: StandInModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entitle(api, "Monday morning")
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     made_again(api, work)
     assert (opened(api)["summary"], opened(api)["corrections"]["written_title"]) == (None, "Breakfast 1")
 
@@ -1430,11 +1430,11 @@ def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
     assert only_recording(api)["title"] == "Breakfast 1"
 
     # Only until the model writes another, which is then the one that is kept.
-    monkeypatch.setenv("OPENLIMITLESS_AI_PROVIDER", "local")
+    monkeypatch.setenv("WORDFOB_AI_PROVIDER", "local")
     catch_up(conn)
     later(conn, work)
     assert titles_in(api) == {"Breakfast 2"}
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     made_again(api, work)
     assert only_recording(api)["title"] == "Breakfast 2"
 
@@ -1446,7 +1446,7 @@ def test_the_newest_title_of_the_model_is_there_when_the_owner_takes_theirs_back
     correct(api, "making coughing now", "making coffee now")
     later(conn, work)
     # Without a model, no summary is left that has it.
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     made_again(api, work)
     whole = opened(api)
     assert (whole["recording"]["title"], whole["summary"]) == ("Monday morning", None)

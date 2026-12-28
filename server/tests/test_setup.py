@@ -149,10 +149,10 @@ def setup(tmp_path: Path) -> Setup:
 
 def test_settings_are_private_and_kept(setup: Setup, tmp_path: Path) -> None:
     env = tmp_path / ".env"
-    env.write_text("OPENLIMITLESS_PORT=9000")
+    env.write_text("WORDFOB_PORT=9000")
     settings = setup()
     first = env.read_text()
-    assert settings["OPENLIMITLESS_PORT"] == "9000"
+    assert settings["WORDFOB_PORT"] == "9000"
     assert len(bytes.fromhex(settings["POSTGRES_PASSWORD"])) == 32
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     setup()
@@ -163,16 +163,16 @@ def test_settings_are_private_and_kept(setup: Setup, tmp_path: Path) -> None:
     "zoneinfo/" not in os.path.realpath("/etc/localtime"), reason="this computer has no time zone"
 )
 def test_the_time_zone_of_the_computer_decides_where_a_day_ends(setup: Setup) -> None:
-    zone = setup()["OPENLIMITLESS_TIME_ZONE"]
+    zone = setup()["WORDFOB_TIME_ZONE"]
     assert os.path.realpath("/etc/localtime").endswith(f"zoneinfo/{zone}")
 
 
 def test_the_tailnet_address_is_found(setup: Setup) -> None:
     # Without HTTPS on the tailnet there is no address a phone could use, and nobody to ask for one.
-    assert "OPENLIMITLESS_PUBLIC_URL" not in setup(HTTPS_OFF)
-    assert setup(HTTPS_ON)["OPENLIMITLESS_PUBLIC_URL"] == "https://recorder.tail0a1b2.ts.net"
+    assert "WORDFOB_PUBLIC_URL" not in setup(HTTPS_OFF)
+    assert setup(HTTPS_ON)["WORDFOB_PUBLIC_URL"] == "https://recorder.tail0a1b2.ts.net"
     # Whoever runs the server has the last word.
-    assert setup(HTTPS_ON.replace("recorder", "renamed"))["OPENLIMITLESS_PUBLIC_URL"] == (
+    assert setup(HTTPS_ON.replace("recorder", "renamed"))["WORDFOB_PUBLIC_URL"] == (
         "https://recorder.tail0a1b2.ts.net"
     )
 
@@ -180,17 +180,17 @@ def test_the_tailnet_address_is_found(setup: Setup) -> None:
 def test_an_address_is_asked_for_and_checked(setup: Setup) -> None:
     refused = ["http://recorder.example.com", "https://", "https://recorder.example.com/pair", "recorder"]
     typed = "\n".join([*refused, "https://recorder.example.com:8443/", "", ""])
-    assert setup(typed=typed)["OPENLIMITLESS_PUBLIC_URL"] == "https://recorder.example.com:8443"
+    assert setup(typed=typed)["WORDFOB_PUBLIC_URL"] == "https://recorder.example.com:8443"
 
 
 def test_a_backups_folder_is_made_and_belongs_to_the_person(setup: Setup, tmp_path: Path) -> None:
-    assert "OPENLIMITLESS_BACKUP_FOLDER" not in setup(HTTPS_ON, typed="\n")
-    folder = tmp_path / "Second disk" / "openlimitless"
+    assert "WORDFOB_BACKUP_FOLDER" not in setup(HTTPS_ON, typed="\n")
+    folder = tmp_path / "Second disk" / "wordfob"
     # As the Terminal writes a folder that is dragged into it.
     dragged = str(folder).replace(" ", "\\ ") + " "
     settings = setup(HTTPS_ON, typed=f"backups\n{dragged}\n")
-    assert settings["OPENLIMITLESS_BACKUP_FOLDER"] == f"'{folder}'"
-    assert settings["OPENLIMITLESS_BACKUP_USER"] == f"{os.getuid()}:{os.getgid()}"
+    assert settings["WORDFOB_BACKUP_FOLDER"] == f"'{folder}'"
+    assert settings["WORDFOB_BACKUP_USER"] == f"{os.getuid()}:{os.getgid()}"
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
 
 
@@ -253,7 +253,7 @@ def test_a_mac_says_which_disks_are_encrypted(
 ) -> None:
     folder = tmp_path / "backups with spaces"
     folder.mkdir()
-    (tmp_path / ".env").write_text(f"OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    (tmp_path / ".env").write_text(f"WORDFOB_BACKUP_FOLDER='{folder}'\n")
     library = "/Users/person/Library"
     image = f"n{library}/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
     table = (
@@ -276,7 +276,7 @@ def test_a_mac_says_which_disks_are_encrypted(
     settings = setup()
     assert said_about(tmp_path, "the server's data") == about_data
     assert said_about(tmp_path, "your backups") == about_backups
-    assert settings["OPENLIMITLESS_BACKUP_KEEP"] == "7"
+    assert settings["WORDFOB_BACKUP_KEEP"] == "7"
 
 
 @pytest.mark.parametrize(
@@ -294,7 +294,7 @@ def test_linux_says_which_disks_are_encrypted(
 ) -> None:
     folder = tmp_path / "backups"
     folder.mkdir()
-    (tmp_path / ".env").write_text(f"OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    (tmp_path / ".env").write_text(f"WORDFOB_BACKUP_FOLDER='{folder}'\n")
     stand_in(tmp_path, "uname", {"-s": "Linux"})
     # Asking which Docker is used works without it running. Asking it anything does not.
     docker = {"context*": "unix:///var/run/docker.sock"}
@@ -317,4 +317,4 @@ def test_linux_says_which_disks_are_encrypted(
     settings = setup()
     assert said_about(tmp_path, "the server's data") == about_data
     assert said_about(tmp_path, "your backups") == about_backups
-    assert settings["OPENLIMITLESS_BACKUP_KEEP"] == "7"
+    assert settings["WORDFOB_BACKUP_KEEP"] == "7"

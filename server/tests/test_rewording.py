@@ -5,7 +5,7 @@ A transcript that is made again gets them only where the same moment is found, a
 
 import pytest
 
-from openlimitless.recordings.rewording import (
+from wordfob.recordings.rewording import (
     Words,
     compare,
     find_moment,

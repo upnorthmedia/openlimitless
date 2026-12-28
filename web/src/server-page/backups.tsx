@@ -19,7 +19,7 @@ interface Runs {
 /** How long the backup service may take to begin. It looks every 5 seconds. */
 const TO_BEGIN = 30_000;
 
-const GUIDE = "https://github.com/upnorthmedia/openlimitless/blob/main/docs/backups.md#put-a-backup-back";
+const GUIDE = "https://github.com/upnorthmedia/wordfob/blob/main/docs/backups.md#put-a-backup-back";
 
 export function Backups({ changes, onChange }: Part) {
   const [answer, askAgain] = useAnswer<Runs>("/v1/backups", changes);

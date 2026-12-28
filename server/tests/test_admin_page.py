@@ -43,11 +43,11 @@ from test_web_app import (  # noqa: F401
 )
 from test_web_app import ask as ask_model
 
-from openlimitless import backup, queue
-from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
-from openlimitless.pairing import make_code
-from openlimitless.tool_access import make_token
+from wordfob import backup, queue
+from wordfob.db import Connection
+from wordfob.jobs import transcribe
+from wordfob.pairing import make_code
+from wordfob.tool_access import make_token
 
 pytestmark = pytest.mark.browser
 
@@ -164,13 +164,13 @@ def test_a_phone_pairs_with_the_code_that_is_shown_on_request(
     pair = devices.get_by_role("button", name="Pair a device")
     # The tests' server is at 127.0.0.1, where no phone would find it.
     pair.click()
-    expect(devices.get_by_role("alert")).to_contain_text("set OPENLIMITLESS_PUBLIC_URL on your server")
+    expect(devices.get_by_role("alert")).to_contain_text("set WORDFOB_PUBLIC_URL on your server")
     drawn = devices.get_by_role("img", name="QR code")
     expect(drawn).to_have_count(0)
     unused = "SELECT id FROM pairing_code WHERE used_at IS NULL"
     assert conn.execute(unused).fetchall() == []
 
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.ts.net")
+    monkeypatch.setenv("WORDFOB_PUBLIC_URL", "https://recorder.example.ts.net")
     pair.click()
     expect(devices.get_by_text("It works once, until 12:10 PM.")).to_be_visible()
     expect(devices.get_by_role("alert")).to_have_count(0)
@@ -201,7 +201,7 @@ def test_a_code_is_shown_for_as_long_as_it_works(
 ) -> None:
     """The brief: "It shows a new pairing QR code on request", which is no use once the page has hidden it,
     or once another code has ended it."""
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.ts.net")
+    monkeypatch.setenv("WORDFOB_PUBLIC_URL", "https://recorder.example.ts.net")
     open_page(app)
     devices = part(app, "Devices")
     rows = devices.get_by_role("listitem")
@@ -230,7 +230,7 @@ def test_a_code_ends_on_time_without_the_server_and_its_use_is_told_later(
 ) -> None:
     """DESIGN.md, Server page: "Once the code pairs nothing any more, for whatever reason, the drawing
     goes"."""
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.example.ts.net")
+    monkeypatch.setenv("WORDFOB_PUBLIC_URL", "https://recorder.example.ts.net")
     open_page(app)
     devices = part(app, "Devices")
     devices.get_by_role("button", name="Pair a device").click()
@@ -308,7 +308,7 @@ def test_storage_shows_what_each_part_takes(
     away = {"AUDIO_STORAGE": "s3", "S3_ENDPOINT": "http://127.0.0.1:1"}
     away |= {"S3_BUCKET": "audio", "S3_ACCESS_KEY_ID": "key", "S3_SECRET_ACCESS_KEY": "secret"}
     for name, value in away.items():
-        monkeypatch.setenv(f"OPENLIMITLESS_{name}", value)
+        monkeypatch.setenv(f"WORDFOB_{name}", value)
     refresh(app)
     expect(sizes.nth(1)).to_have_text("Can't be read. Your server's log has the details.")
 
@@ -591,7 +591,7 @@ def test_nothing_on_the_page_scrolls_sideways(
     text: str,
 ) -> None:
     """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", "https://recorder.a-rather-long-name.example.ts.net")
+    monkeypatch.setenv("WORDFOB_PUBLIC_URL", "https://recorder.a-rather-long-name.example.ts.net")
     add_device(conn, owner, "The_iPhone_that_stays_in_the_kitchen_downstairs", "a token")
     make_token(conn, owner, "The_Claude_that_is_on_the_laptop_in_the_kitchen")
     record(conn, owner)

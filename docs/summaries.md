@@ -20,13 +20,13 @@ The server talks to any program that answers like OpenAI's Chat Completions. Wit
 2. Put these lines in `.env`:
 
     ```sh
-    OPENLIMITLESS_AI_PROVIDER=local
-    OPENLIMITLESS_AI_MODEL=gemma4
+    WORDFOB_AI_PROVIDER=local
+    WORDFOB_AI_MODEL=gemma4
     ```
 
 3. Start the server again, so that it reads them: `docker compose up --detach --wait`
 
-It looks for Ollama at `http://host.docker.internal:11434/v1`. That name is the computer Docker runs on. For another program or another computer of yours, set `OPENLIMITLESS_AI_URL`. LM Studio, for example, is at `http://host.docker.internal:1234/v1`.
+It looks for Ollama at `http://host.docker.internal:11434/v1`. That name is the computer Docker runs on. For another program or another computer of yours, set `WORDFOB_AI_URL`. LM Studio, for example, is at `http://host.docker.internal:1234/v1`.
 
 With `local`, the server connects only to addresses that are private: this computer, your home network or your VPN. If the name leads anywhere else, it sends nothing and says so. It also refuses Ollama's cloud models, which have `cloud` in their name and run on Ollama's servers. To be sure of Ollama itself, [turn its cloud features off](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 
@@ -35,7 +35,7 @@ With `local`, the server connects only to addresses that are private: this compu
 **Context length.** Ollama reads 4,096 tokens at once on a computer with less than 24 GB of graphics memory, and drops what does not fit without saying so. The server therefore sends a long transcript in parts that fit in 4,096. If you [give Ollama more](https://docs.ollama.com/context-length), say so here too, and it reads more at once and writes better summaries of long recordings:
 
 ```sh
-OPENLIMITLESS_AI_CONTEXT_TOKENS=32768
+WORDFOB_AI_CONTEXT_TOKENS=32768
 ```
 
 **Reply length.** Each local reply has a 600-token limit, so a model that keeps writing blank lines does not hold up other recordings. If the model reaches the limit, the server asks once more for a short reply. Both attempts share a two-minute wait budget, or less if someone is waiting for an answer. If a summary or recap still cannot be written, the worker moves on and retries the job later.
@@ -43,15 +43,15 @@ OPENLIMITLESS_AI_CONTEXT_TOKENS=32768
 ## A hosted model, with your own key
 
 ```sh
-OPENLIMITLESS_AI_PROVIDER=hosted
-OPENLIMITLESS_AI_URL=https://api.openai.com/v1
-OPENLIMITLESS_AI_MODEL=<the model's name>
-OPENLIMITLESS_AI_KEY=<your key>
+WORDFOB_AI_PROVIDER=hosted
+WORDFOB_AI_URL=https://api.openai.com/v1
+WORDFOB_AI_MODEL=<the model's name>
+WORDFOB_AI_KEY=<your key>
 ```
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. Before each summary it gets the same words once or twice more, to [tell a TV from people](#your-day-and-a-tv), with a number for each voice and which one is yours, but no names. If you speak in it, it gets your lines and what was said around them once more, to find your action items. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. Before each summary it gets the same words once or twice more, to [tell a TV from people](#your-day-and-a-tv), with a number for each voice and which one is yours, but no names. If you speak in it, it gets your lines and what was said around them once more, to find your action items. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `WORDFOB_AI_CONTEXT_TOKENS` changes that.
 
 ## Your action items
 
@@ -86,8 +86,8 @@ So an acted show can still get into the summary of a recording you speak in at a
 Summaries that are already written stay as they are. To have them written again, after you said which voice is yours or chose another model:
 
 ```sh
-docker compose exec worker openlimitless summarize-again --since 2026-12-24
-docker compose exec worker openlimitless summarize-again --all
+docker compose exec worker wordfob summarize-again --since 2026-12-24
+docker compose exec worker wordfob summarize-again --all
 ```
 
 Each keeps what it has until the new one is ready, and a title you wrote yourself stays. A hosted model bills for all of them again.
@@ -97,7 +97,7 @@ Each keeps what it has until the new one is ready, and a title you wrote yoursel
 A recap covers the recordings that started on one day and are [part of yours](#your-day-and-a-tv), in the time zone in `.env`. `server/scripts/setup` writes this computer's:
 
 ```sh
-OPENLIMITLESS_TIME_ZONE=America/Chicago
+WORDFOB_TIME_ZONE=America/Chicago
 ```
 
 Without it, days are in UTC. A recap is written again when another recording of that day gets a summary.
@@ -121,7 +121,7 @@ With a hosted model, the iPhone app and the web app first name the company and a
 - Without a mark the server looks at everyone's lines that day, and says so in `notice` even if it finds no answer. "What did Sam tell me?" still asks for Sam's words, not yours.
 - Days are in the time zone in `.env`, as for [the day](#the-day). What was said after midnight belongs to the next day, and a recording without a time to none.
 
-An answer takes a few seconds with a fast model and can take minutes with a slow one. With `OPENLIMITLESS_AI_CONTEXT_TOKENS` higher, the model sees more lines.
+An answer takes a few seconds with a fast model and can take minutes with a slow one. With `WORDFOB_AI_CONTEXT_TOKENS` higher, the model sees more lines.
 
 ## When something goes wrong
 
@@ -131,4 +131,4 @@ An answer takes a few seconds with a fast model and can take minutes with a slow
 - **You chose another model.** Summaries that are already written stay as they are, until you [have them written again](#your-day-and-a-tv).
 - **A long recording has no chapters.** If its summary is from before there were chapters, the server adds them after an update, newest first, once nothing else is waiting. The model reads the transcript again for that, and a hosted one bills for it. The title, the summary and the action items stay as they are. There are also none when the talk stays with one thing.
 
-To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays. If you correct a recording's words meanwhile, its summary is written again once you choose a model.
+To stop, remove `WORDFOB_AI_PROVIDER` from `.env` and start the server again. What was written stays. If you correct a recording's words meanwhile, its summary is written again once you choose a model.

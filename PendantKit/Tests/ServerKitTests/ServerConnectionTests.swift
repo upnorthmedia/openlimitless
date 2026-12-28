@@ -54,7 +54,7 @@ struct ServerConnectionTests {
     }
 
     private func answerWithANewName() throws {
-        let me = String(decoding: try example("me"), as: UTF8.self).replacing(#""OpenLimitless""#, with: #""Attic recorder""#)
+        let me = String(decoding: try example("me"), as: UTF8.self).replacing(#""Wordfob""#, with: #""Attic recorder""#)
         server.answer("GET /v1/me", .json(200, Data(me.utf8)))
     }
 
@@ -70,13 +70,13 @@ struct ServerConnectionTests {
         let connection = try await paired()
         #expect(server.requests.first?.json == ["code": "Kx_7-Qw", "device_name": "iPhone", "platform": "ios", "app_version": "0.1"])
         #expect(server.requests.first?.authorization == nil)
-        #expect(pairing(of: connection)?.server.name == "OpenLimitless")
+        #expect(pairing(of: connection)?.server.name == "Wordfob")
         #expect(connection.reach == .reachable)
 
         // A later launch signs in with the token it was given and picks up the server's new name.
         try answerWithANewName()
         let later = open()
-        #expect(pairing(of: later)?.server.name == "OpenLimitless")
+        #expect(pairing(of: later)?.server.name == "Wordfob")
         await later.check()
         #expect(server.requests.last?.authorization == "Bearer p3Vt0b9hQk2nYw7sJxE5dLr8uZc1mAf4gTi6oNqXvBk")
         #expect(pairing(of: later)?.server.name == "Attic recorder")
@@ -149,7 +149,7 @@ struct ServerConnectionTests {
                 Issue.record("Expected refused, got \(current.state)")
                 return
             }
-            #expect(pairing.server.name == "OpenLimitless")
+            #expect(pairing.server.name == "Wordfob")
             await #expect(throws: ServerError.notPaired) { try await current.perform { try await $0.me() } }
         }
         #expect(token(in: storage.data) == nil)
@@ -219,7 +219,7 @@ struct ServerConnectionTests {
         var saved = try #require(JSONSerialization.jsonObject(with: storage.data ?? Data()) as? [String: Any])
         for name in ["languageModel", "tools"] { #expect(saved.removeValue(forKey: name) != nil) }
         try storage.save(JSONSerialization.data(withJSONObject: saved))
-        #expect(pairing(of: open())?.server.name == "OpenLimitless")
+        #expect(pairing(of: open())?.server.name == "Wordfob")
         #expect(pairing(of: open())?.languageModel == nil)
     }
 

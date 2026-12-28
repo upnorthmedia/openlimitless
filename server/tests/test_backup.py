@@ -19,12 +19,12 @@ import pytest
 from conftest import ROOT, until_stopped
 from fastapi.testclient import TestClient
 
-from openlimitless import backup
-from openlimitless.app import create_app
-from openlimitless.backup import BackupError
-from openlimitless.db import Connection, connect
-from openlimitless.migrate import migrate, migrations
-from openlimitless.wire import wire_time
+from wordfob import backup
+from wordfob.app import create_app
+from wordfob.backup import BackupError
+from wordfob.db import Connection, connect
+from wordfob.migrate import migrate, migrations
+from wordfob.wire import wire_time
 
 DAY = timedelta(days=1)
 PENDANT, STORAGE = "17293822569102707538", "1733774400123"
@@ -183,7 +183,7 @@ def test_a_dump_that_stops_half_way_leaves_no_file(folder: Path) -> None:
 
 
 def test_only_the_set_number_is_kept_and_no_other_file_is_touched(folder: Path) -> None:
-    other = folder / "openlimitless-20250101-000000-0123456789abcdef.dump"
+    other = folder / "wordfob-20250101-000000-0123456789abcdef.dump"
     other.write_text("from another server")
     made = []
     for _ in range(4):
@@ -391,13 +391,13 @@ def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
     name = os.environ["PGDATABASE"]
     foreign = {
         "holiday.partial",
-        "openlimitless-20250101-000000.partial",
-        "openlimitless-20250101-000000-0123456789abcdef.unproven.dump",
+        "wordfob-20250101-000000.partial",
+        "wordfob-20250101-000000-0123456789abcdef.unproven.dump",
     }
     for file in foreign:
         (folder / file).write_text("not from this server")
     lose_power()
-    (folder / "openlimitless-20261224-090000.partial").write_bytes(b"PGDMP")
+    (folder / "wordfob-20261224-090000.partial").write_bytes(b"PGDMP")
     assert backup.back_up(folder, keep=7)
     with live() as conn:
         runs = conn.execute(
@@ -470,15 +470,15 @@ def test_a_backup_cut_off_in_its_check_is_made_again_at_once_even_after_a_refuse
 def test_the_list_lines_up_and_no_backup_looks_empty(tmp_path: Path) -> None:
     # An unproven backup has the longer name, and a new server's first backup is about 26 KB.
     sizes = {
-        "openlimitless-20261225-190815-6fba4067699d91d1.unproven.dump": 12_345_678,
-        "openlimitless-20261225-190805-4004d2bd0209f71d.dump": 26_230,
+        "wordfob-20261225-190815-6fba4067699d91d1.unproven.dump": 12_345_678,
+        "wordfob-20261225-190805-4004d2bd0209f71d.dump": 26_230,
     }
     for name, size in sizes.items():
         with (tmp_path / name).open("wb") as file:
             file.truncate(size)
     assert backup.listing(tmp_path) == [
-        "openlimitless-20261225-190815-6fba4067699d91d1.unproven.dump  12.35 MB  cannot be restored",
-        "openlimitless-20261225-190805-4004d2bd0209f71d.dump            0.03 MB  restore checked",
+        "wordfob-20261225-190815-6fba4067699d91d1.unproven.dump  12.35 MB  cannot be restored",
+        "wordfob-20261225-190805-4004d2bd0209f71d.dump            0.03 MB  restore checked",
     ]
     assert backup.listing(tmp_path / "nothing") == []
 
@@ -723,7 +723,7 @@ def test_a_restore_refuses_a_backup_from_a_newer_server(
 ) -> None:
     with live() as conn, monkeypatch.context() as newer:
         known = migrations()
-        newer.setattr("openlimitless.migrate.migrations", lambda: known | {9000: ""})
+        newer.setattr("wordfob.migrate.migrations", lambda: known | {9000: ""})
         conn.execute("INSERT INTO schema_migration (number) VALUES (9000)")
         assert backup.back_up(folder, keep=7)
         chosen = newest()["file"]

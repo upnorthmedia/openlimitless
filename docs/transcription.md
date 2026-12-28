@@ -6,8 +6,8 @@ The server turns speech into text itself, with one of three engines. You choose 
 
 | | Cohere Transcribe, unless you say otherwise | Whisper | Parakeet |
 | --- | --- | --- | --- |
-| Line in `.env` | `OPENLIMITLESS_TRANSCRIBE_ENGINE=cohere` | `OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper` | `OPENLIMITLESS_TRANSCRIBE_ENGINE=parakeet` |
-| Model | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), or [the large one](#nano-or-large) | `small`, or the one `OPENLIMITLESS_TRANSCRIBE_MODEL` names | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), always |
+| Line in `.env` | `WORDFOB_TRANSCRIBE_ENGINE=cohere` | `WORDFOB_TRANSCRIBE_ENGINE=faster-whisper` | `WORDFOB_TRANSCRIBE_ENGINE=parakeet` |
+| Model | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), or [the large one](#nano-or-large) | `small`, or the one `WORDFOB_TRANSCRIBE_MODEL` names | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), always |
 | Languages | [14](#languages) | About 100 | [25 European ones](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
 | Runs on | The CPU, or [an NVIDIA GPU through Vulkan](gpu.md#cohere-transcribe) | The CPU, or [an NVIDIA GPU through CUDA](gpu.md#whisper) | The CPU, also on a server with a GPU |
 | Download | About 530 MB | About 500 MB for `small` | About 670 MB |
@@ -20,7 +20,7 @@ The server turns speech into text itself, with one of three engines. You choose 
 
 **Cohere Transcribe is the default because it gets the fewest words wrong**, and it is quicker than Whisper `small`. [How accurate the transcripts are](accuracy.md) has all the scores. They are for English. Nobody has compared the engines on a real pendant's recordings, or in another language. You can compare them on [a page you read aloud](accuracy.md#try-it-with-your-own-voice).
 
-**A server that chose an engine keeps it.** That is one whose `.env` has a line for the engine or names a Whisper model, and one that starts with `compose.gpu.yaml`. To try Cohere Transcribe there, set `OPENLIMITLESS_TRANSCRIBE_ENGINE=cohere`.
+**A server that chose an engine keeps it.** That is one whose `.env` has a line for the engine or names a Whisper model, and one that starts with `compose.gpu.yaml`. To try Cohere Transcribe there, set `WORDFOB_TRANSCRIBE_ENGINE=cohere`.
 
 After changing the line in `.env`:
 
@@ -30,11 +30,11 @@ docker compose up --detach --wait
 
 New recordings use the engine you chose, and a transcript that was not finished starts over with it. Older ones keep their transcripts until you [ask for them again](#transcribe-older-recordings-again).
 
-If an engine cannot start, recordings still appear and play, and everything else goes on. After 5 tries a transcript says why it failed, such as `The parakeet engine did not load`. Mend it, start the server again, and run `docker compose exec worker openlimitless retry-transcripts`.
+If an engine cannot start, recordings still appear and play, and everything else goes on. After 5 tries a transcript says why it failed, such as `The parakeet engine did not load`. Mend it, start the server again, and run `docker compose exec worker wordfob retry-transcripts`.
 
 ### Nano or large
 
-`OPENLIMITLESS_TRANSCRIBE_SIZE=large` in `.env` takes the larger Cohere model instead of `nano`. When we chose between them, it got about 1 word fewer wrong in 100, took nearly 4 times the processor time and used 2.7 GB of memory where Nano used 0.9 GB. Its download is about 2.4 GB. It pays off mostly [on a GPU](gpu.md#cohere-transcribe).
+`WORDFOB_TRANSCRIBE_SIZE=large` in `.env` takes the larger Cohere model instead of `nano`. When we chose between them, it got about 1 word fewer wrong in 100, took nearly 4 times the processor time and used 2.7 GB of memory where Nano used 0.9 GB. Its download is about 2.4 GB. It pays off mostly [on a GPU](gpu.md#cohere-transcribe).
 
 ### Languages
 
@@ -43,7 +43,7 @@ Cohere Transcribe writes Arabic, Chinese, Dutch, English, French, German, Greek,
 It works out the language of each piece of speech, up to 30 seconds, by itself. Now and then it mistakes a word or two for another language: in 6 hours of English that happened to four pieces, each of about 3 seconds or less. If everyone speaks one language, name it in `.env`:
 
 ```sh
-OPENLIMITLESS_TRANSCRIBE_LANGUAGE=en
+WORDFOB_TRANSCRIBE_LANGUAGE=en
 ```
 
 The codes are `ar`, `de`, `el`, `en`, `es`, `fr`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `vi` and `zh`. What anybody says in another language then comes out wrong. Whisper follows the same line and has more codes, and Parakeet ignores it.
@@ -55,9 +55,9 @@ An engine writes the words it knows. A name it does not know comes out as someth
 In the iPhone app, open Settings, then Word list. Or on the server:
 
 ```sh
-docker compose exec worker openlimitless vocabulary add Tavrin "Oskeva Lane" Kubernetes
-docker compose exec worker openlimitless vocabulary remove Kubernetes
-docker compose exec worker openlimitless vocabulary list
+docker compose exec worker wordfob vocabulary add Tavrin "Oskeva Lane" Kubernetes
+docker compose exec worker wordfob vocabulary remove Kubernetes
+docker compose exec worker wordfob vocabulary list
 ```
 
 It is one list, also at `/v1/vocabulary` in [the API](api/README.md). It counts for recordings transcribed from then on, and for what is new in one that is still growing.
@@ -106,8 +106,8 @@ A correction counts for its own recording. For a name that is heard wrong again 
 After changing the engine or the list, ask for the ones you want:
 
 ```sh
-docker compose exec worker openlimitless transcribe-again --since 2026-12-24
-docker compose exec worker openlimitless transcribe-again --all
+docker compose exec worker wordfob transcribe-again --since 2026-12-24
+docker compose exec worker wordfob transcribe-again --all
 ```
 
 For one recording, open it in the iPhone app and choose Transcribe again from the More menu at the top. The API has it as `POST /v1/recordings/{id}/transcript`.
@@ -134,7 +134,7 @@ A recording of only quiet is the worst case without skipping, because Whisper tr
 
 ## Add another engine
 
-An engine is a class with a `name`, a `model`, a `reads_vocabulary` and a `transcribe` that takes samples and the vocabulary and returns segments with word times. With `reads_vocabulary = False` it is never given the list, and [the step above](#how-cohere-transcribe-gets-your-names) sees to the names. `server/src/openlimitless/recordings/engine.py` has the few lines it has to fit and the list of engines, and nothing else in the server changes. `parakeet.py` beside it is an example.
+An engine is a class with a `name`, a `model`, a `reads_vocabulary` and a `transcribe` that takes samples and the vocabulary and returns segments with word times. With `reads_vocabulary = False` it is never given the list, and [the step above](#how-cohere-transcribe-gets-your-names) sees to the names. `server/src/wordfob/recordings/engine.py` has the few lines it has to fit and the list of engines, and nothing else in the server changes. `parakeet.py` beside it is an example.
 
 A cloud engine fits the same way, but there is none. It would send your recordings' audio to a company, so it has to stay off until somebody chooses it, and say so.
 

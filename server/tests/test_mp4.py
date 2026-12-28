@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pendant import audio_pages, speech, store
 
-from openlimitless.db import Connection
+from wordfob.db import Connection
 
 
 @pytest.fixture

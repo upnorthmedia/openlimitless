@@ -36,12 +36,12 @@ from test_speakers import name as name_speaker
 from test_summaries import calls_the_dentist, reminders, write_for_the_owner
 from test_transcripts import ask
 
-from openlimitless import tools
-from openlimitless.app import create_app
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
-from openlimitless.tool_access import make_token
+from wordfob import tools
+from wordfob.app import create_app
+from wordfob.auth import token_hash
+from wordfob.db import Connection
+from wordfob.jobs import transcribe
+from wordfob.tool_access import make_token
 
 type Work = Callable[..., None]
 
@@ -106,7 +106,7 @@ def dentist(conn: Connection, owner: str, work: Work, monkeypatch: pytest.Monkey
     with StandInModel(reminders) as model:
         model.to_dos = calls_the_dentist
         for name, value in {"PROVIDER": "local", "URL": model.url, "MODEL": "stand-in"}.items():
-            monkeypatch.setenv(f"OPENLIMITLESS_AI_{name}", value)
+            monkeypatch.setenv(f"WORDFOB_AI_{name}", value)
         store(conn, owner, audio_pages(speech()))
         write_for_the_owner(conn, owner, work)
     return conn.execute("SELECT id::text FROM recording").fetchone()["id"]
@@ -116,8 +116,8 @@ def dentist(conn: Connection, owner: str, work: Work, monkeypatch: pytest.Monkey
 def test_a_client_finds_the_dentist_and_the_second_it_was_said(
     served: str, conn: Connection, owner: str, dentist: str, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", ADDRESS)
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    monkeypatch.setenv("WORDFOB_PUBLIC_URL", ADDRESS)
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "America/Chicago")
     car = add(conn, owner, 1, CAR)
     claude = Tool(served, make_token(conn, owner, "Claude")[0], mode)
     offered = claude.list().tools
@@ -242,7 +242,7 @@ def test_a_token_is_shown_once_and_is_refused_once_it_is_revoked(
     add(conn, owner, 1, CAR)
     shown = command("tokens", "create", "Claude on my laptop")
     token = re.search(r"^[\w-]{43}$", shown, re.MULTILINE)[0]
-    assert f'openlimitless {ADDRESS}/mcp --header "Authorization: Bearer {token}"' in shown
+    assert f'wordfob {ADDRESS}/mcp --header "Authorization: Bearer {token}"' in shown
     kept = conn.execute("SELECT id::text, token_hash, tool_token::text AS whole FROM tool_token").fetchone()
     assert kept["token_hash"] == hashlib.sha256(token.encode()).digest()
     assert token not in kept["whole"]

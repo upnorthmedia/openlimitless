@@ -1,6 +1,6 @@
 {
   "error": {
     "code": "no_address",
-    "message": "The server does not know the address other devices reach it at. Set OPENLIMITLESS_PUBLIC_URL in its .env, such as https://recorder.example.com"
+    "message": "The server does not know the address other devices reach it at. Set WORDFOB_PUBLIC_URL in its .env, such as https://recorder.example.com"
   }
 }

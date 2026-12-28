@@ -97,11 +97,11 @@ What is on the disk stays there. If Finder doesn't offer Encrypt, the disk has t
    sudo mount /dev/mapper/backups /mnt/backups
    ```
 
-3. Make a folder on it that you own, and give setup `/mnt/backups/openlimitless` when it asks.
+3. Make a folder on it that you own, and give setup `/mnt/backups/wordfob` when it asks.
 
    ```sh
-   sudo mkdir /mnt/backups/openlimitless
-   sudo chown "$(id -u):$(id -g)" /mnt/backups/openlimitless
+   sudo mkdir /mnt/backups/wordfob
+   sudo chown "$(id -u):$(id -g)" /mnt/backups/wordfob
    ```
 
 4. Add a second password as your recovery key, and copy the disk's header. The disk can't be opened if its header is damaged, even with the password.
@@ -113,7 +113,7 @@ What is on the disk stays there. If Finder doesn't offer Encrypt, the disk has t
 
    Keep `header.img` on another disk. With it and a password that worked when you made it, the disk opens.
 
-If setup already wrote a folder to `.env`, it won't ask again. Change `OPENLIMITLESS_BACKUP_FOLDER` there and run `docker compose up --detach --wait`.
+If setup already wrote a folder to `.env`, it won't ask again. Change `WORDFOB_BACKUP_FOLDER` there and run `docker compose up --detach --wait`.
 
 ## Passwords and recovery keys
 

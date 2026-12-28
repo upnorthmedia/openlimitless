@@ -16,7 +16,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 
 *Wordfob with made-up recordings.*
 
-**Why you still see `openlimitless`:** that was this project's first name. Its address, the server's commands and settings, and the server's image still have it, because servers that already run depend on them. They will get the new name together. Until then, type them as they are written here.
+**Why you still see `wordfob`:** that was this project's first name. Its address, the server's commands and settings, and the server's image still have it, because servers that already run depend on them. They will get the new name together. Until then, type them as they are written here.
 
 ## What works today
 
@@ -42,7 +42,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 
 <img src="docs/images/web.webp" alt="The web app. Recordings are listed by day on the left. On the right is one recording, with its player, summary, action items and transcript." width="760">
 
-*The web app with made-up recordings. It still shows the name OpenLimitless.*
+*The web app with made-up recordings. It still shows the name Wordfob.*
 
 **Transcripts have mistakes.** We test the engines on public recordings that are hard on purpose, such as dinner parties and meetings where people talk at once. The default, Cohere Transcribe 2 Nano, got 22 to 24 of every 100 words wrong there. Whisper `small`, the default until December 2026, got 31, and Parakeet 25 to 28. One person speaking near the microphone comes out much better. None of these recordings came from a pendant, and all are in English. [How this is measured](docs/accuracy.md).
 
@@ -73,18 +73,18 @@ First put the app on your iPhone, with iOS 18 or later. That takes a Mac with Xc
 Then start the server on a Mac or Linux computer with [Docker](https://docs.docker.com/get-started/get-docker/) that stays on:
 
 ```sh
-git clone https://github.com/upnorthmedia/openlimitless.git
-cd openlimitless
+git clone https://github.com/upnorthmedia/wordfob.git
+cd wordfob
 server/scripts/setup
 docker compose up --detach --wait
 ```
 
-Keep the folder's name, `openlimitless`. Docker names the server's storage after it, so the same server started from a folder with another name comes up empty.
+Keep the folder's name, `wordfob`. Docker names the server's storage after it, so the same server started from a folder with another name comes up empty.
 
 The iPhone reaches it over a private https address. If you use Tailscale, `server/scripts/setup` finds the address itself, and `tailscale serve --bg 8080` turns it on. [Reach your server privately](docs/private-access.md) covers that and your own HTTPS proxy. Then connect the phone:
 
 ```sh
-docker compose exec api openlimitless pair
+docker compose exec api wordfob pair
 ```
 
 In the app, open Settings, tap Not connected under Server, then Scan QR code. From then on it backs up by itself, and transcripts appear as the server finishes them.
@@ -94,8 +94,8 @@ To browse, play and search recordings on a computer, open the same address in Sa
 The web app's **Server** page shows the phones and browsers that are connected and can shut one out. It also shows storage, backups and failed work, and makes codes for new devices. From the command line:
 
 ```sh
-docker compose exec api openlimitless devices list
-docker compose exec api openlimitless devices revoke <id>
+docker compose exec api wordfob devices list
+docker compose exec api wordfob devices revoke <id>
 ```
 
 Your recordings on the server are only as private as the disks they are on. `server/scripts/setup` says whether those are encrypted, and [Encrypt the disks](docs/encryption.md) says how to encrypt them. It also makes a [recovery key](docs/backups.md#lock-backups-with-a-recovery-key) that locks each backup, so that nobody without the key can read one.

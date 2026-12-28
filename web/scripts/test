@@ -19,7 +19,7 @@ else
 fi
 if [ "$(uname -s)" = Darwin ]; then
     # Firefox resolves its macOS application data home even with a temporary Playwright profile.
-    browser_home=$(mktemp -d "${TMPDIR:-/tmp}/openlimitless-browser-home.XXXXXXXX")
+    browser_home=$(mktemp -d "${TMPDIR:-/tmp}/wordfob-browser-home.XXXXXXXX")
     # macOS can give directories inside the disposable home a deny-delete ACL.
     trap 'find -P "$browser_home" -type d -exec chmod -N {} +; rm -rf -- "$browser_home"' EXIT
     trap 'exit 129' HUP

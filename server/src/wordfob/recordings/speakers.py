@@ -1,0 +1,306 @@
+"""Works out who speaks when, and what each voice sounds like. Runs on the CPU.
+
+docs/speakers.md says why these two models, and how far to trust them.
+"""
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from functools import cache
+from typing import NamedTuple, Protocol
+
+import numpy as np
+
+from wordfob.recordings.models import model_file
+from wordfob.recordings.samples import RATE, windows
+
+type Span = tuple[int, int]
+"""From when to when, in milliseconds."""
+
+SAME_VOICE = 0.5
+"""How alike two voices are, as a cosine, when they count as one person's.
+
+In the meetings docs/speakers.md describes, one person's recordings were at least 0.62 alike and two
+people's at most 0.39.
+"""
+
+# Less speech than this says too little about a voice for it to be a speaker of its own.
+_ENOUGH_MS = 10_000
+# How alike such a scrap has to be to a speaker to count as theirs.
+_PROBABLY = 0.3
+# A voice is told from its longest turns. More than this adds time and hardly changes the result.
+_LONGEST_PART = 20 * RATE
+_MOST_HEARD = 40 * RATE
+# A word this far from any speech the model heard belongs to nobody.
+_NEARBY_MS = 1000
+
+
+@dataclass(frozen=True)
+class Turn:
+    start_ms: int
+    end_ms: int
+    voice: int | None
+    """Which of the voices heard with it. None when too little was heard to tell."""
+
+
+class Heard(NamedTuple):
+    turns: list[Turn]
+    voices: dict[int, np.ndarray]
+    """What each voice in the turns sounds like, as a vector of length 1."""
+
+
+class HeardPart(NamedTuple):
+    start_ms: int
+    end_ms: int
+    heard: Heard
+    """With times from start_ms on, and voices nobody has compared to those of another part."""
+
+
+class Speakers(NamedTuple):
+    """Who speaks in a whole recording, with one voice for each person as far as can be told."""
+
+    turns: list[Turn]
+    voices: dict[int, np.ndarray]
+    people: dict[int, str]
+    """Who somebody said a voice is, for the voices where somebody did."""
+
+
+class Listener(Protocol):
+    voice_model: str
+    """Vectors from different models cannot be compared."""
+
+    def turns(self, samples: np.ndarray) -> list[Turn]:
+        """Who speaks when in 16 kHz mono float samples. One person can come back as several voices."""
+        ...
+
+    def voice(self, parts: Sequence[np.ndarray]) -> np.ndarray:
+        """What the person speaking in all of these sounds like, as a vector of length 1."""
+        ...
+
+
+class SherpaListener:
+    voice_model = "wespeaker_en_voxceleb_resnet34_LM"
+
+    def __init__(self) -> None:
+        # Imported here for the reason in engine.py: only a worker with audio needs them.
+        import sherpa_onnx
+
+        turns = model_file(
+            "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0",
+            "model.onnx",
+            "9403a6902bb58e3d5ae8c7e77c3422de279db2e0",
+        )
+        voices = model_file(
+            "csukuangfj/speaker-embedding-models",
+            f"{self.voice_model}.onnx",
+            "7829dca2f727a909e19d85983779c16db91a8f98",
+        )
+        embedding = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=voices, num_threads=4)
+        self._extractor = sherpa_onnx.SpeakerEmbeddingExtractor(embedding)
+        self._diarization = sherpa_onnx.OfflineSpeakerDiarization(
+            sherpa_onnx.OfflineSpeakerDiarizationConfig(
+                segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+                    pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                        model=turns, window_shift_ratio=0.25
+                    ),
+                    num_threads=4,
+                ),
+                embedding=embedding,
+                # Strict enough that a voice holds one person. join puts together what this splits.
+                clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.6),
+            )
+        )
+
+    def turns(self, samples: np.ndarray) -> list[Turn]:
+        # Python handles a signal only while it runs. Without a call into it now and then, a worker
+        # told to stop would find out after the whole part.
+        found = self._diarization.process(samples, lambda done, all: 0).sort_by_start_time()
+        return [Turn(round(turn.start * 1000), round(turn.end * 1000), turn.speaker) for turn in found]
+
+    def voice(self, parts: Sequence[np.ndarray]) -> np.ndarray:
+        stream = self._extractor.create_stream()
+        stream.accept_waveform(RATE, np.concatenate(parts))
+        stream.input_finished()
+        return _unit(np.array(self._extractor.compute(stream), np.float32))
+
+
+@cache
+def load_listener() -> Listener:
+    """Stays loaded, like the transcription engine."""
+    return SherpaListener()
+
+
+def hear(listener: Listener, samples: np.ndarray) -> Heard:
+    """The turns in a part of a recording. One person can come back as several voices."""
+    found = listener.turns(samples)
+    spans: dict[int, list[Span]] = {}
+    for turn in found:
+        spans.setdefault(turn.voice, []).append((turn.start_ms, turn.end_ms))
+    numbers = {voice: number for number, voice in enumerate(spans)}
+    return Heard(
+        [replace(turn, voice=numbers[turn.voice]) for turn in found],
+        {numbers[voice]: listener.voice(_longest(samples, here)) for voice, here in spans.items()},
+    )
+
+
+def voice_at(listener: Listener, packets: list[bytes], spans: list[tuple[int, int]]) -> np.ndarray | None:
+    """What the person speaking at these times, in milliseconds, sounds like. None if there is no sound."""
+    parts: list[np.ndarray] = []
+    for start_ms, samples in windows(packets):
+        here = [(start - start_ms, end - start_ms) for start, end in spans]
+        # Copied, because a slice would keep its whole window in memory, and a recording can last a day.
+        parts += [part.copy() for part in _longest(samples, here)]
+        parts = _first_seconds(sorted(parts, key=len, reverse=True))
+    return listener.voice(parts) if parts else None
+
+
+def _longest(samples: np.ndarray, spans: Iterable[tuple[int, int]]) -> list[np.ndarray]:
+    parts = [samples[max(start, 0) * RATE // 1000 :][: _length(start, end)] for start, end in spans]
+    return _first_seconds(sorted((part for part in parts if len(part)), key=len, reverse=True))
+
+
+def _length(start_ms: int, end_ms: int) -> int:
+    return min(max(end_ms - max(start_ms, 0), 0) * RATE // 1000, _LONGEST_PART)
+
+
+def _first_seconds(parts: list[np.ndarray]) -> list[np.ndarray]:
+    lengths = np.cumsum([0, *map(len, parts)])
+    return [part for part, before in zip(parts, lengths, strict=False) if before < _MOST_HEARD]
+
+
+def join(parts: Iterable[HeardPart], said: Mapping[str, Sequence[Span]]) -> Speakers:
+    """Makes one voice of those that sound alike, and gives scraps to the speaker they resemble.
+
+    said has when each person speaks, by what somebody said: spans in order that do not overlap.
+    Voices that are one person's by that are joined, and those of two people are kept apart,
+    whatever they sound like.
+    """
+    turns: list[Turn] = []
+    voices: dict[int, np.ndarray] = {}
+    people: dict[int, str] = {}
+    times = {person: _Times(spans) for person, spans in said.items()}
+    for part in parts:
+        first = len(voices)
+        here = [
+            Turn(part.start_ms + turn.start_ms, part.start_ms + turn.end_ms, first + turn.voice)
+            for turn in part.heard.turns
+        ]
+        turns += here
+        voices |= {first + voice: vector for voice, vector in part.heard.voices.items()}
+        people |= _people_in(here, part, times)
+
+    spoken: dict[int, int] = defaultdict(int)
+    for turn in turns:
+        spoken[turn.voice] += turn.end_ms - turn.start_ms
+    # In a short recording nobody speaks for long, so there it is measured by who speaks most.
+    enough = min(_ENOUGH_MS, max(spoken.values(), default=0) / 3)
+    groups: dict[int | str, list[int]] = defaultdict(list)
+    for voice in voices:
+        if voice in people or spoken[voice] >= enough:
+            groups[people.get(voice, voice)].append(voice)
+    groups = _alike(groups, {voice: vector * spoken[voice] for voice, vector in voices.items()})
+
+    now: dict[int, int | None] = {}
+    result: dict[int, np.ndarray] = {}
+    names: dict[int, str] = {}
+    for key, members in groups.items():
+        first = min(members)
+        now |= dict.fromkeys(members, first)
+        result[first] = _unit(sum(voices[voice] * spoken[voice] for voice in members))
+        if isinstance(key, str):
+            names[first] = key
+    for voice in voices.keys() - now.keys():
+        alike, best = max((float(voices[voice] @ vector), key) for key, vector in result.items())
+        now[voice] = best if alike >= _PROBABLY else None
+    return Speakers([replace(turn, voice=now[turn.voice]) for turn in turns], result, names)
+
+
+def _alike(groups: dict[int | str, list[int]], weighted: dict[int, np.ndarray]) -> dict[int | str, list[int]]:
+    """Joins the two groups that sound most alike until none do. A group with a name has a string as key."""
+    keys = list(groups)
+    if not keys:
+        return {}
+    sums = np.array([sum(weighted[voice] for voice in groups[key]) for key in keys])
+    units = np.array([_unit(vector) for vector in sums])
+    named = np.array([isinstance(key, str) for key in keys])
+    alike = units @ units.T
+    alike[np.outer(named, named)] = -2
+    np.fill_diagonal(alike, -2)
+    while True:
+        # Only what a join changes is worked out again. A recording of a day has hundreds of voices.
+        first, second = divmod(int(alike.argmax()), len(keys))
+        if alike[first, second] < SAME_VOICE:
+            return groups
+        if named[second]:
+            first, second = second, first
+        groups[keys[first]] += groups.pop(keys[second])
+        sums[first] += sums[second]
+        units[first] = _unit(sums[first])
+        gone = alike[first] == -2
+        gone[second] = True
+        alike[first] = np.where(gone, -2, units @ units[first])
+        alike[:, first] = alike[first]
+        alike[second] = alike[:, second] = -2
+
+
+class _Times:
+    """When one person speaks, by what somebody said."""
+
+    def __init__(self, spans: Sequence[Span]) -> None:
+        starts, ends = np.array(spans, float).T
+        self._edges = np.stack([starts, ends], axis=1).ravel()
+        lengths = ends - starts
+        self._before = np.stack([np.cumsum(lengths) - lengths, np.cumsum(lengths)], axis=1).ravel()
+
+    def shared(self, spans: Sequence[Span]) -> float:
+        """How much of these spans is theirs, in milliseconds."""
+        starts, ends = np.interp(np.array(spans, float).T, self._edges, self._before)
+        return float((ends - starts).sum())
+
+    def so_far(self, spans: Sequence[Span]) -> float:
+        """How much of these spans is before the last time they are known to speak."""
+        starts, ends = np.minimum(np.array(spans, float).T, self._edges[-1])
+        return float((ends - starts).sum())
+
+
+def _people_in(turns: list[Turn], part: HeardPart, said: dict[str, _Times]) -> dict[int, str]:
+    """Which of a part's voices is whose, by when somebody said each person speaks."""
+    spans: dict[int, list[Span]] = defaultdict(list)
+    for turn in turns:
+        spans[turn.voice].append((turn.start_ms, turn.end_ms))
+    found: dict[int, tuple[float, str]] = {}
+    for person, theirs in said.items():
+        # Turns are not heard to the millisecond, so a little of one can be in the next person's.
+        named = theirs.shared([(part.start_ms, part.end_ms)])
+        enough = min(_ENOUGH_MS, named / 3)
+        for voice, here in spans.items():
+            shared = theirs.shared(here)
+            if not shared or shared < enough:
+                continue
+            # Late pages can outlast the speech that had this name. Then require a majority both
+            # ways: this voice says most of that person's words, and most of its named words are theirs.
+            if shared * 2 <= theirs.so_far(here):
+                named_on_voice = sum(other.shared(here) for other in said.values())
+                if shared * 2 <= named or shared * 2 <= named_on_voice:
+                    continue
+            found[voice] = max(found.get(voice, (0, "")), (shared, person))
+    return {voice: person for voice, (_, person) in found.items()}
+
+
+def _unit(vector: np.ndarray) -> np.ndarray:
+    return vector / max(float(np.linalg.norm(vector)), 1e-9)
+
+
+def voices_of(spans: Sequence[tuple[int, int]], turns: list[Turn]) -> list[int | None]:
+    """Whose turn each of these times, in milliseconds, falls in, or is next to."""
+    if not turns:
+        return [None] * len(spans)
+    starts = np.array([turn.start_ms for turn in turns])
+    ends = np.array([turn.end_ms for turn in turns])
+    found = []
+    for start, end in spans:
+        # Below zero it is the distance to the turn, so the largest is the nearest.
+        shared = np.minimum(ends, end) - np.maximum(starts, start)
+        best = int(shared.argmax())
+        found.append(turns[best].voice if shared[best] > -_NEARBY_MS else None)
+    return found

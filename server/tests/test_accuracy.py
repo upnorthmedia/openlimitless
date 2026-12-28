@@ -15,8 +15,8 @@ from pendant import captured_page, invoice
 from accuracy.__main__ import BASELINES
 from accuracy.score import align, compare, count_names, count_words, count_wrong_names, word_starts, wrong
 from accuracy.sets import GROUPS, pendant_packets
-from openlimitless.recordings.flash_page import read_page
-from openlimitless.recordings.samples import stretch
+from wordfob.recordings.flash_page import read_page
+from wordfob.recordings.samples import stretch
 
 type Scores = dict[str, Any]
 

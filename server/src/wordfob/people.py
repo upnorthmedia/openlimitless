@@ -1,0 +1,370 @@
+"""The people in someone's recordings: who is named, whose voice is whose, and who was said to speak when.
+
+Every change locks the owner first. Naming someone looks for their voice in other recordings while
+a worker may be adding a recording with that voice in it, and one of the two has to see the other.
+"""
+
+from typing import Any
+from uuid import UUID
+
+import numpy as np
+from psycopg.types.json import Jsonb
+
+from wordfob.db import Connection
+from wordfob.queue import enqueue
+from wordfob.recordings.speakers import SAME_VOICE
+
+
+def lock(conn: Connection, owner_id: str) -> None:
+    # NO KEY, because every insert that names the owner takes a lock a plain FOR UPDATE would block.
+    conn.execute("SELECT FROM owner WHERE id = %s FOR NO KEY UPDATE", [owner_id])
+
+
+def named_people(conn: Connection, owner_id: str) -> tuple[dict[str, str], str | None]:
+    """Names by id, in name order, and the id the owner marked as their own, if any."""
+    rows = conn.execute(
+        """
+        SELECT id::text, name, is_self FROM person
+        WHERE owner_id = %s AND name IS NOT NULL ORDER BY lower(name)
+        """,
+        [owner_id],
+    ).fetchall()
+    self_id = next((row["id"] for row in rows if row["is_self"]), None)
+    return {row["id"]: row["name"] for row in rows}, self_id
+
+
+def recognize(conn: Connection, owner_id: str, voice: np.ndarray, model: str) -> str | None:
+    """The named person who sounds like this, if one does."""
+    row = conn.execute(
+        """
+        SELECT id::text FROM person
+        WHERE owner_id = %(owner)s AND name IS NOT NULL AND voice_model = %(model)s
+            AND 1 - (voice <=> %(voice)s::vector) >= %(alike)s
+        ORDER BY voice <=> %(voice)s::vector LIMIT 1
+        """,
+        {"owner": owner_id, "model": model, "voice": _sql(voice), "alike": SAME_VOICE},
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def keep_unnamed(conn: Connection, owner_id: str, transcript_id: str, voice: np.ndarray, model: str) -> str:
+    """Remembers a voice nobody has named, so that it can be named later. Returns its id."""
+    return conn.execute(
+        """
+        INSERT INTO person (owner_id, heard_in, voice, voice_model) VALUES (%s, %s, %s::vector, %s)
+        RETURNING id::text
+        """,
+        [owner_id, transcript_id, _sql(voice), model],
+    ).fetchone()["id"]
+
+
+def name_speaker(
+    conn: Connection, owner_id: str, recording_id: str, transcript_id: str, speaker: int, name: str
+) -> bool:
+    """Says who a speaker is: someone already named, or a new person. False without such a speaker.
+
+    Their voice is learned from this recording, and other recordings with that voice get the name.
+    In this recording the name stays on what the speaker says, however it grows.
+    """
+    lock(conn, owner_id)
+    # Held, so that it is still there to say which pages the voice is from.
+    recording = conn.execute(
+        "SELECT * FROM recording WHERE owner_id = %s AND id = %s FOR KEY SHARE", [owner_id, recording_id]
+    ).fetchone()
+    here = {"owner": owner_id, "transcript": transcript_id, "speaker": speaker, "name": name}
+    now = conn.execute(
+        """
+        SELECT person_id::text, person.name, lower(person.name) = lower(%(name)s) AS already
+        FROM segment LEFT JOIN person ON person.owner_id = segment.owner_id AND person.id = person_id
+        WHERE segment.owner_id = %(owner)s AND transcript_id = %(transcript)s AND speaker = %(speaker)s
+        LIMIT 1
+        """,
+        here,
+    ).fetchone()
+    if not now:
+        return False
+    if now["already"]:
+        _note(conn, here, recording_id, now["person_id"])
+        return True
+    known = conn.execute(
+        "SELECT id::text FROM person WHERE owner_id = %(owner)s AND lower(name) = lower(%(name)s)", here
+    ).fetchone()
+    if now["person_id"] and not now["name"]:
+        unnamed = now["person_id"]
+        if known:
+            learn(conn, owner_id, known["id"], unnamed, recording)
+            _merge(conn, owner_id, [unnamed], known["id"])
+        else:
+            conn.execute(
+                """
+                UPDATE person SET name = %s, heard_in = NULL, voice_from = %s WHERE owner_id = %s AND id = %s
+                """,
+                [name, Jsonb([_pages(recording)]), owner_id, unnamed],
+            )
+        person_id = known["id"] if known else unnamed
+        _note(conn, here, recording_id, person_id)
+        spread(conn, owner_id, person_id)
+        return True
+    # Taken for someone else, or for someone since removed. The voice itself was not kept, so a
+    # worker listens to it again.
+    person = (
+        known
+        or conn.execute(
+            "INSERT INTO person (owner_id, name) VALUES (%(owner)s, %(name)s) RETURNING id::text", here
+        ).fetchone()
+    )
+    conn.execute(
+        """
+        UPDATE segment SET person_id = %(person)s
+        WHERE owner_id = %(owner)s AND transcript_id = %(transcript)s AND speaker = %(speaker)s
+        """,
+        here | {"person": person["id"]},
+    )
+    _note(conn, here, recording_id, person["id"])
+    payload = {"recording_id": recording_id, "speaker": speaker, "person_id": person["id"]}
+    enqueue(conn, owner_id, "learn_voice", payload, dedup_key=f"{recording_id}/{speaker}")
+    return True
+
+
+def _note(conn: Connection, here: dict[str, Any], recording_id: str, person_id: str) -> None:
+    """Keeps when the person speaks in this recording, in place of what was said about those times."""
+    row = conn.execute(
+        """
+        SELECT range_agg(int8range(start_ms, end_ms)) AS spans FROM segment
+        WHERE owner_id = %(owner)s AND transcript_id = %(transcript)s AND speaker = %(speaker)s
+        """,
+        here,
+    ).fetchone()
+    said = {"owner": here["owner"], "recording": recording_id, "person": person_id, "spans": row["spans"]}
+    conn.execute(
+        """
+        DELETE FROM said_by WHERE owner_id = %(owner)s AND recording_id = %(recording)s
+            AND spans <@ %(spans)s::int8multirange
+        """,
+        said,
+    )
+    conn.execute(
+        """
+        UPDATE said_by SET spans = spans - %(spans)s::int8multirange
+        WHERE owner_id = %(owner)s AND recording_id = %(recording)s
+        """,
+        said,
+    )
+    conn.execute(
+        """
+        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
+        SELECT %(owner)s, %(recording)s, %(person)s, spans
+        FROM (SELECT %(spans)s::int8multirange AS spans) AS new WHERE NOT isempty(spans)
+        ON CONFLICT (owner_id, recording_id, person_id) DO UPDATE SET spans = said_by.spans + excluded.spans
+        """,
+        said,
+    )
+
+
+def said_by(conn: Connection, owner_id: str, recording_id: str) -> dict[str, list[tuple[int, int]]]:
+    """When each person speaks in a recording, in milliseconds, by what somebody said."""
+    rows = conn.execute(
+        "SELECT person_id::text, spans FROM said_by WHERE owner_id = %s AND recording_id = %s",
+        [owner_id, recording_id],
+    )
+    return {row["person_id"]: [(span.lower, span.upper) for span in row["spans"]] for row in rows}
+
+
+def move_names(
+    conn: Connection, owner_id: str, recording_id: str, shared: list[tuple[int, int, int]]
+) -> None:
+    """Moves names with the stretches of audio that Recording.audio_in found. The caller locks the owner.
+
+    Read all the old times at once: a stretch can move onto the old times of another one.
+    """
+    conn.execute(
+        """
+        WITH previous AS (
+            DELETE FROM said_by WHERE owner_id = %s AND recording_id = %s
+            RETURNING owner_id, recording_id, person_id, spans
+        ), stretches AS (
+            SELECT int8range(start, start + duration) AS original, shift
+            FROM unnest(%s::bigint[], %s::bigint[], %s::bigint[]) AS shared(start, duration, shift)
+        )
+        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
+        SELECT owner_id, recording_id, person_id,
+            range_agg(int8range(lower(part) + shift, upper(part) + shift))
+        FROM previous, stretches, unnest(spans * int8multirange(original)) AS part
+        GROUP BY owner_id, recording_id, person_id
+        """,
+        [
+            owner_id,
+            recording_id,
+            [old for _, old, _ in shared],
+            [duration for _, _, duration in shared],
+            [new - old for new, old, _ in shared],
+        ],
+    )
+
+
+def carry_names(
+    conn: Connection, owner_id: str, new_id: str, old_id: str, new_ms: int, old_ms: int, duration_ms: int
+) -> bool:
+    """Gives a stretch of a recording the names that the same audio has in another, in place of its own.
+
+    It starts at new_ms in the one and at old_ms in the other. The caller has the owner locked. Returns
+    whether any name changed.
+    """
+    before = said_by(conn, owner_id, new_id)
+    carried = {
+        "owner": owner_id, "new": new_id, "old": old_id, "shift": new_ms - old_ms,
+        "start": new_ms, "end": new_ms + duration_ms,
+    }  # fmt: skip
+    conn.execute(
+        """
+        DELETE FROM said_by WHERE owner_id = %(owner)s AND recording_id = %(new)s
+            AND spans <@ int8range(%(start)s, %(end)s)
+        """,
+        carried,
+    )
+    conn.execute(
+        """
+        UPDATE said_by SET spans = spans - int8multirange(int8range(%(start)s, %(end)s))
+        WHERE owner_id = %(owner)s AND recording_id = %(new)s
+        """,
+        carried,
+    )
+    conn.execute(
+        """
+        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
+        SELECT owner_id, %(new)s, person_id, range_agg(span * int8range(%(start)s, %(end)s))
+        FROM (
+            SELECT owner_id, person_id, int8range(lower(old) + %(shift)s, upper(old) + %(shift)s) AS span
+            FROM said_by, unnest(spans) AS old WHERE owner_id = %(owner)s AND recording_id = %(old)s
+        ) AS moved
+        WHERE span && int8range(%(start)s, %(end)s) GROUP BY owner_id, person_id
+        ON CONFLICT (owner_id, recording_id, person_id) DO UPDATE SET spans = said_by.spans + excluded.spans
+        """,
+        carried,
+    )
+    return said_by(conn, owner_id, new_id) != before
+
+
+def label_again(conn: Connection, owner_id: str, recording_id: str) -> None:
+    """Has a worker put the names on a transcript's lines that said_by has now."""
+    ready = conn.execute(
+        """
+        UPDATE transcript SET speakers = 'queued'
+        WHERE owner_id = %s AND recording_id = %s AND status = 'ready' RETURNING id::text
+        """,
+        [owner_id, recording_id],
+    ).fetchone()
+    if ready:
+        enqueue(conn, owner_id, "label_speakers", {"transcript_id": ready["id"]}, dedup_key=ready["id"])
+
+
+def remove(conn: Connection, owner_id: str, person_id: UUID) -> bool:
+    """Forgets a person and their voice for good. Their words stay. False without such a person."""
+    lock(conn, owner_id)
+    removed = conn.execute(
+        """
+        WITH gone AS (
+            DELETE FROM person WHERE owner_id = %s AND id = %s AND name IS NOT NULL RETURNING *)
+        INSERT INTO removed_person (owner_id, person_id) SELECT owner_id, id FROM gone
+        ON CONFLICT (owner_id, person_id) DO UPDATE SET removed_at = now()
+        """,
+        [owner_id, person_id],
+    )
+    if not removed.rowcount:
+        return False
+    # Their voice is in the parts of their recordings too, and nothing there says whose is whose.
+    conn.execute("DELETE FROM labeled_part WHERE owner_id = %s", [owner_id])
+    return True
+
+
+def learn(
+    conn: Connection, owner_id: str, person_id: str, unnamed_id: str, recording: dict[str, Any]
+) -> None:
+    """Adds an unnamed voice from a recording to what a person sounds like."""
+    row = conn.execute(
+        "SELECT voice::text, voice_model FROM person WHERE owner_id = %s AND id = %s", [owner_id, unnamed_id]
+    ).fetchone()
+    add_voice(conn, owner_id, person_id, row["voice"], row["voice_model"], recording)
+
+
+def add_voice(
+    conn: Connection,
+    owner_id: str,
+    person_id: str,
+    voice: np.ndarray | str,
+    model: str,
+    recording: dict[str, Any],
+) -> None:
+    """Adds a voice heard in a recording to what a person sounds like. One from another model is replaced."""
+    conn.execute(
+        """
+        UPDATE person SET voice_model = %(model)s,
+            voice = CASE WHEN voice_model = %(model)s THEN voice + %(voice)s::vector
+                ELSE %(voice)s::vector END,
+            -- When it is not known where the rest is from, it stays that way.
+            voice_from = CASE WHEN voice_model = %(model)s THEN voice_from || %(pages)s ELSE %(pages)s END
+        WHERE owner_id = %(owner)s AND id = %(person)s
+        """,
+        {
+            "owner": owner_id,
+            "person": person_id,
+            "model": model,
+            "voice": _sql(voice),
+            "pages": Jsonb([_pages(recording)]),
+        },
+    )
+
+
+def learn_first(
+    conn: Connection, owner_id: str, person_id: str, voice: np.ndarray, model: str, recording: dict[str, Any]
+) -> None:
+    """Learns what a person sounds like if that is not known yet, or only from another model.
+
+    The recording can grow before learn_voice has listened, and that job then finds nobody to listen to.
+    """
+    unknown = conn.execute(
+        "SELECT FROM person WHERE owner_id = %s AND id = %s AND voice_model IS DISTINCT FROM %s",
+        [owner_id, person_id, model],
+    )
+    if unknown.fetchone() is not None:
+        add_voice(conn, owner_id, person_id, voice, model, recording)
+        spread(conn, owner_id, person_id)
+
+
+def _pages(recording: dict[str, Any]) -> dict[str, Any]:
+    """One entry of person.voice_from."""
+    return {
+        "pendant_id": str(recording["pendant_id"]),
+        "storage_instance": str(recording["storage_instance"]),
+        "first_page": recording["first_page"],
+        "last_page": recording["last_page"],
+    }
+
+
+def spread(conn: Connection, owner_id: str, person_id: str) -> None:
+    """Gives a person's name to the unnamed voices that sound like theirs."""
+    alike = conn.execute(
+        """
+        SELECT other.id::text FROM person JOIN person AS other
+            ON other.owner_id = person.owner_id AND other.voice_model = person.voice_model
+        WHERE person.owner_id = %s AND person.id = %s AND other.name IS NULL
+            AND 1 - (other.voice <=> person.voice) >= %s
+        """,
+        [owner_id, person_id, SAME_VOICE],
+    ).fetchall()
+    _merge(conn, owner_id, [row["id"] for row in alike], person_id)
+
+
+def _merge(conn: Connection, owner_id: str, unnamed_ids: list[str], person_id: str) -> None:
+    conn.execute(
+        "UPDATE segment SET person_id = %s WHERE owner_id = %s AND person_id = ANY(%s::uuid[])",
+        [person_id, owner_id, unnamed_ids],
+    )
+    conn.execute(
+        "DELETE FROM person WHERE owner_id = %s AND name IS NULL AND id = ANY(%s::uuid[])",
+        [owner_id, unnamed_ids],
+    )
+
+
+def _sql(voice: np.ndarray | str) -> str:
+    return voice if isinstance(voice, str) else f"[{','.join(map(repr, voice.tolist()))}]"

@@ -24,7 +24,7 @@ concurrency:
 
 env:
   # The name compose.yaml pulls, not the repository's: renaming the repository must not move the image.
-  IMAGE: ghcr.io/${{ github.repository_owner }}/openlimitless
+  IMAGE: ghcr.io/${{ github.repository_owner }}/wordfob
 
 jobs:
   build:
@@ -55,13 +55,13 @@ jobs:
           docker buildx create --use
           docker buildx build server --build-context web=web --build-context design=design \
             --metadata-file built.json \
-            --build-arg "OPENLIMITLESS_THIS_IMAGE=$IMAGE:$name" \
+            --build-arg "WORDFOB_THIS_IMAGE=$IMAGE:$name" \
             --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true"
           echo "${{ matrix.architecture }}=$(jq --raw-output '."containerimage.digest"' built.json)" | tee -a "$GITHUB_OUTPUT"
       - name: Start the server from it
         run: docker compose up --detach --wait --wait-timeout 180 || { docker compose logs; exit 1; }
         env:
-          OPENLIMITLESS_IMAGE: ${{ env.IMAGE }}@${{ steps.build.outputs[matrix.architecture] }}
+          WORDFOB_IMAGE: ${{ env.IMAGE }}@${{ steps.build.outputs[matrix.architecture] }}
 
   # Nobody gets an image until it has started on both.
   publish:

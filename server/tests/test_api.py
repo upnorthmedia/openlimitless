@@ -12,10 +12,10 @@ from description import API, SPEC, check, described, follow
 from fastapi.testclient import TestClient
 from openapi_spec_validator import validate
 
-import openlimitless.routes
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection
-from openlimitless.discovery import modules
+import wordfob.routes
+from wordfob.auth import token_hash
+from wordfob.db import Connection
+from wordfob.discovery import modules
 
 METHODS = {"get", "post", "put", "patch", "delete"}
 
@@ -57,7 +57,7 @@ def test_the_example_pages_match_their_hashes() -> None:
 def test_every_route_served_is_described() -> None:
     served = {
         (re.sub(r":\w+}", "}", route.path), method.lower())
-        for module in modules(openlimitless.routes).values()
+        for module in modules(wordfob.routes).values()
         for route in module.router.routes
         for method in route.methods
     }

@@ -19,13 +19,13 @@ from description import described
 from fastapi.testclient import TestClient
 from test_backup import PAGES, PENDANT, add_pages, databases, live, newest, one, stored_pages
 
-from openlimitless import backup, migrate, upgrade
-from openlimitless.__main__ import main
-from openlimitless.app import create_app
-from openlimitless.auth import token_hash
-from openlimitless.commands import worker
-from openlimitless.settings import settings
-from openlimitless.tool_access import make_token
+from wordfob import backup, migrate, upgrade
+from wordfob.__main__ import main
+from wordfob.app import create_app
+from wordfob.auth import token_hash
+from wordfob.commands import worker
+from wordfob.settings import settings
+from wordfob.tool_access import make_token
 
 REAL = migrate.migrations()
 # What a later version could bring: it changes a table that holds something.
@@ -49,7 +49,7 @@ def make_older(newest_migration: int) -> None:
             if number <= newest_migration:
                 conn.execute(sql)
                 conn.execute("INSERT INTO schema_migration (number) VALUES (%s)", [number])
-        conn.execute("INSERT INTO server_state (name) VALUES ('OpenLimitless')")
+        conn.execute("INSERT INTO server_state (name) VALUES ('Wordfob')")
         conn.execute("INSERT INTO owner (name) VALUES ('Owner')")
         conn.execute(
             """
@@ -81,7 +81,7 @@ def become(
 ) -> None:
     """From here on this process is another version, which can have migrations that this one lacks."""
     known = dict(sorted((REAL | ({NEXT: sql} if sql else {}) | (more or {})).items()))
-    patch.setenv("OPENLIMITLESS_THIS_IMAGE", image)
+    patch.setenv("WORDFOB_THIS_IMAGE", image)
     patch.setattr(migrate, "migrations", lambda: known)
 
 
@@ -219,7 +219,7 @@ ON_THE_COPY = "current_database() LIKE '%_scratch_%'"
 
 BACKUP_SERVICE = """
 import json, os, sys
-from openlimitless import __main__, migrate
+from wordfob import __main__, migrate
 real = migrate.migrations()
 migrate.migrations = lambda: real | {max(real) + 1: os.environ["NEXT_SQL"]}
 __main__.main()
@@ -413,10 +413,10 @@ def test_an_older_version_refuses_a_newer_database_and_names_the_version_it_need
     before = everything()
     # One that does not refuse would run until it is stopped.
     refused = subprocess.run(
-        [sys.executable, "-m", "openlimitless", *command], capture_output=True, text=True, timeout=30
+        [sys.executable, "-m", "wordfob", *command], capture_output=True, text=True, timeout=30
     )
     assert refused.returncode == 1
-    assert f"OPENLIMITLESS_IMAGE={NEW}" in refused.stderr
+    assert f"WORDFOB_IMAGE={NEW}" in refused.stderr
     assert f"does not know migration {NEXT:04}" in refused.stderr
     assert everything() == before
 
@@ -426,7 +426,7 @@ SINCE = {7: b"recorded after the upgrade", 8: b"and one more"}
 
 def go_back(folder: Path, patch: pytest.MonkeyPatch, *args: str) -> str | None:
     """Runs the command and returns why it stopped, or None when it went back."""
-    patch.setattr(sys, "argv", ["openlimitless", "go-back", "--folder", str(folder), *args])
+    patch.setattr(sys, "argv", ["wordfob", "go-back", "--folder", str(folder), *args])
     try:
         main()
     except SystemExit as stopped:
@@ -469,7 +469,7 @@ def test_going_back_gives_the_older_version_its_database_and_every_page(
     said = capsys.readouterr().out
     assert "with 2 pages that came since" in said
     assert f"page 9 of pendant {PENDANT}" in said
-    assert (f"OPENLIMITLESS_IMAGE={OLD}" in said) == (older == max(REAL))
+    assert (f"WORDFOB_IMAGE={OLD}" in said) == (older == max(REAL))
 
     after = everything()
     assert after["schema_migration"] == before["schema_migration"]
@@ -514,7 +514,7 @@ def test_a_revoked_tool_token_stays_refused_after_going_back_and_updating(
     upgrade.until_ready(backups, 7, OneTry())
     token, id = before or make()
     assert answer() == 200
-    monkeypatch.setattr(sys, "argv", ["openlimitless", "tokens", "revoke", id])
+    monkeypatch.setattr(sys, "argv", ["wordfob", "tokens", "revoke", id])
     main()
     assert answer() == 401
 
@@ -558,7 +558,7 @@ def test_the_older_version_runs_after_going_back_and_can_be_upgraded_again(
         become(monkeypatch, NEW, sql)
         upgrade.until_ready(backups, 7, OneTry())
         assert go_back(backups, monkeypatch, "--replace-live-database") is None
-        assert f"OPENLIMITLESS_IMAGE={OLD}" in capsys.readouterr().out
+        assert f"WORDFOB_IMAGE={OLD}" in capsys.readouterr().out
     assert stored_pages() == PAGES
 
 
@@ -583,7 +583,7 @@ def test_a_migration_with_a_lower_number_can_arrive_later(
         upgrade.until_ready(backups, 7, OneTry())
     become(monkeypatch, "example.com/server:both", NEXT_SQL, late)
     assert go_back(backups, monkeypatch, "--replace-live-database") is None
-    assert f"OPENLIMITLESS_IMAGE={NEW}\n" in capsys.readouterr().out
+    assert f"WORDFOB_IMAGE={NEW}\n" in capsys.readouterr().out
     assert everything()["schema_migration"] == before["schema_migration"]
 
     # The upgrade just undone left a lower number behind than the one this database still has had.
@@ -612,7 +612,7 @@ def test_the_way_back_lasts_as_long_as_the_backup_is_kept(
     said = capsys.readouterr().out
     assert f"{first}, the backup made before it, is no longer" in said
     # That version upgraded the database, so it needs no backup to run it again.
-    assert f"  OPENLIMITLESS_IMAGE={OLD}\n" in said
+    assert f"  WORDFOB_IMAGE={OLD}\n" in said
     assert everything() == before
 
 
@@ -623,7 +623,7 @@ def test_a_version_that_changed_no_table_needs_only_its_name(
         become(monkeypatch, image)
         upgrade.until_ready(backups, 7, OneTry())
     assert go_back(backups, monkeypatch) == "Nothing was changed."
-    assert f"  OPENLIMITLESS_IMAGE={OLD}\n" in capsys.readouterr().out
+    assert f"  WORDFOB_IMAGE={OLD}\n" in capsys.readouterr().out
 
 
 def test_going_back_refuses_while_the_server_runs(backups: Path, monkeypatch: pytest.MonkeyPatch) -> None:

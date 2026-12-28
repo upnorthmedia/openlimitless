@@ -14,15 +14,15 @@ import yaml
 from fastapi.testclient import TestClient
 from playwright.sync_api import Playwright, sync_playwright
 
-from openlimitless.__main__ import main
-from openlimitless.app import create_app
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection, Pool, connect, open_pool
-from openlimitless.jobs import transcribe
-from openlimitless.migrate import migrate
-from openlimitless.recordings.engine import Segment, Transcription, Word, load_engine
-from openlimitless.settings import settings
-from openlimitless.worker import Worker, load_handlers
+from wordfob.__main__ import main
+from wordfob.app import create_app
+from wordfob.auth import token_hash
+from wordfob.db import Connection, Pool, connect, open_pool
+from wordfob.jobs import transcribe
+from wordfob.migrate import migrate
+from wordfob.recordings.engine import Segment, Transcription, Word, load_engine
+from wordfob.settings import settings
+from wordfob.worker import Worker, load_handlers
 
 ROOT = Path(__file__).parents[2]
 ADDRESS = "https://recorder.example.ts.net"
@@ -42,7 +42,7 @@ def playwright() -> Iterator[Playwright]:
 @pytest.fixture(scope="session")
 def postgres_name() -> str:
     """What the Postgres container is called."""
-    return f"openlimitless-test-{secrets.token_hex(6)}"
+    return f"wordfob-test-{secrets.token_hex(6)}"
 
 
 @pytest.fixture(scope="session")
@@ -195,7 +195,7 @@ def _info(address: dict[str, str], database: str) -> str:
 
 @pytest.fixture
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    monkeypatch.setenv("OPENLIMITLESS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WORDFOB_DATA_DIR", str(tmp_path / "data"))
     settings.cache_clear()
     yield tmp_path / "data"
     settings.cache_clear()
@@ -216,7 +216,7 @@ def api(conn: Connection, owner: str, data_dir: Path) -> Iterator[TestClient]:
 @pytest.fixture
 def work(pool: Pool, data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     """Runs waiting jobs until none is due: those of the kinds named, or of every kind."""
-    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_MODEL", "tiny")
+    monkeypatch.setenv("WORDFOB_TRANSCRIBE_MODEL", "tiny")
     handlers = load_handlers()
 
     def run(*kinds: str) -> None:
@@ -231,7 +231,7 @@ def work(pool: Pool, data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyP
 @pytest.fixture(autouse=True)
 def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("PROVIDER", "URL", "MODEL", "KEY", "CONTEXT_TOKENS"):
-        monkeypatch.delenv(f"OPENLIMITLESS_AI_{name}", raising=False)
+        monkeypatch.delenv(f"WORDFOB_AI_{name}", raising=False)
 
 
 @pytest.fixture
@@ -240,7 +240,7 @@ def choose(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 
     def choose(**settings: str) -> None:
         for name, value in settings.items():
-            monkeypatch.setenv(f"OPENLIMITLESS_AI_{name.upper()}", value)
+            monkeypatch.setenv(f"WORDFOB_AI_{name.upper()}", value)
 
     return choose
 
@@ -250,8 +250,8 @@ def choose_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Non
     """Changes the engine's settings, and drops the loaded one as a worker that starts again does."""
 
     def choose(engine: str, model: str = "tiny") -> None:
-        monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_ENGINE", engine)
-        monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_MODEL", model)
+        monkeypatch.setenv("WORDFOB_TRANSCRIBE_ENGINE", engine)
+        monkeypatch.setenv("WORDFOB_TRANSCRIBE_MODEL", model)
         load_engine.cache_clear()
 
     yield choose
@@ -260,11 +260,11 @@ def choose_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Non
 
 @pytest.fixture
 def command(conn: Connection, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> Command:
-    """Runs `openlimitless ...` and returns what it printed. Raises SystemExit if it failed."""
-    monkeypatch.setenv("OPENLIMITLESS_PUBLIC_URL", ADDRESS)
+    """Runs `wordfob ...` and returns what it printed. Raises SystemExit if it failed."""
+    monkeypatch.setenv("WORDFOB_PUBLIC_URL", ADDRESS)
 
     def run(*args: str) -> str:
-        monkeypatch.setattr(sys, "argv", ["openlimitless", *args])
+        monkeypatch.setattr(sys, "argv", ["wordfob", *args])
         capsys.readouterr()
         main()
         return capsys.readouterr().out

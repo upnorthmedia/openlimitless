@@ -7,8 +7,8 @@ from typing import Any
 
 from conftest import ROOT
 
-from openlimitless.db import Connection
-from openlimitless.derive_queue import queue_derive
+from wordfob.db import Connection
+from wordfob.derive_queue import queue_derive
 
 PACKAGE = ROOT / "PendantKit"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -34,7 +34,7 @@ def moving() -> list[bytes]:
 
 
 def page_read_aloud() -> list[bytes]:
-    """A computer-generated voice reading the page that `openlimitless read-aloud` shows."""
+    """A computer-generated voice reading the page that `wordfob read-aloud` shows."""
     return _packets(FIXTURES / "page.opuspackets")
 
 

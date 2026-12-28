@@ -1,6 +1,6 @@
 # Contributing
 
-OpenLimitless is an iPhone app, a Swift package it is built on, a server in Python and a web app in TypeScript. [ROADMAP.md](ROADMAP.md) says what works and what comes next. [docs/setup.md](docs/setup.md) sets it up to use.
+Wordfob is an iPhone app, a Swift package it is built on, a server in Python and a web app in TypeScript. [ROADMAP.md](ROADMAP.md) says what works and what comes next. [docs/setup.md](docs/setup.md) sets it up to use.
 
 ## Layout
 
@@ -13,7 +13,7 @@ OpenLimitless is an iPhone app, a Swift package it is built on, a server in Pyth
 | `PendantKit/Sources/PendantSimulator` | A simulated pendant. The iOS simulator has no Bluetooth, so the app uses this there |
 | `PendantKit/Sources/SampleRecordings` | The sample recordings: their audio, a store of their own and a server's answers from inside the app |
 | `PendantKit/Sources/ServerKit` | The app's only client for the server, and the backup to it |
-| `server/src/openlimitless` | The server: `routes/` for the API, `jobs/` for the worker, `commands/` for the `openlimitless` command, `migrations/` for the database |
+| `server/src/wordfob` | The server: `routes/` for the API, `jobs/` for the worker, `commands/` for the `wordfob` command, `migrations/` for the database |
 | `web` | The web app. The server's image includes it, and [web/README.md](web/README.md) says how to work on it |
 | `compose.yaml` | Runs the server from the published image. `compose.build.yaml` builds it from your checkout. `compose.vulkan.yaml` and `compose.gpu.yaml` are for an NVIDIA GPU |
 | `docs/api` | The API's one description, `openapi.yaml`, its examples and the reference built from it |

@@ -12,7 +12,7 @@ interface ToolToken {
   last_used_at: string | null;
 }
 
-const GUIDE = "https://github.com/upnorthmedia/openlimitless/blob/main/docs/mcp.md#let-a-tool-in";
+const GUIDE = "https://github.com/upnorthmedia/wordfob/blob/main/docs/mcp.md#let-a-tool-in";
 
 /** What can read the recordings without being a device, so that revoking a computer doesn't stop it. */
 export function Tools({ changes, onChange }: Part) {

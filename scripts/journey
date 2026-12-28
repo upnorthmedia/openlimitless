@@ -8,7 +8,7 @@ deleted ones on both. Everything it starts is removed again.
 
 Needs Docker, uv and Xcode. A checkout's .env is not read. It waits for its turn in scripts/simulator-line,
 so several checkouts can start it at once.
-OPENLIMITLESS_IMAGE tries an image that was built already, instead of building one from this checkout.
+WORDFOB_IMAGE tries an image that was built already, instead of building one from this checkout.
 """
 
 import argparse
@@ -28,8 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = "com.upnorthmedia.wordfob"
 DEVICE = "iPhone 17 Pro"
-NAME = f"openlimitless-journey-{secrets.token_hex(4)}"
-IMAGE = os.environ.get("OPENLIMITLESS_IMAGE")
+NAME = f"wordfob-journey-{secrets.token_hex(4)}"
+IMAGE = os.environ.get("WORDFOB_IMAGE")
 PORT_TRIES = 3  # ports to choose, should another program take each one first
 TAKEN = ("port is already allocated", "address already in use")  # what Docker says then
 
@@ -42,7 +42,7 @@ services:
   worker:
     env_file: !reset []
     environment:
-      OPENLIMITLESS_TRANSCRIBE_MODEL: tiny
+      WORDFOB_TRANSCRIBE_MODEL: tiny
 """
 
 type Page = tuple[int, int, int, str]
@@ -67,7 +67,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, help="a new .xcresult to keep, with a picture of each step")
     results = parser.parse_args().results
-    if "OPENLIMITLESS_SIMULATOR_TURN" not in os.environ:
+    if "WORDFOB_SIMULATOR_TURN" not in os.environ:
         line = str(ROOT / "scripts/simulator-line")
         os.execv(line, [line, "15", __file__, *sys.argv[1:]])
     with tempfile.TemporaryDirectory(prefix=NAME) as folder:
@@ -86,7 +86,7 @@ def main() -> None:
             run("xcrun", "simctl", "bootstatus", phone, "-b")
             run("xcodebuild", "build-for-testing", *build(phone), "-quiet", shown=True)
             # Made last, because a code lives 10 minutes and a first build can take longer.
-            printed = run(*compose, "exec", "-T", "api", "openlimitless", "pair", "--address", address)
+            printed = run(*compose, "exec", "-T", "api", "wordfob", "pair", "--address", address)
             code = re.search(r"^Code +(\S+)$", printed, re.MULTILINE)[1]
             run(
                 "xcodebuild", "test-without-building", *build(phone),
@@ -116,7 +116,7 @@ def start(compose: list[str]) -> int:
     command = [*compose, "up", "--detach", "--wait", "--wait-timeout", "300"]
     for _ in range(PORT_TRIES):
         port = free_port()
-        environment = os.environ | {"OPENLIMITLESS_PORT": str(port)}
+        environment = os.environ | {"WORDFOB_PORT": str(port)}
         said = ""
         with subprocess.Popen(command, cwd=ROOT, env=environment, text=True, stderr=subprocess.PIPE) as up:
             for line in up.stderr:

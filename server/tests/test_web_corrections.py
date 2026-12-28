@@ -31,9 +31,9 @@ from test_web_app import (
     until,
 )
 
-from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
-from openlimitless.recordings.again import transcribe_again
+from wordfob.db import Connection
+from wordfob.jobs import transcribe
+from wordfob.recordings.again import transcribe_again
 
 __all__ = [
     "app",
@@ -223,7 +223,7 @@ def test_a_title_is_corrected_and_the_model_does_not_write_over_it(
 def test_a_corrected_title_stays_without_a_model(
     entitled: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     hear_again(conn, owner, work)
     entitled.reload()
     expect(line(entitled, MISHEARD)).to_be_visible()
@@ -386,7 +386,7 @@ def test_a_title_that_was_typed_stays_when_the_recording_has_none_any_more(
     app.get_by_role("button", name="Correct Coughing for breakfast").click()
     app.keyboard.type("Tuesday")
     # Nothing is left of the model's title once the words are heard again without a model.
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     hear_again(conn, owner, work)
     app.keyboard.press("Enter")
     expect(app.get_by_role("alert").filter(has_text="Your server can't find this any more")).to_be_visible()

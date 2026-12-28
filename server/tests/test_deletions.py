@@ -23,11 +23,11 @@ from test_export import unzipped
 from test_pages import page
 from test_summaries import write_for_the_owner
 
-from openlimitless import deletions
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection, connect
-from openlimitless.export import find, zipped
-from openlimitless.recordings.store import Source
+from wordfob import deletions
+from wordfob.auth import token_hash
+from wordfob.db import Connection, connect
+from wordfob.export import find, zipped
+from wordfob.recordings.store import Source
 
 type Work = Callable[..., None]
 

@@ -1,6 +1,6 @@
 # Take your recordings out
 
-You can copy your recordings out of OpenLimitless at any time, in formats other programs open. An export only reads. Nothing on your phone or your server changes, and nothing is marked as exported.
+You can copy your recordings out of Wordfob at any time, in formats other programs open. An export only reads. Nothing on your phone or your server changes, and nothing is marked as exported.
 
 **An export is not encrypted.** Whoever can open the files can hear and read your recordings.
 
@@ -23,16 +23,16 @@ In the folder with `compose.yaml`, make a folder that only you can open and expo
 
 ```sh
 mkdir -m 700 "My recordings"
-docker compose run --rm --volume "$PWD/My recordings:/export" --user "$(id -u):$(id -g)" api openlimitless export /export
+docker compose run --rm --volume "$PWD/My recordings:/export" --user "$(id -u):$(id -g)" api wordfob export /export
 ```
 
 `--user` makes the files yours. For only some days, add the first and the last, or one of them:
 
 ```sh
-docker compose run --rm --volume "$PWD/My recordings:/export" --user "$(id -u):$(id -g)" api openlimitless export /export --from 2026-12-01 --to 2026-12-24
+docker compose run --rm --volume "$PWD/My recordings:/export" --user "$(id -u):$(id -g)" api wordfob export /export --from 2026-12-01 --to 2026-12-24
 ```
 
-A recording belongs to the day it started, in the time zone `OPENLIMITLESS_TIME_ZONE` in `.env`, or UTC without one. A recording from before the pendant knew the date belongs to no day, so it comes only with an export of everything.
+A recording belongs to the day it started, in the time zone `WORDFOB_TIME_ZONE` in `.env`, or UTC without one. A recording from before the pendant knew the date belongs to no day, so it comes only with an export of everything.
 
 An hour of audio takes about 12 MB.
 

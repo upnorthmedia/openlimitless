@@ -22,12 +22,12 @@ from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, audio_pages, page, speech, store
 from test_transcripts import StandIn, ask, only_recording, packets_in, said
 
-from openlimitless.__main__ import main
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection, connect
-from openlimitless.export import find, zipped
-from openlimitless.jobs import transcribe
-from openlimitless.recordings.engine import Segment, Word
+from wordfob.__main__ import main
+from wordfob.auth import token_hash
+from wordfob.db import Connection, connect
+from wordfob.export import find, zipped
+from wordfob.jobs import transcribe
+from wordfob.recordings.engine import Segment, Word
 
 type Work = Callable[..., None]
 type Export = Callable[..., str]
@@ -39,10 +39,10 @@ CHRISTMAS_EVE, CHRISTMAS = "2026-12-24/2026-12-24_15-04-05", "2026-12-25/2026-12
 
 @pytest.fixture
 def export(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Export:
-    """Runs `openlimitless export` as a person types it. Returns what it prints."""
+    """Runs `wordfob export` as a person types it. Returns what it prints."""
 
     def export(*arguments: str | Path, fails: bool = False) -> str:
-        monkeypatch.setattr(sys, "argv", ["openlimitless", "export", *map(str, arguments)])
+        monkeypatch.setattr(sys, "argv", ["wordfob", "export", *map(str, arguments)])
         capsys.readouterr()
         if fails:
             with pytest.raises(SystemExit) as stopped:
@@ -120,7 +120,7 @@ def test_text_uses_the_spoken_time_after_a_pause_or_elapsed_without_one(
     conn: Connection, owner: str, work: Work, tmp_path: Path, export: Export, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The owner's request for actual times in the set timezone, not time into the audio.
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "America/Chicago")
     segment = Segment(" Remember", 5000, 5500, [Word("Remember", 5000, 5500, 0.9)])
     monkeypatch.setattr(transcribe, "load_engine", lambda: StandIn(lambda: segment))
     packets = speech()
@@ -148,7 +148,7 @@ def test_a_range_takes_the_days_of_the_servers_time_zone(
     two_days: None, tmp_path: Path, export: Export, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Where 15:04 UTC on December 24 is 04:04 on December 25.
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "Pacific/Auckland")
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "Pacific/Auckland")
     out = tmp_path / "out"
     export(out, "--from", "2026-12-26")
     assert recordings_in(files_in(out)) == {"2026-12-26/2026-12-26_04-04-05"}
@@ -190,7 +190,7 @@ def test_an_export_that_stops_leaves_nothing_that_looks_whole(
     # The system refuses to write past a size, which cuts the second recording's audio off.
     limit = (small + large) // 2
     stopped = subprocess.run(
-        [sys.executable, "-m", "openlimitless", "export", out],
+        [sys.executable, "-m", "wordfob", "export", out],
         preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit)),
         capture_output=True,
         text=True,
@@ -302,10 +302,10 @@ def test_two_recordings_that_start_together_both_get_a_name(
 @pytest.mark.parametrize(
     ("query", "name", "recordings"),
     [
-        ({}, "openlimitless", {CHRISTMAS_EVE, CHRISTMAS}),
-        ({"from": "2026-12-25"}, "openlimitless-from-2026-12-25", {CHRISTMAS}),
-        ({"to": "2026-12-24"}, "openlimitless-to-2026-12-24", {CHRISTMAS_EVE}),
-        ({"from": "2026-12-24", "to": "2026-12-24"}, "openlimitless-2026-12-24", {CHRISTMAS_EVE}),
+        ({}, "wordfob", {CHRISTMAS_EVE, CHRISTMAS}),
+        ({"from": "2026-12-25"}, "wordfob-from-2026-12-25", {CHRISTMAS}),
+        ({"to": "2026-12-24"}, "wordfob-to-2026-12-24", {CHRISTMAS_EVE}),
+        ({"from": "2026-12-24", "to": "2026-12-24"}, "wordfob-2026-12-24", {CHRISTMAS_EVE}),
         ("the second recording", "2026-12-25_15-04-05", {CHRISTMAS}),
     ],
 )

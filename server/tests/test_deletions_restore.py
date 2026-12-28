@@ -35,15 +35,15 @@ from test_speakers import name
 from test_upgrade import NEW, NEXT_SQL, OLD, REAL, OneTry, become, go_back
 from test_upgrade import everything as rows_of_every_table
 
-from openlimitless import backup, erasing, migrate, upgrade
-from openlimitless.app import create_app
-from openlimitless.auth import token_hash
-from openlimitless.commands import worker as worker_command
-from openlimitless.db import Connection, connect
-from openlimitless.recordings.audio_storage import LocalStorage
-from openlimitless.recordings.shown import SHOWN_RECORDING
-from openlimitless.recordings.store import Source
-from openlimitless.worker import Worker, load_handlers
+from wordfob import backup, erasing, migrate, upgrade
+from wordfob.app import create_app
+from wordfob.auth import token_hash
+from wordfob.commands import worker as worker_command
+from wordfob.db import Connection, connect
+from wordfob.recordings.audio_storage import LocalStorage
+from wordfob.recordings.shown import SHOWN_RECORDING
+from wordfob.recordings.store import Source
+from wordfob.worker import Worker, load_handlers
 
 pytestmark = pytest.mark.usefixtures("backups", "data_dir")
 
@@ -125,7 +125,7 @@ class Phone:
 
 @pytest.fixture
 def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    """What `openlimitless worker` does from its start until nothing is due. It has only the kinds of jobs
+    """What `wordfob worker` does from its start until nothing is due. It has only the kinds of jobs
     that need no model, and those named."""
 
     class UntilNothingIsDue(Worker):
@@ -138,7 +138,7 @@ def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Non
         monkeypatch.setattr(worker_command, "load_handlers", lambda: kinds)
         worker_command.run(argparse.Namespace())
 
-    monkeypatch.setenv("OPENLIMITLESS_WORKER_ALIVE_FILE", str(tmp_path / "alive"))
+    monkeypatch.setenv("WORDFOB_WORKER_ALIVE_FILE", str(tmp_path / "alive"))
     monkeypatch.setattr(worker_command, "Worker", UntilNothingIsDue)
     return run
 
@@ -680,7 +680,7 @@ def test_a_restore_ends_a_deletion_when_others_have_ended_for_all_its_pages(back
 
 @pytest.fixture
 def one_backup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("OPENLIMITLESS_BACKUP_KEEP", "1")
+    monkeypatch.setenv("WORDFOB_BACKUP_KEEP", "1")
     backup.schedule.cache_clear()
     yield
     backup.schedule.cache_clear()
@@ -721,7 +721,7 @@ def test_no_backup_is_called_gone_whose_file_is_still_there(
 
 @pytest.fixture
 def two_backups(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("OPENLIMITLESS_BACKUP_KEEP", "2")
+    monkeypatch.setenv("WORDFOB_BACKUP_KEEP", "2")
     backup.schedule.cache_clear()
     yield
     backup.schedule.cache_clear()
@@ -751,7 +751,7 @@ def test_the_last_backup_with_a_recording_goes_when_the_list_says(
     """Real backups, with two kept. The date is null exactly when no file has the recording any more, also
     while its audio waits for a bucket: that is in no backup."""
     # Those of a small database can begin in the same second, which is all that this part of a name says.
-    monkeypatch.setattr(backup, "_stem", lambda _: "openlimitless-20261224-150405")
+    monkeypatch.setattr(backup, "_stem", lambda _: "wordfob-20261224-150405")
 
     if locked:
         volumes_of("this server", tmp_path, monkeypatch)

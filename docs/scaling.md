@@ -31,13 +31,13 @@ Only these files move. Pages, transcripts and everything else stay in Postgres, 
 2. Add these lines to `.env`:
 
    ```sh
-   OPENLIMITLESS_AUDIO_STORAGE=s3
-   OPENLIMITLESS_S3_BUCKET=openlimitless
-   OPENLIMITLESS_S3_ACCESS_KEY_ID=your-key-id
-   OPENLIMITLESS_S3_SECRET_ACCESS_KEY=your-secret-key
+   WORDFOB_AUDIO_STORAGE=s3
+   WORDFOB_S3_BUCKET=wordfob
+   WORDFOB_S3_ACCESS_KEY_ID=your-key-id
+   WORDFOB_S3_SECRET_ACCESS_KEY=your-secret-key
    # Leave these two out for Amazon S3 in us-east-1.
-   OPENLIMITLESS_S3_ENDPOINT=https://s3.example.com
-   OPENLIMITLESS_S3_REGION=us-east-1
+   WORDFOB_S3_ENDPOINT=https://s3.example.com
+   WORDFOB_S3_REGION=us-east-1
    ```
 
 3. Start it again:
@@ -48,11 +48,11 @@ Only these files move. Pages, transcripts and everything else stay in Postgres, 
 
 | Setting | What it is | Without it |
 | --- | --- | --- |
-| `OPENLIMITLESS_AUDIO_STORAGE` | `local` for the server's disk, or `s3` for a bucket | `local` |
-| `OPENLIMITLESS_S3_BUCKET` | The bucket's name. It has to exist. | The server does not start |
-| `OPENLIMITLESS_S3_ACCESS_KEY_ID`, `OPENLIMITLESS_S3_SECRET_ACCESS_KEY` | The key. The server takes it from here and nowhere else. | The server does not start |
-| `OPENLIMITLESS_S3_ENDPOINT` | The store's address, for one that is not Amazon S3. A store on the server's own computer is at `http://host.docker.internal:<port>`. | Amazon S3 |
-| `OPENLIMITLESS_S3_REGION` | The bucket's region | `us-east-1` |
+| `WORDFOB_AUDIO_STORAGE` | `local` for the server's disk, or `s3` for a bucket | `local` |
+| `WORDFOB_S3_BUCKET` | The bucket's name. It has to exist. | The server does not start |
+| `WORDFOB_S3_ACCESS_KEY_ID`, `WORDFOB_S3_SECRET_ACCESS_KEY` | The key. The server takes it from here and nowhere else. | The server does not start |
+| `WORDFOB_S3_ENDPOINT` | The store's address, for one that is not Amazon S3. A store on the server's own computer is at `http://host.docker.internal:<port>`. | Amazon S3 |
+| `WORDFOB_S3_REGION` | The bucket's region | `us-east-1` |
 
 Phones never talk to the store. They ask the server for audio as before, and it reads the bucket.
 
@@ -62,7 +62,7 @@ Nothing is copied. A recording's file is made again in the new place when somebo
 
 When you [delete a recording](backups.md#recordings-you-deleted), its file is erased from both places, as long as the bucket's settings are still in `.env`. If you take them out, delete what is in the bucket yourself.
 
-To go back to the server's disk, remove `OPENLIMITLESS_AUDIO_STORAGE` from `.env` and start it again. It works the same way.
+To go back to the server's disk, remove `WORDFOB_AUDIO_STORAGE` from `.env` and start it again. It works the same way.
 
 `docker compose down --volumes` deletes the server's data but not what is in the bucket. Delete that there too if you are removing the server.
 

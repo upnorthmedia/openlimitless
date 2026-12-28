@@ -20,9 +20,9 @@ from stand_in_model import Reply, StandInModel
 from test_deletions import model, repeats
 from test_erasing import erase, status_of, tables_that_say, until_stopped_or_done
 
-from openlimitless.db import Connection
-from openlimitless.jobs import summarize, transcribe
-from openlimitless.recordings.engine import Segment, Transcription, Word
+from wordfob.db import Connection
+from wordfob.jobs import summarize, transcribe
+from wordfob.recordings.engine import Segment, Transcription, Word
 
 __all__ = ["model"]
 

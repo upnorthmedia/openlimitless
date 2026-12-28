@@ -3,9 +3,9 @@
 # API through Tailscale or your own HTTPS proxy.
 
 x-server: &server
-  # Built from main for Intel, AMD and ARM computers. OPENLIMITLESS_IMAGE in .env keeps to one
+  # Built from main for Intel, AMD and ARM computers. WORDFOB_IMAGE in .env keeps to one
   # version, and compose.build.yaml builds the server from this checkout instead.
-  image: &image ${OPENLIMITLESS_IMAGE:-ghcr.io/upnorthmedia/openlimitless:latest}
+  image: &image ${WORDFOB_IMAGE:-ghcr.io/upnorthmedia/wordfob:latest}
   restart: unless-stopped
   init: true
   depends_on:
@@ -23,14 +23,14 @@ x-server: &server
     PGHOST: db
     PGUSER: openlimitless
     PGDATABASE: openlimitless
-    OPENLIMITLESS_DATABASE_PASSWORD_FILE: /secrets/database-password
+    WORDFOB_DATABASE_PASSWORD_FILE: /secrets/database-password
 
 services:
   api:
     <<: *server
-    command: openlimitless api
+    command: wordfob api
     ports:
-      - "127.0.0.1:${OPENLIMITLESS_PORT:-8080}:8080"
+      - "127.0.0.1:${WORDFOB_PORT:-8080}:8080"
     volumes:
       - secrets:/secrets:ro
       - data:/data
@@ -43,7 +43,7 @@ services:
 
   worker:
     <<: *server
-    command: openlimitless worker
+    command: wordfob worker
     # A worker that is told to stop hands its job back, but not while it is inside a model. On a
     # busy computer that can last longer than the 10 seconds Docker gives.
     stop_grace_period: 1m
@@ -64,14 +64,14 @@ services:
 
   backup:
     <<: *server
-    command: openlimitless backup
+    command: wordfob backup
     # A folder on another disk belongs to someone there, and a backup is readable only by its
     # owner. server/scripts/setup writes the folder and its owner together.
-    user: ${OPENLIMITLESS_BACKUP_USER:-10001}
+    user: ${WORDFOB_BACKUP_USER:-10001}
     volumes:
       - secrets:/secrets:ro
       - backup-lock:/backup-lock:ro
-      - ${OPENLIMITLESS_BACKUP_FOLDER:-backups}:/backups
+      - ${WORDFOB_BACKUP_FOLDER:-backups}:/backups
     healthcheck:
       # Whether backups succeed is in /healthz. This says at once that they cannot.
       test: ["CMD", "test", "-w", "/backups"]
@@ -89,7 +89,7 @@ services:
     image: *image
     profiles: [recovery-key]
     init: true
-    entrypoint: [openlimitless, recovery-key]
+    entrypoint: [wordfob, recovery-key]
     # The volumes belong to root.
     user: root
     network_mode: none

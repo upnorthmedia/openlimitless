@@ -8,7 +8,7 @@ It runs on your own computer and never in GitHub Actions. No recording of yours 
 server/scripts/accuracy
 ```
 
-It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/openlimitless/accuracy` or the folder `OPENLIMITLESS_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 30 minutes with Cohere Transcribe 2 Nano, 50 with Whisper `small` and 20 with Parakeet, 4 stretches at a time.
+It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/wordfob/accuracy` or the folder `WORDFOB_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 30 minutes with Cohere Transcribe 2 Nano, 50 with Whisper `small` and 20 with Parakeet, 4 stretches at a time.
 
 ## What it found
 
@@ -73,14 +73,14 @@ It is not better everywhere. For Whisper, `accents` went from 19.9 to 23.6, near
 | To | Run |
 | --- | --- |
 | Check the default engine | `server/scripts/accuracy` |
-| Check another | `OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper server/scripts/accuracy` |
+| Check another | `WORDFOB_TRANSCRIBE_ENGINE=faster-whisper server/scripts/accuracy` |
 | Try a setting while you work on it | `server/scripts/accuracy --only tuning` |
 | See whether a new engine beats the default | `server/scripts/accuracy --against cohere-cohere-transcribe-2-0-nano` |
 | Read what it heard | `server/scripts/accuracy --heard heard.json`. With a file that is there, it scores that one again and hears nothing |
 | Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, or 4.5 GB with Parakeet |
 | Keep a run as the baseline | `server/scripts/accuracy --save-baseline` |
 
-The settings are the server's own, such as `OPENLIMITLESS_TRANSCRIBE_SIZE`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.
+The settings are the server's own, such as `WORDFOB_TRANSCRIBE_SIZE`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.
 
 **It ends with an error** when, compared with the baseline:
 
@@ -119,17 +119,17 @@ One more check goes by a page that you read aloud, because no public recording h
 1. See the page. It has everyday sentences, numbers, times and made-up names:
 
    ```sh
-   docker compose exec worker openlimitless read-aloud
+   docker compose exec worker wordfob read-aloud
    ```
 
 2. Wear the pendant as you normally do and read the page aloud, at your normal pace. Read it once more with the TV on, within a few minutes, so that both are in one recording.
 3. Once the recording has its transcript, name it by when it started, in the time zone of your server, or by its address in the web app:
 
    ```sh
-   docker compose exec worker openlimitless read-aloud "2026-12-24 15:54"
+   docker compose exec worker wordfob read-aloud "2026-12-24 15:54"
    ```
 
-   It first says which recording it opened: when it started, in which time zone, and how long it is. That zone is `OPENLIMITLESS_TIME_ZONE` in `.env`. Without it, the command warns you and takes times in UTC, while the apps show local time, so the same time can name another recording. [The day](summaries.md#the-day) shows how to set it.
+   It first says which recording it opened: when it started, in which time zone, and how long it is. That zone is `WORDFOB_TIME_ZONE` in `.env`. Without it, the command warns you and takes times in UTC, while the apps show local time, so the same time can name another recording. [The day](summaries.md#the-day) shows how to set it.
 
 For each reading and each engine, it shows how many of every 100 words came out wrong, and how many of the page's 6 names were right. It then does the same with those names on a word list. Your own list is neither used nor changed. This is a computer voice reading the page into the pendant's format, with Whisper's smallest model:
 

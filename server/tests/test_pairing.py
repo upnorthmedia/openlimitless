@@ -18,8 +18,8 @@ from conftest import ADDRESS, Command, until_stopped
 from description import API, described
 from fastapi.testclient import TestClient
 
-from openlimitless.db import Connection, connect
-from openlimitless.pairing import make_code
+from wordfob.db import Connection, connect
+from wordfob.pairing import make_code
 
 
 def new_code(command: Command) -> str:
@@ -237,8 +237,8 @@ def test_pair_refuses_an_address_a_phone_cannot_use(command: Command, conn: Conn
 def test_pair_says_what_to_set_when_it_has_no_address(
     command: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("OPENLIMITLESS_PUBLIC_URL")
-    with pytest.raises(SystemExit, match=r"OPENLIMITLESS_PUBLIC_URL=https://"):
+    monkeypatch.delenv("WORDFOB_PUBLIC_URL")
+    with pytest.raises(SystemExit, match=r"WORDFOB_PUBLIC_URL=https://"):
         command("pair")
 
 

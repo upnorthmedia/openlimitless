@@ -20,14 +20,14 @@ from pendant import STARTED, audio_pages, speech, store
 from stand_in_model import Reply, StandInModel, blank_tail, said, to_do
 from test_transcripts import StandIn, ask, only_recording
 
-from openlimitless import llm
-from openlimitless.auth import token_hash
-from openlimitless.db import Connection
-from openlimitless.jobs import transcribe
-from openlimitless.recordings.engine import Segment, Word
-from openlimitless.summaries import moments
-from openlimitless.summaries.store import catch_up, queue_recaps
-from openlimitless.summaries.writing import summarize
+from wordfob import llm
+from wordfob.auth import token_hash
+from wordfob.db import Connection
+from wordfob.jobs import transcribe
+from wordfob.recordings.engine import Segment, Word
+from wordfob.summaries import moments
+from wordfob.summaries.store import catch_up, queue_recaps
+from wordfob.summaries.writing import summarize
 
 type Work = Callable[..., None]
 
@@ -298,7 +298,7 @@ def test_a_hosted_model_gets_the_key_and_nobody_else_sees_it(
         store(conn, owner, audio_pages(speech()))
         fail_for_good(conn, work)
         assert opened(api)["summary"]["status"] == "failed"
-        assert opened(api)["summary"]["error"] == "127.0.0.1 refused the key in OPENLIMITLESS_AI_KEY."
+        assert opened(api)["summary"]["error"] == "127.0.0.1 refused the key in WORDFOB_AI_KEY."
         assert "sk-abc" not in caplog.text + str(conn.execute("SELECT * FROM job").fetchall())
 
         hosted.reply = reminders
@@ -310,7 +310,7 @@ def test_a_hosted_model_gets_the_key_and_nobody_else_sees_it(
 
         hosted.reply = lambda _: (200, said('{"title": "Remind', "length"))
         sent = len(hosted.requests)
-        with pytest.raises(llm.ModelError, match="OPENLIMITLESS_AI_CONTEXT_TOKENS"):
+        with pytest.raises(llm.ModelError, match="WORDFOB_AI_CONTEXT_TOKENS"):
             llm.load_model().write("Write.", "What was said", llm.Shape)
         [cut_short] = hosted.requests[sent:]
         assert cut_short["body"].keys() == {"model", "messages", "response_format"}
@@ -456,7 +456,7 @@ def test_each_day_gets_a_recap_of_its_recordings_where_the_person_lives(
     api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "America/Chicago")
     hears("call the dentist")
     # 9:04 AM and 11:04 PM on December 24 in Chicago, where the second is December 25 in UTC. The
     # third is the next morning, and nobody knows when the fourth was.

@@ -15,9 +15,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pendant import audio_pages, conversation, invoice, moving, speech, store
 
-from openlimitless.db import Connection
-from openlimitless.recordings import engine as engines
-from openlimitless.recordings.engine import (
+from wordfob.db import Connection
+from wordfob.recordings import engine as engines
+from wordfob.recordings.engine import (
     EngineUnavailable,
     FasterWhisper,
     Segment,
@@ -25,10 +25,10 @@ from openlimitless.recordings.engine import (
     Word,
     load_engine,
 )
-from openlimitless.recordings.listed_names import ListedNames
-from openlimitless.recordings.loudness import even
-from openlimitless.recordings.parakeet import Parakeet
-from openlimitless.recordings.samples import RATE, stretch
+from wordfob.recordings.listed_names import ListedNames
+from wordfob.recordings.loudness import even
+from wordfob.recordings.parakeet import Parakeet
+from wordfob.recordings.samples import RATE, stretch
 
 
 class NoList:
@@ -75,7 +75,7 @@ def no_list() -> NoList:
 @pytest.fixture
 def chosen(no_list: NoList, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setitem(engines.ENGINES, "no-list", lambda: no_list)
-    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_ENGINE", "no-list")
+    monkeypatch.setenv("WORDFOB_TRANSCRIBE_ENGINE", "no-list")
     monkeypatch.setattr(engines, "_NAMES_MODEL", "tiny")
     # Where Whisper is unsure it draws lots.
     ctranslate2.set_random_seed(1)
@@ -201,7 +201,7 @@ def test_names_are_spelled_right_when_the_engine_uses_a_graphics_card(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Whisper knows no Vulkan, so it listens on the processor then."""
-    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_DEVICE", "vulkan")
+    monkeypatch.setenv("WORDFOB_TRANSCRIBE_DEVICE", "vulkan")
     assert "Tavrin" in written(load_engine().transcribe(stretch(invoice(), 0), ["Tavrin"]))
 
 

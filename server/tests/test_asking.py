@@ -21,10 +21,10 @@ from test_speakers import name, script, store_kitchen
 from test_transcripts import ask as get
 from test_transcripts import only_recording
 
-from openlimitless import llm
-from openlimitless.asking.scope import Scope, read_scope
-from openlimitless.db import Connection
-from openlimitless.jobs import embed_segments
+from wordfob import llm
+from wordfob.asking.scope import Scope, read_scope
+from wordfob.db import Connection
+from wordfob.jobs import embed_segments
 
 __all__ = ["script"]
 
@@ -457,7 +457,7 @@ def test_a_recording_that_goes_past_midnight_belongs_to_both_days(
     api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, script: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "America/Chicago")
     packets, turns = conversation("kitchen")
     # The pause before the fourth turn is longer than the pendant records, and midnight is in it. By
     # the recording's own times, which leave the pause out, everything was said before midnight.

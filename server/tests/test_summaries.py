@@ -71,6 +71,15 @@ def opened(api: TestClient) -> dict[str, Any]:
     return ask(api, f"/v1/recordings/{only_recording(api)['id']}/transcript")
 
 
+def assert_asked_for_a_title_only_with_room_for_one(model: StandInModel) -> None:
+    """A small local model runs past its reply limit when a part, which has no title, is asked for one."""
+    for request in model.requests:
+        fields = request["body"]["response_format"]["json_schema"]["schema"]["properties"]
+        assert ("The title names the subject" in request["body"]["messages"][0]["content"]) == (
+            "title" in fields
+        )
+
+
 def fail_for_good(conn: Connection, work: Work) -> None:
     for _ in range(5):
         work()
@@ -105,6 +114,7 @@ def test_a_recording_gets_a_title_a_summary_and_action_items_that_open_the_right
     # It got the words and was not sent a key.
     assert "dentist" in model.texts[0]
     assert {request["key"] for request in model.requests} == {None}
+    assert_asked_for_a_title_only_with_room_for_one(model)
 
 
 @pytest.mark.parametrize(
@@ -440,6 +450,7 @@ def test_a_long_recording_is_read_in_parts_that_fit_and_keeps_its_times(
     assert longest / 4 < 4096 * 2 / 3
     assert "".join(model.texts).count("[3600]") == 1
     assert len(model.requests) > 30
+    assert_asked_for_a_title_only_with_room_for_one(model)
 
 
 def test_each_day_gets_a_recap_of_its_recordings_where_the_person_lives(

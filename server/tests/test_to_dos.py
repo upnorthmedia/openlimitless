@@ -53,7 +53,10 @@ def test_only_what_is_said_around_the_owners_own_words_is_looked_at(model: Stand
     )
     [found] = find_to_dos(llm.load_model(), lines)
     near = "[2] Other: Can you call the dentist?\n[3] Me: Sure, I will\n[4] Other: Thank you"
-    assert model.texts == [near, f"{near}\n\nThe line: [2] Other: Can you call the dentist?"]
+    assert model.texts == [
+        near,
+        f"{near}\n\nThe line: [2] Other: Can you call the dentist?",
+    ]
     assert found == {"text": "Call the dentist", "start_ms": 100_600, "end_ms": 101_450}
 
 
@@ -77,10 +80,15 @@ def test_what_is_in_doubt_or_was_never_said_is_left_out(model: StandInModel, ans
         to_do("buy coffee.", 1, "buy coffee"),
         answer,
         to_do("Buy coffee", 3, "buy more coffee"),
+        to_do("Send the notes", 1, "send the notes"),
     ]
-    said = talk((0, "Me", "buy coffee"), (5, "Me", "call the dentist"), (10, "Me", "buy more coffee"))
+    said = talk(
+        (0, "Me", "buy coffee and send the notes"),
+        (5, "Me", "call the dentist"),
+        (10, "Me", "buy more coffee"),
+    )
     found = find_to_dos(llm.load_model(), said)
-    assert [item["text"] for item in found] == ["Buy coffee"]
+    assert [item["text"] for item in found] == ["Buy coffee", "Send the notes"]
 
 
 def test_an_answer_that_cannot_be_used_leaves_out_the_to_dos_and_not_the_summary(

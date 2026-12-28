@@ -79,8 +79,11 @@ class StandInModel:
         if _properties(body) == {"tasks"}:
             self._listed = self.to_dos(text)
             return {"tasks": [{"line": task["line"], "quote": task["quote"]} for task in self._listed]}
-        line = int(text.rpartition("The line: [")[2].partition("]")[0])
-        task = next(task for task in self._listed if task["line"] == line)
+        line, _, quote = text.rpartition("The line: ")[2].partition("\nJudge only these words of it: ")
+        number = int(line[1 : line.index("]")])
+        task = next(
+            task for task in self._listed if quote == task["quote"] or (not quote and task["line"] == number)
+        )
         return {name: task[name] for name in ("about", "who", "when", "how_sure", "task")}
 
     def _handler(self) -> type[BaseHTTPRequestHandler]:

@@ -20,7 +20,7 @@ _NEAR_MS = 20_000
 _BEFORE, _AFTER = 12, 5
 """How many lines around a possible to-do say what it is about."""
 
-_NAMES_NOBODY = re.compile(r"\b(Me|Other|him|them|things?|stuff)\b")
+_NAMES_NOBODY = re.compile(r"\b(Me|Other|him|them|things?|stuff|at some point)\b")
 """What is in a task that means nothing days later, such as "Call Other" or "Talk about the money thing". A
 small model writes those whatever it is told. This knows English only."""
 
@@ -34,7 +34,8 @@ _FIND = f"""\
 {_ABOUT}List the lines with something that Me may still have to do after this talk: what Me says they will do,
 reminds themselves of, or is asked to do. Most talk has nothing of that, so an empty list is the usual answer.
 Leave out what somebody only wishes, imagines or advises, what is done right there, and what is said in a show
-or a video. Give the number of each line, and as quote three to eight words exactly as written there.
+or a video. Give the number of each line, and as quote three to eight words exactly as written there. A line
+with several tasks is listed once for each, with other words as its quote.
 """
 _CHECK = f"""\
 {_ABOUT}After the lines comes one of them again. Decide whether it belongs on the to-do list of Me. Be strict:
@@ -96,19 +97,22 @@ def find_to_dos(model: Model, segments: list[dict[str, Any]]) -> list[dict[str, 
     for part in fit(model, lines):
         places = {int(line[1 : line.index("]")]): place for place, line in enumerate(part)}
         try:
-            for task in model.write(_FIND, "\n".join(part), _AllFound).tasks:
-                # What nobody said was made up. A line is judged as a whole, so it is one task at most.
+            tasks = model.write(_FIND, "\n".join(part), _AllFound).tasks
+            for task in tasks:
+                # What nobody said was made up. Said twice, it is one task.
                 time = moments.find_quote(segments, task.line, task.quote)
                 line = next((line for line in places if time and _said_in(segments[line - 1], time)), None)
-                if time and line and line not in found:
-                    found[line] = (*time, _checked(model, part, places[line]))
+                if time and line and time not in found:
+                    # With the words beside every line, a small model forgets what the lines before it say.
+                    is_alone = [other.line for other in tasks].count(task.line) == 1
+                    found[time] = _checked(model, part, places[line], "" if is_alone else task.quote)
         except ModelAway:
             raise
         except ModelError as error:
             # A title and a summary without to-dos are better than none.
             log.warning("Could not look for to-dos in a part of a recording: %s", error)
     to_dos = {}
-    for start_ms, end_ms, text in sorted(found.values()):
+    for (start_ms, end_ms), text in sorted(found.items()):
         if text:
             to_dos.setdefault(text.casefold(), {"text": text, "start_ms": start_ms, "end_ms": end_ms})
     return list(to_dos.values())
@@ -118,10 +122,12 @@ def _said_in(segment: dict[str, Any], time: tuple[int, int]) -> bool:
     return segment["start_ms"] <= time[0] < segment["end_ms"]
 
 
-def _checked(model: Model, part: list[str], at: int) -> str:
+def _checked(model: Model, part: list[str], at: int, quote: str) -> str:
     """What to do, or nothing if it is not certain that the owner has to."""
     around = part[max(at - _BEFORE, 0) : at + _AFTER + 1]
     asked = "\n".join(around) + f"\n\nThe line: {part[at]}"
+    if quote:
+        asked += f"\nJudge only these words of it: {quote}"
     answer = model.write(_CHECK, asked, _Checked)
     if (answer.who, answer.when, answer.how_sure) != ("Me", "later", "definite"):
         return ""

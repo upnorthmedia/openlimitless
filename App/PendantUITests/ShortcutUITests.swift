@@ -146,19 +146,14 @@ final class ShortcutUITests: UITestCase {
 
     // MARK: Steps
 
-    /// On its first use on a slow Mac, Shortcuts is late with each step. Its list of actions can still be empty
-    /// when the search is typed, and what was searched for then shows up to 95 seconds later.
     private func run(_ action: String, line: UInt = #line) {
-        shortcuts.terminate()
-        shortcuts.launch()
-        let create = shortcuts.buttons["Create Shortcut"].firstMatch
-        XCTAssertTrue(create.waitForExistence(timeout: 60), line: line)
-        create.tap()
+        if !Self.hasListedActions { listActions(line: line) }
+        openNewShortcut(line: line)
+        XCTAssertTrue(shortcuts.cells.firstMatch.waitForExistence(timeout: 180), "Shortcuts lists no actions", line: line)
         let field = shortcuts.searchFields["Search Actions"]
-        XCTAssertTrue(field.waitForExistence(timeout: 60), line: line)
         field.tap()
         let typing = shortcuts.searchFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
-        XCTAssertTrue(typing.waitForExistence(timeout: 60), line: line)
+        XCTAssertTrue(typing.waitForExistence(timeout: 180), line: line)
         field.typeText("Wordfob")
         let found = shortcuts.cells[action]
         XCTAssertTrue(found.waitForExistence(timeout: 180), "Shortcuts has no \(action)", line: line)
@@ -166,6 +161,31 @@ final class ShortcutUITests: UITestCase {
         let play = shortcuts.buttons["play"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 60), line: line)
         play.tap()
+    }
+
+    private static var hasListedActions = false
+
+    /// On its first use, Shortcuts builds its list of actions, which takes minutes on a slow Mac. Meanwhile it
+    /// can leave a question about its screen unanswered, which fails the test, so the list is read off the
+    /// screen. It can also ignore a tap just after, so the steps after this one open it afresh.
+    private func listActions(line: UInt) {
+        openNewShortcut(line: line)
+        let deadline = Date.now + 600
+        var screen = ""
+        repeat {
+            _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 5)
+            screen = (try? system.writtenOnScreen().map(\.string).joined()) ?? ""
+        } while !screen.contains("Send Message") && .now < deadline
+        XCTAssertTrue(screen.contains("Send Message"), "Shortcuts lists no actions", line: line)
+        Self.hasListedActions = true
+    }
+
+    private func openNewShortcut(line: UInt) {
+        shortcuts.terminate()
+        shortcuts.launch()
+        let create = shortcuts.buttons["Create Shortcut"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout: 60), line: line)
+        create.tap()
     }
 
     private func search(for words: String, line: UInt = #line) {

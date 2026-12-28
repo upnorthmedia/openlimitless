@@ -6,7 +6,9 @@
 services:
   worker:
     environment:
-      OPENLIMITLESS_TRANSCRIBE_DEVICE: vulkan
+      WORDFOB_TRANSCRIBE_DEVICE: vulkan
+      # For going back to a version that only knows the old name.
+      OPENLIMITLESS_TRANSCRIBE_DEVICE: vulkan  # the old name
     deploy:
       resources:
         reservations:

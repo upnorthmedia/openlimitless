@@ -15,9 +15,9 @@ import pytest
 import transcribe_cpp
 from pendant import speech
 
-from openlimitless.recordings.cohere import Cohere
-from openlimitless.recordings.engine import Transcription, load_engine
-from openlimitless.recordings.samples import RATE, stretch
+from wordfob.recordings.cohere import Cohere
+from wordfob.recordings.engine import Transcription, load_engine
+from wordfob.recordings.samples import RATE, stretch
 
 
 @pytest.fixture
@@ -163,7 +163,7 @@ def test_the_model_is_told_the_language_that_is_set_and_no_other(
 ) -> None:
     """The plan the owner approved: it finds the language itself, and the language can be set."""
     choose_engine("cohere")
-    monkeypatch.setenv("OPENLIMITLESS_TRANSCRIBE_LANGUAGE", language or "")
+    monkeypatch.setenv("WORDFOB_TRANSCRIBE_LANGUAGE", language or "")
     model = GoesWrong(load_engine().engine._engine, cut_off, longest_s=60)
     load_engine().transcribe(stretch(speech(), 0))
     assert model.languages

@@ -14,31 +14,35 @@ from pathlib import Path
 import pytest
 from conftest import ROOT, docker
 
-from openlimitless.backup_lock import RecoveryKey
+from wordfob.backup_lock import RecoveryKey
 
 type Compose = Callable[..., str]
 
-# Docker picks the port, and backups go in a volume of this project whatever an .env here says.
 SETTINGS = {
-    "OPENLIMITLESS_PORT": "0",
-    "OPENLIMITLESS_BACKUP_FOLDER": "backups",
-    "OPENLIMITLESS_BACKUP_USER": "10001",
+    # Docker picks one.
+    "WORDFOB_PORT": "0",
     # As server/scripts/setup writes it.
     "POSTGRES_PASSWORD": secrets.token_hex(16),
 }
 
 
+def without_settings() -> dict[str, str]:
+    """The environment of the shell that runs the tests, without what it has for a server of its own."""
+    ours = ("WORDFOB_", "OPENLIMITLESS_", "COMPOSE_")
+    return {name: value for name, value in os.environ.items() if not name.startswith(ours)}
+
+
 def project(settings: dict[str, str], *files: str) -> Compose:
     """Runs `docker compose` under a project name of its own, with what `settings` hold at the time."""
-    chosen = [part for file in files for part in ("--file", file)]
-    name = f"openlimitless-test-{secrets.token_hex(6)}"
+    chosen = [part for file in (*files, "server/tests/no-env-file.yaml") for part in ("--file", file)]
+    name = f"wordfob-test-{secrets.token_hex(6)}"
 
     def run(*args: str, refused: bool = False, typed: str = "", timeout: float | None = None) -> str:
         """Gives what the command printed, or what it complained of when it should be refused."""
         done = subprocess.run(
-            ["docker", "compose", *chosen, "--project-name", name, *args],
+            ["docker", "compose", "--env-file", os.devnull, *chosen, "--project-name", name, *args],
             cwd=ROOT,
-            env=os.environ | settings,
+            env=without_settings() | settings,
             capture_output=True,
             text=True,
             input=typed,
@@ -69,19 +73,77 @@ def compose() -> Iterator[Compose]:
         run("--profile", "recovery-key", "down", "--volumes", "--rmi", "local", "--timeout", "2")
 
 
+def services_with(env_file: str | Path, *files: str) -> dict[str, dict]:
+    """What Docker is told to run with these settings, and none from the shell that runs the tests or from
+    an .env that this checkout has for a server of its own."""
+    chosen = [part for file in ("compose.yaml", *files) for part in ("--file", file)]
+    config = subprocess.run(
+        ["docker", "compose", *chosen, "--env-file", str(env_file),
+         "--profile", "*", "config", "--no-env-resolution", "--format", "json"],
+        cwd=ROOT, env=without_settings(), capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return json.loads(config.stdout)["services"]
+
+
 def test_the_server_runs_from_the_published_image_unless_told_otherwise() -> None:
     """The roadmap's "published Docker images": nobody who only runs the server has to build it."""
-    environment = {name: value for name, value in os.environ.items() if name != "OPENLIMITLESS_IMAGE"}
-    config = subprocess.run(
-        ["docker", "compose", "--file", "compose.yaml", "--env-file", os.devnull,
-         "config", "--format", "json"],
-        cwd=ROOT, env=environment, capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    services = json.loads(config.stdout)["services"]
+    services = services_with(os.devnull)
     assert not [name for name, service in services.items() if "build" in service]
     assert {services[name]["image"] for name in ("api", "worker", "backup")} == {
-        "ghcr.io/upnorthmedia/openlimitless:latest"
+        "ghcr.io/upnorthmedia/wordfob:latest"
     }
+
+
+def test_what_an_older_server_told_docker_still_counts(tmp_path: Path) -> None:
+    """The rename's brief: "Existing servers must start after an upgrade with their old .env"."""
+    env = tmp_path / ".env"
+    pinned = "ghcr.io/upnorthmedia/openlimitless:40d6809b898ebafa9e82c8d33f3de9446cdda16a"
+    env.write_text(
+        f"OPENLIMITLESS_IMAGE={pinned}\n"
+        "OPENLIMITLESS_PORT=9000\n"
+        "OPENLIMITLESS_BACKUP_FOLDER='/Volumes/Second disk/backups'\n"
+        "OPENLIMITLESS_BACKUP_USER=501:20\n"
+    )
+    services = services_with(env)
+    assert {services[name]["image"] for name in ("api", "worker", "backup")} == {pinned}
+    assert services["api"]["ports"][0]["published"] == "9000"
+    backups = services["backup"]
+    assert backups["user"] == "501:20"
+    assert "/Volumes/Second disk/backups" in {volume["source"] for volume in backups["volumes"]}
+
+    # Whoever empties a setting wants what a server without it does, not what the old one said.
+    env.write_text(
+        f"{env.read_text()}OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE=float32\n"
+        "WORDFOB_IMAGE=\nWORDFOB_PORT=\nWORDFOB_BACKUP_FOLDER=\nWORDFOB_BACKUP_USER=\n"
+        "WORDFOB_TRANSCRIBE_COMPUTE_TYPE=\n"
+    )
+    services = services_with(env)
+    assert services["api"]["image"] == "ghcr.io/upnorthmedia/wordfob:latest"
+    assert services["api"]["ports"][0]["published"] == "8080"
+    assert services["backup"]["user"] == "10001"
+    assert "backups" in {volume["source"] for volume in services["backup"]["volumes"]}
+    with_gpu = services_with(env, "compose.gpu.yaml")
+    assert with_gpu["worker"]["environment"]["WORDFOB_TRANSCRIBE_COMPUTE_TYPE"] == "default"
+
+
+def test_a_renamed_folder_does_not_start_an_empty_server() -> None:
+    """The rename's brief: "a renamed folder must never start an empty server in silence". Docker has no
+    database under this name, and one setting is enough to know that a server ran before."""
+    settings = SETTINGS | {"OPENLIMITLESS_IMAGE": "ghcr.io/upnorthmedia/openlimitless:latest"}
+    compose = project(settings, "compose.yaml")
+    start = ("up", "--detach", "--wait", "--wait-timeout", "60", "db")
+    try:
+        # A database can be lost while its password, which is in another volume, is still there.
+        password = "echo left > /secrets/database-password"
+        compose("run", "--rm", "--no-TTY", "--entrypoint", "sh", "db", "-c", password)
+        compose(*start, refused=True)
+        assert "Was this folder renamed?" in compose("logs", "db")
+        # Without any such setting it may be new. Then it starts, and says that it is.
+        del settings["OPENLIMITLESS_IMAGE"]
+        compose(*start)
+        assert "This server is new" in compose("logs", "db")
+    finally:
+        compose("down", "--volumes", "--timeout", "2")
 
 
 def containers(compose: Compose) -> dict[str, dict]:
@@ -179,12 +241,8 @@ def compose_files() -> list[str]:
 
 @pytest.mark.parametrize("file", compose_files())
 def test_no_compose_file_opens_a_port_to_other_computers(file: str) -> None:
-    files = ["--file", "compose.yaml"] + (["--file", file] if file != "compose.yaml" else [])
-    config = subprocess.run(
-        ["docker", "compose", *files, "--profile", "*", "config", "--format", "json"],
-        cwd=ROOT, env=os.environ | SETTINGS, capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    for name, service in json.loads(config.stdout)["services"].items():
+    services = services_with(os.devnull, *([file] if file != "compose.yaml" else []))
+    for name, service in services.items():
         assert service.get("network_mode") != "host", name
         ports = service.get("ports", [])
         assert {port.get("host_ip") for port in ports} <= {"127.0.0.1"}, name
@@ -223,7 +281,7 @@ def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
         except urllib.error.HTTPError as error:
             return error.code, error.read()
 
-    printed = compose("exec", "-T", "api", "openlimitless", "pair", "--address", server)
+    printed = compose("exec", "-T", "api", "wordfob", "pair", "--address", server)
     link = next(line for line in printed.splitlines() if line.startswith(server))
     status, page = ask(link.removeprefix(server))
     assert (status, b"wordfob://pair?" in page) == (200, True)
@@ -238,8 +296,8 @@ def test_a_phone_pairs_backs_up_a_page_and_is_revoked(compose: Compose) -> None:
     status, answer = ask("/v1/pages", sent, paired["token"])
     assert (status, json.loads(answer)["results"]) == (200, [{"status": "stored"}] * 2)
 
-    assert paired["device"]["id"] in compose("exec", "-T", "api", "openlimitless", "devices", "list")
-    compose("exec", "-T", "api", "openlimitless", "devices", "revoke", paired["device"]["id"])
+    assert paired["device"]["id"] in compose("exec", "-T", "api", "wordfob", "devices", "list")
+    compose("exec", "-T", "api", "wordfob", "devices", "revoke", paired["device"]["id"])
     assert ask("/v1/me", token=paired["token"])[0] == 401
 
 
@@ -298,7 +356,7 @@ def test_the_server_backs_itself_up_and_a_backup_can_be_put_back(compose: Compos
     sql(compose, """
         INSERT INTO page (owner_id, pendant_id, storage_instance, page_index, sha256, body, session, run)
         SELECT id, 1, 1, 7, sha256('a page'), 'a page', 1, 1 FROM owner""")  # fmt: skip
-    command = ("exec", "-T", "backup", "openlimitless")
+    command = ("exec", "-T", "backup", "wordfob")
     compose(*command, "backup", "--now")
     file = compose(*command, "restore").split()[0]
     assert file.endswith(".age")
@@ -322,7 +380,7 @@ def test_the_server_backs_itself_up_and_a_backup_can_be_put_back(compose: Compos
 
 def test_docker_keeps_no_copy_of_the_recovery_key(compose: Compose) -> None:
     """The plan for locked backups: the key is never in a log. Docker keeps what a container prints."""
-    shown = f"openlimitless-test-{secrets.token_hex(6)}"
+    shown = f"wordfob-test-{secrets.token_hex(6)}"
     compose("run", "--detach", "--name", shown, "recovery-key")
     try:
         assert docker("wait", shown).strip() == "0"
@@ -335,15 +393,19 @@ def test_docker_keeps_no_copy_of_the_recovery_key(compose: Compose) -> None:
     assert KEY not in compose("logs")
 
 
-def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(compose: Compose) -> None:
+def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(
+    compose: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The plan makes backups fail when the key is lost, and lets no older key lock what is new.
 
-    The password for the database is in that volume too. It comes back from .env, so the server starts.
+    The password for the database is in that volume too. It comes back from .env, so the server starts,
+    also when that .env is from before it was called Wordfob.
     """
+    monkeypatch.setitem(SETTINGS, "OPENLIMITLESS_SERVER_NAME", "Attic")
     changed = RecoveryKey.new().secret
     key_command = ("run", "--rm", "--no-TTY", "recovery-key")
     # `change` shows the new key, so it asks for a terminal. This saves one as it does.
-    save = "from openlimitless.backup_lock import *; had = read_keys(); "
+    save = "from wordfob.backup_lock import *; had = read_keys(); "
     save += "save_keys([RecoveryKey.typed(input()), *had], instead_of=had)"
     compose(*key_command[:-1], "--entrypoint", "python", "recovery-key", "-c", save, typed=changed)
     compose("down", "--timeout", "2")
@@ -352,7 +414,7 @@ def test_a_server_that_lost_the_volume_with_its_keys_knows_that_it_had_them(comp
     # So it is before the first locked backup: no record of one says that this server locks them.
     sql(compose, "DELETE FROM backup_run")
 
-    command = ("exec", "-T", "backup", "openlimitless")
+    command = ("exec", "-T", "backup", "wordfob")
     files = compose(*command, "restore")
     said = compose(*command, "backup", "--now", refused=True)
     assert "does not have its newest recovery key" in said
@@ -367,7 +429,7 @@ def test_a_failed_backup_shows_in_health(compose: Compose) -> None:
     good = eventually(compose, lambda answer: answer["backups"] == "ok")
     compose("exec", "-T", "backup", "chmod", "500", "/backups")
     try:
-        compose("exec", "-T", "backup", "openlimitless", "backup", "--now", refused=True)
+        compose("exec", "-T", "backup", "wordfob", "backup", "--now", refused=True)
         status, answer = health(compose)
         assert (status, answer["status"], answer["backups"]) == (200, "ok", "failed")
         assert answer["last_backup_at"] == good["last_backup_at"]

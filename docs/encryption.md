@@ -65,7 +65,7 @@ For a server that is already running, installing again erases its disk, and the 
 1. Put a backup and your `.env` on another disk.
 2. If the backup's name ends in `.age`, [check that you have its recovery key](backups.md#check-your-copy-before-you-erase-a-server) somewhere else. It is not in `.env`, and without it you cannot get your recordings back from that backup.
 
-Once Linux is back, follow [Move to another computer](backups.md#move-to-another-computer).
+Once Linux is back, follow [Move to another computer](backups.md#move-to-another-computer). If your `.env` is from when this project was called OpenLimitless, its settings need their new names before the first start: the end of [The server is empty](setup.md#the-server-is-empty) says how. With the old ones, the server takes the new computer for one that lost its storage, and does not start.
 
 ### A backup disk on a Mac
 
@@ -97,11 +97,11 @@ What is on the disk stays there. If Finder doesn't offer Encrypt, the disk has t
    sudo mount /dev/mapper/backups /mnt/backups
    ```
 
-3. Make a folder on it that you own, and give setup `/mnt/backups/openlimitless` when it asks.
+3. Make a folder on it that you own, and give setup `/mnt/backups/wordfob` when it asks.
 
    ```sh
-   sudo mkdir /mnt/backups/openlimitless
-   sudo chown "$(id -u):$(id -g)" /mnt/backups/openlimitless
+   sudo mkdir /mnt/backups/wordfob
+   sudo chown "$(id -u):$(id -g)" /mnt/backups/wordfob
    ```
 
 4. Add a second password as your recovery key, and copy the disk's header. The disk can't be opened if its header is damaged, even with the password.
@@ -113,7 +113,7 @@ What is on the disk stays there. If Finder doesn't offer Encrypt, the disk has t
 
    Keep `header.img` on another disk. With it and a password that worked when you made it, the disk opens.
 
-If setup already wrote a folder to `.env`, it won't ask again. Change `OPENLIMITLESS_BACKUP_FOLDER` there and run `docker compose up --detach --wait`.
+If setup already wrote a folder to `.env`, it won't ask again. Change `WORDFOB_BACKUP_FOLDER` there and run `docker compose up --detach --wait`.
 
 ## Passwords and recovery keys
 

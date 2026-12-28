@@ -149,30 +149,99 @@ def setup(tmp_path: Path) -> Setup:
 
 def test_settings_are_private_and_kept(setup: Setup, tmp_path: Path) -> None:
     env = tmp_path / ".env"
-    env.write_text("OPENLIMITLESS_PORT=9000")
+    env.write_text("WORDFOB_PORT=9000")
     settings = setup()
     first = env.read_text()
-    assert settings["OPENLIMITLESS_PORT"] == "9000"
+    assert settings["WORDFOB_PORT"] == "9000"
     assert len(bytes.fromhex(settings["POSTGRES_PASSWORD"])) == 32
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     setup()
     assert env.read_text() == first
 
 
+def server_in_docker(tmp_path: Path, folder: str, *volumes: str, ran: bool = False) -> None:
+    """A docker that names the server after `folder`, as Compose does. The one with that name ran or not."""
+    stand_in(
+        tmp_path,
+        "docker",
+        {
+            "'compose config'": f"name: {folder}\nservices:",
+            "'volume ls'*": "\n".join(volumes),
+            "'compose run '*' db -c '*": "yes" if ran else "no",
+        },
+    )
+
+
+OLD_ENV = """# The port on this computer. It is never opened to other computers.
+OPENLIMITLESS_PORT=9090
+
+# What phones call this server.
+OPENLIMITLESS_SERVER_NAME=OpenLimitless
+
+# Where phones reach this server. docs/private-access.md says how.
+OPENLIMITLESS_PUBLIC_URL=https://recorder.example.com
+"""
+
+
+def test_the_settings_of_an_older_server_are_kept_as_they_are(setup: Setup, tmp_path: Path) -> None:
+    """The rename's brief: "Existing servers must start after an upgrade with their old .env"."""
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    (tmp_path / ".env").write_text(f"{OLD_ENV}OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    # The volume with the database's password can be lost: .env has that too.
+    server_in_docker(tmp_path, "openlimitless", "openlimitless_database", ran=True)
+    settings = setup(HTTPS_ON)
+    assert (tmp_path / ".env").read_text().startswith(OLD_ENV)
+    assert not settings.keys() & {
+        "WORDFOB_PORT", "WORDFOB_SERVER_NAME", "WORDFOB_PUBLIC_URL", "WORDFOB_BACKUP_FOLDER",
+    }  # fmt: skip
+    assert settings["COMPOSE_PROJECT_NAME"] == "openlimitless"
+    said = (tmp_path / "said").read_text()
+    assert "Phones will use https://recorder.example.com." in said
+    assert "the disk with your backups" in said.lower()
+
+
+def test_the_name_of_the_servers_storage_is_written_down_once(setup: Setup, tmp_path: Path) -> None:
+    """The rename's brief: "a fixed way to find the existing volumes". The folder can then be renamed."""
+    server_in_docker(tmp_path, "recorder")
+    assert setup()["COMPOSE_PROJECT_NAME"] == "recorder"
+    server_in_docker(tmp_path, "renamed")
+    assert setup()["COMPOSE_PROJECT_NAME"] == "recorder"
+
+
+# A server that compose.yaml refused to start empty has left its volumes, with nothing in them.
+@pytest.mark.parametrize("left", [(), ("wordfob_database", "wordfob_secrets")])
+def test_a_folder_that_was_renamed_before_is_noticed(
+    setup: Setup, tmp_path: Path, left: tuple[str, ...]
+) -> None:
+    """The rename's brief: "a renamed folder must never start an empty server in silence"."""
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    # Without an answer from Docker nobody knows whether the folder's name is the right one.
+    stand_in(tmp_path, "docker", {"'compose config'": "name: wordfob"})
+    assert "COMPOSE_PROJECT_NAME" not in setup()
+    before = env.read_text()
+    server_in_docker(tmp_path, "wordfob", "openlimitless_database", "openlimitless_secrets", *left)
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        setup()
+    assert "no storage for a server called wordfob" in stopped.value.stdout.decode()
+    assert env.read_text() == before
+
+
 @pytest.mark.skipif(
     "zoneinfo/" not in os.path.realpath("/etc/localtime"), reason="this computer has no time zone"
 )
 def test_the_time_zone_of_the_computer_decides_where_a_day_ends(setup: Setup) -> None:
-    zone = setup()["OPENLIMITLESS_TIME_ZONE"]
+    zone = setup()["WORDFOB_TIME_ZONE"]
     assert os.path.realpath("/etc/localtime").endswith(f"zoneinfo/{zone}")
 
 
 def test_the_tailnet_address_is_found(setup: Setup) -> None:
     # Without HTTPS on the tailnet there is no address a phone could use, and nobody to ask for one.
-    assert "OPENLIMITLESS_PUBLIC_URL" not in setup(HTTPS_OFF)
-    assert setup(HTTPS_ON)["OPENLIMITLESS_PUBLIC_URL"] == "https://recorder.tail0a1b2.ts.net"
+    assert "WORDFOB_PUBLIC_URL" not in setup(HTTPS_OFF)
+    assert setup(HTTPS_ON)["WORDFOB_PUBLIC_URL"] == "https://recorder.tail0a1b2.ts.net"
     # Whoever runs the server has the last word.
-    assert setup(HTTPS_ON.replace("recorder", "renamed"))["OPENLIMITLESS_PUBLIC_URL"] == (
+    assert setup(HTTPS_ON.replace("recorder", "renamed"))["WORDFOB_PUBLIC_URL"] == (
         "https://recorder.tail0a1b2.ts.net"
     )
 
@@ -180,17 +249,17 @@ def test_the_tailnet_address_is_found(setup: Setup) -> None:
 def test_an_address_is_asked_for_and_checked(setup: Setup) -> None:
     refused = ["http://recorder.example.com", "https://", "https://recorder.example.com/pair", "recorder"]
     typed = "\n".join([*refused, "https://recorder.example.com:8443/", "", ""])
-    assert setup(typed=typed)["OPENLIMITLESS_PUBLIC_URL"] == "https://recorder.example.com:8443"
+    assert setup(typed=typed)["WORDFOB_PUBLIC_URL"] == "https://recorder.example.com:8443"
 
 
 def test_a_backups_folder_is_made_and_belongs_to_the_person(setup: Setup, tmp_path: Path) -> None:
-    assert "OPENLIMITLESS_BACKUP_FOLDER" not in setup(HTTPS_ON, typed="\n")
-    folder = tmp_path / "Second disk" / "openlimitless"
+    assert "WORDFOB_BACKUP_FOLDER" not in setup(HTTPS_ON, typed="\n")
+    folder = tmp_path / "Second disk" / "wordfob"
     # As the Terminal writes a folder that is dragged into it.
     dragged = str(folder).replace(" ", "\\ ") + " "
     settings = setup(HTTPS_ON, typed=f"backups\n{dragged}\n")
-    assert settings["OPENLIMITLESS_BACKUP_FOLDER"] == f"'{folder}'"
-    assert settings["OPENLIMITLESS_BACKUP_USER"] == f"{os.getuid()}:{os.getgid()}"
+    assert settings["WORDFOB_BACKUP_FOLDER"] == f"'{folder}'"
+    assert settings["WORDFOB_BACKUP_USER"] == f"{os.getuid()}:{os.getgid()}"
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
 
 
@@ -253,7 +322,7 @@ def test_a_mac_says_which_disks_are_encrypted(
 ) -> None:
     folder = tmp_path / "backups with spaces"
     folder.mkdir()
-    (tmp_path / ".env").write_text(f"OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    (tmp_path / ".env").write_text(f"WORDFOB_BACKUP_FOLDER='{folder}'\n")
     library = "/Users/person/Library"
     image = f"n{library}/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
     table = (
@@ -276,7 +345,7 @@ def test_a_mac_says_which_disks_are_encrypted(
     settings = setup()
     assert said_about(tmp_path, "the server's data") == about_data
     assert said_about(tmp_path, "your backups") == about_backups
-    assert settings["OPENLIMITLESS_BACKUP_KEEP"] == "7"
+    assert settings["WORDFOB_BACKUP_KEEP"] == "7"
 
 
 @pytest.mark.parametrize(
@@ -294,7 +363,7 @@ def test_linux_says_which_disks_are_encrypted(
 ) -> None:
     folder = tmp_path / "backups"
     folder.mkdir()
-    (tmp_path / ".env").write_text(f"OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    (tmp_path / ".env").write_text(f"WORDFOB_BACKUP_FOLDER='{folder}'\n")
     stand_in(tmp_path, "uname", {"-s": "Linux"})
     # Asking which Docker is used works without it running. Asking it anything does not.
     docker = {"context*": "unix:///var/run/docker.sock"}
@@ -317,4 +386,4 @@ def test_linux_says_which_disks_are_encrypted(
     settings = setup()
     assert said_about(tmp_path, "the server's data") == about_data
     assert said_about(tmp_path, "your backups") == about_backups
-    assert settings["OPENLIMITLESS_BACKUP_KEEP"] == "7"
+    assert settings["WORDFOB_BACKUP_KEEP"] == "7"

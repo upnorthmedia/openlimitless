@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from accuracy.sets import GROUPS, NAMELESS, SILENT, fingerprint, word_list
-from openlimitless.recordings.word_errors import align, plain
+from wordfob.recordings.word_errors import align, plain
 
 # In points of 100 words or names, and the last in names an hour. docs/accuracy.md says why these.
 AVERAGE_BAR, SET_BAR, NAMES_BAR, WRONG_NAMES_BAR = 0.5, 2, 3, 1

@@ -12,8 +12,8 @@ import pytest
 from stand_in_model import StandInModel, to_do
 from test_summaries import model
 
-from openlimitless import llm
-from openlimitless.summaries.to_dos import find_to_dos
+from wordfob import llm
+from wordfob.summaries.to_dos import find_to_dos
 
 __all__ = ["model"]
 

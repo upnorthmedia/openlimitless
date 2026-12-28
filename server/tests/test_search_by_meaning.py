@@ -17,12 +17,12 @@ from pendant import PENDANT, STORAGE, audio_pages, speech, store
 from psycopg.types.json import Jsonb
 from test_transcripts import ask, eventually
 
-from openlimitless.asking import passages
-from openlimitless.asking.scope import Scope
-from openlimitless.db import Connection
-from openlimitless.jobs import embed_segments
-from openlimitless.recordings.embedding import Bekko
-from openlimitless.routes import search
+from wordfob.asking import passages
+from wordfob.asking.scope import Scope
+from wordfob.db import Connection
+from wordfob.jobs import embed_segments
+from wordfob.recordings.embedding import Bekko
+from wordfob.routes import search
 
 type Work = Callable[..., None]
 
@@ -196,8 +196,8 @@ def test_an_older_library_and_a_new_model_are_embedded_when_the_worker_starts(
     add(conn, owner, 2, CAR)
     assert found(api, TEETH) == []
     with (tmp_path / "log").open("w") as log:
-        alive = {"OPENLIMITLESS_WORKER_ALIVE_FILE": str(tmp_path / "alive")}
-        command = [sys.executable, "-m", "openlimitless", "worker"]
+        alive = {"WORDFOB_WORKER_ALIVE_FILE": str(tmp_path / "alive")}
+        command = [sys.executable, "-m", "wordfob", "worker"]
         worker = subprocess.Popen(command, env=os.environ | alive, stdout=log, stderr=log)
         try:
             eventually(lambda: found(api, TEETH) == [dentist])

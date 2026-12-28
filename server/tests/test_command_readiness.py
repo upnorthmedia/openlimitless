@@ -9,7 +9,7 @@ from threading import Event
 import pytest
 from test_upgrade import make_older
 
-from openlimitless import backup, upgrade
+from wordfob import backup, upgrade
 
 
 def test_commands_say_when_an_update_is_running_and_work_after_it(
@@ -19,12 +19,12 @@ def test_commands_say_when_an_update_is_running_and_work_after_it(
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, "-m", "openlimitless", *args], capture_output=True, text=True, timeout=20
+            [sys.executable, "-m", "wordfob", *args], capture_output=True, text=True, timeout=20
         )
 
     def refused(phase: str, args: tuple[str, ...], words: str) -> None:
         result = run(*args)
-        print(f"{phase}: openlimitless {' '.join(args)} (exit {result.returncode}): {result.stderr.strip()}")
+        print(f"{phase}: wordfob {' '.join(args)} (exit {result.returncode}): {result.stderr.strip()}")
         assert (result.returncode, result.stdout, result.stderr.strip()) == (1, "", words)
 
     waiting = "The server has not upgraded its database yet. The log of its backup service says why."
@@ -64,7 +64,5 @@ def test_commands_say_when_an_update_is_running_and_work_after_it(
         (("vocabulary", "list"), "dentist"),
     ):
         result = run(*args)
-        print(
-            f"After update: openlimitless {' '.join(args)} (exit {result.returncode}):", result.stdout.strip()
-        )
+        print(f"After update: wordfob {' '.join(args)} (exit {result.returncode}):", result.stdout.strip())
         assert result.returncode == 0 and result.stderr == "" and result.stdout.startswith(words)

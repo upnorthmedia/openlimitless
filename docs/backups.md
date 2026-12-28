@@ -25,7 +25,7 @@ docker compose run --rm recovery-key
 
   ```sh
   docker compose run --rm recovery-key enter
-  docker compose exec backup openlimitless backup --now
+  docker compose exec backup wordfob backup --now
   ```
 
   Older backups may need an older key. Enter that one after the newest: the server then opens them without asking, and still locks new ones with the newest.
@@ -39,7 +39,7 @@ The server's copy goes when you erase its disk, install its system again, or giv
 1. See which key your backup needs. `locked` means the one the server uses now, and `locked with an older key` means one from before.
 
    ```sh
-   docker compose exec backup openlimitless restore
+   docker compose exec backup wordfob restore
    ```
 
 2. Show the keys, the newest first, and compare all 74 characters with your copy. Keep every key that a backup you want still needs.
@@ -108,10 +108,10 @@ These are in `.env`. Run `docker compose up --detach --wait` after a change.
 
 | Setting | What it does | Without it |
 | --- | --- | --- |
-| `OPENLIMITLESS_BACKUP_EVERY_HOURS` | How often the server backs itself up | 24 |
-| `OPENLIMITLESS_BACKUP_KEEP` | How many backups to keep | 7 |
-| `OPENLIMITLESS_BACKUP_FOLDER` | The folder they go in | Docker's own storage |
-| `OPENLIMITLESS_BACKUP_USER` | Who owns that folder, as `user:group` in numbers | The server's own user |
+| `WORDFOB_BACKUP_EVERY_HOURS` | How often the server backs itself up | 24 |
+| `WORDFOB_BACKUP_KEEP` | How many backups to keep | 7 |
+| `WORDFOB_BACKUP_FOLDER` | The folder they go in | Docker's own storage |
+| `WORDFOB_BACKUP_USER` | Who owns that folder, as `user:group` in numbers | The server's own user |
 
 An hour of recording takes about 12 MB in each backup. During a check, the disk with the database also needs room for a second copy of it. Without that room the check fails, and nothing is written there.
 
@@ -135,7 +135,7 @@ If the clock was set back and the last backup is now dated in the future, the se
 To make a backup now, press **Back up now** on that page, or run:
 
 ```sh
-docker compose exec backup openlimitless backup --now
+docker compose exec backup wordfob backup --now
 ```
 
 ## Put a backup back
@@ -145,7 +145,7 @@ This replaces everything in the live database with what is in the backup, except
 1. List the backups and choose one marked `restore checked`. The list sorts by the UTC dates in the file names, which may differ from the order the backups were made in if the clock was set back.
 
    ```sh
-   docker compose exec backup openlimitless restore
+   docker compose exec backup wordfob restore
    ```
 
 2. Stop the parts that use the database.
@@ -157,7 +157,7 @@ This replaces everything in the live database with what is in the backup, except
 3. Restore the one you chose.
 
    ```sh
-   docker compose exec backup openlimitless restore <file> --replace-live-database
+   docker compose exec backup wordfob restore <file> --replace-live-database
    ```
 
    If it is locked with a recovery key that this server does not have, the command asks for that key. A wrong one is refused, and nothing changes.
@@ -202,7 +202,7 @@ When a new version has to change the database, the backup service gets it ready 
 2. It makes the change in that second database, and checks every page in it again.
 3. Only then does it change the live database.
 
-That takes a little longer than a daily backup and needs the same room. Until it is done, `/healthz` says `upgrading`, and phones keep what they could not send and try again. If a command such as `openlimitless tokens` or `openlimitless vocabulary` says the server is being upgraded, try again after the update. `docker compose logs --follow backup` shows how far it is.
+That takes a little longer than a daily backup and needs the same room. Until it is done, `/healthz` says `upgrading`, and phones keep what they could not send and try again. If a command such as `wordfob tokens` or `wordfob vocabulary` says the server is being upgraded, try again after the update. `docker compose logs --follow backup` shows how far it is.
 
 If a step fails or the computer stops half way, the live database is as it was. `/healthz` says `not_upgraded`, and `docker compose logs backup` says why, such as a full disk or a lost recovery key. It tries again every hour. To try at once, run `docker compose restart backup`. The version before still runs too: put its name in `.env`, as below.
 
@@ -215,24 +215,35 @@ This undoes the last change an update made to the database, and keeps every page
 1. See what it would do. This changes nothing. If other versions ran the database as it is now, it lists them first: to run one of those, put its line in `.env` and go on with step 4.
 
    ```sh
-   docker compose exec backup openlimitless go-back
+   docker compose exec backup wordfob go-back
    ```
 
 2. Stop everything that uses the database, and go back.
 
    ```sh
    docker compose stop api worker backup
-   docker compose run --rm backup openlimitless go-back --replace-live-database
+   docker compose run --rm backup wordfob go-back --replace-live-database
    ```
 
-3. Put the line it prints in `.env`. It looks like `OPENLIMITLESS_IMAGE=ghcr.io/upnorthmedia/openlimitless:<commit>`.
+3. Put the line it prints in `.env`. It looks like `WORDFOB_IMAGE=ghcr.io/upnorthmedia/wordfob:<commit>`.
 4. Start that version.
 
    ```sh
    docker compose up --detach --wait
    ```
 
-It stays on that version until you remove the line and update again. If that version does not fit the newer `compose.yaml`, `git checkout <commit>` gets the files that belong to it.
+It stays on that version until you remove the line, and one with `OPENLIMITLESS_IMAGE` if there is one, and update again. If that version does not fit the newer `compose.yaml`, `git checkout <commit>` gets the files that belong to it.
+
+**A version from when this project was called OpenLimitless** knows only its old names, and the command says when it is one. Its image is `ghcr.io/upnorthmedia/openlimitless`, and it runs with the newer `compose.yaml`.
+
+- It reads only settings that start with `OPENLIMITLESS_`. Look into `.env` before step 4. For each line that starts with `WORDFOB_`, except `WORDFOB_IMAGE`, delete the line with the old name if there is one, and write `OPENLIMITLESS_` in place of `WORDFOB_`. The new one is what counted until now.
+- Where it tells you to set `OPENLIMITLESS_IMAGE`, set `WORDFOB_IMAGE`: the newer `compose.yaml` reads that one first.
+- Its command is `openlimitless`, as in `docker compose exec api openlimitless pair`.
+- It restores only backups whose names start with `openlimitless-`. To restore a newer one there, make a copy with such a name, and delete the copy afterwards:
+
+  ```sh
+  docker compose exec backup sh -c 'cp /backups/wordfob-<rest> /backups/openlimitless-<rest>'
+  ```
 
 The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A tool's token made since has to be made again too. A phone or a token you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
 
@@ -240,11 +251,11 @@ What you deleted stays deleted, and a person you removed stays removed. But a ve
 
 A version from before there were recovery keys makes backups that are not locked, and leaves the locked ones alone.
 
-The first versions did not note their name, and neither does one you build yourself. The command says so. Docker keeps the image of such a version until you remove it. Find it by its date, give it a name, and put `OPENLIMITLESS_IMAGE=openlimitless:before` in `.env`:
+The first versions did not note their name, and neither does one you build yourself. The command says so. Docker keeps the image of such a version until you remove it. Find it by its date, give it a name, and put `WORDFOB_IMAGE=wordfob:before` in `.env`:
 
 ```sh
 docker image ls --filter dangling=true --format '{{.ID}}  {{.CreatedAt}}'
-docker tag <id> openlimitless:before
+docker tag <id> wordfob:before
 ```
 
 ## Move to another computer
@@ -252,7 +263,7 @@ docker tag <id> openlimitless:before
 1. On the old computer, make a backup. Copy the newest file to a folder on the new one, and keep its name.
 
    ```sh
-   docker compose exec backup openlimitless backup --now
+   docker compose exec backup wordfob backup --now
    docker compose cp backup:/backups/<file> .
    ```
 
@@ -262,4 +273,4 @@ docker tag <id> openlimitless:before
 3. Start the server with `docker compose up --detach --wait`, then [put the backup back](#put-a-backup-back). If you made a new key, it asks for the old computer's.
 4. Give it a [private address](private-access.md). If it isn't the old one, connect each phone again.
 
-If the old backups folder has a `revoked-tokens.json` file, copy it with the backup before restoring. If the backup predates a revocation that the new server has no record of, revoke that phone or tool again using `docker compose exec api openlimitless devices revoke <id>` or `docker compose exec api openlimitless tokens revoke <id>`. A recording you deleted after that backup was made is there again on the new computer, and so is a person you removed, so do the same there.
+If the old backups folder has a `revoked-tokens.json` file, copy it with the backup before restoring. If the backup predates a revocation that the new server has no record of, revoke that phone or tool again using `docker compose exec api wordfob devices revoke <id>` or `docker compose exec api wordfob tokens revoke <id>`. A recording you deleted after that backup was made is there again on the new computer, and so is a person you removed, so do the same there.

@@ -10,7 +10,7 @@ from conftest import docker, running_postgres
 from test_backup import stored_pages
 from test_upgrade import PAGES, OneTry, everything, make_older
 
-from openlimitless import upgrade
+from wordfob import upgrade
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +22,7 @@ def postgres(postgres_name: str) -> Iterator[dict[str, str]]:
 
 @pytest.fixture(scope="module")
 def postgres_name() -> str:
-    return f"openlimitless-test-{secrets.token_hex(6)}"
+    return f"wordfob-test-{secrets.token_hex(6)}"
 
 
 @pytest.mark.usefixtures("empty_database")

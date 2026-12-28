@@ -33,8 +33,8 @@ ARG UV_EXTRAS=""
 RUN uv sync --frozen --no-dev --no-install-project $UV_EXTRAS
 # The model that search by meaning uses, 165 MB, so that neither the API nor the worker has to
 # download it. Only a change to this one file fetches it again.
-ENV OPENLIMITLESS_EMBEDDING_FOLDER=/app/embedding
-COPY src/openlimitless/recordings/embedding.py ./
+ENV WORDFOB_BUNDLED_EMBEDDING_FOLDER=/app/embedding
+COPY src/wordfob/recordings/embedding.py ./
 RUN .venv/bin/python embedding.py && rm embedding.py
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable $UV_EXTRAS
@@ -47,14 +47,14 @@ ENV OMP_NUM_THREADS=1
 
 # A new named volume takes the owner of the folder it covers, so these have to exist
 # and belong to the server's user before the first start.
-RUN useradd --system --uid 10001 --create-home openlimitless \
-    && install -d -o openlimitless -g openlimitless /data /models \
-    && install -d -o openlimitless -g openlimitless -m 700 /backups
-USER openlimitless
+RUN useradd --system --uid 10001 --create-home wordfob \
+    && install -d -o wordfob -g wordfob /data /models \
+    && install -d -o wordfob -g wordfob -m 700 /backups
+USER wordfob
 
 # The name this image is published under and keeps, unlike `latest`. The server notes it, to say later
 # which version to go back to. It is last because it changes with every commit.
-ARG OPENLIMITLESS_THIS_IMAGE=""
-ENV OPENLIMITLESS_THIS_IMAGE=$OPENLIMITLESS_THIS_IMAGE
+ARG WORDFOB_THIS_IMAGE=""
+ENV WORDFOB_THIS_IMAGE=$WORDFOB_THIS_IMAGE
 
-CMD ["openlimitless", "api"]
+CMD ["wordfob", "api"]

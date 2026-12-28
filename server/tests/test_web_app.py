@@ -41,14 +41,14 @@ from test_asking import AskedModel, says
 from test_speakers import ScriptEngine, StandInListener
 from test_summaries import write_for_the_owner
 
-from openlimitless import llm
-from openlimitless.app import create_app
-from openlimitless.commands import devices
-from openlimitless.db import Connection
-from openlimitless.jobs import label_speakers, transcribe
-from openlimitless.pairing import make_code
-from openlimitless.recordings.engine import Segment, Transcription, Word
-from openlimitless.recordings.speakers import Turn
+from wordfob import llm
+from wordfob.app import create_app
+from wordfob.commands import devices
+from wordfob.db import Connection
+from wordfob.jobs import label_speakers, transcribe
+from wordfob.pairing import make_code
+from wordfob.recordings.engine import Segment, Transcription, Word
+from wordfob.recordings.speakers import Turn
 
 pytestmark = pytest.mark.browser
 
@@ -175,7 +175,7 @@ def server(
 ) -> Iterator[Server]:
     built = ROOT / "web" / "dist"
     assert (built / "index.html").exists(), "The web app is not built. web/scripts/test does that."
-    monkeypatch.setenv("OPENLIMITLESS_WEB_DIR", str(built))
+    monkeypatch.setenv("WORDFOB_WEB_DIR", str(built))
     monkeypatch.setattr(transcribe, "load_engine", Hears)
     monkeypatch.setattr(label_speakers, "load_listener", HearsNoVoices)
     server = Server(certificate)
@@ -243,7 +243,7 @@ def finds(text: str) -> list[dict[str, Any]]:
 @pytest.fixture
 def model(choose: Callable[..., None], monkeypatch: pytest.MonkeyPatch) -> Iterator[StandInModel]:
     """A model that the server's owner has chosen, on a server in the same time zone as the browser."""
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "America/Chicago")
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "America/Chicago")
     with StandInModel(writes) as model:
         model.to_dos = finds
         # Room for the longest recording here, which would otherwise be read in parts.
@@ -416,7 +416,7 @@ def test_a_code_signs_a_browser_in_and_a_wrong_one_says_what_to_do(
     """ "a person signs in with a one-time code from the server's pair command" """
     tab = browser.new_page()
     tab.goto(f"{server.address}/?q=dentist")
-    expect(tab.get_by_text("docker compose exec api openlimitless pair")).to_be_visible()
+    expect(tab.get_by_text("docker compose exec api wordfob pair")).to_be_visible()
     sign_in(tab, "not-a-code")
     expect(tab.get_by_role("alert")).to_contain_text("That code didn't work.")
 
@@ -1232,7 +1232,7 @@ def test_a_recap_stands_with_its_recordings_when_the_server_has_other_days(
 ) -> None:
     """docs/summaries.md: without a time zone the server's days are in UTC. 11:34 PM on the 23rd in Chicago
     is the 24th there."""
-    monkeypatch.setenv("OPENLIMITLESS_TIME_ZONE", "UTC")
+    monkeypatch.setenv("WORDFOB_TIME_ZONE", "UTC")
     record(conn, owner, STARTED - 9 * HOUR - 30 * MINUTE)
     work()
     refresh(app)

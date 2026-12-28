@@ -2,7 +2,7 @@
 
 # API reference
 
-OpenLimitless server, API version 0.1.0. [How to get a token and make a first call](README.md). [openapi.yaml](openapi.yaml) is the description this is built from.
+Wordfob server, API version 0.1.0. [How to get a token and make a first call](README.md). [openapi.yaml](openapi.yaml) is the description this is built from.
 
 The one description of the API between the server and its apps. The server and the iPhone
 app both test themselves against `openapi.yaml` and the example files beside it.
@@ -28,10 +28,10 @@ Base address: `http://127.0.0.1:8080`. On the server's own computer. A phone use
 
 A token goes in the header `Authorization: Bearer <token>`. The token a device got when it was paired. It works until the device is revoked.
 
-A token goes in the header `Authorization: Bearer <token>`. The token `openlimitless tokens create` made for a tool. It opens `/mcp` and nothing else, and
+A token goes in the header `Authorization: Bearer <token>`. The token `wordfob tokens create` made for a tool. It opens `/mcp` and nothing else, and
 works until it is revoked.
 
-A browser's session is in the cookie `__Host-openlimitless`. Set by `POST /v1/session`, and accepted only from the server's own pages.
+A browser's session is in the cookie `__Host-wordfob`. Set by `POST /v1/session`, and accepted only from the server's own pages.
 
 ## Routes
 
@@ -397,7 +397,7 @@ Sent as `application/json`.
   },
   "server": {
     "id": "c2a8f6f0-9d1e-4f3c-b0a7-5be1f8f7d3e2",
-    "name": "OpenLimitless",
+    "name": "Wordfob",
     "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
     "version": "0.1.0"
   },
@@ -543,7 +543,7 @@ Sent as `application/json`.
 
 The browser is signed in.
 
-Header `Set-Cookie`: `__Host-openlimitless`, with HttpOnly, Secure, SameSite=Strict and Path=/.
+Header `Set-Cookie`: `__Host-wordfob`, with HttpOnly, Secure, SameSite=Strict and Path=/.
 
 Sent as `application/json`.
 
@@ -564,7 +564,7 @@ Body: [Me](#me).
   },
   "server": {
     "id": "c2a8f6f0-9d1e-4f3c-b0a7-5be1f8f7d3e2",
-    "name": "OpenLimitless",
+    "name": "Wordfob",
     "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
     "version": "0.1.0"
   },
@@ -805,7 +805,7 @@ Body: [Me](#me).
   },
   "server": {
     "id": "c2a8f6f0-9d1e-4f3c-b0a7-5be1f8f7d3e2",
-    "name": "OpenLimitless",
+    "name": "Wordfob",
     "restore_id": "9e6f4a5c-6a9b-4d67-8f43-1f2f0a7d5b10",
     "version": "0.1.0"
   },
@@ -7588,7 +7588,7 @@ Body: [Error](#error).
 {
   "error": {
     "code": "token_invalid",
-    "message": "This token does not open the server's tools. Make one with: openlimitless tokens create"
+    "message": "This token does not open the server's tools. Make one with: wordfob tokens create"
   }
 }
 ```
@@ -8241,7 +8241,7 @@ Body: [Error](#error).
 #### Answer 409
 
 `no_address`. The request came to an address that only works on the server's own computer,
-and `OPENLIMITLESS_PUBLIC_URL` does not name another one.
+and `WORDFOB_PUBLIC_URL` does not name another one.
 
 Sent as `application/json`.
 
@@ -8254,7 +8254,7 @@ Body: [Error](#error).
 {
   "error": {
     "code": "no_address",
-    "message": "The server does not know the address other devices reach it at. Set OPENLIMITLESS_PUBLIC_URL in its .env, such as https://recorder.example.com"
+    "message": "The server does not know the address other devices reach it at. Set WORDFOB_PUBLIC_URL in its .env, such as https://recorder.example.com"
   }
 }
 ```

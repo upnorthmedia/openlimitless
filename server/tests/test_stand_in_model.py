@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from stand_in_model import StandInModel
 
-from openlimitless import llm
+from wordfob import llm
 
 
 def test_the_model_client_reaches_the_stand_in_at_its_bound_address(choose: Callable[..., None]) -> None:

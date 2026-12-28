@@ -8,7 +8,7 @@ from description import described
 from pendant import PENDANT, STORAGE
 from psycopg import sql
 
-from openlimitless.db import Connection
+from wordfob.db import Connection
 
 SOURCE = {"pendant_id": PENDANT, "storage_instance": STORAGE}
 

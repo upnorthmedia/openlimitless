@@ -1,4 +1,4 @@
-"""A browser signs in with a code from `openlimitless pair`, and only the server's own pages use its session.
+"""A browser signs in with a code from `wordfob pair`, and only the server's own pages use its session.
 
 From the web app's brief: "the browser gets a session cookie (HttpOnly, Secure, SameSite=Strict) tied to a
 device row that devices revoke can end; state-changing requests are protected against cross-site use".
@@ -12,11 +12,11 @@ from description import API, SPEC, described
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from openlimitless.app import create_app
-from openlimitless.auth import COOKIE
-from openlimitless.commands import devices
-from openlimitless.db import Connection
-from openlimitless.pairing import make_code
+from wordfob.app import create_app
+from wordfob.auth import COOKIE
+from wordfob.commands import devices
+from wordfob.db import Connection
+from wordfob.pairing import make_code
 
 OWN_PAGE = {"Sec-Fetch-Site": "same-origin"}
 
@@ -46,7 +46,7 @@ def test_a_code_signs_one_browser_in_with_a_cookie_no_script_can_read(
     assert answer.status_code == 201
     assert described(answer)["device"]["name"] == "Safari on Mac"
     cookie, *rules = answer.headers["Set-Cookie"].split("; ")
-    assert cookie.startswith("__Host-openlimitless=")
+    assert cookie.startswith("__Host-wordfob=")
     assert {rule.lower() for rule in rules} == {
         "httponly", "secure", "samesite=strict", "path=/", "max-age=34560000",
     }  # fmt: skip
@@ -72,6 +72,21 @@ def test_signing_out_ends_the_session_and_not_only_the_cookie(
     assert COOKIE not in browser.cookies
     assert session_devices(conn) == [("Safari on Mac", "web", True)]
     assert browser.get("/v1/me", headers={"Cookie": f"{COOKIE}={kept}"}).status_code == 401
+
+
+def test_a_browser_from_before_the_name_wordfob_stays_signed_in_until_it_signs_out(
+    browser: TestClient, conn: Connection, owner: str
+) -> None:
+    """The rename's brief: "no server that already runs loses anything", its sign-ins included."""
+    sign_in(browser, make_code(conn, owner))
+    old = f"__Host-openlimitless={browser.cookies[COOKIE]}"
+    browser.cookies.clear()
+    assert browser.get("/v1/me", headers={"Cookie": old}).status_code == 200
+    answer = browser.delete("/v1/session", headers={"Cookie": old})
+    assert answer.status_code == 204
+    ended = [cookie for cookie in answer.headers.get_list("Set-Cookie") if "Max-Age=0" in cookie]
+    assert {cookie.partition("=")[0] for cookie in ended} == {"__Host-wordfob", "__Host-openlimitless"}
+    assert browser.get("/v1/me", headers={"Cookie": old}).status_code == 401
 
 
 def test_revoking_the_browser_ends_its_session(

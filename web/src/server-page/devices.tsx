@@ -101,7 +101,7 @@ function NoAddress() {
       <Icon name="alert" />
       <span>
         Your server doesn't know the address your devices reach it at. Open this page at your server's https
-        address, or set <code>OPENLIMITLESS_PUBLIC_URL</code> on your server.
+        address, or set <code>WORDFOB_PUBLIC_URL</code> on your server.
       </span>
     </p>
   );

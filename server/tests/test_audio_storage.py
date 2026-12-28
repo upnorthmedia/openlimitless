@@ -32,11 +32,11 @@ from test_deletions import MIDDLE
 from test_erasing import erase, status_of, try_again
 from test_transcripts import only_recording, packets_in, transcript_of
 
-from openlimitless.app import create_app
-from openlimitless.db import Connection
-from openlimitless.recordings import audio_storage
-from openlimitless.recordings.audio_storage import LocalStorage
-from openlimitless.routes import recordings as routes
+from wordfob.app import create_app
+from wordfob.db import Connection
+from wordfob.recordings import audio_storage
+from wordfob.recordings.audio_storage import LocalStorage
+from wordfob.routes import recordings as routes
 
 S3_IMAGE = "versity/versitygw:v1.12.0"
 
@@ -82,7 +82,7 @@ class Bucket:
 @pytest.fixture(scope="module")
 def gateway() -> Iterator[Gateway]:
     """An empty S3-compatible store, on a port Docker picks, with keys made for this run."""
-    name = f"openlimitless-test-{secrets.token_hex(6)}"
+    name = f"wordfob-test-{secrets.token_hex(6)}"
     key, secret = secrets.token_hex(10), secrets.token_hex(20)
     docker("run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::7070", "--env",
            f"ROOT_ACCESS_KEY={key}", "--env", f"ROOT_SECRET_KEY={secret}", "--tmpfs", "/data",
@@ -120,11 +120,11 @@ def bucket(gateway: Gateway, monkeypatch: pytest.MonkeyPatch) -> Bucket:
 
 
 def choose(monkeypatch: pytest.MonkeyPatch, url: str, bucket: str, key: str, secret: str) -> None:
-    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "s3")
-    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", url)
-    monkeypatch.setenv("OPENLIMITLESS_S3_BUCKET", bucket)
-    monkeypatch.setenv("OPENLIMITLESS_S3_ACCESS_KEY_ID", key)
-    monkeypatch.setenv("OPENLIMITLESS_S3_SECRET_ACCESS_KEY", secret)
+    monkeypatch.setenv("WORDFOB_AUDIO_STORAGE", "s3")
+    monkeypatch.setenv("WORDFOB_S3_ENDPOINT", url)
+    monkeypatch.setenv("WORDFOB_S3_BUCKET", bucket)
+    monkeypatch.setenv("WORDFOB_S3_ACCESS_KEY_ID", key)
+    monkeypatch.setenv("WORDFOB_S3_SECRET_ACCESS_KEY", secret)
 
 
 def files_in(folder: Path) -> list[Path]:
@@ -191,7 +191,7 @@ def test_the_web_app_plays_audio_from_the_bucket(
     assert api.get(url).content == whole.content
     assert (bucket.objects(), files_in(data_dir)) == ({key: kept}, [])
 
-    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    monkeypatch.setenv("WORDFOB_S3_ENDPOINT", "http://127.0.0.1:1")
     away = api.get(url)
     assert (away.status_code, away.json()["error"]["code"]) == (503, "unavailable")
 
@@ -209,7 +209,7 @@ def test_the_room_that_audio_takes_in_the_bucket_is_counted(
     found = api.get("/v1/storage").json()
     assert found["audio_bytes"] == sum(map(len, mine))
 
-    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    monkeypatch.setenv("WORDFOB_S3_ENDPOINT", "http://127.0.0.1:1")
     away = api.get("/v1/storage")
     assert (away.status_code, away.json()["audio_bytes"]) == (200, None)
     assert away.json()["page_bytes"] == found["page_bytes"]
@@ -345,7 +345,7 @@ def test_switching_back_to_the_data_folder_copies_nothing_and_serves_the_same_au
     work("derive_recordings")
     [(key, kept)] = bucket.objects().items()
 
-    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "local")
+    monkeypatch.setenv("WORDFOB_AUDIO_STORAGE", "local")
     assert api.get(audio_of(api)).content == kept
     assert files_in(data_dir) == [data_dir / key]
 
@@ -359,9 +359,9 @@ def test_a_bucket_that_is_away_delays_only_the_audio(
     wrong = secrets.token_hex(20)
     if fault == "unreachable":
         # Nothing listens on port 1.
-        monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+        monkeypatch.setenv("WORDFOB_S3_ENDPOINT", "http://127.0.0.1:1")
     else:
-        monkeypatch.setenv("OPENLIMITLESS_S3_SECRET_ACCESS_KEY", wrong)
+        monkeypatch.setenv("WORDFOB_S3_SECRET_ACCESS_KEY", wrong)
     store(conn, owner, audio_pages(speech()))
     work()
     recording = only_recording(api)
@@ -392,7 +392,7 @@ def test_a_bucket_that_stops_answering_holds_no_database_connection(
     # Takes connections and says nothing, as a store that has stalled does.
     with socket.create_server(("127.0.0.1", 0), backlog=20) as stalled:
         stalled.settimeout(30)
-        monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", f"http://127.0.0.1:{stalled.getsockname()[1]}")
+        monkeypatch.setenv("WORDFOB_S3_ENDPOINT", f"http://127.0.0.1:{stalled.getsockname()[1]}")
         try:
             for thread in asking:
                 thread.start()
@@ -475,7 +475,7 @@ def test_a_file_no_recording_uses_is_removed_after_an_hour(
     bucket: Bucket, api: TestClient, conn: Connection, owner: str, work: Work,
     data_dir: Path, monkeypatch: pytest.MonkeyPatch, storage: str,
 ) -> None:  # fmt: skip
-    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", storage)
+    monkeypatch.setenv("WORDFOB_AUDIO_STORAGE", storage)
 
     def names() -> set[str]:
         if storage == "s3":
@@ -511,11 +511,11 @@ def test_erased_audio_leaves_the_bucket_and_the_data_folder(
     if old_versions:
         bucket.keep_versions()
     # First kept in the data folder, then in the bucket, so both hold every file.
-    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "local")
+    monkeypatch.setenv("WORDFOB_AUDIO_STORAGE", "local")
     store(conn, owner, audio_pages(speech()))
     store(conn, owner, audio_pages(speech(), MIDDLE[0], STARTED + 3_600_000))
     work()
-    monkeypatch.setenv("OPENLIMITLESS_AUDIO_STORAGE", "s3")
+    monkeypatch.setenv("WORDFOB_AUDIO_STORAGE", "s3")
     store(conn, owner, {})
     work()
     paths = {row["first_page"]: row["audio_path"] for row in conn.execute("SELECT * FROM recording")}
@@ -544,7 +544,7 @@ def test_a_recording_is_not_called_erased_until_the_bucket_can_be_reached(
     work("derive_recordings")
     [audio] = bucket.objects()
     id = erase(api, *MIDDLE)
-    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", "http://127.0.0.1:1")
+    monkeypatch.setenv("WORDFOB_S3_ENDPOINT", "http://127.0.0.1:1")
     for tries in range(1, 8):
         work("erase_deleted")
         assert status_of(api, id) == "erasing"
@@ -556,7 +556,7 @@ def test_a_recording_is_not_called_erased_until_the_bucket_can_be_reached(
     # Nothing in the database is left to play it, though.
     assert conn.execute("SELECT FROM recording").rowcount == conn.execute("SELECT FROM page").rowcount == 0
 
-    monkeypatch.setenv("OPENLIMITLESS_S3_ENDPOINT", bucket.gateway.url)
+    monkeypatch.setenv("WORDFOB_S3_ENDPOINT", bucket.gateway.url)
     work("erase_deleted")
     assert status_of(api, id) == "erased"
     assert bucket.objects() == {}
@@ -668,10 +668,10 @@ def test_cloudflare_r2_needs_no_listing_of_old_versions(
 @pytest.mark.parametrize(
     ("setting", "value", "complaint"),
     [
-        ("OPENLIMITLESS_S3_ACCESS_KEY_ID", "", "OPENLIMITLESS_S3_ACCESS_KEY_ID"),
-        ("OPENLIMITLESS_S3_SECRET_ACCESS_KEY", "", "OPENLIMITLESS_S3_SECRET_ACCESS_KEY"),
-        ("OPENLIMITLESS_S3_BUCKET", "", "OPENLIMITLESS_S3_BUCKET"),
-        ("OPENLIMITLESS_AUDIO_STORAGE", "S4", "local or s3"),
+        ("WORDFOB_S3_ACCESS_KEY_ID", "", "WORDFOB_S3_ACCESS_KEY_ID"),
+        ("WORDFOB_S3_SECRET_ACCESS_KEY", "", "WORDFOB_S3_SECRET_ACCESS_KEY"),
+        ("WORDFOB_S3_BUCKET", "", "WORDFOB_S3_BUCKET"),
+        ("WORDFOB_AUDIO_STORAGE", "S4", "local or s3"),
     ],
 )
 def test_the_server_does_not_start_without_the_keys_in_its_environment(

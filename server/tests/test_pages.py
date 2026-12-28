@@ -22,9 +22,9 @@ from conftest import ROOT, others, until_stopped
 from description import API, described
 from fastapi.testclient import TestClient
 
-from openlimitless import queue
-from openlimitless.db import Connection
-from openlimitless.pairing import make_code
+from wordfob import queue
+from wordfob.db import Connection
+from wordfob.pairing import make_code
 
 FIXTURES = ROOT / "PendantKit/Tests/PendantKitTests/Fixtures"
 # Both ids need all 64 bits, which is what a JSON number would lose.
@@ -127,7 +127,7 @@ def server(conn: Connection) -> Iterator[Callable[[], tuple[subprocess.Popen, ht
 
     def start() -> tuple[subprocess.Popen, httpx2.Client]:
         api = subprocess.Popen(
-            [sys.executable, "-m", "openlimitless", "api", "--host", "127.0.0.1", "--port", "0"],
+            [sys.executable, "-m", "wordfob", "api", "--host", "127.0.0.1", "--port", "0"],
             stderr=subprocess.PIPE,
             text=True,
             env=os.environ | {"PYTHONUNBUFFERED": "1"},

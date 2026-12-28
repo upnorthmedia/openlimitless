@@ -1,0 +1,161 @@
+#!/usr/bin/python3
+"""Gives the project its new name, Wordfob, wherever it still has the first one, OpenLimitless.
+
+    scripts/rename-to-wordfob           renames, then puts imports, format and lock file in order
+    scripts/rename-to-wordfob --check   changes nothing, and fails if the first name is left
+
+For a branch from before the rename: rebase it onto main, run this, and commit what it changed. Running it
+again changes nothing. A few lines keep the first name, because servers from before still need them. They
+are in KEPT, with the reason.
+"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+NAMES = (("OPENLIMITLESS", "WORDFOB"), ("OpenLimitless", "Wordfob"), ("openlimitless", "wordfob"))
+OLD = re.compile("openlimitless", re.IGNORECASE)
+
+# Files whose lines may all have the first name.
+WHOLE = {
+    "scripts/rename-to-wordfob": "it looks for the name",
+    "server/src/wordfob/migrations/0010_server_versions.sql": "a merged migration never changes",
+    "server/src/wordfob/old_names.py": "what a server from before still has",
+    "server/tests/test_old_names.py": "its tests",
+}
+
+# What a line has to contain to keep the first name in that file.
+KEPT = {
+    # Postgres cannot give a database that is in use another owner's name, and nobody types this one.
+    # The rest is an .env from before, and going back to a version from before.
+    "compose.yaml": (
+        "USER: openlimitless", "PGDATABASE: openlimitless", "POSTGRES_DB: openlimitless", '"-U", "openlimitless"',
+        "-${OPENLIMITLESS_", "${OPENLIMITLESS_S3_", "+1}${OPENLIMITLESS_", "|| echo openlimitless)",
+        "OPENLIMITLESS_DATABASE_PASSWORD_FILE: /secrets/database-password  # the old name",
+    ),
+    "compose.gpu.yaml": ("-${OPENLIMITLESS_",),
+    "compose.vulkan.yaml": ("OPENLIMITLESS_TRANSCRIBE_DEVICE: vulkan  # the old name",),
+    "scripts/journey": ('"--username", "openlimitless"', '("WORDFOB_", "OPENLIMITLESS_", "COMPOSE_")'),
+    "server/tests/test_compose.py": (
+        '"--username", "openlimitless"', '"OPENLIMITLESS_", "COMPOSE_"', "f\"OPENLIMITLESS_IMAGE={pinned}",
+        "OPENLIMITLESS_PORT=9000", "OPENLIMITLESS_BACKUP_FOLDER='", "OPENLIMITLESS_BACKUP_USER=501",
+        "openlimitless:40d6809b", '"OPENLIMITLESS_IMAGE"', '"OPENLIMITLESS_SERVER_NAME"', "OPENLIMITLESS_TRANSCRIBE",
+    ),
+    # A server's command, settings and image from before.
+    "server/pyproject.toml": ('openlimitless = "wordfob.__main__:main"',),
+    "server/scripts/setup": ("start with OPENLIMITLESS_", 'echo "OPENLIMITLESS_${1#', '"^OPENLIMITLESS_"'),
+    ".github/workflows/image.yml": ("OLD_IMAGE: ",),
+    # Their tests, and what the documents say about them.
+    "server/tests/test_setup.py": (
+        "OPENLIMITLESS_PORT=9090", "OPENLIMITLESS_SERVER_NAME=OpenLimitless", "OPENLIMITLESS_PUBLIC_URL=https",
+        "{OLD_ENV}OPENLIMITLESS_", '"openlimitless_database"', '"COMPOSE_PROJECT_NAME"] == "openlimitless"',
+    ),
+    "server/tests/conftest.py": ('("WORDFOB_AI_", "OPENLIMITLESS_")',),
+    "server/tests/test_accuracy.py": ('"OPENLIMITLESS_ACCURACY_DIR"', '"OPENLIMITLESS_TRANSCRIBE_ENGINE"'),
+    "server/tests/test_backup.py": ('"openlimitless"', "openlimitless-*.dump", "openlimitless-2026122"),
+    "server/tests/test_session.py": ('f"__Host-openlimitless={', '"__Host-wordfob", "__Host-openlimitless"}'),
+    "server/tests/test_upgrade.py": ("openlimitless:40d6809b", "with OPENLIMITLESS_"),
+    "README.md": ("this project was called OpenLimitless", "if-your-server-was-called-openlimitless"),
+    "docs/setup.md": (
+        "called OpenLimitless", "called-openlimitless", "with `OPENLIMITLESS_", "line `OPENLIMITLESS_SERVER_NAME=OpenLimitless`",
+        "`WORDFOB_IMAGE` or `OPENLIMITLESS_IMAGE` keeps",
+        "`openlimitless` still works", "`openlimitless` or whatever", "`openlimitless-`",
+        "COMPOSE_PROJECT_NAME=openlimitless",
+    ),
+    "docs/backups.md": (
+        "called OpenLimitless", "with `OPENLIMITLESS_`", "set `OPENLIMITLESS_IMAGE`",
+        "one with `OPENLIMITLESS_IMAGE` if",
+        "command is `openlimitless`", "`openlimitless-`", "/backups/openlimitless-",
+    ),
+    "docs/summaries.md": ("with `OPENLIMITLESS_AI_PROVIDER` if there is one from before",),
+    "docs/scaling.md": ("with `OPENLIMITLESS_AUDIO_STORAGE` if there is one from before",),
+    "docs/encryption.md": ("this project was called OpenLimitless",),
+    "docs/accuracy.md": ("openlimitless/accuracy` if it is there from before",),
+    "AGENTS.md": ("the server and the project were OpenLimitless",),
+    "todo.md": ("the image `openlimitless`",),
+    # Things on a developer's own Mac: checkouts from before wait in the same line, and
+    # what the accuracy check made of a 15 GB download is there.
+    "scripts/simulator-line": ("/tmp/openlimitless-simulator-line-",),
+    "server/accuracy/__main__.py": ('"openlimitless/accuracy"',),
+}
+
+
+def main() -> int:
+    if sys.argv[1:] not in ([], ["--check"]):
+        sys.exit(__doc__)
+    files = [Path(name) for name in git("ls-files", "-z").split("\0") if name]
+    if sys.argv[1:]:
+        left = [line for file in files for line in still(file)]
+        print("\n".join(left) or "The first name is only where it has to be.")
+        return bool(left)
+    for file in files:
+        if (ROOT / file).is_file() and not (ROOT / file).is_symlink():
+            rename_in(file)
+    for file in files:
+        move(file)
+    put_in_order()
+    return 0
+
+
+def git(*command: str) -> str:
+    return subprocess.run(["git", *command], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def lines(file: Path) -> list:
+    """The lines of a text file, each with its ending. None of a picture or another binary one."""
+    try:
+        return (ROOT / file).read_bytes().decode().splitlines(keepends=True)
+    except (UnicodeDecodeError, FileNotFoundError):
+        return []
+
+
+def keeps(file: Path, line: str) -> bool:
+    place = renamed(file.as_posix())
+    return place in WHOLE or any(part in line for part in KEPT.get(place, ()))
+
+
+def still(file: Path) -> list:
+    """Each place in a file, or in its path, that has the first name and is not one to keep."""
+    found = [f"{file}: the path itself"] if OLD.search(file.as_posix()) else []
+    return found + [
+        f"{file}:{number}: {line.strip()}"
+        for number, line in enumerate(lines(file), 1)
+        if OLD.search(line) and not keeps(file, line)
+    ]
+
+
+def renamed(text: str) -> str:
+    for old, new in NAMES:
+        text = text.replace(old, new)
+    return text
+
+
+def rename_in(file: Path) -> None:
+    before = lines(file)
+    after = [line if keeps(file, line) else renamed(line) for line in before]
+    if after != before:
+        (ROOT / file).write_bytes("".join(after).encode())
+
+
+def move(file: Path) -> None:
+    to = renamed(file.as_posix())
+    if to != file.as_posix():
+        (ROOT / to).parent.mkdir(parents=True, exist_ok=True)
+        git("mv", str(file), to)
+
+
+def put_in_order() -> None:
+    """Sorts and formats what the new name moved, and builds the files that are made from others."""
+    for folder, *command in (
+        ("server", "uv", "lock", "--quiet"),
+        ("server", "uv", "run", "--quiet", "ruff", "check", "--quiet", "--select", "I", "--fix", "."),
+        ("server", "uv", "run", "--quiet", "ruff", "format", "--quiet", "."),
+        (".", "scripts/api-reference"),
+    ):
+        subprocess.run(command, cwd=ROOT / folder, check=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

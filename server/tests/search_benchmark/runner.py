@@ -14,11 +14,11 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from openlimitless.app import create_app
-from openlimitless.auth import token_hash
-from openlimitless.db import connect
-from openlimitless.migrate import migrate
 from tests.conftest import running_postgres
+from wordfob.app import create_app
+from wordfob.auth import token_hash
+from wordfob.db import connect
+from wordfob.migrate import migrate
 
 from .corpus import ROOT
 from .labels import cases
@@ -52,11 +52,11 @@ def main() -> None:
     args = parser.parse_args()
     # Don't let a PG service, password file, storage or provider setting point at a real server.
     for name in list(os.environ):
-        if name.startswith(("PG", "OPENLIMITLESS_")) and name != "OPENLIMITLESS_EMBEDDING_FOLDER":
+        if name.startswith(("PG", "WORDFOB_")) and name != "WORDFOB_EMBEDDING_FOLDER":
             del os.environ[name]
-    with running_postgres(f"openlimitless-search-{secrets.token_hex(6)}") as address:
+    with running_postgres(f"wordfob-search-{secrets.token_hex(6)}") as address:
         os.environ.update(
-            address, PGDATABASE="postgres", PGOPTIONS="-c jit=off", OPENLIMITLESS_TIME_ZONE="America/Chicago"
+            address, PGDATABASE="postgres", PGOPTIONS="-c jit=off", WORDFOB_TIME_ZONE="America/Chicago"
         )
         token = secrets.token_hex(32)
         with connect() as conn:

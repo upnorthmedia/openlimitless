@@ -30,7 +30,7 @@ Your server needs the private address from [private-access.md](private-access.md
 Make a token for each tool, so that you can take back one without the others:
 
 ```sh
-docker compose exec api openlimitless tokens create "Claude on my laptop"
+docker compose exec api wordfob tokens create "Claude on my laptop"
 ```
 
 It prints the token once. The server keeps only a hash of it, so if you lose it, make another. Whoever has the token and can reach your server can read your recordings.
@@ -40,10 +40,10 @@ It prints the token once. The server keeps only a hash of it, so if you lose it,
 `tokens create` also prints the whole command that adds the server to [Claude Code](https://code.claude.com). Run it on the computer you use Claude Code on:
 
 ```sh
-claude mcp add --transport http --scope user openlimitless https://recorder.example.com/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http --scope user wordfob https://recorder.example.com/mcp --header "Authorization: Bearer <token>"
 ```
 
-`claude mcp get openlimitless` should then say `Connected`. The Code tab of the Claude desktop app uses the same servers.
+`claude mcp get wordfob` should then say `Connected`. The Code tab of the Claude desktop app uses the same servers.
 
 Claude Code keeps the token as plain text in `.claude.json` in your home folder, and your shell may keep the command in its history.
 
@@ -58,7 +58,7 @@ The desktop app can start a program on your computer that does reach it. [mcp-re
 ```json
 {
   "mcpServers": {
-    "openlimitless": {
+    "wordfob": {
       "command": "npx",
       "args": [
         "-y",
@@ -84,8 +84,8 @@ Give it the address `https://<your address>/mcp`, the transport Streamable HTTP 
 On the web app's [Server page](setup.md#use-it-in-a-browser), press **Revoke** beside the tool. Or use a command:
 
 ```sh
-docker compose exec api openlimitless tokens list
-docker compose exec api openlimitless tokens revoke <id>
+docker compose exec api wordfob tokens list
+docker compose exec api wordfob tokens revoke <id>
 ```
 
 The list says when each token was last used. A revoked one is refused from its next request on. What the tool has already read stays in its conversations.

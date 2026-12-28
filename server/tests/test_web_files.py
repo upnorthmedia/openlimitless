@@ -17,7 +17,7 @@ def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (folder / "index.html").write_text("<!doctype html><title>Recordings</title>")
     (folder / "assets" / "index-4f2a.js").write_text("start()")
     (tmp_path / "secret").write_text("not for the web")
-    monkeypatch.setenv("OPENLIMITLESS_WEB_DIR", str(folder))
+    monkeypatch.setenv("WORDFOB_WEB_DIR", str(folder))
     return folder
 
 
@@ -45,7 +45,7 @@ def test_files_are_served_from_the_built_folder_only(client: TestClient, built: 
 def test_a_server_without_the_web_app_still_serves_phones(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OPENLIMITLESS_WEB_DIR", str(tmp_path / "nothing"))
+    monkeypatch.setenv("WORDFOB_WEB_DIR", str(tmp_path / "nothing"))
     answer = client.get("/")
     assert answer.status_code == 404
     assert "built without the web app" in described(answer)["error"]["message"]

@@ -12,8 +12,8 @@ from conftest import Command
 from description import described
 from fastapi.testclient import TestClient
 
-from openlimitless.db import Connection
-from openlimitless.tool_access import make_token
+from wordfob.db import Connection
+from wordfob.tool_access import make_token
 
 HOSTED = {"provider": "hosted", "url": "https://api.openai.com/v1", "model": "large", "key": "sk-abcdefwxyz"}
 

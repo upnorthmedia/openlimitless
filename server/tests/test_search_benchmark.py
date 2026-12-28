@@ -11,8 +11,8 @@ from search_benchmark.labels import Case, cases
 from search_benchmark.load import add
 from search_benchmark.score import changes, judge, listed
 
-from openlimitless.db import Connection
-from openlimitless.jobs import embed_segments
+from wordfob.db import Connection
+from wordfob.jobs import embed_segments
 
 
 def test_comparison_topics_and_playback_labels_are_held_out() -> None:

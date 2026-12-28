@@ -1,4 +1,4 @@
-# Set up OpenLimitless
+# Set up Wordfob
 
 This takes you from nothing to a pendant that copies to your iPhone, and a server that backs the recordings up and turns them into text. The app works on its own, so you can stop after [the iPhone app](#1-put-the-app-on-your-iphone) and add a server later.
 
@@ -22,8 +22,8 @@ Then: [use it in a browser](#use-it-in-a-browser), [upgrade](#upgrade), [change 
 On the Mac:
 
 ```sh
-git clone https://github.com/upnorthmedia/openlimitless.git
-cd openlimitless
+git clone https://github.com/upnorthmedia/wordfob.git
+cd wordfob
 ```
 
 1. In Xcode > Settings > Accounts, add your Apple Account.
@@ -70,8 +70,8 @@ Turn Bluetooth on before you tap **Connect pendant**. On iOS 27, when the sheet 
 On the computer that will run it:
 
 ```sh
-git clone https://github.com/upnorthmedia/openlimitless.git
-cd openlimitless
+git clone https://github.com/upnorthmedia/wordfob.git
+cd wordfob
 server/scripts/setup
 docker compose up --detach --wait
 ```
@@ -103,7 +103,7 @@ The iPhone connects over HTTPS. [Tailscale](https://tailscale.com) is the least 
 
 1. In Tailscale's [admin console](https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS Certificates.
 2. Install Tailscale on the server's computer and sign in.
-3. In the `openlimitless` folder, run `server/scripts/setup` again if it did not find the address the first time, then `docker compose up --detach --wait`.
+3. In the `wordfob` folder, run `server/scripts/setup` again if it did not find the address the first time, then `docker compose up --detach --wait`.
 4. Turn on Serve. On Linux, put `sudo` in front.
 
    ```sh
@@ -123,7 +123,7 @@ Then, on the iPhone, open `https://<your address>/healthz` in Safari. It should 
 On the server's computer:
 
 ```sh
-docker compose exec api openlimitless pair
+docker compose exec api wordfob pair
 ```
 
 In the app, open **Settings**, tap **Not connected** under Server, then **Scan QR code**. The iPhone's camera works too, and the address and code are printed as text if you'd rather type them. A code works once, within 10 minutes. Making another one ends it, and so do 10 wrong tries.
@@ -137,8 +137,8 @@ Transcripts appear as the server finishes them. The first one also downloads the
 A signed-in browser shows these codes too, and can shut a phone out: see [Use it in a browser](#use-it-in-a-browser). From the command line:
 
 ```sh
-docker compose exec api openlimitless devices list
-docker compose exec api openlimitless devices revoke <id>
+docker compose exec api wordfob devices list
+docker compose exec api wordfob devices revoke <id>
 ```
 
 A revoked phone is refused from its next request on. What it backed up stays on the server.
@@ -149,14 +149,14 @@ The server backs its database up when it first starts and then once a day, keeps
 
 **Lock them with a recovery key.** Without one, whoever can read the file can read your recordings. `server/scripts/setup` makes the key in a terminal, and `docker compose run --rm recovery-key` shows it again. [Lock backups with a recovery key](backups.md#lock-backups-with-a-recovery-key) says where to keep it and what losing it costs.
 
-**Put them on another disk.** Run `server/scripts/setup` in a terminal and give it a folder there when it asks, then `docker compose up --detach --wait`. It asks only while `.env` has no `OPENLIMITLESS_BACKUP_FOLDER`.
+**Put them on another disk.** Run `server/scripts/setup` in a terminal and give it a folder there when it asks, then `docker compose up --detach --wait`. It asks only while `.env` has no `WORDFOB_BACKUP_FOLDER`.
 
 **Check them** with `curl http://127.0.0.1:8080/healthz`. `"backups"` is `ok`, `none` before the first, `late` or `failed`. See [backups are failed or late](#backups-are-failed-or-late).
 
 **Make one now:**
 
 ```sh
-docker compose exec backup openlimitless backup --now
+docker compose exec backup wordfob backup --now
 ```
 
 ### Put a backup back
@@ -166,14 +166,14 @@ This replaces everything in the live database with what is in the backup.
 1. List the backups, newest first, and choose one marked `restore checked`. The time in each name is UTC.
 
    ```sh
-   docker compose exec backup openlimitless restore
+   docker compose exec backup wordfob restore
    ```
 
 2. Stop the parts that use the database, restore, and start them again.
 
    ```sh
    docker compose stop api worker
-   docker compose exec backup openlimitless restore <file> --replace-live-database
+   docker compose exec backup wordfob restore <file> --replace-live-database
    docker compose up --detach --wait
    ```
 
@@ -185,7 +185,7 @@ To move the server to another computer, or for the settings behind all this, see
 
 Open the server's private https address, the same one the phone uses, in Safari, Chrome or Firefox on any computer or phone that can reach it. Recordings are listed by day. Press a word in a transcript to hear it, or search all of them at once.
 
-Sign in with a code from the same command, `docker compose exec api openlimitless pair`. The browser is then a device like a phone: `devices list` shows it, and `devices revoke` signs it out. It is also signed out when nobody has used it for 90 days.
+Sign in with a code from the same command, `docker compose exec api wordfob pair`. The browser is then a device like a phone: `devices list` shows it, and `devices revoke` signs it out. It is also signed out when nobody has used it for 90 days.
 
 **Server**, beside **Sign out**, opens a page about the server itself. It saves you the command line for:
 
@@ -199,7 +199,7 @@ It also lists who changed what there, and when.
 
 ## Upgrade
 
-The server runs the image built from `main`. To upgrade it, get the new files and the new image together, in the `openlimitless` folder:
+The server runs the image built from `main`. To upgrade it, get the new files and the new image together, in the `wordfob` folder:
 
 ```sh
 git pull
@@ -213,12 +213,14 @@ If you set the server up before there were recovery keys, run `server/scripts/se
 
 To run the version before again, without losing a recording: [Go back to the version before](backups.md#go-back-to-the-version-before).
 
+**If your server is from when this project was called OpenLimitless**, these commands upgrade it too, in the folder it is in. [What the new name changes](#if-your-server-was-called-openlimitless) is below.
+
 A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached. So do speaker labels.
 
 **Another engine or model starts an unfinished transcript over.** That also happens once with the update that makes Cohere Transcribe the default, if your `.env` names no engine and no Whisper model. Finished transcripts stay as they are. To keep Whisper, add this line to `.env` before `docker compose up`:
 
 ```sh
-OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper
+WORDFOB_TRANSCRIBE_ENGINE=faster-whisper
 ```
 
 If you transcribe on a GPU, start the server with the same files as before: [gpu.md](gpu.md) has the command. With Whisper it also builds the image on your computer, so there it takes the place of the last two commands.
@@ -238,7 +240,7 @@ You need the Mac with Xcode, [uv](https://docs.astral.sh/uv/), and free space fo
 1. In Pendant, wait until **Settings** says **Backed up**, if you have a server.
 2. Disconnect the pendant from the old app. Two connected apps would each clear recordings that only one of them has, and whatever Pendant copies after step 4 is not moved. Take the pendant out of the iPhone's range, wait until **Settings** says **Looking for your pendant**, and tap **Stop looking**. If the pendant has to stay near, turn Bluetooth off in the iPhone's Settings app instead, not in Control Center, and leave it off until step 8. Don't open Pendant again after that, because it connects whenever it opens.
 3. Install Wordfob from Xcode, as in [step 1](#1-put-the-app-on-your-iphone), and open it once. Don't connect the pendant yet. **Settings** has to say **Not connected** under Server. If it names a server, open it and tap **Disconnect from server**: with a server, Wordfob would send it the recordings as soon as you open it. iPhone keeps that connection even when an app is deleted, so look again whenever you reinstall Wordfob.
-4. Connect the iPhone to the Mac with a cable and unlock it. In the `openlimitless` folder, copy the recordings to a new folder. Don't put it on the Desktop or in Documents, which iCloud may copy.
+4. Connect the iPhone to the Mac with a cable and unlock it. In the `wordfob` folder, copy the recordings to a new folder. Don't put it on the Desktop or in Documents, which iCloud may copy.
 
    ```sh
    scripts/move-recordings save ~/pendant-recordings
@@ -276,24 +278,47 @@ scripts/move-recordings save ~/wordfob-recordings --app com.upnorthmedia.wordfob
 
 It closes nothing. It keeps the copy only if it is what the app held at one moment: if the app changed its files too much while they were copied, it says so and keeps nothing, and you run it again. Pages the app copies after that moment are not in the folder, which is why a move disconnects the pendant first. Anyone who can read the folder can hear your recordings.
 
+## If your server was called OpenLimitless
+
+That was this project's name until the end of December 2026. A server from before keeps everything when you [upgrade](#upgrade) it: recordings, transcripts, backups, settings, and the phones and browsers that are connected. Nothing has to be done at once.
+
+- **Its storage.** Run `server/scripts/setup` once, in the folder the server is in. It writes the name Docker has for the storage to `.env`, as `COMPOSE_PROJECT_NAME`. From then on you can give the folder another name. If you did that before, see [the server is empty](#the-server-is-empty).
+- **Its settings** start with `WORDFOB_` now. Leave those in your `.env` as they are: one that starts with `OPENLIMITLESS_` still counts, as long as there is no line with its new name. `docker compose logs api` names them.
+
+  To give them their new names anyway, first [upgrade](#upgrade) the server, with `git pull` too. A version from before reads only the old names, and so does a `compose.yaml` from before. Both are new when `docker compose exec api wordfob --help` works and `docker compose logs api` says nothing about `compose.yaml`. Then change `.env`:
+
+  1. Delete the line `OPENLIMITLESS_SERVER_NAME=OpenLimitless` if it is there. `server/scripts/setup` wrote it by itself, and under its new name it would bring the old name back to your phones. A name you chose stays.
+  2. If a setting is there under both names, delete the line with the old one. It no longer counts, even if the new one has nothing after the `=`.
+  3. In every other line that starts with `OPENLIMITLESS_`, write `WORDFOB_` in its place.
+  4. Run `docker compose up --detach --wait`.
+- **Its command** is `wordfob`. `openlimitless` still works.
+- **Its image** is `ghcr.io/upnorthmedia/wordfob`. If you keep to one version with `OPENLIMITLESS_IMAGE`, or with `WORDFOB_IMAGE` since you [went back](backups.md#go-back-to-the-version-before), that one still runs until you remove the line. If it is from before the new name, it reads only the settings with the old ones, so change those while it runs.
+- **Its backups** start with `wordfob-`. Those that start with `openlimitless-` are listed, restored and deleted in their turn like the others.
+
+The project's address changed too. The old one leads to the new one, and this puts the new one into your copy:
+
+```sh
+git remote set-url origin https://github.com/upnorthmedia/wordfob.git
+```
+
 ## Settings
 
 These are lines in `.env`. After changing any, run `docker compose up --detach --wait`. A restart alone does not read them again.
 
 | Setting | What it does | Without it |
 | --- | --- | --- |
-| `OPENLIMITLESS_PUBLIC_URL` | The address the pairing code gives a phone | None, and `pair` says to set it |
-| `OPENLIMITLESS_PORT` | The port on the server's computer | 8080 |
-| `OPENLIMITLESS_SERVER_NAME` | What phones call this server | OpenLimitless |
-| `OPENLIMITLESS_TIME_ZONE` | Where one day ends, for the daily recap | UTC |
-| `OPENLIMITLESS_TRANSCRIBE_ENGINE` | `cohere`, `faster-whisper` for about 100 languages, or `parakeet`: [transcription.md](transcription.md) | `cohere` |
-| `OPENLIMITLESS_TRANSCRIBE_SIZE` | Which Cohere model: `large` makes a few fewer mistakes than `nano`, takes over three times as long and needs more memory | `nano` |
-| `OPENLIMITLESS_TRANSCRIBE_LANGUAGE` | The language everyone speaks, such as `en`. Cohere and Whisper then no longer guess it | The engine works it out |
-| `OPENLIMITLESS_TRANSCRIBE_MODEL` | Which Whisper model: `tiny` and `base` are faster, `large-v3-turbo` hears better. Naming one also chooses Whisper, if no engine is named | `small` |
-| `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE` | `float16`, or `float32` where a GPU has no `float16` | `int8` on the CPU |
+| `WORDFOB_PUBLIC_URL` | The address the pairing code gives a phone | None, and `pair` says to set it |
+| `WORDFOB_PORT` | The port on the server's computer | 8080 |
+| `WORDFOB_SERVER_NAME` | What phones call this server | Wordfob |
+| `WORDFOB_TIME_ZONE` | Where one day ends, for the daily recap | UTC |
+| `WORDFOB_TRANSCRIBE_ENGINE` | `cohere`, `faster-whisper` for about 100 languages, or `parakeet`: [transcription.md](transcription.md) | `cohere` |
+| `WORDFOB_TRANSCRIBE_SIZE` | Which Cohere model: `large` makes a few fewer mistakes than `nano`, takes over three times as long and needs more memory | `nano` |
+| `WORDFOB_TRANSCRIBE_LANGUAGE` | The language everyone speaks, such as `en`. Cohere and Whisper then no longer guess it | The engine works it out |
+| `WORDFOB_TRANSCRIBE_MODEL` | Which Whisper model: `tiny` and `base` are faster, `large-v3-turbo` hears better. Naming one also chooses Whisper, if no engine is named | `small` |
+| `WORDFOB_TRANSCRIBE_COMPUTE_TYPE` | `float16`, or `float32` where a GPU has no `float16` | `int8` on the CPU |
 | `OMP_NUM_THREADS` | CPU threads for speech recognition. More can be faster on a computer with cores to spare. On a busy one they wait for each other, and transcription can nearly stop | 1 |
 
-`docker compose up` also reads `OPENLIMITLESS_IMAGE`, to keep to one version of the image. The backup settings are in [backups.md](backups.md#settings).
+`docker compose up` also reads `WORDFOB_IMAGE`, to keep to one version of the image, and `COMPOSE_PROJECT_NAME`, which is how Docker finds this server's storage. `server/scripts/setup` writes that one, and [with another name the server is empty](#the-server-is-empty). The backup settings are in [backups.md](backups.md#settings).
 
 - **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
 - **Names and other words it should know** go in a list, and older recordings can be transcribed again: [transcription.md](transcription.md).
@@ -316,7 +341,7 @@ This stops the server and keeps everything. `docker compose up --detach --wait` 
 
 ## Troubleshooting
 
-Start here, in the `openlimitless` folder:
+Start here, in the `wordfob` folder:
 
 ```sh
 docker compose ps
@@ -326,19 +351,54 @@ docker compose logs api worker backup db
 
 ### The port is already allocated
 
-`docker compose up` says `Bind for 127.0.0.1:8080 failed: port is already allocated` when something else uses that port. Put `OPENLIMITLESS_PORT=8081`, or any free port, in `.env` and start again. Give Tailscale or your proxy the same port.
+`docker compose up` says `Bind for 127.0.0.1:8080 failed: port is already allocated` when something else uses that port. Put `WORDFOB_PORT=8081`, or any free port, in `.env` and start again. Give Tailscale or your proxy the same port.
 
 ### A second copy changes the first one
 
-Docker names the server after the folder that holds `compose.yaml`. Two copies in folders called `openlimitless` are one server with one database, whichever you run the commands from. Name the second folder differently.
+Docker tells servers apart by `COMPOSE_PROJECT_NAME` in `.env`, or without that line by the name of the folder that holds `compose.yaml`. Two copies with the same name are one server with one database, whichever you run the commands from. Give the second folder another name, don't copy `.env` to it, and run `server/scripts/setup` there.
+
+### The server is empty
+
+The recordings are gone, phones and browsers have to connect again, and `pair` says that the server is new. Or the server does not start, and `docker compose logs db` says that Docker has no storage for it. Then Docker is looking under another name, usually because the folder was renamed and `.env` has no `COMPOSE_PROJECT_NAME`. The recordings are still there, under the first name:
+
+1. Stop the empty server. This deletes nothing.
+
+   ```sh
+   docker compose down
+   ```
+
+2. List the servers Docker has storage for. The name you need is what comes before `_database`, such as `openlimitless` or whatever the folder was called. The empty server may be in the list too, under the name the folder has now.
+
+   ```sh
+   docker volume ls --quiet | grep '_database$'
+   ```
+
+3. Put it in `.env`, in place of any other `COMPOSE_PROJECT_NAME`:
+
+   ```sh
+   COMPOSE_PROJECT_NAME=openlimitless
+   ```
+
+4. Start it with `docker compose up --detach --wait`. Phones and browsers that were connected still are.
+
+If the server does not start and it really has to start empty, such as on another computer, its `.env` came from an older server. The settings there need their new names before the first start. Nothing has to be upgraded for that, because only a new `compose.yaml` refuses to start.
+
+1. If a line with `WORDFOB_IMAGE` or `OPENLIMITLESS_IMAGE` keeps the server to one version, that version has to know the new names. Delete the line unless this lists the server's commands:
+
+   ```sh
+   docker run --rm <image> wordfob --help
+   ```
+
+2. Change the rest as in steps 1 to 3 for [its settings](#if-your-server-was-called-openlimitless).
+3. Start the server with `docker compose up --detach --wait`.
 
 ### `pair` does not know the address
 
-Add `OPENLIMITLESS_PUBLIC_URL=https://<your address>` to `.env` and run `docker compose up --detach --wait`.
+Add `WORDFOB_PUBLIC_URL=https://<your address>` to `.env` and run `docker compose up --detach --wait`.
 
 ### The phone says the code does not work
 
-It is used, older than 10 minutes, replaced by a newer one, or there were 10 wrong tries. Run `docker compose exec api openlimitless pair` again.
+It is used, older than 10 minutes, replaced by a newer one, or there were 10 wrong tries. Run `docker compose exec api wordfob pair` again.
 
 ### The phone cannot reach the server
 
@@ -362,7 +422,7 @@ The phone was revoked, or the server was restored to a backup made before it was
 The first one waits for the speech model to download. `docker compose logs worker` shows what the worker is doing. A recording that could not be transcribed after 5 tries says why on the web app's [Server page](#use-it-in-a-browser), where you can try it again. This tries all of those again, and the speaker labels that failed:
 
 ```sh
-docker compose exec worker openlimitless retry-transcripts
+docker compose exec worker wordfob retry-transcripts
 ```
 
 A recording made while the pendant was set to encrypt audio for another app cannot be played or transcribed.

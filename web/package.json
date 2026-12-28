@@ -1,5 +1,5 @@
 {
-  "name": "openlimitless-web",
+  "name": "wordfob-web",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.26.2",

@@ -8,9 +8,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from openlimitless import erasing
-from openlimitless.db import open_pool
-from openlimitless.worker import Worker, load_handlers
+from wordfob import erasing
+from wordfob.db import open_pool
+from wordfob.worker import Worker, load_handlers
 
 step = sys.argv[1]
 real = getattr(erasing, step)

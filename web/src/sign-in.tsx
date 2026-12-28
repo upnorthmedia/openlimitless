@@ -72,7 +72,7 @@ export function SignIn({ ended }: { ended: boolean }) {
         {isAway && <Unreachable />}
         <div class="step">
           <p>On the computer your server is on, run this in the server's folder. It prints a code.</p>
-          <code>docker compose exec api openlimitless pair</code>
+          <code>docker compose exec api wordfob pair</code>
         </div>
         <form onSubmit={submit}>
           <label for="code">Code</label>

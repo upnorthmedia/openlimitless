@@ -49,7 +49,7 @@ A voice is a list of 256 numbers that says what someone sounds like. It is kept 
 
 If a recording gets more pages after it was labeled, its new part is transcribed and listened to, all of it is labeled again, and the numbers can change. A name you gave in that recording stays on the voice you gave it to. Other names come back by voice.
 
-`docker compose exec worker openlimitless retry-transcripts` also tries again to label transcripts where that failed.
+`docker compose exec worker wordfob retry-transcripts` also tries again to label transcripts where that failed.
 
 ## Which speaker is you
 
@@ -72,4 +72,4 @@ Both download without an account or terms to accept. They are fixed to one versi
 
 NVIDIA's TitaNet was the first choice and did worse. TitaNet small found different people 0.73 to 0.83 alike across the meetings, and heard everyone in one of them as a single person. Both sizes stopped with an error on more than about two minutes of speech. With WeSpeaker, one person's recordings were mostly 0.62 to 0.93 alike and two people's at most 0.39, so the server counts voices as one person's from 0.5.
 
-On its own, sherpa-onnx split four people into 9 to 26 speakers. A second pass in `server/src/openlimitless/recordings/speakers.py` joins the ones that sound alike.
+On its own, sherpa-onnx split four people into 9 to 26 speakers. A second pass in `server/src/wordfob/recordings/speakers.py` joins the ones that sound alike.

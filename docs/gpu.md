@@ -16,7 +16,7 @@ docker compose --file compose.yaml --file compose.vulkan.yaml up --detach --wait
 
 Use the same two files after `git pull` to update, and put `pull` before `up` once to fetch the new image. No line in `.env` is needed: without one for the engine or a Whisper model, the server uses Cohere Transcribe, and `compose.vulkan.yaml` tells it to use the GPU. If yours names Whisper or Parakeet, that engine stays and runs on the CPU, because neither can use Vulkan. For Whisper on the GPU, start with [`compose.gpu.yaml`](#whisper) instead.
 
-If the worker finds no GPU, transcripts fail and say `Vulkan finds no graphics card here`. Mend it, or start the server without `compose.vulkan.yaml`, and run `docker compose exec worker openlimitless retry-transcripts`.
+If the worker finds no GPU, transcripts fail and say `Vulkan finds no graphics card here`. Mend it, or start the server without `compose.vulkan.yaml`, and run `docker compose exec worker wordfob retry-transcripts`.
 
 Whisper still listens for the [names on your word list](transcription.md#how-cohere-transcribe-gets-your-names), and it does so on the CPU.
 
@@ -46,8 +46,8 @@ Nano took about 0.7 GB of the GPU's memory, and large 2.5 GB.
 Put the engine and the model in `.env`:
 
 ```sh
-OPENLIMITLESS_TRANSCRIBE_ENGINE=faster-whisper
-OPENLIMITLESS_TRANSCRIBE_MODEL=large-v3-turbo
+WORDFOB_TRANSCRIBE_ENGINE=faster-whisper
+WORDFOB_TRANSCRIBE_MODEL=large-v3-turbo
 ```
 
 Then:
@@ -62,7 +62,7 @@ The first recording downloads the model. While one is being transcribed, `nvidia
 
 Without a line for the engine, this file chooses Whisper by itself. Only Whisper uses the GPU this way: with `cohere` or `parakeet` as the engine, transcription stays on the CPU.
 
-The model runs in `float16`. GPUs from before Volta, such as the GTX 10 series, have no fast `float16`, so there it runs in `float32` and the worker's log says so. `OPENLIMITLESS_TRANSCRIBE_COMPUTE_TYPE` in `.env` chooses another type.
+The model runs in `float16`. GPUs from before Volta, such as the GTX 10 series, have no fast `float16`, so there it runs in `float32` and the worker's log says so. `WORDFOB_TRANSCRIBE_COMPUTE_TYPE` in `.env` chooses another type.
 
 A long recording keeps the GPU fully busy until it is done, and other programs on that GPU slow down meanwhile.
 

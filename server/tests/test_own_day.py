@@ -17,12 +17,12 @@ from stand_in_model import StandInModel, asks_for_voices, to_do
 from test_speakers import ask, name, recording_at, script, store_garage, store_kitchen
 from test_summaries import model
 
-from openlimitless import llm
-from openlimitless.commands import summarize_again
-from openlimitless.db import Connection
-from openlimitless.jobs import summarize as summarize_job
-from openlimitless.queue import claim
-from openlimitless.summaries.voices import said_there
+from wordfob import llm
+from wordfob.commands import summarize_again
+from wordfob.db import Connection
+from wordfob.jobs import summarize as summarize_job
+from wordfob.queue import claim
+from wordfob.summaries.voices import said_there
 
 __all__ = ["model", "script"]
 
@@ -233,6 +233,6 @@ def test_what_is_written_can_be_written_again(
     assert len(sent(model)) == 4
     assert summary_at(api, 100)["status"] == "ready"
 
-    monkeypatch.delenv("OPENLIMITLESS_AI_PROVIDER")
+    monkeypatch.delenv("WORDFOB_AI_PROVIDER")
     with pytest.raises(SystemExit, match="No language model"):
         summarize_again.run(argparse.Namespace(since=None, all=True))

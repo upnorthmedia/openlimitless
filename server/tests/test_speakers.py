@@ -15,15 +15,15 @@ from description import SPEC, check, follow
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, conversation, page, speech, store
 
-from openlimitless.auth import token_hash
-from openlimitless.commands import retry_transcripts
-from openlimitless.db import Connection, connect
-from openlimitless.jobs import label_speakers, learn_voice, transcribe
-from openlimitless.migrate import migrate, migrations
-from openlimitless.recordings import parts, samples, speakers
-from openlimitless.recordings.engine import Segment, Transcription, Word
-from openlimitless.recordings.speakers import Heard, HeardPart, Turn, join
-from openlimitless.worker import Stopping
+from wordfob.auth import token_hash
+from wordfob.commands import retry_transcripts
+from wordfob.db import Connection, connect
+from wordfob.jobs import label_speakers, learn_voice, transcribe
+from wordfob.migrate import migrate, migrations
+from wordfob.recordings import parts, samples, speakers
+from wordfob.recordings.engine import Segment, Transcription, Word
+from wordfob.recordings.speakers import Heard, HeardPart, Turn, join
+from wordfob.worker import Stopping
 
 type Work = Callable[..., None]
 LATER = STARTED + 3_600_000
@@ -723,7 +723,7 @@ def test_transcripts_made_before_labels_get_them(
     [labels] = [number for number, sql in migrations().items() if "ADD COLUMN speakers" in sql]
     with connect() as conn, monkeypatch.context() as earlier:
         old = {number: sql for number, sql in migrations().items() if number < labels}
-        earlier.setattr("openlimitless.migrate.migrations", lambda: old)
+        earlier.setattr("wordfob.migrate.migrations", lambda: old)
         migrate(conn)
         rows = conn.execute("""
             WITH made AS (

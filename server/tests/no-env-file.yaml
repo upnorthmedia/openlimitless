@@ -1,0 +1,8 @@
+# Added to compose.yaml by the tests, so that the servers they start read nothing from an .env that this
+# checkout has for a server of its own.
+
+services:
+  api: &nothing
+    env_file: !reset null
+  worker: *nothing
+  backup: *nothing

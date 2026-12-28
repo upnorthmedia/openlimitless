@@ -6,8 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from psycopg import errors
 
-from openlimitless.db import Connection, connect
-from openlimitless.migrate import migrate
+from wordfob.db import Connection, connect
+from wordfob.migrate import migrate
 
 # These describe the server itself. Any other table holds someone's data and needs an owner.
 NO_OWNER = {"owner", "server_state", "backup_run", "schema_migration", "server_version"}

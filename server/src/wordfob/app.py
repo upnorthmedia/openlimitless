@@ -1,0 +1,31 @@
+"""The API. Its shapes are described in docs/api/openapi.yaml."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+import wordfob.routes
+from wordfob import errors
+from wordfob.db import open_pool
+from wordfob.deps import ServerDatabase
+from wordfob.discovery import modules
+from wordfob.recordings.audio_storage import audio_storage
+
+
+@asynccontextmanager
+async def _database(app: FastAPI) -> AsyncIterator[None]:
+    # A setting that is wrong stops the start, not the first request for audio.
+    audio_storage()
+    with open_pool() as pool:
+        app.state.pool = ServerDatabase(pool)
+        yield
+
+
+def create_app() -> FastAPI:
+    # FastAPI's own description is off, so openapi.yaml stays the only one.
+    app = FastAPI(title="Wordfob", lifespan=_database, openapi_url=None, redirect_slashes=False)
+    errors.install(app)
+    for module in modules(wordfob.routes).values():
+        app.include_router(module.router)
+    return app

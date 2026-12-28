@@ -7,10 +7,10 @@ The iPhone app and the web app use nothing else, so anything they do, a script c
 
 ## Make a first call
 
-On the server's own computer, in the `openlimitless` folder, make a pairing code for the script:
+On the server's own computer, in the `wordfob` folder, make a pairing code for the script:
 
 ```sh
-docker compose exec api openlimitless pair --address http://localhost:8080
+docker compose exec api wordfob pair --address http://localhost:8080
 ```
 
 Trade the code it prints for a token. A code works once, within 10 minutes. The token is shown only in this answer.
@@ -55,6 +55,6 @@ From another computer, use the server's [private https address](../private-acces
 When you are done with a token, find its device and revoke it:
 
 ```sh
-docker compose exec api openlimitless devices list
-docker compose exec api openlimitless devices revoke <id>
+docker compose exec api wordfob devices list
+docker compose exec api wordfob devices revoke <id>
 ```

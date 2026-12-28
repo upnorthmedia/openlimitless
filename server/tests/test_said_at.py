@@ -17,10 +17,10 @@ from test_asking import AskedModel, answer, model, says
 from test_summaries import calls_the_dentist, write_for_the_owner
 from test_transcripts import ask, only_recording, transcript_of
 
-from openlimitless.db import Connection
-from openlimitless.migrate import migrate, migrations
-from openlimitless.recordings.flash_page import read_page
-from openlimitless.recordings.grouping import PageCopy, Recording, group, times_of
+from wordfob.db import Connection
+from wordfob.migrate import migrate, migrations
+from wordfob.recordings.flash_page import read_page
+from wordfob.recordings.grouping import PageCopy, Recording, group, times_of
 
 __all__ = ["model"]
 

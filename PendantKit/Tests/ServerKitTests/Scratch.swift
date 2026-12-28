@@ -15,7 +15,7 @@ final class Scratch: Sendable {
     #endif
 
     init(in parent: URL) throws {
-        root = parent.appending(path: "openlimitless-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        root = parent.appending(path: "wordfob-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         #if os(macOS)
         remover.executableURL = URL(filePath: "/bin/sh")

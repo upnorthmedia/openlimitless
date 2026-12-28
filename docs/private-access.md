@@ -26,13 +26,13 @@ On the computer the server runs on:
 3. Start the server, or start it again so that it reads the address: `docker compose up --detach --wait`
 4. Turn on Serve: `tailscale serve --bg 8080`
 
-`--bg` keeps Serve on after a restart. On Linux, put `sudo` in front of the command. On a Mac without the `tailscale` command, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` instead. If you changed `OPENLIMITLESS_PORT`, give that port instead of 8080.
+`--bg` keeps Serve on after a restart. On Linux, put `sudo` in front of the command. On a Mac without the `tailscale` command, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` instead. If you changed `WORDFOB_PORT`, give that port instead of 8080.
 
-On the iPhone, install Tailscale, sign in to the same tailnet and leave it connected. Then [check it](#check-it), and connect the app with `docker compose exec api openlimitless pair`.
+On the iPhone, install Tailscale, sign in to the same tailnet and leave it connected. Then [check it](#check-it), and connect the app with `docker compose exec api wordfob pair`.
 
 `tailscale serve status` shows what is served. It should say `tailnet only`. `tailscale serve --https=443 off` turns it off.
 
-- **Something else already uses Serve on this computer:** give the server another port with `tailscale serve --bg --https=8443 8080`, and add `:8443` to `OPENLIMITLESS_PUBLIC_URL` in `.env`.
+- **Something else already uses Serve on this computer:** give the server another port with `tailscale serve --bg --https=8443 8080`, and add `:8443` to `WORDFOB_PUBLIC_URL` in `.env`.
 - **Your tailnet has access rules:** they apply to Serve too. The phone needs to reach port 443 of this computer, or the port you chose.
 - **Never use `tailscale funnel` for this server.** Funnel looks almost the same as Serve, but opens the address to the whole internet.
 
@@ -78,15 +78,15 @@ server {
 }
 ```
 
-Then make the name lead to this computer's private address, in your router's or your VPN's DNS. Run `server/scripts/setup` in a terminal and type the address when it asks. If `.env` already has another `OPENLIMITLESS_PUBLIC_URL`, change that line. Start the server again so that it reads the address: `docker compose up --detach --wait`
+Then make the name lead to this computer's private address, in your router's or your VPN's DNS. Run `server/scripts/setup` in a terminal and type the address when it asks. If `.env` already has another `WORDFOB_PUBLIC_URL`, change that line. Start the server again so that it reads the address: `docker compose up --detach --wait`
 
-Then check it, and connect the app with `docker compose exec api openlimitless pair`.
+Then check it, and connect the app with `docker compose exec api wordfob pair`.
 
 ## Check it
 
 Open `https://<your address>/healthz` in Safari on the iPhone. It should show `"status":"ok"`.
 
-On a computer, open `https://<your address>` in a browser. It asks for a code to sign in, from `docker compose exec api openlimitless pair`. With Tailscale, that computer needs it too, signed in to the same tailnet. With a certificate from Caddy's own authority, the computer has to trust `root.crt` as well.
+On a computer, open `https://<your address>` in a browser. It asks for a code to sign in, from `docker compose exec api wordfob pair`. With Tailscale, that computer needs it too, signed in to the same tailnet. With a certificate from Caddy's own authority, the computer has to trust `root.crt` as well.
 
 Then make sure there is no other way in. From another computer on the same network, this has to fail:
 
@@ -96,4 +96,4 @@ curl http://<the server's network address>:8080/healthz
 
 ## The address in `.env`
 
-`OPENLIMITLESS_PUBLIC_URL` is the address the server puts in the QR code that connects a phone, and in what it gives [Claude and other tools](mcp.md). It starts with `https://` and has nothing after the name, except a port if you need one. `server/scripts/setup` never changes it once it is there. After you change it, run `docker compose up --detach --wait` and connect each phone again.
+`WORDFOB_PUBLIC_URL` is the address the server puts in the QR code that connects a phone, and in what it gives [Claude and other tools](mcp.md). It starts with `https://` and has nothing after the name, except a port if you need one. `server/scripts/setup` never changes it once it is there. After you change it, run `docker compose up --detach --wait` and connect each phone again.

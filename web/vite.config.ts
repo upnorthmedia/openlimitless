@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { defineConfig } from "vite";
 
-const server = `http://127.0.0.1:${process.env.OPENLIMITLESS_PORT ?? 8080}`;
+const server = `http://127.0.0.1:${process.env.WORDFOB_PORT ?? 8080}`;
 
 export default defineConfig({
   // index.html is the only file outside assets/, and the server has a route for each of the two.

@@ -23,14 +23,14 @@ from fastapi.testclient import TestClient
 from pendant import PENDANT, STARTED, STORAGE, audio_pages, page, speech, store
 from test_api import SPEC, check
 
-from openlimitless.auth import token_hash
-from openlimitless.commands import retry_transcripts
-from openlimitless.db import Connection
-from openlimitless.jobs import derive_recordings, transcribe
-from openlimitless.migrate import migrate, migrations
-from openlimitless.recordings import parts, samples
-from openlimitless.recordings.engine import Segment, Transcription, Word, whole_words
-from openlimitless.worker import Stopping
+from wordfob.auth import token_hash
+from wordfob.commands import retry_transcripts
+from wordfob.db import Connection
+from wordfob.jobs import derive_recordings, transcribe
+from wordfob.migrate import migrate, migrations
+from wordfob.recordings import parts, samples
+from wordfob.recordings.engine import Segment, Transcription, Word, whole_words
+from wordfob.worker import Stopping
 
 type Work = Callable[..., None]
 
@@ -224,13 +224,13 @@ def test_an_encrypted_page_is_a_recording_marked_as_such(
 def test_two_workers_finish_each_job_once(
     api: TestClient, conn: Connection, owner: str, data_dir: Path, tmp_path: Path
 ) -> None:
-    env = os.environ | {"OPENLIMITLESS_TRANSCRIBE_MODEL": "tiny", "OPENLIMITLESS_WORKER_POLL_SECONDS": "0.05"}
+    env = os.environ | {"WORDFOB_TRANSCRIBE_MODEL": "tiny", "WORDFOB_WORKER_POLL_SECONDS": "0.05"}
     logs = [tmp_path / "first.log", tmp_path / "second.log"]
     workers = []
     try:
         for log in logs:
-            alive = {"OPENLIMITLESS_WORKER_ALIVE_FILE": str(log.with_suffix(".alive"))}
-            command = [sys.executable, "-m", "openlimitless", "worker"]
+            alive = {"WORDFOB_WORKER_ALIVE_FILE": str(log.with_suffix(".alive"))}
+            command = [sys.executable, "-m", "wordfob", "worker"]
             with log.open("w") as out:
                 workers.append(subprocess.Popen(command, env=env | alive, stdout=out, stderr=out))
         eventually(lambda: all(" handles " in log.read_text() for log in logs))

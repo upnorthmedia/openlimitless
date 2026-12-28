@@ -11,6 +11,7 @@ from typing import Any
 from accuracy.hear import hear
 from accuracy.score import compare, report, score
 from accuracy.sets import GROUPS, SETS, prepare
+from wordfob import old_names
 
 BASELINES = Path(__file__).parent / "baselines"
 
@@ -45,10 +46,9 @@ def main() -> None:
         help="write everything the engine heard here, or score it if the file is there",
     )
     asked = parser.parse_args()
+    old_names.take_over(os.environ)
 
-    folder = Path(
-        os.environ.get("OPENLIMITLESS_ACCURACY_DIR") or Path.home() / ".cache/openlimitless/accuracy"
-    )
+    folder = Path(os.environ.get("WORDFOB_ACCURACY_DIR") or _downloads())
     prepare(folder)
     chosen = _chosen(asked.only)
     if asked.heard and asked.heard.exists():
@@ -95,6 +95,13 @@ def _save(name: str, scores: dict[str, Any], heard: list[str]) -> None:
         json.dumps(scores, separators=(",", ":")).replace('},"', '},\n"') + "\n"
     )
     print(f"\nSaved as {name}. Commit it with the change that explains it.")
+
+
+def _downloads() -> Path:
+    cache = Path.home() / ".cache"
+    # Whoever ran this before the project was called Wordfob has it here, and need not download 15 GB again.
+    before = cache / "openlimitless/accuracy"
+    return before if before.exists() else cache / "wordfob/accuracy"
 
 
 def _chosen(only: list[str] | None) -> list[str]:

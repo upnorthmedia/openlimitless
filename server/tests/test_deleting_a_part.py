@@ -17,11 +17,11 @@ from test_deletions import HOUR
 from test_erasing import erase, status_of
 from test_speakers import name, recording_at, transcript_at
 
-from openlimitless import people
-from openlimitless.db import Connection
-from openlimitless.jobs import label_speakers, transcribe
-from openlimitless.recordings.engine import Segment, Transcription, Word
-from openlimitless.recordings.speakers import Turn
+from wordfob import people
+from wordfob.db import Connection
+from wordfob.jobs import label_speakers, transcribe
+from wordfob.recordings.engine import Segment, Transcription, Word
+from wordfob.recordings.speakers import Turn
 
 type Work = Callable[..., None]
 type Lines = list[tuple[str, str]]

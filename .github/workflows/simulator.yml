@@ -39,12 +39,12 @@ jobs:
   app:
     name: App on ${{ inputs.runner }}${{ matrix.part > 0 && format(', part {0} of 3', matrix.part) || '' }}
     needs: list
-    # The whole suite runs in three parts side by side on Avrea. A list of tests, and GitHub's own Mac, run as
-    # one job, which is part 0.
+    # The whole suite runs in three parts side by side, on Avrea and on GitHub's own Mac. A list of tests runs
+    # as one job, which is part 0.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.tests == '' && startsWith(inputs.runner, 'avrea') && '[1, 2, 3]' || '[0]') }}
+        part: ${{ fromJSON(inputs.tests == '' && '[1, 2, 3]' || '[0]') }}
     # A newer run of the same list on the same branch replaces the older one.
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-${{ needs.list.outputs.hash }}-${{ matrix.part }}

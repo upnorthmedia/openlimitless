@@ -27,7 +27,7 @@ from wordfob.jobs import transcribe
 from wordfob.recordings.engine import Segment, Word
 from wordfob.summaries import moments
 from wordfob.summaries.store import catch_up, queue_recaps
-from wordfob.summaries.writing import summarize
+from wordfob.summaries.writing import recap, summarize
 
 type Work = Callable[..., None]
 
@@ -307,6 +307,9 @@ def test_a_hosted_model_gets_the_key_and_nobody_else_sees_it(
         assert (opened(api)["summary"]["provider"], opened(api)["summary"]["model"]) == ("hosted", "large")
         assert {request["path"] for request in hosted.requests} == {"/v1/chat/completions"}
         assert {request["key"] for request in hosted.requests} == {"Bearer sk-abcdefwxyz"}
+        # A hosted model has no reply limit here, and some services refuse a schema that gives lengths.
+        sent = json.dumps([request["body"]["response_format"] for request in hosted.requests])
+        assert "summary" in sent and "maxLength" not in sent and "maxItems" not in sent
 
         hosted.reply = lambda _: (200, said('{"title": "Remind', "length"))
         sent = len(hosted.requests)
@@ -407,6 +410,26 @@ def test_a_summary_that_never_stops_writing_blanks_lets_the_next_recording_throu
     work("summarize")
     recovered = ask(api, f"/v1/recordings/{by_page[100]['id']}/transcript")["summary"]
     assert (recovered["status"], recovered["title"], recovered["error"]) == ("ready", "Reminders", None)
+
+
+def test_a_local_model_that_runs_on_still_finishes_its_title_summary_and_recap(
+    model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It writes to the end of a text it may make as long as it likes, and the reply limit cuts it off."""
+
+    def reply(body: dict[str, Any]) -> Reply:
+        properties = body["response_format"]["json_schema"]["schema"]["properties"]
+        # The text of a recap, and of what a very long recording is shortened to before it gets its title.
+        long = "text" if "text" in properties else "summary"
+        if properties[long].get("maxLength", 10_000) > 1_500:
+            return 200, said(f'{{"{long}": "' + "and then " * 300, "length")
+        return {"text": "A quiet day."} if long == "text" else dict(DENTIST)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    line = {"start_ms": 0, "end_ms": 1_000, "text": "call the dentist", "words": []}
+    made = summarize(llm.load_model(), [line])
+    assert (made.title, made.summary) == ("Reminders", "Three reminders.")
+    assert recap(llm.load_model(), ["call the dentist"]) == "A quiet day."
 
 
 def test_a_recap_is_asked_again_when_its_reply_keeps_writing_blanks(

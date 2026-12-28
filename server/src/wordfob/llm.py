@@ -4,7 +4,7 @@ Off until WORDFOB_AI_PROVIDER is set. Anything that needs a model describes its 
 Shape and asks for it:
 
     class Reply(Shape):
-        answer: str
+        answer: str = at_most(900)
 
     if model := load_model():
         reply = model.write("Answer from these lines only.", lines, Reply)
@@ -22,13 +22,14 @@ from collections.abc import Callable
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 _CONNECT_SECONDS = 10
 _ANSWER_SECONDS = 15 * 60
 _LOCAL_SECONDS = 120
 _LOCAL_TOKENS = 600
 _LONGEST_ANSWER = 4 * 1024 * 1024
+_LIMITS = ("maxLength", "maxItems")
 # The only words of a service's that are passed on. What it says beside them can quote what it was sent, and
 # errors are logged and kept, also when the recording they are about is deleted meanwhile.
 _REASONS = {
@@ -59,6 +60,13 @@ class Shape(BaseModel):
     """What an answer has to look like. Hosted models refuse a schema that allows other fields."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+def at_most(characters: int, description: str | None = None) -> Any:
+    """A text in a Shape that a local model ends at this length, so that an answer which runs on is still
+    complete. Without it the reply limit cuts such an answer off, and all of it is lost. Lengths are told to
+    the model only: no answer is refused over one."""
+    return Field(description=description, json_schema_extra={"maxLength": characters})
 
 
 class Model(Protocol):
@@ -133,7 +141,7 @@ class _ChatModel:
             "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": text}],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "answer", "strict": True, "schema": answer.model_json_schema()},
+                "json_schema": {"name": "answer", "strict": True, "schema": self._schema(answer)},
             },
         }
         choice = self._choice(body, within, before_each)
@@ -153,6 +161,9 @@ class _ChatModel:
             return answer.model_validate_json(content[content.find("{") : content.rfind("}") + 1])
         except ValidationError:
             raise ModelError(f"{self.name} did not answer in the form it was asked for.") from None
+
+    def _schema(self, answer: type[Shape]) -> dict[str, Any]:
+        return answer.model_json_schema()
 
     def _choice(self, body: dict[str, Any], within: float, before_each: Callable[[], None]) -> dict[str, Any]:
         before_each()
@@ -275,6 +286,10 @@ class HostedModel(_ChatModel):
     def host(self) -> str:
         return self._host
 
+    def _schema(self, answer: type[Shape]) -> dict[str, Any]:
+        # A hosted model has no reply limit here, and some services refuse a schema that gives lengths.
+        return _without_limits(super()._schema(answer))
+
     def _connection(self) -> http.client.HTTPConnection:
         return http.client.HTTPSConnection(self._host, self._url.port, timeout=_CONNECT_SECONDS)
 
@@ -283,6 +298,12 @@ class HostedModel(_ChatModel):
 
 
 _PROVIDERS = {kind.provider: kind for kind in (LocalModel, HostedModel)}
+
+
+def _without_limits(schema: Any) -> Any:
+    if isinstance(schema, dict):
+        return {key: _without_limits(value) for key, value in schema.items() if key not in _LIMITS}
+    return [_without_limits(value) for value in schema] if isinstance(schema, list) else schema
 
 
 def _setting(name: str) -> str:

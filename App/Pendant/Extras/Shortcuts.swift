@@ -26,7 +26,7 @@ struct WordfobShortcuts: AppShortcutsProvider {
 /// Runs without opening the app. iOS gives it about 30 seconds.
 struct SyncNow: AppIntent {
     static let title: LocalizedStringResource = "Sync now"
-    static let description = IntentDescription("Copies new recordings from your pendant to this iPhone.")
+    static let description = IntentDescription("Copies new recordings from your pendant into Wordfob.")
 
     @Dependency private var model: AppModel
     @Dependency private var extras: Extras

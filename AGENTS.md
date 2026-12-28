@@ -56,6 +56,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `server/src/wordfob/upgrade.py` | Trying an upgrade on a copy of the database first, and going back | Safe upgrades |
 | `server/src/wordfob/backup_lock.py`, `commands/recovery_key.py` | Locking backup files, and the key that opens them | Locked backups |
 | `server/src/wordfob/auth.py` | The token check | Server sign-in and upload |
+| `server/src/wordfob/old_names.py`, `scripts/rename-to-wordfob` | What a server from before the name Wordfob still has, and renaming what is left | The name Wordfob |
 | `server/src/wordfob/recordings/` | From pages to recordings, audio, transcripts | Recordings, transcripts and search |
 | `server/src/wordfob/recordings/corrections.py`, `rewording.py`, `routes/corrections.py` | What the owner corrected, and putting it back into a new transcript | Corrections |
 | `web/src/correcting.tsx`, `App/Pendant/Corrections/`, `PendantKit/Sources/ServerKit/Corrections/` | Correcting words and titles in both apps | Corrections |
@@ -165,7 +166,7 @@ Someone without a pendant or a server, such as Apple's reviewer, sees the app's 
 
 ## The app's name
 
-- The iPhone app is **Wordfob**. The server and the project are still Wordfob. The Xcode project, its targets and the package keep Pendant and PendantKit, "pendant" is the device, and Limitless is its maker.
+- The app, the server and the project are **Wordfob**. Until the end of December 2026 the server and the project were OpenLimitless, and servers from then still run. `old_names.py`, `compose.yaml` and `server/scripts/setup` say what they need. Nothing new gets that name, and `scripts/rename-to-wordfob --check` finds it: rebase a branch from before onto `main`, then run the script without `--check`. The Xcode project, its targets and the package keep Pendant and PendantKit, "pendant" is the device, and Limitless is its maker.
 - The bundle identifier is `com.upnorthmedia.wordfob`, and `.uitests` after it for the UI tests. It never changes: iOS takes another one for another app, with none of the recordings.
 - The app group is `group.com.upnorthmedia.wordfob`. It holds one file, `widget.json`, which the app writes and the widget reads. The widget's identifier is the app's with `.widget` after it. `Signing.xcconfig` has the app's identifier, from which the other two are made.
 - The pairing link starts with `wordfob://`, in the app, the server and the API description together.

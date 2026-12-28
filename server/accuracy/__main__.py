@@ -46,7 +46,7 @@ def main() -> None:
     )
     asked = parser.parse_args()
 
-    folder = Path(os.environ.get("WORDFOB_ACCURACY_DIR") or Path.home() / ".cache/wordfob/accuracy")
+    folder = Path(os.environ.get("WORDFOB_ACCURACY_DIR") or _downloads())
     prepare(folder)
     chosen = _chosen(asked.only)
     if asked.heard and asked.heard.exists():
@@ -93,6 +93,13 @@ def _save(name: str, scores: dict[str, Any], heard: list[str]) -> None:
         json.dumps(scores, separators=(",", ":")).replace('},"', '},\n"') + "\n"
     )
     print(f"\nSaved as {name}. Commit it with the change that explains it.")
+
+
+def _downloads() -> Path:
+    cache = Path.home() / ".cache"
+    # Whoever ran this before the project was called Wordfob has 15 GB in this one already.
+    before = cache / "openlimitless/accuracy"
+    return before if before.exists() else cache / "wordfob/accuracy"
 
 
 def _chosen(only: list[str] | None) -> list[str]:

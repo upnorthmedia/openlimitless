@@ -213,6 +213,8 @@ If you set the server up before there were recovery keys, run `server/scripts/se
 
 To run the version before again, without losing a recording: [Go back to the version before](backups.md#go-back-to-the-version-before).
 
+**If your server is from when this project was called OpenLimitless**, these commands upgrade it too, in the folder it is in. [What the new name changes](#if-your-server-was-called-openlimitless) is below.
+
 A transcript that was being made goes on afterwards, at most a few minutes of audio before the place it had reached. So do speaker labels.
 
 **Another engine or model starts an unfinished transcript over.** That also happens once with the update that makes Cohere Transcribe the default, if your `.env` names no engine and no Whisper model. Finished transcripts stay as they are. To keep Whisper, add this line to `.env` before `docker compose up`:
@@ -276,6 +278,28 @@ scripts/move-recordings save ~/wordfob-recordings --app com.upnorthmedia.wordfob
 
 It closes nothing. It keeps the copy only if it is what the app held at one moment: if the app changed its files too much while they were copied, it says so and keeps nothing, and you run it again. Pages the app copies after that moment are not in the folder, which is why a move disconnects the pendant first. Anyone who can read the folder can hear your recordings.
 
+## If your server was called OpenLimitless
+
+That was this project's name until the end of December 2026. A server from before keeps everything when you [upgrade](#upgrade) it: recordings, transcripts, backups, settings, and the phones and browsers that are connected. Nothing has to be done at once.
+
+- **Its storage.** Run `server/scripts/setup` once, in the folder the server is in. It writes the name Docker has for the storage to `.env`, as `COMPOSE_PROJECT_NAME`. From then on you can give the folder another name. If you did that before, see [the server is empty](#the-server-is-empty).
+- **Its settings** start with `WORDFOB_` now. One in your `.env` that starts with `OPENLIMITLESS_` still counts where the new one is missing, and `docker compose logs api` names it. This changes them all, and the server's name if you never chose one:
+
+  ```sh
+  sed -i.old -e 's/^OPENLIMITLESS_SERVER_NAME=OpenLimitless$/WORDFOB_SERVER_NAME=Wordfob/' -e 's/^OPENLIMITLESS_/WORDFOB_/' .env && rm .env.old
+  docker compose up --detach --wait
+  ```
+
+- **Its command** is `wordfob`. `openlimitless` still works.
+- **Its image** is `ghcr.io/upnorthmedia/wordfob`. If you keep to one version with `OPENLIMITLESS_IMAGE`, that one still runs until you remove the line.
+- **Its backups** start with `wordfob-`. Those that start with `openlimitless-` are listed, restored and deleted in their turn like the others.
+
+The project's address changed too. The old one leads to the new one, and this puts the new one into your copy:
+
+```sh
+git remote set-url origin https://github.com/upnorthmedia/wordfob.git
+```
+
 ## Settings
 
 These are lines in `.env`. After changing any, run `docker compose up --detach --wait`. A restart alone does not read them again.
@@ -293,7 +317,7 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 | `WORDFOB_TRANSCRIBE_COMPUTE_TYPE` | `float16`, or `float32` where a GPU has no `float16` | `int8` on the CPU |
 | `OMP_NUM_THREADS` | CPU threads for speech recognition. More can be faster on a computer with cores to spare. On a busy one they wait for each other, and transcription can nearly stop | 1 |
 
-`docker compose up` also reads `WORDFOB_IMAGE`, to keep to one version of the image. The backup settings are in [backups.md](backups.md#settings).
+`docker compose up` also reads `WORDFOB_IMAGE`, to keep to one version of the image, and `COMPOSE_PROJECT_NAME`, which is how Docker finds this server's storage. `server/scripts/setup` writes that one, and [with another name the server is empty](#the-server-is-empty). The backup settings are in [backups.md](backups.md#settings).
 
 - **A GPU** transcribes several times faster: [Transcribing on an NVIDIA GPU](gpu.md).
 - **Names and other words it should know** go in a list, and older recordings can be transcribed again: [transcription.md](transcription.md).
@@ -330,7 +354,33 @@ docker compose logs api worker backup db
 
 ### A second copy changes the first one
 
-Docker names the server after the folder that holds `compose.yaml`. Two copies in folders called `wordfob` are one server with one database, whichever you run the commands from. Name the second folder differently.
+Docker tells servers apart by `COMPOSE_PROJECT_NAME` in `.env`, or without that line by the name of the folder that holds `compose.yaml`. Two copies with the same name are one server with one database, whichever you run the commands from. Give the second folder another name, don't copy `.env` to it, and run `server/scripts/setup` there.
+
+### The server is empty
+
+The recordings are gone, phones and browsers have to connect again, and `pair` says that the server is new. Or the server does not start, and `docker compose logs db` says that Docker has no storage for it. Then Docker is looking under another name, usually because the folder was renamed and `.env` has no `COMPOSE_PROJECT_NAME`. The recordings are still there, under the first name:
+
+1. Stop the empty server. This deletes nothing.
+
+   ```sh
+   docker compose down
+   ```
+
+2. List the servers Docker has storage for. The name you need is what comes before `_database`, such as `openlimitless` or whatever the folder was called. The empty server may be in the list too, under the name the folder has now.
+
+   ```sh
+   docker volume ls --quiet | grep '_database$'
+   ```
+
+3. Put it in `.env`, in place of any other `COMPOSE_PROJECT_NAME`:
+
+   ```sh
+   COMPOSE_PROJECT_NAME=openlimitless
+   ```
+
+4. Start it with `docker compose up --detach --wait`. Phones and browsers that were connected still are.
+
+If the server does not start and it really is a new one, its `.env` came from an older server. Remove the lines that start with `OPENLIMITLESS_`, or [give them their new name](#if-your-server-was-called-openlimitless).
 
 ### `pair` does not know the address
 

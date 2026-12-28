@@ -242,6 +242,15 @@ def test_pair_says_what_to_set_when_it_has_no_address(
         command("pair")
 
 
+def test_pair_says_that_a_server_is_new(client: TestClient, command: Command) -> None:
+    """The rename's brief: "a renamed folder must never start an empty server in silence". Whoever finds
+    their phone refused by an empty server runs this command next."""
+    note = '"The server is empty"'
+    assert note in command("pair")
+    send_code(client, new_code(command), "iPhone")
+    assert note not in command("pair")
+
+
 def test_a_revoked_device_is_refused_at_once(client: TestClient, command: Command) -> None:
     assert "No device is paired" in command("devices", "list")
     kept, lost = (send_code(client, new_code(command), name)[1] for name in ("Kept iPhone", "Lost iPhone"))

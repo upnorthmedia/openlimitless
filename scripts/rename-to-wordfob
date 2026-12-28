@@ -22,16 +22,55 @@ OLD = re.compile("openlimitless", re.IGNORECASE)
 WHOLE = {
     "scripts/rename-to-wordfob": "it looks for the name",
     "server/src/wordfob/migrations/0010_server_versions.sql": "a merged migration never changes",
+    "server/src/wordfob/old_names.py": "what a server from before still has",
+    "server/tests/test_old_names.py": "its tests",
 }
 
 # What a line has to contain to keep the first name in that file.
 KEPT = {
     # Postgres cannot give a database that is in use another owner's name, and nobody types this one.
+    # The rest is an .env from before, and going back to a version from before.
     "compose.yaml": (
         "USER: openlimitless", "PGDATABASE: openlimitless", "POSTGRES_DB: openlimitless", '"-U", "openlimitless"',
+        ":-${OPENLIMITLESS_", "OLD_SETTINGS: ", "|| echo openlimitless)",
+        "OPENLIMITLESS_DATABASE_PASSWORD_FILE: /secrets/database-password  # the old name",
     ),
+    "compose.gpu.yaml": (":-${OPENLIMITLESS_",),
+    "compose.vulkan.yaml": ("OPENLIMITLESS_TRANSCRIBE_DEVICE: vulkan  # the old name",),
     "scripts/journey": ('"--username", "openlimitless"',),
-    "server/tests/test_compose.py": ('"--username", "openlimitless"',),
+    "server/tests/test_compose.py": (
+        '"--username", "openlimitless"', '"OPENLIMITLESS_", "COMPOSE_"', "f\"OPENLIMITLESS_IMAGE={pinned}",
+        "OPENLIMITLESS_PORT=9000", "OPENLIMITLESS_BACKUP_FOLDER='", "OPENLIMITLESS_BACKUP_USER=501",
+        "openlimitless:40d6809b", 'SETTINGS | {"OPENLIMITLESS_PORT": "0"}',
+    ),
+    # A server's command, settings and image from before.
+    "server/pyproject.toml": ('openlimitless = "wordfob.__main__:main"',),
+    "server/scripts/setup": ("start with OPENLIMITLESS_", 'echo "OPENLIMITLESS_${1#', '"^OPENLIMITLESS_"'),
+    ".github/workflows/image.yml": ("OLD_IMAGE: ",),
+    # Their tests, and what the documents say about them.
+    "server/tests/test_setup.py": (
+        "OPENLIMITLESS_PORT=9090", "OPENLIMITLESS_SERVER_NAME=OpenLimitless", "OPENLIMITLESS_PUBLIC_URL=https",
+        "{OLD_ENV}OPENLIMITLESS_", '"openlimitless_database"', '"COMPOSE_PROJECT_NAME"] == "openlimitless"',
+    ),
+    "server/tests/test_backup.py": ('"openlimitless"', "openlimitless-*.dump"),
+    "server/tests/test_session.py": ('f"__Host-openlimitless={', '"__Host-wordfob", "__Host-openlimitless"}'),
+    "server/tests/test_upgrade.py": ("openlimitless:40d6809b", "with OPENLIMITLESS_"),
+    "README.md": ("this project was called OpenLimitless", "if-your-server-was-called-openlimitless"),
+    "docs/setup.md": (
+        "called OpenLimitless", "called-openlimitless", "with `OPENLIMITLESS_", "s/^OPENLIMITLESS_",
+        "`openlimitless` still works", "`openlimitless` or whatever", "`openlimitless-`",
+        "COMPOSE_PROJECT_NAME=openlimitless",
+    ),
+    "docs/backups.md": (
+        "called OpenLimitless", "with `OPENLIMITLESS_`", "/OPENLIMITLESS_/", "set `OPENLIMITLESS_IMAGE`",
+        "command is `openlimitless`", "`openlimitless-`", "/backups/openlimitless-",
+    ),
+    "docs/accuracy.md": ("openlimitless/accuracy` if it is there from before",),
+    "AGENTS.md": ("the server and the project were OpenLimitless",),
+    "todo.md": ("the image `openlimitless`",),
+    # Things on a developer's own Mac: checkouts from before wait in the same line, and 15 GB are there.
+    "scripts/simulator-line": ("/tmp/openlimitless-simulator-line-",),
+    "server/accuracy/__main__.py": ('"openlimitless/accuracy"',),
 }
 
 

@@ -69,19 +69,54 @@ def compose() -> Iterator[Compose]:
         run("--profile", "recovery-key", "down", "--volumes", "--rmi", "local", "--timeout", "2")
 
 
-def test_the_server_runs_from_the_published_image_unless_told_otherwise() -> None:
-    """The roadmap's "published Docker images": nobody who only runs the server has to build it."""
-    environment = {name: value for name, value in os.environ.items() if name != "WORDFOB_IMAGE"}
+def services_with(env_file: str | Path) -> dict[str, dict]:
+    """What Docker is told to run with these settings, and none from the shell that runs the tests."""
+    ours = ("WORDFOB_", "OPENLIMITLESS_", "COMPOSE_")
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(ours)}
     config = subprocess.run(
-        ["docker", "compose", "--file", "compose.yaml", "--env-file", os.devnull,
+        ["docker", "compose", "--file", "compose.yaml", "--env-file", str(env_file),
          "config", "--format", "json"],
         cwd=ROOT, env=environment, capture_output=True, text=True, check=True,
     )  # fmt: skip
-    services = json.loads(config.stdout)["services"]
+    return json.loads(config.stdout)["services"]
+
+
+def test_the_server_runs_from_the_published_image_unless_told_otherwise() -> None:
+    """The roadmap's "published Docker images": nobody who only runs the server has to build it."""
+    services = services_with(os.devnull)
     assert not [name for name, service in services.items() if "build" in service]
     assert {services[name]["image"] for name in ("api", "worker", "backup")} == {
         "ghcr.io/upnorthmedia/wordfob:latest"
     }
+
+
+def test_what_an_older_server_told_docker_still_counts(tmp_path: Path) -> None:
+    """The rename's brief: "Existing servers must start after an upgrade with their old .env"."""
+    env = tmp_path / ".env"
+    pinned = "ghcr.io/upnorthmedia/openlimitless:40d6809b898ebafa9e82c8d33f3de9446cdda16a"
+    env.write_text(
+        f"OPENLIMITLESS_IMAGE={pinned}\n"
+        "OPENLIMITLESS_PORT=9000\n"
+        "OPENLIMITLESS_BACKUP_FOLDER='/Volumes/Second disk/backups'\n"
+        "OPENLIMITLESS_BACKUP_USER=501:20\n"
+    )
+    services = services_with(env)
+    assert {services[name]["image"] for name in ("api", "worker", "backup")} == {pinned}
+    assert services["api"]["ports"][0]["published"] == "9000"
+    backups = services["backup"]
+    assert backups["user"] == "501:20"
+    assert "/Volumes/Second disk/backups" in {volume["source"] for volume in backups["volumes"]}
+
+
+def test_a_renamed_folder_does_not_start_an_empty_server() -> None:
+    """The rename's brief: "a renamed folder must never start an empty server in silence". Docker has no
+    storage under this name, and the settings are those of a server that ran before."""
+    compose = project(SETTINGS | {"OPENLIMITLESS_PORT": "0"}, "compose.yaml")
+    try:
+        compose("up", "--detach", "--wait", "--wait-timeout", "60", "db", refused=True)
+        assert "Was this folder renamed?" in compose("logs", "db")
+    finally:
+        compose("down", "--volumes", "--timeout", "2")
 
 
 def containers(compose: Compose) -> dict[str, dict]:

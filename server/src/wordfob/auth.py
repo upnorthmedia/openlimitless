@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request, Response
 
+from wordfob import old_names
 from wordfob.errors import ApiError
 
 # A browser takes a cookie with this prefix only over https, for this one host and all of its paths.
@@ -56,7 +57,7 @@ def _token(request: Request) -> str | None:
     scheme, _, token = request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() == "bearer" and token:
         return token
-    token = request.cookies.get(COOKIE)
+    token = request.cookies.get(COOKIE) or request.cookies.get(old_names.COOKIE)
     if token:
         from_own_page(request)
     return token

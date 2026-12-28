@@ -106,7 +106,7 @@ Nobody outside the project can install the app yet, except from Xcode. Its TestF
 - [x] Moving an iPhone's recordings from the app's old name, Pendant, to Wordfob. *Phone move*
 - [ ] Sample recordings, to try the app without a pendant or a server. *Launch plan*
 - [ ] Say in the app what is recorded and where the words go, and ask before the first question goes to a hosted model. *Launch plan*
-- [ ] The name Wordfob for the server, its commands and the project, without a running server losing anything. *Launch plan*
+- [x] The name Wordfob for the server, its commands and the project, without a running server losing anything. *Launch plan*
 - [x] Privacy policy and recording-consent guidance. *Launch plan*
 - [ ] TestFlight for people outside the project, then the App Store. *Launch plan*
 

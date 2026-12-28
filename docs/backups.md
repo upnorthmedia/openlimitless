@@ -234,6 +234,22 @@ This undoes the last change an update made to the database, and keeps every page
 
 It stays on that version until you remove the line and update again. If that version does not fit the newer `compose.yaml`, `git checkout <commit>` gets the files that belong to it.
 
+**A version from when this project was called OpenLimitless** knows only its old names, and the command says when it is one. Its image is `ghcr.io/upnorthmedia/openlimitless`, and it runs with the newer `compose.yaml`.
+
+- It reads only settings that start with `OPENLIMITLESS_`. If you changed them in `.env`, change them back before step 4:
+
+  ```sh
+  sed -i.old -e '/^WORDFOB_IMAGE=/!s/^WORDFOB_/OPENLIMITLESS_/' .env && rm .env.old
+  ```
+
+- Where it tells you to set `OPENLIMITLESS_IMAGE`, set `WORDFOB_IMAGE`: the newer `compose.yaml` reads that one first.
+- Its command is `openlimitless`, as in `docker compose exec api openlimitless pair`.
+- It restores only backups whose names start with `openlimitless-`. To restore a newer one there, make a copy with such a name, and delete the copy afterwards:
+
+  ```sh
+  docker compose exec backup sh -c 'cp /backups/wordfob-<rest> /backups/openlimitless-<rest>'
+  ```
+
 The command backs up the live database first, and that backup counts among those to keep. Pages are the recordings exactly as they came, so the older version makes the audio and transcripts of the newer ones again. Everything else is as it was before the update: connect a phone again if you connected it since, and repeat what you changed since, such as a name. A tool's token made since has to be made again too. A phone or a token you revoked stays revoked. A page that was damaged on the server is left out and named, and a phone that still has it sends it again.
 
 What you deleted stays deleted, and a person you removed stays removed. But a version from before deleting was possible has no list of what you deleted. It would show those recordings again, or take them back from a phone. So while anything is on that list, the command refuses to go back to such a version. It says so in step 1, with how many recordings there are, and changes nothing. Undo each of those deletions first, or stay on the version you have. Once the 30 days of one are over it cannot be undone, and then there is no way back to such a version.

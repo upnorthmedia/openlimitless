@@ -16,8 +16,6 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 
 *Wordfob with made-up recordings.*
 
-**Why you still see `wordfob`:** that was this project's first name. Its address, the server's commands and settings, and the server's image still have it, because servers that already run depend on them. They will get the new name together. Until then, type them as they are written here.
-
 ## What works today
 
 **With the iPhone app alone**
@@ -42,7 +40,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 
 <img src="docs/images/web.webp" alt="The web app. Recordings are listed by day on the left. On the right is one recording, with its player, summary, action items and transcript." width="760">
 
-*The web app with made-up recordings. It still shows the name Wordfob.*
+*The web app with made-up recordings.*
 
 **Transcripts have mistakes.** We test the engines on public recordings that are hard on purpose, such as dinner parties and meetings where people talk at once. The default, Cohere Transcribe 2 Nano, got 22 to 24 of every 100 words wrong there. Whisper `small`, the default until December 2026, got 31, and Parakeet 25 to 28. One person speaking near the microphone comes out much better. None of these recordings came from a pendant, and all are in English. [How this is measured](docs/accuracy.md).
 
@@ -57,8 +55,7 @@ The pendant records everyone near it, not only you. The app says so before you c
 Next is a version of Wordfob that anyone can install:
 
 1. Sample recordings, so that you can try the app without a pendant or a server.
-2. The name Wordfob for the server, its commands and this project. Servers that already run will keep their recordings.
-3. TestFlight for more people, then the App Store.
+2. TestFlight for more people, then the App Store.
 
 These are planned too:
 
@@ -79,7 +76,9 @@ server/scripts/setup
 docker compose up --detach --wait
 ```
 
-Keep the folder's name, `wordfob`. Docker names the server's storage after it, so the same server started from a folder with another name comes up empty.
+Keep the `.env` that setup writes. It has your settings and the name under which Docker finds the server's storage, so without it a renamed folder [starts empty](docs/setup.md#the-server-is-empty).
+
+Until the end of December 2026 this project was called OpenLimitless. [A server from then](docs/setup.md#if-your-server-was-called-openlimitless) keeps its recordings, settings and backups when you upgrade it.
 
 The iPhone reaches it over a private https address. If you use Tailscale, `server/scripts/setup` finds the address itself, and `tailscale serve --bg 8080` turns it on. [Reach your server privately](docs/private-access.md) covers that and your own HTTPS proxy. Then connect the phone:
 

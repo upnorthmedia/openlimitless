@@ -36,7 +36,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-LINE = Path(f"/tmp/wordfob-simulator-line-{os.getuid()}")  # the same for every checkout
+# The same for every checkout. It keeps its first name, so that an older checkout waits in the same line.
+LINE = Path(f"/tmp/openlimitless-simulator-line-{os.getuid()}")
 TURN = "WORDFOB_SIMULATOR_TURN"  # set for a command that has its turn
 PATIENCE = 30 * 60  # seconds
 MEMORY_PATIENCE = 60  # for memory to be reserved, inside a turn

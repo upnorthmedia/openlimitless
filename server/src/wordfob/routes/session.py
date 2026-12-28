@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
+from wordfob import old_names
 from wordfob.auth import COOKIE, SignedIn, from_own_page
 from wordfob.body import json_body
 from wordfob.deps import Database
@@ -29,7 +30,7 @@ def sign_in(
 ) -> dict:
     token, device_id, owner_id = pair_device(conn, asked.code, asked.device_name, "web")
     response.headers["Cache-Control"] = "no-store"
-    _set_cookie(response, token, _COOKIE_LIFETIME)
+    _set_cookie(response, COOKIE, token, _COOKIE_LIFETIME)
     return who(conn, owner_id, device_id)
 
 
@@ -41,10 +42,11 @@ def sign_out(caller: SignedIn, conn: Database, response: Response) -> None:
         [caller.owner_id, caller.device_id],
     )
     end_codes(conn, caller.owner_id, made_by=caller.device_id)
-    _set_cookie(response, "", timedelta())
+    for name in (COOKIE, old_names.COOKIE):
+        _set_cookie(response, name, "", timedelta())
 
 
-def _set_cookie(response: Response, value: str, lifetime: timedelta) -> None:
+def _set_cookie(response: Response, name: str, value: str, lifetime: timedelta) -> None:
     response.set_cookie(
-        COOKIE, value, max_age=int(lifetime.total_seconds()), secure=True, httponly=True, samesite="strict"
+        name, value, max_age=int(lifetime.total_seconds()), secure=True, httponly=True, samesite="strict"
     )

@@ -5,7 +5,7 @@ import sys
 from datetime import UTC
 from pathlib import Path
 
-from wordfob import backup, erasing, upgrade
+from wordfob import backup, erasing, old_names, upgrade
 from wordfob.db import connect
 from wordfob.migrate import is_ready, last_image
 
@@ -46,6 +46,8 @@ def _explain(way: upgrade.WayBack | None, same: list[str], refusal: str | None) 
     if same:
         print("These versions ran the database as it is now, so they need only their name in .env:")
         print("\n".join(f"  WORDFOB_IMAGE={image}" for image in same))
+        if any(map(old_names.is_from_before, same)):
+            print(old_names.GOING_BACK)
     if not way:
         print("There has been no upgrade to undo.")
         return
@@ -72,4 +74,6 @@ def _how_to_run(image: str | None) -> str:
         if image
         else "That version did not note its name. docs/backups.md says how to find it."
     )
+    if image and old_names.is_from_before(image):
+        line += f"\n{old_names.GOING_BACK}"
     return f"{line}\nThen run: docker compose up --detach --wait"

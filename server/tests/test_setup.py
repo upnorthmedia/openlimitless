@@ -159,6 +159,74 @@ def test_settings_are_private_and_kept(setup: Setup, tmp_path: Path) -> None:
     assert env.read_text() == first
 
 
+def server_in_docker(tmp_path: Path, folder: str, *volumes: str, ran: bool = False) -> None:
+    """A docker that names the server after `folder`, as Compose does. The one with that name ran or not."""
+    stand_in(
+        tmp_path,
+        "docker",
+        {
+            "'compose config'": f"name: {folder}\nservices:",
+            "'volume ls'*": "\n".join(volumes),
+            "'compose run '*' db -c '*": "yes" if ran else "no",
+        },
+    )
+
+
+OLD_ENV = """# The port on this computer. It is never opened to other computers.
+OPENLIMITLESS_PORT=9090
+
+# What phones call this server.
+OPENLIMITLESS_SERVER_NAME=OpenLimitless
+
+# Where phones reach this server. docs/private-access.md says how.
+OPENLIMITLESS_PUBLIC_URL=https://recorder.example.com
+"""
+
+
+def test_the_settings_of_an_older_server_are_kept_as_they_are(setup: Setup, tmp_path: Path) -> None:
+    """The rename's brief: "Existing servers must start after an upgrade with their old .env"."""
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    (tmp_path / ".env").write_text(f"{OLD_ENV}OPENLIMITLESS_BACKUP_FOLDER='{folder}'\n")
+    server_in_docker(tmp_path, "openlimitless", "openlimitless_database", "openlimitless_secrets", ran=True)
+    settings = setup(HTTPS_ON)
+    assert (tmp_path / ".env").read_text().startswith(OLD_ENV)
+    assert not settings.keys() & {
+        "WORDFOB_PORT", "WORDFOB_SERVER_NAME", "WORDFOB_PUBLIC_URL", "WORDFOB_BACKUP_FOLDER",
+    }  # fmt: skip
+    assert settings["COMPOSE_PROJECT_NAME"] == "openlimitless"
+    said = (tmp_path / "said").read_text()
+    assert "Phones will use https://recorder.example.com." in said
+    assert "the disk with your backups" in said.lower()
+
+
+def test_the_name_of_the_servers_storage_is_written_down_once(setup: Setup, tmp_path: Path) -> None:
+    """The rename's brief: "a fixed way to find the existing volumes". The folder can then be renamed."""
+    server_in_docker(tmp_path, "recorder")
+    assert setup()["COMPOSE_PROJECT_NAME"] == "recorder"
+    server_in_docker(tmp_path, "renamed")
+    assert setup()["COMPOSE_PROJECT_NAME"] == "recorder"
+
+
+# A server that compose.yaml refused to start empty has left its volumes, with nothing in them.
+@pytest.mark.parametrize("left", [(), ("wordfob_database", "wordfob_secrets")])
+def test_a_folder_that_was_renamed_before_is_noticed(
+    setup: Setup, tmp_path: Path, left: tuple[str, ...]
+) -> None:
+    """The rename's brief: "a renamed folder must never start an empty server in silence"."""
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    # Without an answer from Docker nobody knows whether the folder's name is the right one.
+    stand_in(tmp_path, "docker", {"'compose config'": "name: wordfob"})
+    assert "COMPOSE_PROJECT_NAME" not in setup()
+    before = env.read_text()
+    server_in_docker(tmp_path, "wordfob", "openlimitless_database", "openlimitless_secrets", *left)
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        setup()
+    assert "no storage for a server called wordfob" in stopped.value.stdout.decode()
+    assert env.read_text() == before
+
+
 @pytest.mark.skipif(
     "zoneinfo/" not in os.path.realpath("/etc/localtime"), reason="this computer has no time zone"
 )

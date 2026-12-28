@@ -28,6 +28,8 @@ gpu = ["nvidia-cublas-cu12>=12.9,<13", "nvidia-cudnn-cu12>=9.10,<10"]
 
 [project.scripts]
 wordfob = "wordfob.__main__:main"
+# The first name, for a compose.yaml, a script or a habit from before the new one.
+openlimitless = "wordfob.__main__:main"
 
 [dependency-groups]
 dev = [

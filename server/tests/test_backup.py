@@ -387,17 +387,19 @@ def lose_power() -> None:
         conn.execute(f"CREATE DATABASE {os.environ['PGDATABASE']}_scratch_0a1b2c3d")
 
 
-def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path) -> None:
+# What the server's backups began with before it was called Wordfob, and now.
+@pytest.mark.parametrize("ours", ["openlimitless", "wordfob"])
+def test_a_backup_that_was_cut_off_is_cleared_up(folder: Path, ours: str) -> None:
     name = os.environ["PGDATABASE"]
     foreign = {
         "holiday.partial",
-        "wordfob-20250101-000000.partial",
-        "wordfob-20250101-000000-0123456789abcdef.unproven.dump",
+        f"{ours}-20250101-000000.partial",
+        f"{ours}-20250101-000000-0123456789abcdef.unproven.dump",
     }
     for file in foreign:
         (folder / file).write_text("not from this server")
     lose_power()
-    (folder / "wordfob-20261224-090000.partial").write_bytes(b"PGDMP")
+    (folder / f"{ours}-20261224-090000.partial").write_bytes(b"PGDMP")
     assert backup.back_up(folder, keep=7)
     with live() as conn:
         runs = conn.execute(
@@ -628,6 +630,31 @@ def test_a_new_server_restores_a_backup_it_has_no_record_of(folder: Path) -> Non
         conn.execute("TRUNCATE backup_run, page")
     backup.restore(folder, file.name)
     assert stored_pages() == PAGES
+
+
+def test_a_backup_from_before_the_name_wordfob_is_one_of_the_others(folder: Path) -> None:
+    """The rename's brief: "reading backups named openlimitless-*.dump", and no server loses anything."""
+    assert backup.back_up(folder, keep=2)
+    first = newest()["file"]
+    old = first.replace("wordfob", "openlimitless")
+    (folder / first).rename(folder / old)
+    with live() as conn:
+        conn.execute("UPDATE backup_run SET file = %s", [old])
+        conn.execute("DELETE FROM page")
+    # Its records are dated by the second, and so is the order of the list.
+    time.sleep(1)
+    assert backup.back_up(folder, keep=2)
+    assert [line.split()[0] for line in backup.listing(folder)] == [newest()["file"], old]
+
+    backup.restore(folder, old)
+    assert stored_pages() == PAGES
+
+    assert backup.back_up(folder, keep=2)
+    assert not (folder / old).exists()
+    with live() as conn:
+        assert conn.execute("SELECT removed_at FROM backup_run WHERE file = %s", [old]).fetchone()[
+            "removed_at"
+        ]
 
 
 def test_a_restore_can_be_undone_with_the_backup_it_made(folder: Path) -> None:

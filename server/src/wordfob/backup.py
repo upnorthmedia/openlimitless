@@ -34,7 +34,7 @@ from uuid import UUID
 import psycopg
 from psycopg import errors, sql
 
-from wordfob import backup_lock, backup_revocations, erasing
+from wordfob import backup_lock, backup_revocations, erasing, old_names
 from wordfob.backup_lock import SUFFIX, BackupError, RecoveryKey, is_locked
 from wordfob.backup_order import NEXT_ORDER, ORDER_KEY
 from wordfob.db import Connection, connect, conninfo
@@ -54,10 +54,12 @@ _TRY_AGAIN = timedelta(minutes=1)
 _LOOK = timedelta(seconds=5)
 _UNPROVEN = ".unproven"
 _LOCKED = f"({re.escape(SUFFIX)})?"
-_NAME = re.compile(rf"wordfob-\d{{8}}-\d{{6}}-[0-9a-f]{{16}}({re.escape(_UNPROVEN)})?\.dump{_LOCKED}")
-_NAMED_FINGERPRINT = re.compile(r"wordfob-\d{8}-\d{6}-([0-9a-f]{16})\.")
+# What the name of a file of ours begins with, before the time it was made.
+_OURS = f"(?:wordfob|{old_names.BACKUP})-"
+_NAME = re.compile(rf"{_OURS}\d{{8}}-\d{{6}}-[0-9a-f]{{16}}({re.escape(_UNPROVEN)})?\.dump{_LOCKED}")
+_NAMED_FINGERPRINT = re.compile(rf"{_OURS}\d{{8}}-\d{{6}}-([0-9a-f]{{16}})\.")
 _UNFINISHED = re.compile(
-    rf"(wordfob-\d{{8}}-\d{{6}})(\.partial|-[0-9a-f]{{16}}{re.escape(_UNPROVEN)}\.dump){_LOCKED}"
+    rf"{_OURS}(\d{{8}}-\d{{6}})(\.partial|-[0-9a-f]{{16}}{re.escape(_UNPROVEN)}\.dump){_LOCKED}"
 )
 
 # Left over on the database's disk beside a copy and the log that Postgres writes for it.
@@ -349,14 +351,23 @@ def _beginning(conn: Connection, id: UUID) -> Iterator[datetime]:
 
 def _stem(started_at: datetime) -> str:
     """What the name of a backup's file begins with, from its first byte on."""
-    return f"wordfob-{started_at.astimezone(UTC):%Y%m%d-%H%M%S}"
+    return f"wordfob-{_time(started_at)}"
+
+
+def _time(started_at: datetime) -> str:
+    return f"{started_at.astimezone(UTC):%Y%m%d-%H%M%S}"
+
+
+def _from_its_time(name: str) -> str:
+    """A file's name without what comes before the time in it, which is not the same for older files."""
+    return re.sub(f"^{_OURS}", "", name)
 
 
 def _clear_unfinished(conn: Connection, folder: Path) -> None:
     """Deletes what this server's cut off backups left. The folder can hold files like them of others."""
     settle_upgrade(conn, folder)
     unfinished = conn.execute("SELECT started_at FROM backup_run WHERE file IS NULL").fetchall()
-    ours = {_stem(run["started_at"]) for run in unfinished}
+    ours = {_time(run["started_at"]) for run in unfinished}
     for file in folder.iterdir():
         left = _UNFINISHED.fullmatch(file.name)
         if left and left[1] in ours:
@@ -380,7 +391,7 @@ def settle_upgrade(conn: Connection, folder: Path) -> None:
     """
     ending = upgrade_ending(conn)
     for locked in ("", SUFFIX):
-        for file in folder.glob(f"wordfob-*{ending}{locked}"):
+        for file in folder.glob(f"*{ending}{locked}"):
             name = file.name.replace(ending, ".dump")
             if conn.execute("SELECT FROM backup_run WHERE file = %s", [name]).fetchall():
                 _rename(file, name)
@@ -675,11 +686,13 @@ def _note_removed(conn: Connection, folder: Path) -> None:
 
     The list of deletions says from this when the last backup with a recording is gone.
     """
-    names = [file.name for file in folder.iterdir()]
+    names = [_from_its_time(file.name) for file in folder.iterdir()]
     runs = conn.execute("SELECT id, started_at, file FROM backup_run").fetchall()
     # Up to its first dot a file keeps its name, whatever becomes of its check. One that was cut off has no
     # name on record, only a beginning that another of the same second would have too.
-    begins = {run["id"]: (run["file"] or _stem(run["started_at"])).partition(".")[0] for run in runs}
+    begins = {
+        run["id"]: _from_its_time(run["file"] or _stem(run["started_at"])).partition(".")[0] for run in runs
+    }
     there = [id for id, begin in begins.items() if any(name.startswith(begin) for name in names)]
     conn.execute(
         """
@@ -692,7 +705,8 @@ def _note_removed(conn: Connection, folder: Path) -> None:
 
 def _files(folder: Path) -> list[Path]:
     """The backups in a folder, by the UTC times in their names, newest date first."""
-    return sorted((*folder.glob("*.dump"), *folder.glob(f"*.dump{SUFFIX}")), reverse=True)
+    files = (*folder.glob("*.dump"), *folder.glob(f"*.dump{SUFFIX}"))
+    return sorted(files, key=lambda file: _from_its_time(file.name), reverse=True)
 
 
 def restore(folder: Path, name: str) -> None:

@@ -11,7 +11,13 @@ umask 077
 
 random() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
-has() { grep -q "^$1=" .env; }
+# Settings of a server that ran before it was called Wordfob start with OPENLIMITLESS_, and they count
+# as long as the new one is not there.
+old_name() { echo "OPENLIMITLESS_${1#WORDFOB_}"; }
+
+has() { grep -q -e "^$1=" -e "^$(old_name "$1")=" .env; }
+
+value() { { grep "^$1=" .env || grep "^$(old_name "$1")=" .env; } | tail -n 1 | cut -d = -f 2-; }
 
 # add NAME VALUE COMMENT
 add() {
@@ -194,6 +200,42 @@ touch .env
 chmod 600 .env
 if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
 
+# has_run NAME: whether Docker has the storage of a server that ran. A start that compose.yaml refused
+# leaves empty volumes, and only a server that ran has a password. Prints yes, no, or nothing when Docker
+# does not answer.
+has_run() {
+    if ! volumes=$(docker volume ls --quiet); then return; fi
+    if echo "$volumes" | grep -qx "$1_secrets"; then
+        docker compose run --rm --no-deps --no-TTY --entrypoint sh db -c \
+            'if [ -s /secrets/database-password ]; then echo yes; else echo no; fi' || true
+    else
+        echo no
+    fi
+}
+
+# Docker finds a server's storage by a name that it takes from this folder's. Once the name is in .env,
+# the folder can have any other. It is only written down where it is sure to be the right one.
+if ! has COMPOSE_PROJECT_NAME; then
+    project=$(docker compose config 2> /dev/null | sed -n 's/^name: //p' | tr -d '"')
+    if [ -n "$project" ] && grep -q "^OPENLIMITLESS_" .env; then
+        case $(has_run "$project" 2> /dev/null) in
+            yes) ;;
+            no)
+                echo "Docker has no storage for a server called $project, but the settings in .env are from a server that ran before."
+                echo "Was this folder renamed? docs/setup.md says how to get that server back, under \"The server is empty\"."
+                exit 1
+                ;;
+            *) project= ;;
+        esac
+    fi
+    if [ -n "$project" ]; then
+        add COMPOSE_PROJECT_NAME "$project" "What Docker calls this server and its storage. With another name it starts empty."
+    fi
+fi
+if grep -q "^OPENLIMITLESS_" .env; then
+    echo "The settings in .env that start with OPENLIMITLESS_ still count. They start with WORDFOB_ now, and docs/setup.md says how to change them."
+fi
+
 add POSTGRES_PASSWORD "$(random)" "Read once, when the database is first made. Changing it later does nothing."
 add WORDFOB_PORT 8080 "The port on this computer. It is never opened to other computers."
 add WORDFOB_SERVER_NAME Wordfob "What phones call this server."
@@ -223,7 +265,7 @@ add WORDFOB_BACKUP_KEEP 7 "How many backups to keep."
 
 say_encryption "the server's data" "$(data_disk 2> /dev/null || true)"
 # A name without a slash is a Docker volume, which is with the server's data.
-folder=$(sed -n "s/^WORDFOB_BACKUP_FOLDER=//p" .env | tail -n 1 | sed "s/^['\"]//; s/['\"]\$//")
+folder=$(value WORDFOB_BACKUP_FOLDER | sed "s/^['\"]//; s/['\"]\$//")
 case $folder in */*) say_encryption "your backups" "$(backup_disk "$folder" 2> /dev/null || true)" ;; esac
 
 if [ -t 0 ]; then
@@ -235,7 +277,7 @@ else
 fi
 
 if has WORDFOB_PUBLIC_URL; then
-    echo "Phones will use $(sed -n 's/^WORDFOB_PUBLIC_URL=//p' .env). docs/private-access.md says how to switch it on."
+    echo "Phones will use $(value WORDFOB_PUBLIC_URL). docs/private-access.md says how to switch it on."
 else
     echo "Phones cannot reach this server yet. docs/private-access.md says how to give it a private address."
 fi

@@ -20,6 +20,11 @@ Add it to .env, such as WORDFOB_PUBLIC_URL=https://recorder.example.com
 Then run: docker compose up --detach --wait"""
 
 
+_NEW_SERVER = """
+This server is new: it has no recordings, and nothing was connected to it before.
+If it should have some, Docker did not find them. docs/setup.md says why, under "The server is empty"."""
+
+
 def arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--address", help="the https address phones use (default: WORDFOB_PUBLIC_URL)")
 
@@ -33,6 +38,9 @@ def run(args: argparse.Namespace) -> None:
         sys.exit(_NO_ADDRESS)
     with ready_connection() as conn:
         code = make_code(conn, server_owner(conn))
+        used = conn.execute(
+            "SELECT EXISTS (SELECT FROM page) OR EXISTS (SELECT FROM device) AS used"
+        ).fetchone()["used"]
     link = f"{address}/pair?code={code}"
     minutes = CODE_LIFETIME.seconds // 60
     print(terminal_qr(link))
@@ -44,6 +52,8 @@ def run(args: argparse.Namespace) -> None:
     print(f"Code     {code}")
     print("\nTo use a web browser, open the address in it and enter the code.")
     print(f"\nThe code works once, within {minutes} minutes. Making another one ends it.")
+    if not used:
+        print(_NEW_SERVER)
 
 
 def terminal_qr(text: str) -> str:

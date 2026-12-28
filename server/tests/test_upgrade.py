@@ -562,6 +562,23 @@ def test_the_older_version_runs_after_going_back_and_can_be_upgraded_again(
     assert stored_pages() == PAGES
 
 
+def test_going_back_to_a_version_with_the_first_name_says_what_it_reads(
+    backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The rename's brief: "go-back must still find images recorded under the old name". Such a version
+    ignores settings that somebody has given their new names."""
+    before = "ghcr.io/upnorthmedia/openlimitless:40d6809b898ebafa9e82c8d33f3de9446cdda16a"
+    make_older(max(REAL))
+    become(monkeypatch, before)
+    upgrade.until_ready(backups, 7, OneTry())
+    become(monkeypatch, NEW, NEXT_SQL)
+    upgrade.until_ready(backups, 7, OneTry())
+    assert go_back(backups, monkeypatch, "--replace-live-database") is None
+    said = capsys.readouterr().out
+    assert f"  WORDFOB_IMAGE={before}\n" in said
+    assert "reads only settings whose names start\nwith OPENLIMITLESS_" in said
+
+
 def test_a_migration_with_a_lower_number_can_arrive_later(
     backups: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

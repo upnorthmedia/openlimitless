@@ -5,7 +5,10 @@
 x-server: &server
   # Built from main for Intel, AMD and ARM computers. WORDFOB_IMAGE in .env keeps to one
   # version, and compose.build.yaml builds the server from this checkout instead.
-  image: &image ${WORDFOB_IMAGE:-ghcr.io/upnorthmedia/wordfob:latest}
+  #
+  # Before it was called Wordfob, the server's settings had another name. Where the new one is not
+  # set, the old one counts: here for what Docker needs to know, and in the server for the rest.
+  image: &image ${WORDFOB_IMAGE:-${OPENLIMITLESS_IMAGE:-ghcr.io/upnorthmedia/wordfob:latest}}
   restart: unless-stopped
   init: true
   depends_on:
@@ -24,13 +27,16 @@ x-server: &server
     PGUSER: openlimitless
     PGDATABASE: openlimitless
     WORDFOB_DATABASE_PASSWORD_FILE: /secrets/database-password
+    # For going back to a version that only knows the old name. Those have no wordfob command either,
+    # so the commands below take the one there is.
+    OPENLIMITLESS_DATABASE_PASSWORD_FILE: /secrets/database-password  # the old name
 
 services:
   api:
     <<: *server
-    command: wordfob api
+    command: ["sh", "-c", "exec $$(command -v wordfob || echo openlimitless) api"]
     ports:
-      - "127.0.0.1:${WORDFOB_PORT:-8080}:8080"
+      - "127.0.0.1:${WORDFOB_PORT:-${OPENLIMITLESS_PORT:-8080}}:8080"
     volumes:
       - secrets:/secrets:ro
       - data:/data
@@ -43,7 +49,7 @@ services:
 
   worker:
     <<: *server
-    command: wordfob worker
+    command: ["sh", "-c", "exec $$(command -v wordfob || echo openlimitless) worker"]
     # A worker that is told to stop hands its job back, but not while it is inside a model. On a
     # busy computer that can last longer than the 10 seconds Docker gives.
     stop_grace_period: 1m
@@ -64,14 +70,14 @@ services:
 
   backup:
     <<: *server
-    command: wordfob backup
+    command: ["sh", "-c", "exec $$(command -v wordfob || echo openlimitless) backup"]
     # A folder on another disk belongs to someone there, and a backup is readable only by its
     # owner. server/scripts/setup writes the folder and its owner together.
-    user: ${WORDFOB_BACKUP_USER:-10001}
+    user: ${WORDFOB_BACKUP_USER:-${OPENLIMITLESS_BACKUP_USER:-10001}}
     volumes:
       - secrets:/secrets:ro
       - backup-lock:/backup-lock:ro
-      - ${WORDFOB_BACKUP_FOLDER:-backups}:/backups
+      - ${WORDFOB_BACKUP_FOLDER:-${OPENLIMITLESS_BACKUP_FOLDER:-backups}}:/backups
     healthcheck:
       # Whether backups succeed is in /healthz. This says at once that they cannot.
       test: ["CMD", "test", "-w", "/backups"]
@@ -89,7 +95,7 @@ services:
     image: *image
     profiles: [recovery-key]
     init: true
-    entrypoint: [wordfob, recovery-key]
+    entrypoint: ["sh", "-c", 'exec $$(command -v wordfob || echo openlimitless) recovery-key "$$@"', "sh"]
     # The volumes belong to root.
     user: root
     network_mode: none
@@ -106,12 +112,23 @@ services:
     # Makes the password on the first start, so `docker compose up` needs no setup before it.
     # The file is the one place it is kept: a later change in .env does nothing, because
     # Postgres keeps the password it was created with.
+    #
+    # Docker finds a server's storage by the name of this folder, or by COMPOSE_PROJECT_NAME in .env,
+    # which server/scripts/setup writes. An .env with old settings is from a server that has storage.
+    # When there is none, the folder has another name now, and a new server would look like lost
+    # recordings.
     entrypoint:
       - bash
       - -euc
       - |
         file=/secrets/database-password
         if [ ! -s "$$file" ]; then
+          if [ -n "$$OLD_SETTINGS" ]; then
+            echo "Nothing was started: Docker has no storage for a server called $$SERVER, but the" \
+              "settings in .env are from a server that ran before. Was this folder renamed?" \
+              "docs/setup.md says how to get that server back, under \"The server is empty\"." >&2
+            exit 1
+          fi
           printf %s "$${FIRST_PASSWORD:-$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}" > "$$file.new"
           chmod 444 "$$file.new"
           mv "$$file.new" "$$file"
@@ -119,6 +136,8 @@ services:
         exec docker-entrypoint.sh postgres
     environment:
       FIRST_PASSWORD: ${POSTGRES_PASSWORD:-}
+      SERVER: ${COMPOSE_PROJECT_NAME}
+      OLD_SETTINGS: ${OPENLIMITLESS_PUBLIC_URL:-}${OPENLIMITLESS_SERVER_NAME:-}${OPENLIMITLESS_PORT:-}
       POSTGRES_USER: openlimitless
       POSTGRES_DB: openlimitless
       POSTGRES_PASSWORD_FILE: /secrets/database-password

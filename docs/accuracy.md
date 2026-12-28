@@ -8,7 +8,7 @@ It runs on your own computer and never in GitHub Actions. No recording of yours 
 server/scripts/accuracy
 ```
 
-It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/wordfob/accuracy` or the folder `WORDFOB_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 30 minutes with Cohere Transcribe 2 Nano, 50 with Whisper `small` and 20 with Parakeet, 4 stretches at a time.
+It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/wordfob/accuracy`, in `~/.cache/openlimitless/accuracy` if it is there from before, or in the folder `WORDFOB_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 30 minutes with Cohere Transcribe 2 Nano, 50 with Whisper `small` and 20 with Parakeet, 4 stretches at a time.
 
 ## What it found
 

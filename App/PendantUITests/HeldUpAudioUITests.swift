@@ -40,7 +40,7 @@ final class HeldUpAudioUITests: XCTestCase {
     func testSaysWhereThePendantStopsSending() {
         missTwice("audioStops")
         open("audioStops")
-        let detail = "About 1 second, missed in 3 syncs since March 14. Audio recorded after it can't be copied."
+        let detail = "About 1 second, missed in 3 syncs since \(march14). Audio recorded after it can't be copied."
         assertRecordingsSay("The pendant stops sending at one point", detail)
         app.attachScreenshot(to: self, named: "Stops, Recordings")
         assertSettingsSay("The pendant stops sending at one point", detail)
@@ -96,7 +96,7 @@ final class HeldUpAudioUITests: XCTestCase {
     func testSaysThatNothingIsHeldUpOnceAPageCameLate() {
         open("audioComesLate")
         assertRecordingsSay("Some audio didn't arrive", "Sync again to retry.")
-        XCTAssertTrue(app.staticTexts["16 sec"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts[app.length(seconds: 16)].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         app.attachScreenshot(to: self, named: "Came late, Recordings")
         app.show("Settings")
         XCTAssertTrue(app.staticTexts["Some audio didn't arrive. Sync again to retry."].waitForExistence(timeout: 5))
@@ -125,7 +125,7 @@ final class HeldUpAudioUITests: XCTestCase {
         XCUIDevice.shared.appearance = .dark
         missTwice("audioHeldUp")
         open("audioHeldUp", and: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        let words = "About 1 second, missed in 3 syncs since March 14. Everything else is saved on this iPhone. The pendant can't make room past it."
+        let words = "About 1 second, missed in 3 syncs since \(march14). Everything else is saved on this iPhone. The pendant can't make room past it."
         assertRecordingsSay("The pendant isn't sending some audio", words)
         app.attachScreenshot(to: self, named: "Largest text, Recordings")
         app.show("Settings")
@@ -150,6 +150,11 @@ final class HeldUpAudioUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Connect pendant"].waitForExistence(timeout: 5))
         app.connectPendant()
+    }
+
+    /// As the app writes it: "March 14" in the United States, "14 March" in the United Kingdom.
+    private var march14: String {
+        ISO8601DateFormatter().date(from: "2026-03-14T10:00:00Z")!.formatted(.dateTime.month(.wide).day())
     }
 
     /// On March 14: 10:00 in London is on the same day from Hawaii to New Zealand.

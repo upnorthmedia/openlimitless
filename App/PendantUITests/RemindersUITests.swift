@@ -118,7 +118,7 @@ final class RemindersUITests: XCTestCase {
 
     // MARK: - Steps
 
-    private let long = "2 min, 56 sec"
+    private var long: String { app.length(seconds: 176) }
 
     /// Reminders, in the share sheet.
     private var choice: XCUIElement { app.cells["Reminders"].firstMatch }

@@ -53,9 +53,13 @@ def test_only_what_is_said_around_the_owners_own_words_is_looked_at(model: Stand
     )
     [found] = find_to_dos(llm.load_model(), lines)
     near = "[2] Other: Can you call the dentist?\n[3] Me: Sure, I will\n[4] Other: Thank you"
+    line = "Can you call the dentist?"
     assert model.texts == [
         near,
-        f"{near}\n\nThe line: [2] Other: Can you call the dentist?",
+        f"{near}\n\nThe line: [2] Other: {line}",
+        f"{near}\n\nThe line: [2] Other: {line}\nThe task: Call the dentist",
+        # Whether that is a show is asked without the names: an actor can pass for the owner.
+        f"- {line}\n- Sure, I will\n- Thank you\n\nThe marked line: {line}",
     ]
     assert found == {"text": "Call the dentist", "start_ms": 100_600, "end_ms": 101_450}
 
@@ -68,6 +72,11 @@ def test_only_what_is_said_around_the_owners_own_words_is_looked_at(model: Stand
         to_do("Call the dentist", 2, "call the dentist", when="right away"),
         to_do("Call the dentist", 2, "call the dentist", how_sure="only an idea"),
         to_do("Call the dentist", 2, "call the dentist", how_sure="unclear"),
+        to_do("Call the dentist", 2, "call the dentist", status="already done"),
+        to_do("Call the dentist", 2, "call the dentist", status="advice or opinion"),
+        to_do("Call the dentist", 2, "call the dentist", is_clear="no"),
+        to_do("Call the dentist", 2, "call the dentist", source="program"),
+        to_do("Call the dentist", 2, "call the dentist", source="mixed"),
         to_do("Call Other", 2, "call the dentist"),
         to_do("Talk to him about the tooth", 2, "call the dentist"),
         to_do("Sort out the dentist thing", 2, "call the dentist"),
@@ -99,7 +108,7 @@ def test_a_task_in_a_line_cut_off_by_the_end_of_a_recording_is_kept(model: Stand
     model.to_dos = lambda _: [to_do("Call the dentist", 2, "call the dentist")]
     [found] = find_to_dos(llm.load_model(), [*before, cut])
     assert found == {"text": "Call the dentist", "start_ms": 4000, "end_ms": 4000}
-    assert model.texts[-1].endswith("The line: [2] Me: call the dentist")
+    assert "\n\nThe line: [2] Me: call the dentist" in model.texts[1]
 
 
 def test_an_answer_that_cannot_be_used_leaves_out_the_to_dos_and_not_the_summary(
@@ -129,7 +138,7 @@ def test_a_long_recording_is_searched_in_parts_that_fit_and_keeps_its_times(
     choose(context_tokens="4096")
     found = find_to_dos(llm.load_model(), lines)
     assert [item["start_ms"] for item in found] == [at * 4000 + 600 for at in hours]
-    searched = [text for text in model.texts if "The line: " not in text]
+    searched = [text for text in model.texts if "The line: " not in text and "The marked line: " not in text]
     assert "\n".join(searched).count("Me: ") == 3600
     # English has about four characters for each token. A third of the context is left for the answer.
     assert max(len(text) for text in model.texts) / 4 < 4096 * 2 / 3

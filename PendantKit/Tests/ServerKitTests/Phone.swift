@@ -30,8 +30,8 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
 }
 
 /// `pages.sqlite` as a phone has it once it saved and listed some pages, made once for each set of pages.
-/// Both read every page, and doing so again in each test kept the processor busy for so long that other
-/// tests missed their deadlines.
+/// Saving decodes every page, and the first list decodes each one with audio again to note its times.
+/// Repeated in each test, that kept the processor busy for so long that other tests missed their deadlines.
 @MainActor private enum PagesFile {
     private static var files: [[Int: Data]: Task<Data, any Error>] = [:]
 
@@ -44,7 +44,7 @@ func onServer(_ pages: some Sequence<SimulatedPendant.Page>) -> [PageServer.Page
             let store = try PageStore(url: url)
             try await store.save(pages.map { StoredPage(session: 1, run: 1, index: $0.index, body: $0.body) }, from: source)
             _ = try await store.recordings()
-            // Until then, what was saved is only in the log beside the file.
+            // Moves what is still in the log beside the file into it, so that a copy of the file has everything.
             var isBusy: Int?
             try SQLiteFile(url, readOnly: false).run("PRAGMA wal_checkpoint(TRUNCATE)") {
                 isBusy = $0.integer(0)

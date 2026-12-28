@@ -94,7 +94,7 @@ final class RecordingSummariesTests {
         #expect(summaries.title(of: page(1)) == "Anna")
     }
 
-    /// The owner's ask: recordings without words are hidden, and one that waits for its transcript never is.
+    /// The list hides recordings without words, and never one that waits for its transcript.
     @Test func knowsInWhichRecordingsNobodySpoke() async throws {
         let connection = try await pairedConnection(to: server)
         try answerRecaps { _ in ([:], nil) }

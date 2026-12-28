@@ -561,7 +561,7 @@ def test_older_recordings_come_when_asked_for(app: Page, conn: Connection, owner
 def test_recordings_without_words_are_hidden_until_they_are_asked_for(
     app: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """The owner's ask: "Hide them, with a switch to show them", and one that waits for its words stays."""
+    """They would fill the list with rows that say only a time. One that waits for its words stays."""
     app.set_viewport_size({"width": width, "height": 844})
     switch = app.get_by_label("Show recordings without words")
     monkeypatch.setattr(transcribe, "load_engine", HearsNothing)

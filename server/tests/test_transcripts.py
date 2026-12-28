@@ -266,7 +266,7 @@ def eventually(check: Callable[[], bool], seconds: float = 60) -> None:
 def test_a_recording_says_whether_words_were_heard_once_it_has_a_transcript(
     api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The owner's ask: the apps hide recordings without words, and none that waits for its transcript."""
+    """The apps hide recordings without words, and none that waits for its transcript."""
     heard: list[Segment] = []
     engine = StandIn(lambda: said("hello"))
     monkeypatch.setattr(engine, "transcribe", lambda samples, vocabulary: Transcription("en", heard))

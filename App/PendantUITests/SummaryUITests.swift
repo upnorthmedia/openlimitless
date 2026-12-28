@@ -48,7 +48,7 @@ final class SummaryUITests: UITestCase {
         XCTAssertFalse(recap.exists)
     }
 
-    /// The owner's ask: "Hide them, with a switch to show them". One the server hasn't listened to stays.
+    /// They would fill the list with rows that say only a time. One the server hasn't listened to yet stays.
     func testRecordingsWithoutWordsAreHiddenUntilTheyAreAskedFor() throws {
         let short = app.staticTexts[SimulatedRecording.short.length(in: app)].firstMatch
         let waiting = app.staticTexts[SimulatedRecording.oldest.length(in: app)].firstMatch
@@ -60,7 +60,8 @@ final class SummaryUITests: UITestCase {
         XCTAssertFalse(row.exists)
         app.attachScreenshot(to: self, named: "Before the server says which have no words")
 
-        server.answer("GET /v1/recordings") { (_: [String: String]) in Examples.recordings(asked, wordless: SimulatedRecording.short.pages) }
+        let wordless = SimulatedRecording.short.pages
+        server.answer("GET /v1/recordings") { (_: [String: String]) in Examples.recordings(asked, wordless: wordless) }
         comeBack()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertEqual(row.value as? String, "0")

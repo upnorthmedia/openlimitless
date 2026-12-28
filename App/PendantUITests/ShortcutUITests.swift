@@ -154,10 +154,15 @@ final class ShortcutUITests: UITestCase {
         create.tap()
         let field = shortcuts.searchFields["Search Actions"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), line: line)
+        // On its first use on a slow Mac, Shortcuts is late with each of these: its list of actions, the keyboard
+        // and the first search, which took 38 seconds on GitHub's Mac.
+        XCTAssertTrue(shortcuts.cells.firstMatch.waitForExistence(timeout: 60), "Shortcuts lists no actions", line: line)
         field.tap()
+        let typing = shortcuts.searchFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        XCTAssertTrue(typing.waitForExistence(timeout: 30), line: line)
         field.typeText("Wordfob")
         let found = shortcuts.cells[action]
-        XCTAssertTrue(found.waitForExistence(timeout: 10), "Shortcuts has no \(action)", line: line)
+        XCTAssertTrue(found.waitForExistence(timeout: 90), "Shortcuts has no \(action)", line: line)
         found.tap()
         let play = shortcuts.buttons["play"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 15), line: line)

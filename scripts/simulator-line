@@ -1,11 +1,21 @@
 #!/usr/bin/python3
 """Runs a command once it is its turn to use the iPhone simulator on this Mac.
 
-    scripts/simulator-line 10 xcodebuild test -project Pendant.xcodeproj ...
+    scripts/simulator-line 30 xcodebuild test -project Pendant.xcodeproj ...
 
-The number is how many minutes the command should take. One run has the simulator at a time, from any
-checkout. The shortest waiting run is next, but one that has waited 30 minutes goes before all that
-came after it. A command that is started inside a turn runs at once.
+The number is how many minutes the command may take. Then it is stopped, as by Ctrl-C and a minute
+later for good, and the exit code is 124. One run has the simulator at a time, from any checkout. The
+shortest waiting run is next, but one that has waited 30 minutes goes before all that came after it.
+A command that is started inside a turn runs at once.
+
+A run that also has to wait for memory takes its turn first, so the program that reserves it goes
+after the number:
+
+    scripts/simulator-line 30 reserve --memory-mib 10000 -- xcodebuild test ...
+
+Such a program is known by its --memory-mib and has to run what follows its -- once the memory is
+there. If that takes over a minute, it is stopped, the runs that were waiting have their turn, and
+then this one lines up again. The command's minutes start when it has its memory.
 
 A turn ends with its command, also when it crashes or is killed. If this script is killed too, the turn
 ends once everything the command started has ended. A simulator that was booted outside the line
@@ -29,40 +39,172 @@ from pathlib import Path
 LINE = Path(f"/tmp/openlimitless-simulator-line-{os.getuid()}")  # the same for every checkout
 TURN = "OPENLIMITLESS_SIMULATOR_TURN"  # set for a command that has its turn
 PATIENCE = 30 * 60  # seconds
+MEMORY_PATIENCE = 60  # for memory to be reserved, inside a turn
+GRACE = 60  # from stopping a command to killing it
+TIMED_OUT = 124
 POLL = 5
+STEP = "--granted"  # how this script is started again once the memory is reserved
 
 
 def main() -> int:
+    if sys.argv[1:2] == [STEP]:
+        return granted(Path(sys.argv[2]), float(sys.argv[3]), sys.argv[4:])
     try:
-        minutes, command = float(sys.argv[1]), sys.argv[2:]
+        minutes = float(sys.argv[1])
+        reserve, command = split(sys.argv[2:])
         assert minutes > 0 and command
     except (IndexError, ValueError, AssertionError):
         sys.exit(__doc__)
-    if not shutil.which(command[0]):
-        sys.exit(f"There is no command {command[0]}")
+    for program in [*reserve[:1], command[0]]:
+        if not shutil.which(program):
+            sys.exit(f"There is no command {program}")
     if TURN in os.environ:
-        os.execvp(command[0], command)
+        os.execvp(sys.argv[2], sys.argv[2:])
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     LINE.mkdir(mode=0o700, exist_ok=True)
-    run = {"id": time.time_ns(), "name": f"{shlex.join(command)[:80]} ({Path.cwd().name})",
-           "minutes": minutes, "joined": time.time(), "started": None}  # fmt: skip
+    name = f"{shlex.join(command)[:80]} ({Path.cwd().name})"
+    joined = time.time()
+    while True:
+        code, waiting = one_turn(name, joined, minutes, reserve, command)
+        if waiting is None:
+            return code
+        let_pass(waiting)
+
+
+def split(command: list) -> tuple:
+    """The part of a command that reserves memory, up to its --, and the part that runs once it has it."""
+    if "--memory-mib" in command:
+        flag = command.index("--memory-mib")
+        if "--" in command[flag:]:
+            after = command.index("--", flag) + 1
+            return command[:after], command[after:]
+    return [], command
+
+
+def one_turn(name: str, joined: float, minutes: float, reserve: list, command: list) -> tuple:
+    """Lines up and runs the command. Gives its exit code, or the runs to let pass if it gave the turn back."""
+    run = {"id": time.time_ns(), "name": name, "minutes": minutes, "joined": joined, "started": None}
+    path = LINE / f"{run['id']}.json"
     # A run is in line for as long as it holds the lock on its file. The command holds it too, so a
     # turn outlives a killed wrapper until its command has ended.
     with alone():
-        place = open(LINE / f"{run['id']}.json", "w")
+        place = open(path, "w")
         fcntl.flock(place, fcntl.LOCK_EX)
         save(run, place)
     with place:
         wait(run, place)
         try:
-            child = subprocess.Popen(command, env={**os.environ, TURN: "1"}, pass_fds=[place.fileno()])
-            signal.signal(signal.SIGINT, signal.SIG_IGN)  # the terminal sends it to the command as well
-            signal.signal(signal.SIGTERM, lambda *_: child.terminate())
-            code = child.wait()
+            how = {"env": {**os.environ, TURN: "1"}, "pass_fds": [place.fileno()]}
+            if not reserve:
+                return run_for(minutes, command, **how), None
+            step = [sys.executable, str(Path(__file__).resolve()), STEP, str(path), str(minutes)]
+            child = start([*reserve, *step, *command], **how)
+            mark = path.with_suffix(".granted")
+            end = time.monotonic() + MEMORY_PATIENCE
+            while child.poll() is None and not mark.exists() and time.monotonic() < end:
+                time.sleep(1)
+            waiting = None
+            with alone():
+                if child.poll() is None and not mark.exists():
+                    waiting = {other["id"] for other in in_line() if not other["started"]}
+                    path.unlink()  # from here on the step starts nothing
+            if waiting is None:
+                return status(child.wait()), None
+            print("Simulator line: no memory within a minute, giving the turn back", file=sys.stderr, flush=True)
+            child.terminate()
+            try:
+                child.wait(GRACE)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            return 0, waiting
         finally:
             fcntl.flock(place, fcntl.LOCK_UN)  # also for anything the command left running
             with alone():
                 in_line()
+
+
+def granted(path: Path, minutes: float, command: list) -> int:
+    """Runs the command once its memory is reserved, unless the turn was given back meanwhile."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    with alone():
+        if not path.exists():
+            return 1
+        path.with_suffix(".granted").touch()
+    return run_for(minutes, command, close_fds=False)  # the command holds the turn's lock too
+
+
+def let_pass(waiting: set) -> None:
+    """Keeps a run that gave its turn back out of the line until these have had theirs, or left."""
+    while True:
+        time.sleep(POLL)
+        with alone():
+            waiting &= {run["id"] for run in in_line() if not run["started"]}
+        if not waiting:
+            return
+
+
+def start(command: list, **how) -> subprocess.Popen:
+    child = subprocess.Popen(command, **how)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # the terminal sends it to the command as well
+    signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+    return child
+
+
+def run_for(minutes: float, command: list, **how) -> int:
+    child = start(command, **how)
+    try:
+        return status(child.wait(minutes * 60))
+    except subprocess.TimeoutExpired:
+        print(f"Simulator line: stopping the command, its {minutes:g} min are up", file=sys.stderr, flush=True)
+        stop(child)
+        return TIMED_OUT
+
+
+def stop(child: subprocess.Popen) -> None:
+    """Ends a command and everything it started, with time to clean up first."""
+    pids = started_by(child.pid)
+    send(pids, signal.SIGINT)
+    end = time.monotonic() + GRACE
+    while (child.poll() is None or any(map(alive, pids - {child.pid}))) and time.monotonic() < end:
+        time.sleep(1)
+    if child.poll() is None:
+        pids |= started_by(child.pid)
+    send(filter(alive, pids), signal.SIGKILL)
+    child.wait()
+
+
+def started_by(pid: int) -> set:
+    """This process and everything it started that is still its descendant."""
+    listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], check=True, stdout=subprocess.PIPE)
+    children = {}
+    for line in listed.stdout.split(b"\n"):
+        if line.strip():
+            child, parent = map(int, line.split())
+            children.setdefault(parent, []).append(child)
+    found = [pid]
+    for parent in found:
+        found.extend(children.get(parent, []))
+    return set(found)
+
+
+def send(pids, number: int) -> None:
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, number)
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def status(code: int) -> int:
     return code if code >= 0 else 128 - code
 
 
@@ -88,9 +230,9 @@ def waits_for(run: dict, runs: list, booted: list) -> str:
     more = f". Waiting runs ahead of this one: {ahead}" if ahead else ""
     for other in runs:
         if other["started"]:
-            return f"{other['name']}, started {clock(other['started'])}, expected {other['minutes']:g} min{more}"
+            return f"{other['name']}, started {clock(other['started'])}, up to {other['minutes']:g} min{more}"
     if ahead:
-        return f"{waiting[0]['name']}, next in line, expected {waiting[0]['minutes']:g} min{more}"
+        return f"{waiting[0]['name']}, next in line, up to {waiting[0]['minutes']:g} min{more}"
     ended = LINE / "ended"
     # What was booted before the last turn ended is left over from it.
     since = max(time.time() - PATIENCE, ended.stat().st_mtime if ended.exists() else 0)
@@ -117,6 +259,7 @@ def in_line() -> list:
                 runs.append(json.loads(text))
                 continue
         path.unlink()
+        path.with_suffix(".granted").unlink(missing_ok=True)
         if '"started": null' not in text:
             (LINE / "ended").touch()
     return runs

@@ -69,7 +69,7 @@ def main() -> None:
     results = parser.parse_args().results
     if "OPENLIMITLESS_SIMULATOR_TURN" not in os.environ:
         line = str(ROOT / "scripts/simulator-line")
-        os.execv(line, [line, "3", __file__, *sys.argv[1:]])
+        os.execv(line, [line, "15", __file__, *sys.argv[1:]])
     with tempfile.TemporaryDirectory(prefix=NAME) as folder:
         settings = Path(folder) / "compose.yaml"
         settings.write_text(SETTINGS)

@@ -229,17 +229,22 @@ def most_bytes(model: Model) -> int:
 
 def _fit(model: Model, lines: list[str]) -> list[str]:
     """The lines in as few texts as the model can read."""
+    return ["\n".join(part) for part in fit(model, lines)]
+
+
+def fit(model: Model, lines: list[str]) -> list[list[str]]:
+    """The lines in as few parts as the model can read."""
     most = most_bytes(model)
-    texts: list[list[str]] = [[]]
+    parts: list[list[str]] = [[]]
     size = 0
     for line in lines:
         length = len(line.encode()) + 1
-        if texts[-1] and size + length > most:
-            texts.append([])
+        if parts[-1] and size + length > most:
+            parts.append([])
             size = 0
-        texts[-1].append(line)
+        parts[-1].append(line)
         size += length
-    return ["\n".join(text) for text in texts]
+    return parts
 
 
 def _filled(model: Model, text: str) -> str:

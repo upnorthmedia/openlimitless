@@ -325,7 +325,8 @@ def test_nothing_is_written_until_a_model_is_chosen_and_then_older_recordings_ge
         written = len(model.requests)
         catch_up(conn)
         work()
-        assert len(model.requests) == written == 2
+        assert len(model.requests) == written
+        assert len(model.writing) == 2
 
 
 @pytest.mark.parametrize(
@@ -348,7 +349,7 @@ def test_an_answer_that_cannot_be_used_is_not_shown_and_says_why(
     summary = opened(api)["summary"]
     assert (summary["status"], summary["title"], summary["summary"]) == ("failed", None, None)
     assert why in summary["error"]
-    assert len(model.requests) == requests
+    assert len(model.writing) == requests
 
     model.reply = reminders
     catch_up(conn)
@@ -380,7 +381,7 @@ def test_a_summary_that_never_stops_writing_blanks_lets_the_next_recording_throu
     pending = ask(api, f"/v1/recordings/{by_page[100]['id']}/transcript")["summary"]
     assert (pending["status"], pending["title"]) == ("queued", None)
     assert "600-token local reply limit" in pending["error"]
-    first, retry, next_recording = [request["body"] for request in model.requests]
+    first, retry, next_recording = [request["body"] for request in model.writing]
     assert [body["max_tokens"] for body in (first, retry, next_recording)] == [600, 600, 600]
     assert retry["frequency_penalty"] > first.get("frequency_penalty", 0)
     assert first["messages"][1] == retry["messages"][1]
@@ -409,7 +410,7 @@ def test_a_recap_is_asked_again_when_its_reply_keeps_writing_blanks(
     work("derive_recordings", "transcribe", "summarize", "recap")
     [recap] = ask(api, "/v1/recaps")["recaps"]
     assert (recap["status"], recap["text"]) == ("ready", "A day with 1 recordings.")
-    [_, first, retry] = model.texts
+    [_, first, retry] = model.written_about
     assert first == retry
 
 
@@ -510,7 +511,7 @@ def test_a_recap_waits_for_the_day_and_follows_its_changes(
     work()
     assert recaps() == [("ready", "A day with 3 recordings.")]
     # One request for each recording and one for the day.
-    assert len(model.requests) == 4
+    assert len(model.writing) == 4
 
     store(conn, owner, audio_pages(speech()[:72], 400, STARTED + 3 * HOUR))
     work("derive_recordings", "transcribe", "summarize")

@@ -8,6 +8,8 @@ In the iPhone app, the button beside an action item offers it to Apple's Reminde
 
 This is off until you choose a model. **A local model keeps the words of your transcripts on your own computers. A hosted model is sent them.** Audio is never sent to either kind.
 
+A TV or a video that plays near you is [left out](#your-day-and-a-tv), as far as the model can tell.
+
 A model can be wrong. Use the link on an action item or an answer to hear what was said.
 
 ## A model on your own computer
@@ -49,11 +51,42 @@ OPENLIMITLESS_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It bills you for each one. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. Before each summary it gets the same words once or twice more, to [tell a TV from people](#your-day-and-a-tv), with a number for each voice and which one is yours, but no names. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `OPENLIMITLESS_AI_CONTEXT_TOKENS` changes that.
+
+## Your day, and a TV
+
+A pendant also hears the TV. Before the server has a summary written, it asks the model which [voices](speakers.md) are people who are there and which come from a TV, a video, a radio or a podcast. What those say stays in the transcript, and is left out of the title, the summary, the action items, the chapters and the recap.
+
+**Say which voice is yours.** [Name it and check "This is me"](speakers.md#which-speaker-is-you). It tells the model who you are, and the server who only listened:
+
+| Recording | Title and summary | Action items and the day's recap |
+| --- | --- | --- |
+| You speak in it | About what people said there | Yes |
+| You never speak in it, such as a meeting you listen to | Yes | No |
+| Only a TV or a video, and the model notices | Yes, and the title starts with "TV or video:" | No |
+
+Until you say which voice is yours, a recording without you counts like any other. If the server could not tell any voices apart in a recording, it counts too.
+
+What to expect was measured on 39 short made-up recordings, with `gemma4:e4b-it-qat` and the owner's voice known. Real recordings are harder, because the server also mixes up voices.
+
+- **Real conversations:** none of the 15 lost a line, a meeting and a lesson the owner only heard among them.
+- **People and a TV together:** 9 of 11 were sorted without a mistake, and the other two had one line on the wrong side.
+- **Only a TV, a video or a podcast:** all 13 stayed out of the day. The model itself noticed 7, those with a host, a commentator, news or advertisements. Acted scenes pass for people and get an ordinary title. They stay out because the owner is not heard in them.
+
+So an acted show can still get into the summary of a recording you speak in at another time.
+
+Summaries that are already written stay as they are. To have them written again, after you said which voice is yours or chose another model:
+
+```sh
+docker compose exec worker openlimitless summarize-again --since 2026-12-24
+docker compose exec worker openlimitless summarize-again --all
+```
+
+Each keeps what it has until the new one is ready, and a title you wrote yourself stays. A hosted model bills for all of them again.
 
 ## The day
 
-A recap covers the recordings that started on one day, in the time zone in `.env`. `server/scripts/setup` writes this computer's:
+A recap covers the recordings that started on one day and are [part of yours](#your-day-and-a-tv), in the time zone in `.env`. `server/scripts/setup` writes this computer's:
 
 ```sh
 OPENLIMITLESS_TIME_ZONE=America/Chicago
@@ -87,7 +120,7 @@ An answer takes a few seconds with a fast model and can take minutes with a slow
 - **The model is off or busy.** Transcripts and search keep working. The server tries again for a few minutes, and then every hour until the model is back.
 - **You asked something meanwhile.** The answer says that the model is off or busy, or why it gave none. Ask again once that is settled.
 - **The model refuses, or its answer cannot be used.** After 5 tries the summary says why. Mend the settings and start the server again, which tries every failed one again.
-- **You chose another model.** Summaries that are already written stay as they are.
+- **You chose another model.** Summaries that are already written stay as they are, until you [have them written again](#your-day-and-a-tv).
 - **A long recording has no chapters.** If its summary is from before there were chapters, the server adds them after an update, newest first, once nothing else is waiting. The model reads the transcript again for that, and a hosted one bills for it. The title, the summary and the action items stay as they are. There are also none when the talk stays with one thing.
 
 To stop, remove `OPENLIMITLESS_AI_PROVIDER` from `.env` and start the server again. What was written stays. If you correct a recording's words meanwhile, its summary is written again once you choose a model.

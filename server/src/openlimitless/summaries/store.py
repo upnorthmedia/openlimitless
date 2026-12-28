@@ -20,8 +20,9 @@ AWAY = timedelta(hours=1)
 # Who corrects one line often corrects the next, and one summary is enough for all of them.
 CORRECTING = timedelta(minutes=1)
 
-# The summaries that say something, each with the day its recording started. A recording from
-# before the pendant knew the time belongs to no day.
+# The summaries that say something of the owner's day, each with the day its recording started. A TV that
+# played is not part of it, nor is talk they only listened to. A recording from before the pendant knew the
+# time belongs to no day.
 TOLD = f"""
     SELECT summary.owner_id, summary.id, title, summary.summary, action_items, recording.id AS recording_id,
         started_at AT TIME ZONE %(zone)s AS started, (started_at AT TIME ZONE %(zone)s)::date AS day
@@ -30,7 +31,7 @@ TOLD = f"""
     JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
         AND recording.content_sha256 = transcript.content_sha256
     WHERE summary.owner_id = %(owner_id)s AND summary.status = 'ready' AND summary.summary IS NOT NULL
-        AND started_at IS NOT NULL
+        AND summary.in_day AND started_at IS NOT NULL
 """
 
 

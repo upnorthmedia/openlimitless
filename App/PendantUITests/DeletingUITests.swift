@@ -222,10 +222,11 @@ final class DeletingUITests: XCTestCase {
 
         // The next sync hears that the copy is gone.
         app.goBack()
-        app.buttons["Sync now"].tap()
+        app.syncAgain()
         let deadline = Date.now + 20
         while try savedPages().count == SimulatedRecording.pages.count, .now < deadline { usleep(100_000) }
         XCTAssertEqual(try savedPages(), SimulatedRecording.pages.filter { !SimulatedRecording.short.pages.contains($0) })
+        app.bringIntoView(app.buttons["Recently deleted"])
         app.buttons["Recently deleted"].tap()
         XCTAssertTrue(row(of: oldest).waitForExistence(timeout: 5))
         XCTAssertFalse(waitingLine("Waiting for your pendant").exists)

@@ -116,20 +116,21 @@ final class JourneyUITests: XCTestCase {
         recentlyDeleted.tap()
         let now = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete now '")).firstMatch
         XCTAssertTrue(now.waitForExistence(timeout: 5))
-        app.attachScreenshot(to: self, named: "7 Recently deleted")
+        app.attachScreenshot(to: self, named: "9 Recently deleted")
         now.tap()
         XCTAssertTrue(app.sheets.buttons["Delete now"].waitForExistence(timeout: 5))
         app.sheets.buttons["Delete now"].tap()
         XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 10))
         // The pendant was cleared in the first sync, and says so in the next.
         app.goBack()
-        app.buttons["Sync now"].tap()
+        app.syncAgain()
+        app.bringIntoView(recentlyDeleted)
         recentlyDeleted.tap()
         let waiting = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for'"))
         let deadline = Date.now + 60
         while waiting.firstMatch.exists, .now < deadline { usleep(200_000) }
         XCTAssertEqual(waiting.count, 0)
-        app.attachScreenshot(to: self, named: "8 Erased")
+        app.attachScreenshot(to: self, named: "10 Erased")
 
         // The pages are compared next, and none may arrive meanwhile.
         app.terminate()

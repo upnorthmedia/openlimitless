@@ -17,6 +17,13 @@ extension XCUIApplication {
         XCTAssertTrue(staticTexts["Up to date"].waitForExistence(timeout: 40))
     }
 
+    /// From anywhere on Settings, whose first rows are gone once it is scrolled far enough.
+    func syncAgain() {
+        let sync = buttons["Sync now"]
+        for _ in 1...4 where !(sync.exists && sync.isHittable) { swipeDown() }
+        sync.tap()
+    }
+
     /// The first time on a simulator, the app says what is recorded before it connects.
     func connectPendant() {
         let connect = buttons["Connect pendant"], agree = buttons["Agree and connect"]

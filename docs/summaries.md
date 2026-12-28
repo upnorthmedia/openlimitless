@@ -59,6 +59,8 @@ The company that runs the model gets the words of every transcript, including th
 
 After that, the model gets your own lines and what was said within 20 seconds of them. It lists what you said you will do, or were asked to do, if it is clear what that is. Wishes, ideas, advice, things done right there and what somebody else will do are left out. So is whatever is in doubt, so expect it to miss one now and then.
 
+On 40 short made-up conversations, `gemma4:e4b-it-qat` listed 25 of the 30 tasks in them, and 6 that were none, such as putting on shoes before leaving. Those were written in English. In other languages it may list more that nobody can use later, such as "Talk to him".
+
 ## Your day, and a TV
 
 A pendant also hears the TV. Before the server has a summary written, it asks the model which [voices](speakers.md) are people who are there and which come from a TV, a video, a radio or a podcast. What those say stays in the transcript, and is left out of the title, the summary, the action items, the chapters and the recap.

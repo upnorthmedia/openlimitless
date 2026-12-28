@@ -159,6 +159,11 @@ enum Examples {
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
+    /// The app shows what a server says about recordings only once it has its recaps too, even if there are none.
+    static func noRecaps() -> Data? {
+        try? JSONSerialization.data(withJSONObject: example("recaps").merging(["recaps": [Any]()]) { $1 })
+    }
+
     /// The example's answer to its question, and none to any other. Each with the example's notice.
     /// - Parameter transcriptRequest: the app's request for the transcript of the recording to answer from.
     static func answer(to request: Request, from transcriptRequest: String) -> Data {

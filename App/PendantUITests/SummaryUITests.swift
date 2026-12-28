@@ -62,6 +62,7 @@ final class SummaryUITests: UITestCase {
 
         let wordless = SimulatedRecording.short.pages
         server.answer("GET /v1/recordings") { (_: [String: String]) in Examples.recordings(asked, wordless: wordless) }
+        server.answer("GET /v1/recaps") { (_: [String: String]) in Examples.noRecaps() }
         comeBack()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertEqual(row.value as? String, "0")

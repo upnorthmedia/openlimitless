@@ -36,15 +36,16 @@ def take_over(environment: MutableMapping[str, str]) -> None:
             taken[old] = new
     for old, new in taken.items():
         environment[new] = environment[old]
-    if taken:
-        log.warning(
-            "These settings have a new name, and the old one still works: %s",
-            ", ".join(f"{old} is now {new}" for old, new in taken.items()),
-        )
     if _is_in_an_old_compose_file(environment):
+        # That file reads only the old names. Someone who changed one now would lose the setting.
         log.warning(
             "This server's compose.yaml is from before the name Wordfob. It still works, but the image name "
             "in it will stop getting new versions. Get the new file with: git pull"
+        )
+    elif taken:
+        log.warning(
+            "These settings have a new name, and the old one still works: %s",
+            ", ".join(f"{old} is now {new}" for old, new in taken.items()),
         )
 
 

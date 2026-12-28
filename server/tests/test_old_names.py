@@ -52,7 +52,11 @@ def test_an_old_compose_file_is_told_the_setting_that_it_reads(
     then the new server runs with the old compose.yaml, which does not know WORDFOB_IMAGE."""
     monkeypatch.setenv("OPENLIMITLESS_DATABASE_PASSWORD_FILE", "/secrets/database-password")
     monkeypatch.delenv("WORDFOB_DATABASE_PASSWORD_FILE", raising=False)
+    monkeypatch.setenv("OPENLIMITLESS_BACKUP_KEEP", "30")
+    monkeypatch.delenv("WORDFOB_BACKUP_KEEP", raising=False)
     old_names.take_over(os.environ)
+    assert os.environ["WORDFOB_BACKUP_KEEP"] == "30"
+    assert "is now" not in caplog.text
     assert old_names.image_setting() == "OPENLIMITLESS_IMAGE"
     assert "will stop getting new versions" in caplog.text
     caplog.clear()

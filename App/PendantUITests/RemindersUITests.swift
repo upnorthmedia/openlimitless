@@ -59,8 +59,11 @@ final class RemindersUITests: UITestCase {
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
         XCTAssertFalse(question.exists)
         choice.tap()
-        XCTAssertTrue(form.waitForExistence(timeout: 10))
+        // After relaunch, Reminders can show a blank form for over 20 seconds on a busy simulator.
+        // Wait for the field we need, not just the buttons that appear before it.
         let words = app.textFields["Title"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 45))
+        XCTAssertTrue(form.exists)
         XCTAssertTrue(try XCTUnwrap(words.value as? String).hasPrefix("Call the dentist"))
         // Reminders puts the cursor right behind the link, where what is typed may not break it. The words
         // are some that no earlier run has left in this simulator.

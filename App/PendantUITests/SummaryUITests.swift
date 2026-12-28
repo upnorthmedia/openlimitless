@@ -133,8 +133,8 @@ final class SummaryUITests: UITestCase {
         let chapter = line("Things to remember")
         XCTAssertLessThan(line("The last reminders").frame.maxY, app.staticTexts["Action items"].frame.minY)
         // 63.38 seconds into the audio, which leaves out 4 minutes before it. No line in view is from then.
-        let written = try app.writtenOnScreen().map { plain($0.string) }
-        let times = try app.clock(63.38 + 240, after: app.pageTitle).map(plain)
+        let written = try app.writtenOnScreen().map(\.string.spaceless)
+        let times = try app.clock(63.38 + 240, after: app.pageTitle).map(\.spaceless)
         XCTAssertTrue(written.contains { line in times.contains(where: line.contains) }, "\(times) in \(written)")
         app.attachScreenshot(to: self, named: "Chapters")
 
@@ -146,7 +146,7 @@ final class SummaryUITests: UITestCase {
         XCTAssertLessThanOrEqual(Double(heard), 63.38 + Date.now.timeIntervalSince(tapped))
         // The list has made way for the line that is heard, so only the transcript can say when that was.
         wait(for: [expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: app.staticTexts["Chapters"])], timeout: 10)
-        let read = try app.writtenOnScreen().map { plain($0.string) }
+        let read = try app.writtenOnScreen().map(\.string.spaceless)
         XCTAssertTrue(read.contains { line in times.contains(where: line.contains) }, "\(times) in \(read)")
         app.attachScreenshot(to: self, named: "Playing a chapter")
     }
@@ -229,10 +229,6 @@ final class SummaryUITests: UITestCase {
         default: "the project notes"
         }
     }
-
-    /// Without spaces: the picture of the screen doesn't tell the narrow one before AM and PM from another,
-    /// and text recognition can miss it, as in "2:12PM".
-    private func plain(_ text: String) -> String { text.filter { !$0.isWhitespace } }
 
     /// The first line that starts with these words.
     private func line(_ start: String) -> XCUIElement {

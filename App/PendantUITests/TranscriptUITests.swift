@@ -110,9 +110,9 @@ final class TranscriptUITests: UITestCase {
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "1:07")
         XCTAssertTrue(line("when no real device").waitForExistence(timeout: 5))
-        let written = try app.writtenOnScreen().map(\.string)
+        let written = try app.writtenOnScreen().map(\.string.spaceless)
         for seconds in [4.68, 58.7 + 240 + 4.68] {
-            let times = try app.clock(seconds, after: title).map(plain)
+            let times = try app.clock(seconds, after: title).map(\.spaceless)
             XCTAssertTrue(written.contains { line in times.contains(where: line.contains) }, "\(times) in \(written)")
         }
         app.attachScreenshot(to: self, named: "Transcript across a pause")
@@ -331,9 +331,6 @@ final class TranscriptUITests: UITestCase {
     private func says(_ element: XCUIElement, _ seconds: Double, after title: String) throws -> Bool {
         try app.clock(seconds, after: title).contains { element.label.contains("At \($0)") }
     }
-
-    /// As a picture is read: iOS puts a narrow space of its own before "PM".
-    private func plain(_ time: String) -> String { time.replacing("\u{202F}", with: " ") }
 
     /// The first line that starts with these words.
     private func line(_ start: String) -> XCUIElement {

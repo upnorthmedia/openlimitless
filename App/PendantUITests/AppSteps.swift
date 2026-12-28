@@ -246,3 +246,9 @@ extension XCUIApplication {
 
     private struct NotOnScreen: Error { let word: String }
 }
+
+extension String {
+    /// For comparing a clock time with what was read off the screen: text recognition can miss the narrow
+    /// space iOS puts before "PM", as in "2:12PM".
+    var spaceless: String { filter { !$0.isWhitespace } }
+}

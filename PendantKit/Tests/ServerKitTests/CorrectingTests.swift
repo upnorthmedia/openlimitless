@@ -65,8 +65,10 @@ final class CorrectingTests {
         server.answer("GET /v1/transcript", answer)
         let transcript = opened(on: connection)
         let following = Task { await transcript.follow() }
-        defer { following.cancel() }
         try await wait { transcript.state != .loading }
+        following.cancel()
+        // The words are on the page before they are saved, and some tests read the saved ones next.
+        await following.value
         return transcript
     }
 

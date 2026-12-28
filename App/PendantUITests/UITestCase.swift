@@ -8,14 +8,21 @@ import XCTest
 /// would do goes in `start` and `finish`.
 @MainActor
 class UITestCase: XCTestCase {
+    /// Turns an async test away without starting it: failing a check once it has started would end the
+    /// whole test process.
+    nonisolated override func invokeTest() {
+        // Objective-C knows an async test by this other name.
+        let method = name.dropLast().split(separator: " ").last ?? ""
+        if responds(to: Selector(("\(method)WithCompletionHandler:"))) {
+            return XCTFail("\(method) is async, so a failed check in it can't end it")
+        }
+        super.invokeTest()
+    }
+
     nonisolated override func setUp() {
         nonisolated(unsafe) let test = self
         MainActor.assumeIsolated {
             test.continueAfterFailure = false
-            // Objective-C knows an async test by this other name. It is turned away before it starts.
-            let method = test.name.dropLast().split(separator: " ").last ?? ""
-            XCTAssertFalse(test.responds(to: Selector(("\(method)WithCompletionHandler:"))),
-                           "\(method) is async, so a failed check in it can't end it")
             test.start()
         }
     }

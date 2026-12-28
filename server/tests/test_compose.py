@@ -74,11 +74,12 @@ def compose() -> Iterator[Compose]:
 
 
 def services_with(env_file: str | Path, *files: str) -> dict[str, dict]:
-    """What Docker is told to run with these settings, and none from the shell that runs the tests."""
+    """What Docker is told to run with these settings, and none from the shell that runs the tests or from
+    an .env that this checkout has for a server of its own."""
     chosen = [part for file in ("compose.yaml", *files) for part in ("--file", file)]
     config = subprocess.run(
         ["docker", "compose", *chosen, "--env-file", str(env_file),
-         "--profile", "*", "config", "--format", "json"],
+         "--profile", "*", "config", "--no-env-resolution", "--format", "json"],
         cwd=ROOT, env=without_settings(), capture_output=True, text=True, check=True,
     )  # fmt: skip
     return json.loads(config.stdout)["services"]

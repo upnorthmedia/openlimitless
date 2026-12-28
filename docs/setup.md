@@ -285,9 +285,14 @@ That was this project's name until the end of December 2026. A server from befor
 - **Its storage.** Run `server/scripts/setup` once, in the folder the server is in. It writes the name Docker has for the storage to `.env`, as `COMPOSE_PROJECT_NAME`. From then on you can give the folder another name. If you did that before, see [the server is empty](#the-server-is-empty).
 - **Its settings** start with `WORDFOB_` now. Leave those in your `.env` as they are: one that starts with `OPENLIMITLESS_` still counts, as long as there is no line with its new name. `docker compose logs api` names them.
 
-  To give them their new names anyway, wait until `docker compose exec api wordfob --help` works: a version from before knows only the old names. Then write `WORDFOB_` in place of `OPENLIMITLESS_` at the start of each line. If a setting is there under both names, delete the line with the old one: it no longer counts, even if the new one has nothing after the `=`.
+  To give them their new names anyway, first [upgrade](#upgrade) the server, with `git pull` too. A version from before reads only the old names, and so does a `compose.yaml` from before. Both are new when `docker compose exec api wordfob --help` works and `docker compose logs api` says nothing about `compose.yaml`. Then change `.env`:
+
+  1. Delete the line `OPENLIMITLESS_SERVER_NAME=OpenLimitless` if it is there. `server/scripts/setup` wrote it by itself, and under its new name it would bring the old name back to your phones. A name you chose stays.
+  2. If a setting is there under both names, delete the line with the old one. It no longer counts, even if the new one has nothing after the `=`.
+  3. In every other line that starts with `OPENLIMITLESS_`, write `WORDFOB_` in its place.
+  4. Run `docker compose up --detach --wait`.
 - **Its command** is `wordfob`. `openlimitless` still works.
-- **Its image** is `ghcr.io/upnorthmedia/wordfob`. If you keep to one version with `OPENLIMITLESS_IMAGE`, that one still runs until you remove the line.
+- **Its image** is `ghcr.io/upnorthmedia/wordfob`. If you keep to one version with `OPENLIMITLESS_IMAGE`, that one still runs until you remove the line. If it is from before the new name, it reads only the settings with the old ones, so change those while it runs.
 - **Its backups** start with `wordfob-`. Those that start with `openlimitless-` are listed, restored and deleted in their turn like the others.
 
 The project's address changed too. The old one leads to the new one, and this puts the new one into your copy:
@@ -376,7 +381,7 @@ The recordings are gone, phones and browsers have to connect again, and `pair` s
 
 4. Start it with `docker compose up --detach --wait`. Phones and browsers that were connected still are.
 
-If the server does not start and it really has to start empty, such as on another computer, its `.env` came from an older server. Remove the lines that start with `OPENLIMITLESS_`, or [give them their new names](#if-your-server-was-called-openlimitless).
+If the server does not start and it really has to start empty, such as on another computer, its `.env` came from an older server. The settings there need their new names before the first start. Nothing has to be upgraded for that, because only a new `compose.yaml` refuses to start. Delete the line with `OPENLIMITLESS_IMAGE` if there is one, since that version may read only the old names. Change the rest as in steps 1 to 3 for [its settings](#if-your-server-was-called-openlimitless), and start the server.
 
 ### `pair` does not know the address
 

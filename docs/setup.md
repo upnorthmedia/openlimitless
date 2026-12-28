@@ -292,7 +292,7 @@ That was this project's name until the end of December 2026. A server from befor
   3. In every other line that starts with `OPENLIMITLESS_`, write `WORDFOB_` in its place.
   4. Run `docker compose up --detach --wait`.
 - **Its command** is `wordfob`. `openlimitless` still works.
-- **Its image** is `ghcr.io/upnorthmedia/wordfob`. If you keep to one version with `OPENLIMITLESS_IMAGE`, that one still runs until you remove the line. If it is from before the new name, it reads only the settings with the old ones, so change those while it runs.
+- **Its image** is `ghcr.io/upnorthmedia/wordfob`. If you keep to one version with `OPENLIMITLESS_IMAGE`, or with `WORDFOB_IMAGE` since you [went back](backups.md#go-back-to-the-version-before), that one still runs until you remove the line. If it is from before the new name, it reads only the settings with the old ones, so change those while it runs.
 - **Its backups** start with `wordfob-`. Those that start with `openlimitless-` are listed, restored and deleted in their turn like the others.
 
 The project's address changed too. The old one leads to the new one, and this puts the new one into your copy:
@@ -381,7 +381,16 @@ The recordings are gone, phones and browsers have to connect again, and `pair` s
 
 4. Start it with `docker compose up --detach --wait`. Phones and browsers that were connected still are.
 
-If the server does not start and it really has to start empty, such as on another computer, its `.env` came from an older server. The settings there need their new names before the first start. Nothing has to be upgraded for that, because only a new `compose.yaml` refuses to start. Delete the line with `OPENLIMITLESS_IMAGE` if there is one, since that version may read only the old names. Change the rest as in steps 1 to 3 for [its settings](#if-your-server-was-called-openlimitless), and start the server.
+If the server does not start and it really has to start empty, such as on another computer, its `.env` came from an older server. The settings there need their new names before the first start. Nothing has to be upgraded for that, because only a new `compose.yaml` refuses to start.
+
+1. If a line with `WORDFOB_IMAGE` or `OPENLIMITLESS_IMAGE` keeps the server to one version, that version has to know the new names. Delete the line unless this lists the server's commands:
+
+   ```sh
+   docker run --rm <image> wordfob --help
+   ```
+
+2. Change the rest as in steps 1 to 3 for [its settings](#if-your-server-was-called-openlimitless).
+3. Start the server with `docker compose up --detach --wait`.
 
 ### `pair` does not know the address
 

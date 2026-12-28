@@ -60,6 +60,7 @@ KEPT = {
     "README.md": ("this project was called OpenLimitless", "if-your-server-was-called-openlimitless"),
     "docs/setup.md": (
         "called OpenLimitless", "called-openlimitless", "with `OPENLIMITLESS_", "line `OPENLIMITLESS_SERVER_NAME=OpenLimitless`",
+        "`WORDFOB_IMAGE` or `OPENLIMITLESS_IMAGE` keeps",
         "`openlimitless` still works", "`openlimitless` or whatever", "`openlimitless-`",
         "COMPOSE_PROJECT_NAME=openlimitless",
     ),

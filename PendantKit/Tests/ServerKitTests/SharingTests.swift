@@ -15,7 +15,7 @@ private let hour: TimeInterval = 3600
 @MainActor
 final class SharingTests {
     private let server = StandInServer()
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let folder = Scratch.run.folder()
     private var shared: URL { folder.appending(path: "Shared") }
     private let copies: TemporaryCopies
     private var cache: TranscriptCache { TranscriptCache(folder: folder.appending(path: "Transcripts")) }

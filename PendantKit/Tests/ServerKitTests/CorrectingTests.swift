@@ -10,7 +10,7 @@ import Testing
 final class CorrectingTests {
     private let server = StandInServer()
     private var connection: ServerConnection?
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let folder = Scratch.run.folder()
     private static let recording = "/v1/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a4"
     private let lines = "PUT \(recording)/lines", title = "PUT \(recording)/title"
     private let heard = "Hello from the stimulated pendant, this is a made up recording, used to test the app"

@@ -65,6 +65,7 @@ KEPT = {
         "called OpenLimitless", "with `OPENLIMITLESS_`", "/OPENLIMITLESS_/", "set `OPENLIMITLESS_IMAGE`",
         "command is `openlimitless`", "`openlimitless-`", "/backups/openlimitless-",
     ),
+    "docs/encryption.md": ("was called OpenLimitless, [give its settings",),
     "docs/accuracy.md": ("openlimitless/accuracy` if it is there from before",),
     "AGENTS.md": ("the server and the project were OpenLimitless",),
     "todo.md": ("the image `openlimitless`",),

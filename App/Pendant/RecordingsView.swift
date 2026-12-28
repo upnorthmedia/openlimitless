@@ -12,17 +12,29 @@ struct RecordingsView: View {
     @State private var missing: MissingRecording?
     /// The recaps whose action items are unfolded.
     @State private var openRecaps: Set<String> = []
+    @AppStorage("ShowsRecordingsWithoutWords") private var showsWordless = false
+    /// The samples go without changing how the person's own list looks.
+    @State private var showsWordlessSamples = false
 
     var body: some View {
-        let recaps = summaries.recaps(for: model.recordings.map(\.key), without: model.hidden)
+        let listed = listed
+        let recaps = summaries.recaps(for: listed.map(\.key), without: model.hidden)
+        let days = days(of: listed)
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.recordingsPath) {
-            List(selection: selecting.selection(from: model.recordings)) {
+            List(selection: selecting.selection(from: listed)) {
                 if model.storageProblem != nil {
                     Section { StorageProblemRow() }
                 } else if let alert = model.pendant.alert, !isEmpty || model.pendant.link == .connected {
                     // With no recordings, why there is no link fills the page instead.
                     Section { AlertRow(alert: alert).tint(Color(.accent)) }
+                }
+                if model.recordings.contains(where: isWordless) {
+                    Section {
+                        Toggle("Show recordings without words", isOn: model.isSample ? $showsWordlessSamples : $showsWordless)
+                            .toggleStyle(SwitchInGreen())
+                            .selectionDisabled()
+                    }
                 }
                 ForEach(days, id: \.title) { day in
                     let dayRecaps = day.recordings.flatMap { recaps[$0.key] ?? [] }
@@ -34,7 +46,7 @@ struct RecordingsView: View {
                                     .selectionDisabled()
                             }
                         } header: {
-                            title(of: day.title)
+                            title(of: day.title, isFirst: day.title == days.first?.title)
                         }
                     }
                     Section {
@@ -53,13 +65,21 @@ struct RecordingsView: View {
                             .selectionDisabled(recording.duration == 0)
                         }
                     } header: {
-                        if dayRecaps.isEmpty { title(of: day.title) }
+                        if dayRecaps.isEmpty { title(of: day.title, isFirst: day.title == days.first?.title) }
                     }
                 }
-                if isEmpty { MiddleOfPage { NoRecordings() } }
+                if isEmpty {
+                    MiddleOfPage { NoRecordings() }
+                } else if listed.isEmpty, model.hasReadRecordings {
+                    ContentUnavailableView(
+                        "No words found", systemImage: "waveform",
+                        description: Text("Your server didn't hear anyone speak in your recordings.")
+                    )
+                    .listRowBackground(Color.clear)
+                }
             }
             .refreshable { await model.syncUntilDone() }
-            .selects(selecting, from: model.recordings)
+            .selects(selecting, from: listed)
             .mainScreen("Recordings")
             .navigationDestination(for: Recording.self) { RecordingView(recording: $0) }
             .navigationDestination(for: LinkedMoment.self) {
@@ -100,9 +120,7 @@ struct RecordingsView: View {
         navigation.recordingsPath = NavigationPath([page])
     }
 
-    private func title(of day: String) -> DayTitle {
-        DayTitle(title: day, selecting: day == days.first?.title ? selecting : nil)
-    }
+    private func title(of day: String, isFirst: Bool) -> DayTitle { DayTitle(title: day, selecting: isFirst ? selecting : nil) }
 
     private func isOpen(_ recap: Recap) -> Binding<Bool> {
         Binding { openRecaps.contains(recap.day) } set: { isOpen in
@@ -112,9 +130,18 @@ struct RecordingsView: View {
 
     private var isEmpty: Bool { model.hasReadRecordings && model.recordings.isEmpty }
 
-    private var days: [(title: String, recordings: [Recording])] {
+    /// Without those in which nobody spoke, unless the person asked for them. One that waits for its words stays.
+    private var listed: [Recording] {
+        (model.isSample ? showsWordlessSamples : showsWordless) ? model.recordings : model.recordings.filter { !isWordless($0) }
+    }
+
+    private func isWordless(_ recording: Recording) -> Bool {
+        summaries.isWordless(recording.key, lastPage: recording.pages.upperBound)
+    }
+
+    private func days(of recordings: [Recording]) -> [(title: String, recordings: [Recording])] {
         var days: [(title: String, recordings: [Recording])] = []
-        for recording in model.recordings {
+        for recording in recordings {
             let title = recording.startedAt?.dayTitle ?? "Date unknown"
             if days.last?.title == title {
                 days[days.count - 1].recordings.append(recording)

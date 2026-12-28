@@ -26,6 +26,9 @@ RECORDING = f"""
     SELECT recording.id::text, recording.pendant_id::text, recording.storage_instance::text,
         recording.first_page, recording.last_page, recording.started_at, recording.duration_ms,
         recording.has_encrypted_audio, coalesce(transcript.status, 'none') AS transcript_status,
+        CASE WHEN transcript.status = 'ready' THEN EXISTS (SELECT FROM segment
+            WHERE segment.owner_id = transcript.owner_id AND segment.transcript_id = transcript.id
+        ) END AS has_words,
         transcript.id AS transcript_id, {TITLE} AS title, recording.clock
     FROM {SHOWN_RECORDING} LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
         AND transcript.recording_id = recording.id AND transcript.content_sha256 = recording.content_sha256

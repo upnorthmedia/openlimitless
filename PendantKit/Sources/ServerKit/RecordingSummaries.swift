@@ -2,19 +2,29 @@ import Foundation
 import Observation
 import PendantKit
 
-/// The titles and recaps the server's model wrote: from the cache at once, then from the server for as
-/// long as someone looks at the app. Empty when nobody has chosen a model.
+/// The titles and recaps the server's model wrote, and which recordings have no words: from the cache at once,
+/// then from the server for as long as someone looks at the app. Without a model there are no titles or recaps.
 @MainActor @Observable
 public final class RecordingSummaries {
     struct Overview: Codable, Equatable, Sendable {
         var titles: [RecordingKey: Title] = [:]
         /// Newest first.
         var recaps: [Recap] = []
+        /// The recordings in which the server heard nobody speak, each with the last page it listened to. Nil when an
+        /// earlier version saved this.
+        var wordless: [RecordingKey: Int]?
+
+        mutating func take(_ recording: ServerRecording) {
+            titles[recording.key] = recording.title.map { Title($0, lastPage: recording.lastPage) }
+            wordless = wordless ?? [:]
+            wordless?[recording.key] = recording.hasWords == false ? recording.lastPage : nil
+        }
 
         func without(_ deleted: DeletedPages) -> Overview {
             Overview(
                 titles: titles.filter { !$0.key.isDeleted(deleted, through: $0.value.lastPage) },
-                recaps: recaps.filter { !$0.isAbout(deleted) }
+                recaps: recaps.filter { !$0.isAbout(deleted) },
+                wordless: wordless?.filter { !$0.key.isDeleted(deleted, through: $0.value) }
             )
         }
     }
@@ -56,6 +66,12 @@ public final class RecordingSummaries {
     /// One that was written from a deleted recording stays away until the server has written another.
     public func title(of key: RecordingKey, without deleted: DeletedPages = .init()) -> String? {
         overview.titles[key].flatMap { key.isDeleted(deleted, through: $0.lastPage) ? nil : $0.text }
+    }
+
+    /// Whether the server listened to all of a recording and heard nobody speak. One that has grown since waits for
+    /// its next transcript.
+    public func isWordless(_ key: RecordingKey, lastPage: Int) -> Bool {
+        overview.wordless?[key].map { $0 >= lastPage } ?? false
     }
 
     /// Shows and keeps the title of a recording in which something was just corrected, instead of waiting for the next
@@ -111,7 +127,7 @@ public final class RecordingSummaries {
 
     private func all(on connection: ServerConnection) async throws -> Overview {
         var all = Overview()
-        for recording in try await connection.allRecordings() { all.titles[recording.key] = recording.writtenTitle }
+        for recording in try await connection.allRecordings() { all.take(recording) }
         var before: String?
         repeat {
             let day = before
@@ -125,17 +141,13 @@ public final class RecordingSummaries {
     private func newest(on connection: ServerConnection) async throws -> Overview {
         var current = overview
         for recording in try await connection.perform({ try await $0.recordings() }).recordings {
-            current.titles[recording.key] = recording.writtenTitle
+            current.take(recording)
         }
         let newest = try await connection.perform { try await $0.recaps(limit: 7) }
         let older = newest.nextBefore.map { oldest in current.recaps.filter { $0.day < oldest } }
         current.recaps = newest.recaps + (older ?? [])
         return current
     }
-}
-
-extension ServerRecording {
-    fileprivate var writtenTitle: RecordingSummaries.Title? { title.map { .init($0, lastPage: lastPage) } }
 }
 
 extension Recap {

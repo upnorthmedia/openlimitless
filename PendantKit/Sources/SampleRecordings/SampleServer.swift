@@ -106,11 +106,12 @@ final class SampleServer: Sendable {
             "storage_instance": String(SampleTimeline.storageInstance),
             "first_page": entry.pages.lowerBound, "last_page": entry.pages.upperBound,
             "started_at": entry.startedAt.ISO8601Format(), "duration_ms": entry.durationMs,
-            "has_encrypted_audio": false, "transcript_status": "ready", "title": title(index),
+            "has_encrypted_audio": false, "transcript_status": "ready", "has_words": !entry.recording.lines.isEmpty,
+            "title": title(index) ?? NSNull(),
         ]
     }
 
-    private func title(_ index: Int) -> String {
+    private func title(_ index: Int) -> String? {
         corrections.withLock { $0.title(of: index) } ?? entries[index].recording.title
     }
 
@@ -147,13 +148,13 @@ final class SampleServer: Sendable {
                 },
             ] as [String: Any],
             "summary": [
-                "status": "ready", "title": title(index), "summary": sample.summary,
+                "status": "ready", "title": title(index) ?? NSNull(), "summary": sample.summary ?? NSNull(),
                 "action_items": sample.actionItems.map { actionItem($0, in: index) },
                 // A server writes them only for recordings of 15 minutes and longer.
                 "chapters": [Any](), "provider": "local", "model": "samples", "error": NSNull(),
             ] as [String: Any],
             "corrections": [
-                "written_title": title(index) == sample.title ? NSNull() : sample.title, "unplaced": [Any](),
+                "written_title": (title(index) == sample.title ? nil : sample.title) ?? NSNull(), "unplaced": [Any](),
             ] as [String: Any],
         ]
     }
@@ -299,8 +300,9 @@ final class SampleServer: Sendable {
         let first = entries[0].startedAt
         let date = calendar.dateComponents([.year, .month, .day], from: first)
         let day = String(format: "%04d-%02d-%02d", date.year ?? 0, date.month ?? 0, date.day ?? 0)
-        // Its text is about the first two. Just after midnight the third, from 20 minutes ago, is on that day too.
-        let ofTheDay = [0, 1]
+        // Its text is about the first two conversations. Just after midnight the third, from 20 minutes ago, is on that
+        // day too.
+        let ofTheDay = [1, 2]
         let recap: [String: Any] = [
             "day": day, "status": "ready", "text": content.recap, "error": NSNull(),
             "recordings": ofTheDay.map(recording),

@@ -16,6 +16,7 @@
         "duration_ms": 11740,
         "has_encrypted_audio": false,
         "transcript_status": "ready",
+        "has_words": true,
         "title": "Test recording and three reminders"
       },
       "snippet": "when no real device is connected, remember to buy coffee, call the dentist, and send",

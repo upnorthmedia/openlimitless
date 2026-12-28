@@ -22,6 +22,7 @@ let package = Package(
             exclude: ["Resources/README.md"],
             resources: [
                 .copy("Resources/samples.json"), .copy("Resources/kitchen.opuspackets"), .copy("Resources/garage.opuspackets"),
+                .copy("Resources/quiet.opuspackets"),
             ]
         ),
         .target(name: "ExtrasKit", dependencies: ["PendantKit", "ServerKit", "WidgetSupport"]),

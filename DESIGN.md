@@ -202,7 +202,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 
 | Screen | Holds | Icon |
 | --- | --- | --- |
-| Recordings, first | one row when the pendant needs you, then the days, each with its recap | `waveform` |
+| Recordings, first | one row when the pendant needs you, the switch for recordings without words if there are any, then the days, each with its recap | `waveform` |
 | Settings | the pendant and Sync history, then the server, its backup and the word list, then this iPhone, then privacy with what was deleted | `gearshape` |
 | Search, with the `.search` role | the field, what it found and the offer to ask | `magnifyingglass` |
 
@@ -225,7 +225,7 @@ Recordings opens on your recordings, so the pendant's state is one tap away in S
 5. Some audio hasn't arrived, or the last sync stopped early.
 
 - It uses the words and the button of the status card. Pressing the rest of the row opens Settings.
-- There's never a second row. Settings has the rest.
+- There's never a second row that needs you. Settings has the rest.
 - A pendant that is being looked for or is connecting shows no row. It's out of range most of the day.
 - With no recordings yet, the same words and button are in the middle of the page instead.
 
@@ -386,6 +386,8 @@ Start time, length, backup state. The whole row opens the recording, and a chevr
 - With no server set up, there's no backup state.
 - There's none on the web either, because every recording there is on your server. A row whose words can't be read yet says "Transcript not ready" or "Could not transcribe" under its time instead.
 - On the web, rows stop at `--measure`, so the length stays near the time it belongs to.
+- **Recordings in which nobody was heard stay out of the list**, on iPhone and on the web, or it fills with rows that say only a time. "Show recordings without words" brings them back, and stays as it was left. It's above the days, where somebody who misses a recording looks first, and only there when there is one to show.
+- Only a finished transcript without a single word hides a recording. One that waits for its transcript, could not be transcribed or is encrypted stays, and so does one that has grown since.
 - Once the recording has a summary, its title goes on a line of its own under the time. The time stays first and heaviest, so the list reads the same whether or not a model has been chosen.
 
 ### Recap

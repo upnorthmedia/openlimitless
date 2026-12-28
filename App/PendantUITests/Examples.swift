@@ -133,6 +133,16 @@ enum Examples {
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
+    /// The one to list, and another in which nobody was heard.
+    static func recordings(_ request: String, wordless: ClosedRange<Int>) -> Data? {
+        var answer = example("recordings")
+        let listed = recording((answer["recordings"] as! [Any])[0], for: query(of: request))
+        answer["recordings"] = [listed, listed.merging([
+            "id": wordlessID, "first_page": wordless.lowerBound, "last_page": wordless.upperBound, "has_words": false, "title": NSNull(),
+        ]) { $1 }]
+        return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
     /// - Parameters:
     ///   - request: the app's request for the transcript of the day's recording.
     ///   - isWritten: false when the model gave up on the day.
@@ -147,6 +157,11 @@ enum Examples {
         if !isWritten { recap.merge(["status": "failed", "text": NSNull(), "error": "The model does not know this name."]) { $1 } }
         answer["recaps"] = [recap]
         return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
+    /// The app shows what a server says about recordings only once it has its recaps too, even if there are none.
+    static func noRecaps() -> Data? {
+        try? JSONSerialization.data(withJSONObject: example("recaps").merging(["recaps": [Any]()]) { $1 })
     }
 
     /// The example's answer to its question, and none to any other. Each with the example's notice.

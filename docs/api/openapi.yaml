@@ -2001,6 +2001,7 @@ components:
         - duration_ms
         - has_encrypted_audio
         - transcript_status
+        - has_words
         - title
       properties:
         id: { $ref: "#/components/schemas/Id" }
@@ -2018,6 +2019,11 @@ components:
         transcript_status:
           enum: [none, queued, running, ready, failed]
           description: "`none` when all of it is encrypted. It then has no audio or transcript either."
+        has_words:
+          type: [boolean, "null"]
+          description: |
+            Whether any words were heard in it. Null until its transcript is ready. The apps leave
+            recordings without words out of their list, until somebody asks for them.
         title:
           type: [string, "null"]
           description: |

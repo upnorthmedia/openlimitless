@@ -53,9 +53,9 @@ final class SampleRecordingsTests {
     @Test func everySyncedRecordingHasATranscriptThatFitsItsAudio() async throws {
         let samples = try await open()
         let recordings = try await sync(samples)
-        #expect(recordings.map(\.duration) == [11.74, 18.92, 26.5])
+        #expect(recordings.map(\.duration) == [11.74, 18.92, 26.5, 8])
         #expect(recordings.map(\.startedAt) == [
-            "2026-12-26T16:10:00Z", "2026-12-25T20:40:00Z", "2026-12-25T14:12:00Z",
+            "2026-12-26T16:10:00Z", "2026-12-25T20:40:00Z", "2026-12-25T14:12:00Z", "2026-12-25T13:50:00Z",
         ].map { try? Date($0, strategy: .iso8601) })
 
         for recording in recordings {
@@ -69,7 +69,9 @@ final class SampleRecordingsTests {
             #expect(answer.transcript.segments.allSatisfy { line in line.wordRanges.allSatisfy { $0 != nil } })
             #expect(words.allSatisfy { $0.startMs < $0.endMs })
             #expect(zip(words, words.dropFirst()).allSatisfy { $0.endMs <= $1.startMs })
-            #expect(words.last.map { Double($0.endMs) / 1000 <= recording.duration } == true)
+            // Nobody speaks in the first of them, so that the list has one to hide.
+            #expect(answer.recording.hasWords == (recording != recordings.last))
+            #expect(words.last.map { Double($0.endMs) / 1000 <= recording.duration } == answer.recording.hasWords.flatMap { $0 ? true : nil })
         }
     }
 
@@ -118,7 +120,7 @@ final class SampleRecordingsTests {
     /// with their fields is one the app can read, also the parts it does not show yet.
     @Test func everyAnswerHasTheFieldsOfTheAPI() throws {
         let answers = try SampleServer.samples()
-        let transcript = ["pendant_id": "81", "storage_instance": "2026", "first_page": "100"]
+        let transcript = ["pendant_id": "81", "storage_instance": "2026", "first_page": "121"]
         // The example of who is asked has a company and a tool too, and the samples have neither.
         #expect(try fields(answers.get("/v1/me")).isSubset(of: fields(example("me"))))
         #expect(try fields(answers.post("/v1/pair", ["code": "samples"])) == fields(example("pair-response")))
@@ -131,7 +133,7 @@ final class SampleRecordingsTests {
 
     /// At 0:10 the newest sample, from 20 minutes ago, is on the day the recap is about.
     @Test(.timeLimit(.minutes(1)), arguments: [now, now.addingTimeInterval(-(10 * 60 + 20) * 60)])
-    func everySampleHasATitleAndTheFirstDayARecap(openedAt time: Date) async throws {
+    func everyConversationHasATitleAndTheFirstDayARecap(openedAt time: Date) async throws {
         let samples = try await open(at: time)
         let keys = try await sync(samples).map {
             RecordingKey(pendantId: $0.source.deviceID, storageInstance: $0.source.storageInstance, firstPage: $0.pages.lowerBound)
@@ -140,7 +142,7 @@ final class SampleRecordingsTests {
         let following = Task { await summaries.follow(samples.server) }
         defer { following.cancel() }
         while summaries.title(of: keys[0]) == nil { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(keys.map { summaries.title(of: $0) } == ["Three reminders", "Engine light, and a time at the garage", "Kitchen sink and garden tap"])
+        #expect(keys.map { summaries.title(of: $0) } == ["Three reminders", "Engine light, and a time at the garage", "Kitchen sink and garden tap", nil])
 
         // It stands with the garage, the newer of the two it is about.
         let recaps = summaries.recaps(for: keys)
@@ -274,7 +276,7 @@ final class SampleRecordingsTests {
             copies: TemporaryCopies(folder: samples.folder)
         )
         try await deletions.delete([recordings[0], recordings[1]])
-        #expect(try await samples.store.recordings() == [recordings[2]])
+        #expect(try await samples.store.recordings() == [recordings[2], recordings[3]])
         #expect(deletions.hidden.overlap(recordings[0].pages, from: recordings[0].source))
         #expect(!deletions.isWaitingForServer)
 
@@ -286,7 +288,7 @@ final class SampleRecordingsTests {
         // The simulated pendant has cleared every conversation, so nothing is left to wait for.
         #expect((deletions.waitingForPendant, deletions.notErasedYet) == (0, 0))
         #expect(!deletions.isWaitingForServer)
-        #expect(try await samples.store.recordings() == [recordings[0], recordings[2]])
+        #expect(try await samples.store.recordings() == [recordings[0], recordings[2], recordings[3]])
         #expect(try await samples.store.deletions().filter { $0.erasedAt != nil }.map(\.pages) == [recordings[1].pages])
     }
 

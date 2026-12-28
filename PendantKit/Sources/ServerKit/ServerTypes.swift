@@ -180,11 +180,13 @@ public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
     public let durationMs: Int
     public let hasEncryptedAudio: Bool
     public let transcriptStatus: TranscriptStatus
+    /// Whether any words were heard in it. Nil until its transcript is ready, and from a server that doesn't say.
+    public let hasWords: Bool?
     /// What it is about, in a few words. Nil until its summary is ready.
     public let title: String?
 
     enum CodingKeys: CodingKey {
-        case id, pendantId, storageInstance, firstPage, lastPage, startedAt, durationMs, hasEncryptedAudio, transcriptStatus, title
+        case id, pendantId, storageInstance, firstPage, lastPage, startedAt, durationMs, hasEncryptedAudio, transcriptStatus, hasWords, title
     }
 
     public init(from decoder: any Decoder) throws {
@@ -204,6 +206,7 @@ public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
         durationMs = try container.decode(Int.self, forKey: .durationMs)
         hasEncryptedAudio = try container.decode(Bool.self, forKey: .hasEncryptedAudio)
         transcriptStatus = try container.decode(TranscriptStatus.self, forKey: .transcriptStatus)
+        hasWords = try container.decodeIfPresent(Bool.self, forKey: .hasWords)
         title = try container.decodeIfPresent(String.self, forKey: .title)
     }
 
@@ -218,6 +221,7 @@ public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
         try container.encode(durationMs, forKey: .durationMs)
         try container.encode(hasEncryptedAudio, forKey: .hasEncryptedAudio)
         try container.encode(transcriptStatus, forKey: .transcriptStatus)
+        try container.encode(hasWords, forKey: .hasWords)
         try container.encode(title, forKey: .title)
     }
 }

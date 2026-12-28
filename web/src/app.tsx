@@ -9,7 +9,7 @@ import { Message, ServerProblem, Waiting } from "./message.tsx";
 import { goBack, type Place, place } from "./place.ts";
 import { type Recaps, useRecaps } from "./recaps.tsx";
 import { RecordingPage } from "./recording.tsx";
-import { Recordings, type Timeline, useTimeline } from "./recordings.tsx";
+import { Recordings, type Timeline, useListed, useTimeline } from "./recordings.tsx";
 import { scrollPage } from "./scroll.ts";
 import { listed, Results, SearchField, useSearch } from "./search.tsx";
 import { away, type Match, type Me, openSession, Refused, session, signOut } from "./server.ts";
@@ -55,6 +55,7 @@ function Home({ me }: { me: Me }) {
   const isWide = useStore(wide);
   const isAway = useStore(away);
   const timeline = useTimeline();
+  const inList = useListed(timeline.recordings);
   const recaps = useRecaps(timeline.recordings);
   const search = useSearch(here.query);
   const [, searchAgain] = search;
@@ -68,7 +69,7 @@ function Home({ me }: { me: Me }) {
   const hasList = Boolean(timeline.recordings?.length);
   // Stays the same when a newer one arrives, so that nobody loses what they are listening to.
   const first = useRef<string | null>(null);
-  first.current ??= timeline.recordings?.[0]?.id ?? null;
+  first.current ??= (inList[0] ?? timeline.recordings?.[0])?.id ?? null;
   // Not there after the page was loaded again. Then the search for the same words offers to ask.
   const asked = useStore(questions).get(here.question ?? "");
   const hasAnswer = Boolean(asked && !here.recording);

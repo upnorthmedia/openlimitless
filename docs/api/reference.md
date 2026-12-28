@@ -2090,6 +2090,7 @@ Sent as `application/json`.
       "duration_ms": 11740,
       "has_encrypted_audio": false,
       "transcript_status": "ready",
+      "has_words": true,
       "title": "Test recording and three reminders"
     },
     {
@@ -2102,6 +2103,7 @@ Sent as `application/json`.
       "duration_ms": 840,
       "has_encrypted_audio": true,
       "transcript_status": "queued",
+      "has_words": null,
       "title": null
     }
   ],
@@ -2241,6 +2243,7 @@ Sent as `application/json`.
     "duration_ms": 11740,
     "has_encrypted_audio": false,
     "transcript_status": "ready",
+    "has_words": true,
     "title": "Test recording and three reminders"
   }
 }
@@ -2387,6 +2390,7 @@ Sent as `application/json`.
     "duration_ms": 11740,
     "has_encrypted_audio": false,
     "transcript_status": "ready",
+    "has_words": true,
     "title": "Test recording and three reminders"
   },
   "transcript": {
@@ -2713,6 +2717,7 @@ Sent as `application/json`.
     "duration_ms": 840,
     "has_encrypted_audio": true,
     "transcript_status": "queued",
+    "has_words": null,
     "title": null
   },
   "transcript": {
@@ -2753,6 +2758,7 @@ Sent as `application/json`.
     "duration_ms": 840,
     "has_encrypted_audio": true,
     "transcript_status": "failed",
+    "has_words": null,
     "title": null
   },
   "transcript": {
@@ -2936,6 +2942,7 @@ Sent as `application/json`.
     "duration_ms": 11740,
     "has_encrypted_audio": false,
     "transcript_status": "ready",
+    "has_words": true,
     "title": "Test recording and three reminders"
   },
   "transcript": {
@@ -3262,6 +3269,7 @@ Sent as `application/json`.
     "duration_ms": 840,
     "has_encrypted_audio": true,
     "transcript_status": "queued",
+    "has_words": null,
     "title": null
   },
   "transcript": {
@@ -3302,6 +3310,7 @@ Sent as `application/json`.
     "duration_ms": 840,
     "has_encrypted_audio": true,
     "transcript_status": "failed",
+    "has_words": null,
     "title": null
   },
   "transcript": {
@@ -3487,6 +3496,7 @@ Sent as `application/json`.
     "duration_ms": 11740,
     "has_encrypted_audio": false,
     "transcript_status": "ready",
+    "has_words": true,
     "title": "Test recording and three reminders"
   },
   "transcript": {
@@ -3971,6 +3981,7 @@ Sent as `application/json`.
     "duration_ms": 11740,
     "has_encrypted_audio": false,
     "transcript_status": "ready",
+    "has_words": true,
     "title": "Test recording and three reminders"
   },
   "transcript": {
@@ -5115,6 +5126,7 @@ Sent as `application/json`.
     "duration_ms": 26500,
     "has_encrypted_audio": false,
     "transcript_status": "ready",
+    "has_words": true,
     "title": null
   },
   "transcript": {
@@ -6828,6 +6840,7 @@ Sent as `application/json`.
         "duration_ms": 11740,
         "has_encrypted_audio": false,
         "transcript_status": "ready",
+        "has_words": true,
         "title": "Test recording and three reminders"
       },
       "snippet": "when no real device is connected, remember to buy coffee, call the dentist, and send",
@@ -6869,6 +6882,7 @@ Sent as `application/json`.
         "duration_ms": 11740,
         "has_encrypted_audio": false,
         "transcript_status": "ready",
+        "has_words": true,
         "title": "Test recording and three reminders"
       },
       "snippet": "when no real device is connected, remember to buy coffee, call the dentist, and send",
@@ -6911,6 +6925,7 @@ Sent as `application/json`.
         "duration_ms": 11740,
         "has_encrypted_audio": false,
         "transcript_status": "ready",
+        "has_words": true,
         "title": "Test recording and three reminders"
       },
       "snippet": "when no real device is connected, remember to buy coffee, call the dentist, and send",
@@ -7099,6 +7114,7 @@ Sent as `application/json`.
             "duration_ms": 11740,
             "has_encrypted_audio": false,
             "transcript_status": "ready",
+            "has_words": true,
             "title": "Test recording and three reminders"
           },
           "match": {
@@ -7339,6 +7355,7 @@ Sent as `application/json`.
           "duration_ms": 11740,
           "has_encrypted_audio": false,
           "transcript_status": "ready",
+          "has_words": true,
           "title": "Test recording and three reminders"
         }
       ],
@@ -9343,6 +9360,7 @@ What was deleted, by its pages. It holds no title and no words. New kinds may be
 | `duration_ms` | integer | yes | At least 0. |
 | `has_encrypted_audio` | boolean | yes | Some of it was encrypted for another app and cannot be played or transcribed. |
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
+| `has_words` | boolean or null | yes | Whether any words were heard in it. Null until its transcript is ready. The apps leave recordings without words out of their list, until somebody asks for them. |
 | `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its first summary is ready. |
 
 ### SaidAt

@@ -94,6 +94,47 @@ final class RecordingSummariesTests {
         #expect(summaries.title(of: page(1)) == "Anna")
     }
 
+    /// The list hides recordings without words, and never one that waits for its transcript.
+    @Test func knowsInWhichRecordingsNobodySpoke() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecaps { _ in ([:], nil) }
+        func answer(_ hasWords: [Int: Any]) throws {
+            let recordings = try hasWords.map { page, hasWords in
+                try Self.recording(page, title: nil).merging(["last_page": page + 4, "has_words": hasWords]) { $1 }
+            }
+            server.answer("GET /v1/recordings", .json(200, Self.data(["restore_id": "r", "recordings": recordings, "next_before": NSNull()])))
+        }
+        try answer([10: false, 20: true, 30: NSNull()])
+        let summaries = summaries()
+        let following = Task { await summaries.follow(connection) }
+        try await wait { summaries.isWordless(page(10), lastPage: 14) }
+        #expect(!summaries.isWordless(page(20), lastPage: 24))
+        #expect(!summaries.isWordless(page(30), lastPage: 34))
+        // More of it was synced since, and nobody has listened to that yet.
+        #expect(!summaries.isWordless(page(10), lastPage: 15))
+
+        // The server has the rest now, and works on it.
+        try answer([10: NSNull(), 20: true, 30: false])
+        try await wait { summaries.isWordless(page(30), lastPage: 34) }
+        #expect(!summaries.isWordless(page(10), lastPage: 14))
+
+        // The list looks the same while the server is away.
+        let asked = server.requests.count
+        try await wait { server.requests.count > asked + 2 }
+        following.cancel()
+        await following.value
+        server.answer("GET /v1/recordings", .failure(.cannotConnectToHost))
+        let later = self.summaries()
+        async let _ = later.follow(connection)
+        try await wait { later.isWordless(page(30), lastPage: 34) }
+    }
+
+    /// An overview that an earlier version saved has titles, which are shown until the server answers.
+    @Test func readsWhatWasSavedBeforeItKnewOfWords() throws {
+        let saved = Data(#"{"titles": [], "recaps": []}"#.utf8)
+        #expect(try JSONDecoder().decode(RecordingSummaries.Overview.self, from: saved) == .init())
+    }
+
     @Test func putsARecapAtItsNewestRecordingOnThisIPhone() async throws {
         let connection = try await pairedConnection(to: server)
         try answerRecordings { _ in ([:], nil) }

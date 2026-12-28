@@ -6,6 +6,7 @@ a short one, so whatever is in doubt is left out.
 
 import logging
 import re
+from collections.abc import Iterable
 from typing import Any, Literal
 
 from openlimitless.llm import Model, ModelAway, ModelError, Shape
@@ -101,7 +102,7 @@ def find_to_dos(model: Model, segments: list[dict[str, Any]]) -> list[dict[str, 
             for task in tasks:
                 # What nobody said was made up. Said twice, it is one task.
                 time = moments.find_quote(segments, task.line, task.quote)
-                line = next((line for line in places if time and _said_in(segments[line - 1], time)), None)
+                line = _line(places, segments, time[0]) if time else None
                 if time and line and time not in found:
                     # With the words beside every line, a small model forgets what the lines before it say.
                     is_alone = [other.line for other in tasks].count(task.line) == 1
@@ -118,8 +119,10 @@ def find_to_dos(model: Model, segments: list[dict[str, Any]]) -> list[dict[str, 
     return list(to_dos.values())
 
 
-def _said_in(segment: dict[str, Any], time: tuple[int, int]) -> bool:
-    return segment["start_ms"] <= time[0] < segment["end_ms"]
+def _line(numbers: Iterable[int], segments: list[dict[str, Any]], start_ms: int) -> int | None:
+    """The line that was being said then. One cut off by the end of a recording can take no time at all."""
+    said = (n for n in numbers if segments[n - 1]["start_ms"] <= start_ms <= segments[n - 1]["end_ms"])
+    return max(said, default=None)
 
 
 def _checked(model: Model, part: list[str], at: int, quote: str) -> str:

@@ -91,6 +91,17 @@ def test_what_is_in_doubt_or_was_never_said_is_left_out(model: StandInModel, ans
     assert [item["text"] for item in found] == ["Buy coffee", "Send the notes"]
 
 
+def test_a_task_in_a_line_cut_off_by_the_end_of_a_recording_is_kept(model: StandInModel) -> None:
+    """A bug of this change: such a line starts and ends at the same moment, and its task was lost."""
+    *before, last = talk((0, "Me", "hello there"), (4, "Me", "call the dentist"))
+    word = {"s": 4000, "e": 4000, "p": 0.9}
+    cut = last | {"end_ms": 4000, "words": [word | {"w": one} for one in last["text"].split()]}
+    model.to_dos = lambda _: [to_do("Call the dentist", 2, "call the dentist")]
+    [found] = find_to_dos(llm.load_model(), [*before, cut])
+    assert found == {"text": "Call the dentist", "start_ms": 4000, "end_ms": 4000}
+    assert model.texts[-1].endswith("The line: [2] Me: call the dentist")
+
+
 def test_an_answer_that_cannot_be_used_leaves_out_the_to_dos_and_not_the_summary(
     model: StandInModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:

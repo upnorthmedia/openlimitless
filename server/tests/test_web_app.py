@@ -1136,7 +1136,7 @@ def test_an_action_item_plays_the_moment_it_was_said(
     """The brief: "An action item plays the moment it was said." And DESIGN.md, Transcript: the page follows
     again when somebody presses play or a word, also after they went back up to what there is to do."""
     record(conn, owner, times=30)
-    work()
+    write_for_the_owner(conn, owner, work)
     refresh(app)
     said = 29 * SPEECH_MS + 8280
     items = app.get_by_role("main").locator(".items")
@@ -1179,7 +1179,7 @@ def test_a_long_recording_shows_chapters_that_play_from_where_they_start(
         for title, spoken in (("Testing the pendant", 0), ("Reminders for Friday", 60))
     ]
     model.reply = lambda text: writes(text) | {"chapters": chapters}
-    work("derive_recordings", "transcribe", "summarize")
+    write_for_the_owner(conn, owner, work)
     refresh(app)
     main = app.get_by_role("main")
     expect(main.get_by_role("heading")).to_have_text(
@@ -1639,7 +1639,7 @@ def test_nothing_scrolls_sideways(
 ) -> None:
     """DESIGN.md, Accessibility: "Nothing scrolls sideways at 200% text size on a phone, or at 320px" """
     record(conn, owner, times=6)
-    work()
+    write_for_the_owner(conn, owner, work)
     app.set_viewport_size({"width": width, "height": 844})
     [recording] = conn.execute("SELECT id FROM recording").fetchall()
     for path, sign in {

@@ -128,8 +128,12 @@ struct PlayerWithTranscript<Player: View>: View {
             asked = nil
         }
         // A part was deleted, so nobody may be asked about its words, nor would the number be the same person's.
+        // What is open to be corrected can be of that part too.
         .onChange(of: transcript?.saidThrough) { old, new in
-            if let old, new.map({ $0 < old }) ?? true { asked = nil }
+            if let old, new.map({ $0 < old }) ?? true {
+                asked = nil
+                isCorrecting = false
+            }
         }
         .sheet(item: $asked) { speaker in
             if let transcript, let people { SpeakerSheet(speaker: speaker, transcript: transcript, people: people) }

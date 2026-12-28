@@ -374,6 +374,30 @@ final class DeletingUITests: XCTestCase {
         XCTAssertEqual(people.known.names, [])
     }
 
+    /// What is open to be corrected can be words of the part that was deleted.
+    func testClosesACorrectionWhenOnlyAnEndThatIsNotHereIsDeleted() async throws {
+        openWithoutServer()
+        let server = try await StandInServer()
+        elsewhere = (server, StandInDeletions(on: server))
+        let corrections = StandInCorrections(on: server)
+        connect(to: server)
+        app.show("Recordings")
+        app.staticTexts[long].tap()
+        let words = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hello from the stimulated pendant'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 20))
+        app.startCorrecting()
+        try app.coordinate(ofWord: "stimulated").tap()
+        let save = app.buttons["Save words"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        try deleteElsewhere(Examples.lastPage...Examples.lastPage)
+        XCTAssertTrue(save.waitForNonExistence(timeout: Self.untilTheAppAsksAgain))
+        // The recording itself stays open, with nothing left to correct.
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        XCTAssertFalse(words.exists)
+        XCTAssertFalse(app.buttons["Done"].exists)
+        XCTAssertTrue(corrections.isUnchanged)
+    }
+
     /// The samples' plan: every feature works there, and they never mix with the person's own recordings.
     func testASampleAndARecordingAreDeletedApartFromEachOther() async throws {
         openWithoutServer()

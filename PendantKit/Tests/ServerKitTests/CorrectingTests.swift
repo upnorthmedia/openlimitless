@@ -1,4 +1,5 @@
 import Foundation
+import PendantKit
 import Testing
 @testable import ServerKit
 
@@ -39,7 +40,8 @@ final class CorrectingTests {
     private func opened(on connection: ServerConnection) -> RecordingTranscript {
         RecordingTranscript(
             of: RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123, firstPage: 100), lastPage: 108,
-            connection: connection, cache: TranscriptCache(folder: folder), retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
+            connection: connection, cache: TranscriptCache(folder: folder), hidden: { DeletedPages() },
+            retryDelay: .milliseconds(10), laterDelay: .milliseconds(10)
         )
     }
 

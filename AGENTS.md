@@ -8,7 +8,7 @@ Run what your change touches before opening a pull request:
 
 ```sh
 swift test --package-path PendantKit
-scripts/simulator-line 10 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+scripts/simulator-line 30 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 server/scripts/test
 web/scripts/test
 scripts/journey
@@ -16,7 +16,9 @@ scripts/journey
 
 `scripts/journey` drives the app against a server built from your checkout, in a simulator of its own. Run it when the app, `ServerKit` or the server changes. It takes about 3 minutes and needs uv and Docker too.
 
-Every run that uses a simulator on a Mac goes through `scripts/simulator-line <minutes> <command>`, with the minutes you expect. It starts the command when its turn comes: one at a time, short ones first, and one that has waited 30 minutes before all that came later. `scripts/journey` does this by itself, for 3 minutes. For several steps in one turn, give it a script that boots its simulator and shuts it down at the end. A waiting run says what it waits for, so nobody hands out turns.
+Every run that uses a simulator on a Mac goes through `scripts/simulator-line <minutes> <command>`, with the most minutes it may take. It starts the command when its turn comes: one at a time, short ones first, and one that has waited 30 minutes before all that came later. It stops the command when those minutes are up. `scripts/journey` does this by itself, for 15 minutes. For several steps in one turn, give it a script that boots its simulator and shuts it down at the end. A waiting run says what it waits for, so nobody hands out turns.
+
+If your computer makes heavy runs wait for memory, the line goes outside and the wait inside: `scripts/simulator-line <minutes> <reserving command> --memory-mib <number> -- <command>`. It gives the turn back when the memory is not there within a minute. The other way round, a run holds memory while it waits for the simulator.
 
 `server/scripts/test` needs [uv](https://docs.astral.sh/uv/) and Docker. It checks lint and format, then runs the tests; arguments go to pytest, such as `server/scripts/test tests/test_queue.py`. `cd server && uv run ruff format .` fixes the format.
 

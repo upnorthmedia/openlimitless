@@ -46,12 +46,12 @@ Plain `docker compose up` runs the published image, not your code.
 | Command | What it covers | Needs |
 | --- | --- | --- |
 | `swift test --package-path PendantKit` | Protocol, sync, storage, freeing and the server client, against the simulated pendant | Mac |
-| `scripts/simulator-line 10 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | The app's screens in the simulator | Mac |
+| `scripts/simulator-line 30 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | The app's screens in the simulator | Mac |
 | `server/scripts/test` | Lint, format and the server's tests, against a real Postgres it starts itself | uv, Docker |
 | `web/scripts/test` | The web app in Chromium, Firefox and WebKit, against a real server it starts itself | uv, Docker, Node, pnpm |
 | `scripts/journey` | The app against a server built from your checkout: pair, back up, transcript, search, then every page compared | Mac, uv, Docker |
 
-The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once. `scripts/simulator-line` lets one run at a time use the simulator, and the journey goes through it by itself. The number is how many minutes you expect the run to take.
+The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once. `scripts/simulator-line` lets one run at a time use the simulator, and the journey goes through it by itself. The number is the most minutes the run may take, and it is stopped then. If your computer makes heavy runs wait for memory, reserve it inside the line, as `scripts/simulator-line --help` shows.
 
 The app's tests and the journey set the simulator's volume to 0 while they run, and put it back afterwards, so nobody hears the recordings they play.
 
@@ -61,7 +61,7 @@ To run part of one:
 server/scripts/test tests/test_queue.py
 web/scripts/test -k firefox
 swift test --package-path PendantKit --filter FreeingTests
-scripts/simulator-line 5 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:PendantUITests/ServerUITests
+scripts/simulator-line 10 xcodebuild test -project Pendant.xcodeproj -scheme Pendant -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:PendantUITests/ServerUITests
 ```
 
 `server/scripts/test` and `web/scripts/test` pass their arguments to pytest. `cd server && uv run ruff format .` fixes the server's format, and `pnpm format` in `web` the web app's.

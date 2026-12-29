@@ -74,7 +74,7 @@ struct SearchView: View {
             Group {
                 switch server.state {
                 case .paired where !search.query.isEmpty:
-                    SearchResults(search: search) { path.append(AskedQuestion(text: search.query)) }
+                    SearchResults(search: search, open: { path.append($0) }) { path.append(AskedQuestion(text: search.query)) }
                 case .paired:
                     Notice("Find what was said", detail: "Search looks through the words in your transcripts.").band(top: 10)
                 case .notPaired: needsServer("Search looks through transcripts, and your server makes those. Connect to it in Settings.")
@@ -102,6 +102,7 @@ extension ServerConnection {
 /// What a search found: the answer in the page's band, and under it where it was said.
 struct SearchResults: View {
     let search: RecordingSearch
+    let open: (FoundRecording) -> Void
     /// Asks the server the same words as a question.
     let ask: () -> Void
 
@@ -127,7 +128,8 @@ struct SearchResults: View {
         .band(top: 10)
         let recordings = Dictionary(model.recordings.map { ($0.key, $0) }) { first, _ in first }
         ForEach(results, id: \.recording.id) { result in
-            SearchResultRow(result: result, recording: recordings[result.recording.key], timesSaid: result.timesSaid(search.query))
+            let recording = recordings[result.recording.key]
+            SearchResultRow(result: result, recording: recording, timesSaid: result.timesSaid(search.query), open: open)
                 .overlay(alignment: .bottom) {
                     if result.recording.id != results.last?.recording.id { Hairline().padding(.leading, Grid.margin) }
                 }
@@ -178,14 +180,13 @@ private struct SearchResultRow: View {
     let recording: Recording?
     /// Nil when the answer doesn't tell.
     let timesSaid: Int?
+    let open: (FoundRecording) -> Void
 
     @Environment(\.legibilityWeight) private var weight
 
     var body: some View {
         if let recording {
-            // The row draws its own, on the line of the title.
-            NavigationLink(value: FoundRecording(recording: recording, matches: result.matches)) { row }
-                .navigationLinkIndicatorVisibility(.hidden)
+            RowButton { open(FoundRecording(recording: recording, matches: result.matches)) } label: { row }
         } else {
             row
         }

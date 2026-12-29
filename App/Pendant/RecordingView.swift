@@ -45,6 +45,9 @@ struct RecordingView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { if let player { PlayerBand(player: player).offersMore(with: nil) } }
             }
         }
+        // Nothing is typed on this page. iOS 18 still makes room for the keyboard of a sheet over it, and the player
+        // would jump as that sheet closes.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationTitle(recording.title)
         .navigationBarTitleDisplayMode(.inline)
         // The player takes the menu's place.

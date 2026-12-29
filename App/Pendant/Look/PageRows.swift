@@ -50,6 +50,18 @@ struct PageLink<Page: Hashable, Label: View>: View {
     }
 }
 
+/// Opens a page from a row of a list that draws its own arrow. Beside a `NavigationLink` iOS 18 draws one too, at the
+/// screen's edge, also where `navigationLinkIndicatorVisibility` hides it.
+struct RowButton<Label: View>: View {
+    let open: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        // The list's own style, with which all of the row can be pressed, gives the words the tint.
+        Button(action: open) { label.foregroundStyle(Color(.words), Color(.details), Color(.hairline)) }
+    }
+}
+
 /// What a row that opens a page says, and the arrow that tells so. iOS would draw it in the color of the lines.
 struct OpensPage<Label: View>: View {
     @ViewBuilder let label: Label

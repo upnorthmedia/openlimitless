@@ -142,13 +142,11 @@ struct RecordingsView: View {
     private func row(_ recording: Recording, of day: Day) -> some View {
         let row = RecordingRow(recording: recording, toDos: day.toDoCounts[recording.key] ?? 0)
         return Group {
-            // Once a recording was opened, the list opens most rows that are tapped to pick them, as long as they
-            // are links.
+            // A button would open the row that is tapped to pick it.
             if selecting.isOn {
                 row.accessibilityAddTraits(.isButton)
             } else {
-                // The row draws its own, on the line of the title.
-                NavigationLink(value: recording) { row }.navigationLinkIndicatorVisibility(.hidden)
+                RowButton { navigation.recordingsPath.append(recording) } label: { row }
             }
         }
         .overlay(alignment: .bottom) { if recording.id != day.recordings.last?.id { Hairline().padding(.leading, Grid.margin) } }

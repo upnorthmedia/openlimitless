@@ -195,33 +195,34 @@ private struct NamedSpeaker: View {
 
     @Environment(SpeakerChange.self) private var change
     @State private var isConfirming = false
+    @State private var opened: Page?
+
+    private enum Page { case newName, someoneElse }
 
     var body: some View {
         PageList {
             // Until the server has said who is marked, this could only guess.
             if people.all != nil { thisIsMe }
             Section {
-                NavigationLink {
-                    ChangeName(person: person, transcript: transcript, close: close)
-                } label: {
-                    OpensPage { Text("Change name") }
-                }
-                NavigationLink {
-                    WhoIsThis(
-                        speaker: speaker, transcript: transcript, people: people,
-                        consequence: "It changes in this recording only.", close: close
-                    )
-                } label: {
-                    OpensPage { Text("Someone else spoke here") }
-                }
+                RowButton { opened = .newName } label: { OpensPage { Text("Change name") } }
+                RowButton { opened = .someoneElse } label: { OpensPage { Text("Someone else spoke here") } }
             }
-            .navigationLinkIndicatorVisibility(.hidden)
             Section {
                 Button("Remove \(person.name)", role: .destructive) { isConfirming = true }.font(.rowTitle)
                 if let problem = change.problem(with: .remove) { ProblemLabel(text: problem) }
             }
         }
         .disabled(change.isRunning)
+        .navigationDestination(item: $opened) { page in
+            switch page {
+            case .newName: ChangeName(person: person, transcript: transcript, close: close)
+            case .someoneElse:
+                WhoIsThis(
+                    speaker: speaker, transcript: transcript, people: people,
+                    consequence: "It changes in this recording only.", close: close
+                )
+            }
+        }
         .navigationTitle(person.name)
         .navigationBarTitleDisplayMode(.inline)
         // Not a confirmation dialog, because iOS 26 leaves out its way back.

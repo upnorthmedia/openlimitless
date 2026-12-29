@@ -30,12 +30,35 @@ What goes wrong:
 - Somebody who says only a few words is given to the speaker they resemble most, or to nobody.
 - When people talk over each other, the line goes to one of them.
 - Labels differ most from the truth in short recordings with many people, as in the first two rows.
+- In a long recording with a TV, somebody's name can also be on lines of the TV or of other people. [Several hours with a TV](#several-hours-with-a-tv) shows how many.
 
-**Nobody has tried this on a real pendant's recordings.** They are private, and were not used. Expect worse than the table in a car, a street or a loud room, and for somebody far from the pendant. Languages other than English were not tried either.
+**This was not measured on a real pendant's recordings.** They are private, and were not used. Expect worse than the table in a car, a street or a loud room, and for somebody far from the pendant. Languages other than English were not tried either.
 
 It takes 6 to 9 minutes for an hour of recording on a busy Mac, after the words. Labels wait until every recording has its words.
 
 The server listens to 5 minutes at a time and keeps what it heard. When a recording grows, or the server restarts, it goes on from the last finished part, and then compares the voices of all parts. In the same meetings that was as good as listening to half an hour at a time.
+
+### Several hours with a TV
+
+Noise and distance make everybody sound more alike to the server. The more voices a recording has, the more often two people then pass for one.
+
+This was measured on two evenings of 4 and 4.6 hours, put together from public recordings: AMI meetings of four people (ES2014 and IS1009) through the microphone on one person's chest, and between them [VoxConverse](https://huggingface.co/datasets/diarizers-community/voxconverse), speech from videos, as a TV across the room, with comments over it. Then everything was muffled and got steady noise. The server knew people's voices from another meeting, where one person of evening 2 said too little to be known.
+
+| Who has a name | Their own speech that carries it | Speech of others that carries it too |
+| --- | --- | --- |
+| The one who wears the microphone, evening 1 | 90% of 25 minutes | 1 minute |
+| Second person | 89% of 15 | 19 minutes, 1 of them the TV |
+| Third person | 93% of 10 | 24 minutes, 1 of them the TV |
+| Fourth person | 71% of 12 | 32 minutes, 10 of them the TV |
+| The one who wears the microphone, evening 2 | 93% of 18 | 2 minutes |
+| Second person | 84% of 16 | 1 minute |
+| Third person | 84% of 13 | 3 minutes |
+
+Without the noise, none of these names was on more than a minute of others.
+
+- **Who is close to the pendant is told apart best.** Wear it where it hears you well, and not under thick clothes.
+- **Louder noise is worse.** With noise almost as loud as the wearer's own voice, one voice still held nearly 100 people of a TV in 5 hours. The wearer kept their own label, and people further away were not recognized at all or got lines of the TV.
+- **One person comes out as two more often** than in a short meeting: evening 1 had 46 people and got 26 speakers with the noise, and 72 without it.
 
 ## Names and voices
 
@@ -70,6 +93,6 @@ Through the API, find your `id` in `GET /v1/people` and send `PUT /v1/people/sel
 
 Both download without an account or terms to accept. They are fixed to one version, because voices from different models cannot be compared.
 
-NVIDIA's TitaNet was the first choice and did worse. TitaNet small found different people 0.73 to 0.83 alike across the meetings, and heard everyone in one of them as a single person. Both sizes stopped with an error on more than about two minutes of speech. With WeSpeaker, one person's recordings were mostly 0.62 to 0.93 alike and two people's at most 0.39, so the server counts voices as one person's from 0.5.
+NVIDIA's TitaNet was the first choice and did worse. TitaNet small found different people 0.73 to 0.83 alike across the meetings, and heard everyone in one of them as a single person. Both sizes stopped with an error on more than about two minutes of speech. With WeSpeaker, one person's recordings were mostly 0.62 to 0.93 alike and two people's at most 0.39, so the server counts voices as one person's from 0.5. Where several voices are already one speaker, what counts is how alike they are on average, not how alike their average voice is. In an average voice the differences between people fade and the noise they share stays, so it sounds like anyone.
 
 On its own, sherpa-onnx split four people into 9 to 26 speakers. A second pass in `server/src/wordfob/recordings/speakers.py` joins the ones that sound alike.

@@ -61,6 +61,7 @@ class Speakers(NamedTuple):
 
     turns: list[Turn]
     voices: dict[int, np.ndarray]
+    """The average of what was heard of each person, so shorter than 1 where it did not sound the same."""
     people: dict[int, str]
     """Who somebody said a voice is, for the voices where somebody did."""
 
@@ -198,7 +199,7 @@ def join(parts: Iterable[HeardPart], said: Mapping[str, Sequence[Span]]) -> Spea
     for voice in voices:
         if voice in people or spoken[voice] >= enough:
             groups[people.get(voice, voice)].append(voice)
-    groups = _alike(groups, {voice: vector * spoken[voice] for voice, vector in voices.items()})
+    groups = _alike(groups, voices, spoken)
 
     now: dict[int, int | None] = {}
     result: dict[int, np.ndarray] = {}
@@ -206,24 +207,25 @@ def join(parts: Iterable[HeardPart], said: Mapping[str, Sequence[Span]]) -> Spea
     for key, members in groups.items():
         first = min(members)
         now |= dict.fromkeys(members, first)
-        result[first] = _unit(sum(voices[voice] * spoken[voice] for voice in members))
+        result[first] = _average(members, voices, spoken)
         if isinstance(key, str):
             names[first] = key
     for voice in voices.keys() - now.keys():
-        alike, best = max((float(voices[voice] @ vector), key) for key, vector in result.items())
+        alike, best = max((float(voices[voice] @ _unit(vector)), key) for key, vector in result.items())
         now[voice] = best if alike >= _PROBABLY else None
     return Speakers([replace(turn, voice=now[turn.voice]) for turn in turns], result, names)
 
 
-def _alike(groups: dict[int | str, list[int]], weighted: dict[int, np.ndarray]) -> dict[int | str, list[int]]:
+def _alike(
+    groups: dict[int | str, list[int]], voices: Mapping[int, np.ndarray], spoken: Mapping[int, int]
+) -> dict[int | str, list[int]]:
     """Joins the two groups that sound most alike until none do. A group with a name has a string as key."""
     keys = list(groups)
     if not keys:
         return {}
-    sums = np.array([sum(weighted[voice] for voice in groups[key]) for key in keys])
-    units = np.array([_unit(vector) for vector in sums])
+    averages = np.array([_average(groups[key], voices, spoken) for key in keys])
     named = np.array([isinstance(key, str) for key in keys])
-    alike = units @ units.T
+    alike = averages @ averages.T
     alike[np.outer(named, named)] = -2
     np.fill_diagonal(alike, -2)
     while True:
@@ -234,11 +236,10 @@ def _alike(groups: dict[int | str, list[int]], weighted: dict[int, np.ndarray]) 
         if named[second]:
             first, second = second, first
         groups[keys[first]] += groups.pop(keys[second])
-        sums[first] += sums[second]
-        units[first] = _unit(sums[first])
+        averages[first] = _average(groups[keys[first]], voices, spoken)
         gone = alike[first] == -2
         gone[second] = True
-        alike[first] = np.where(gone, -2, units @ units[first])
+        alike[first] = np.where(gone, -2, averages @ averages[first])
         alike[:, first] = alike[first]
         alike[second] = alike[:, second] = -2
 
@@ -285,6 +286,19 @@ def _people_in(turns: list[Turn], part: HeardPart, said: dict[str, _Times]) -> d
                     continue
             found[voice] = max(found.get(voice, (0, "")), (shared, person))
     return {voice: person for voice, (_, person) in found.items()}
+
+
+def _average(
+    members: Sequence[int], voices: Mapping[int, np.ndarray], spoken: Mapping[int, int]
+) -> np.ndarray:
+    """What voices sound like together, each counted by how long it speaks.
+
+    It is not made length 1 again, so its product with another voice is how alike that one is to these on
+    average. An average of length 1 would say something else: what differs from voice to voice fades in it,
+    and what the room, the noise and the microphone give to all of them stays. The more voices it is made
+    of, the more it sounds like anyone, and in a long recording with a TV one took in dozens of people.
+    """
+    return sum(voices[voice] * spoken[voice] for voice in members) / max(sum(map(spoken.get, members)), 1)
 
 
 def _unit(vector: np.ndarray) -> np.ndarray:

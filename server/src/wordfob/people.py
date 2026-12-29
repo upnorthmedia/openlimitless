@@ -34,12 +34,16 @@ def named_people(conn: Connection, owner_id: str) -> tuple[dict[str, str], str |
 
 
 def recognize(conn: Connection, owner_id: str, voice: np.ndarray, model: str) -> str | None:
-    """The named person who sounds like this, if one does."""
+    """The named person who sounds like this, if one does.
+
+    A voice made of several is shorter than 1, and its product with a person's says how alike they are on
+    average. Their angle would say more than that. _average in speakers.py says why.
+    """
     row = conn.execute(
         """
         SELECT id::text FROM person
         WHERE owner_id = %(owner)s AND name IS NOT NULL AND voice_model = %(model)s
-            AND 1 - (voice <=> %(voice)s::vector) >= %(alike)s
+            AND -(voice <#> %(voice)s::vector) / vector_norm(voice) >= %(alike)s
         ORDER BY voice <=> %(voice)s::vector LIMIT 1
         """,
         {"owner": owner_id, "model": model, "voice": _sql(voice), "alike": SAME_VOICE},
@@ -348,7 +352,7 @@ def spread(conn: Connection, owner_id: str, person_id: str) -> None:
         SELECT other.id::text FROM person JOIN person AS other
             ON other.owner_id = person.owner_id AND other.voice_model = person.voice_model
         WHERE person.owner_id = %s AND person.id = %s AND other.name IS NULL
-            AND 1 - (other.voice <=> person.voice) >= %s
+            AND -(other.voice <#> person.voice) / vector_norm(person.voice) >= %s
         """,
         [owner_id, person_id, SAME_VOICE],
     ).fetchall()

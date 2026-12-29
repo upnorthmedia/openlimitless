@@ -15,6 +15,8 @@ import {
   useAnswer,
 } from "./server.ts";
 import { Store, useStore } from "./store.ts";
+import { momentOf } from "./text.ts";
+import type { Place } from "./words.ts";
 
 interface Naming {
   people: Answer<People>;
@@ -24,6 +26,8 @@ interface Naming {
   canAsk: boolean;
   /** Each of these is done once the page shows it, and throws when the server did not do it. */
   call: (speaker: Speaker, name: string) => Promise<void>;
+  /** Says it of these lines only. Null takes the name off and gives no other. */
+  callLines: (lines: Place[], name: string | null) => Promise<void>;
   rename: (person: Person, name: string) => Promise<void>;
   remove: (person: Person) => Promise<void>;
   /** Null takes it back. */
@@ -65,7 +69,7 @@ export function useNaming(
           await ask(path, question);
         } catch (error) {
           // Somebody removed them on another device, or the recording was labeled again.
-          if (error instanceof Refused && error.status === 404) await look();
+          if (error instanceof Refused && hasChanged(error)) await look();
           throw error;
         }
         await look();
@@ -77,6 +81,15 @@ export function useNaming(
       canAsk,
       call: ({ number }, name) =>
         change(`${recording}/speakers/${number}`, { method: "PUT", body: { name } }),
+      callLines: (places, name) => {
+        const lines = places.map(({ number, count, segment: { start_ms, text } }) => ({
+          start_ms,
+          number,
+          count,
+          text,
+        }));
+        return change(`${recording}/lines/speaker`, { method: "PUT", body: { lines, name } });
+      },
       rename: (person, name) => change(personAt(person), { method: "PATCH", body: { name } }),
       remove: (person) => change(personAt(person), { method: "DELETE" }),
       markSelf: async (person) => {
@@ -98,22 +111,34 @@ export function useNaming(
 /** On one line, as the server takes it. */
 const tidy = (typed: string) => typed.replace(/\s+/g, " ").trim();
 
+const hasChanged = ({ status, code }: Refused) => status === 404 || code === "transcript_changed";
+
+/** Said when every line was unchecked. */
+class NoLines extends Error {}
+
 function problemOf(error: unknown, name: string): string {
+  if (error instanceof NoLines) return "Check at least one line first.";
   if (error instanceof NoAnswer) return "Your server didn't answer. Try again.";
   if (error instanceof Refused && error.code === "name_taken")
     return `Someone else is already called ${name}. If they spoke here, choose "Someone else spoke here" instead.`;
-  if (error instanceof Refused && error.status === 404)
+  if (error instanceof Refused && hasChanged(error))
     return "Nothing was saved, because this speaker has changed on your server. Look again.";
   return "Your server ran into a problem. Its log has the details.";
 }
 
-/** Above the first line of each turn. Pressing the name unfolds what can be said about who it is. */
-export function SpeakerName({ speaker }: { speaker: Speaker | null }) {
-  if (!speaker) return <span class="speaker secondary">Unknown speaker</span>;
-  return <KnownSpeaker speaker={speaker} />;
-}
-
-function KnownSpeaker({ speaker }: { speaker: Speaker }) {
+/**
+ * Above the first line of each turn. Pressing the name unfolds what can be said about who it is. `turn` is the
+ * lines until somebody else speaks.
+ */
+export function SpeakerName({
+  speaker,
+  turn,
+  lengthMs,
+}: {
+  speaker: Speaker | null;
+  turn: Place[];
+  lengthMs: number;
+}) {
   const open = useContext(OpenForm);
   if (!open) throw new Error("a speaker outside of a recording");
   const id = useId();
@@ -123,20 +148,23 @@ function KnownSpeaker({ speaker }: { speaker: Speaker }) {
   const [problem, setProblem] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const { number, person } = speaker;
+  const person = speaker?.person;
   const send: Send = async (doing, { name = "", stays = false } = {}) => {
     const startedIn = panel.current;
     if (isBusy || !startedIn) return;
-    const stillHere = () => open.value === id && panel.current === startedIn;
+    const line = startedIn.closest("li");
+    const stillHere = () => open.value === id && (panel.current === startedIn || !button.current);
     setBusy(true);
     setProblem(null);
     try {
       await doing();
       // A save can finish after its form closed, even after that same speaker was opened again.
       if (stays || !stillHere()) return;
-      // Safari gives a pressed button no focus.
+      // Safari gives a pressed button no focus. The name is gone where the one before goes on, and the time
+      // stays.
       const { activeElement, body } = document;
-      if (activeElement === body || startedIn.contains(activeElement)) button.current?.focus();
+      if (activeElement === body || startedIn.contains(activeElement))
+        (button.current ?? line?.querySelector("button"))?.focus();
       open.set(null);
     } catch (error) {
       if (stillHere()) setProblem(problemOf(error, name));
@@ -144,13 +172,14 @@ function KnownSpeaker({ speaker }: { speaker: Speaker }) {
       setBusy(false);
     }
   };
-  const step = { speaker, isBusy, problem, send, forget: () => setProblem(null) };
+  const step = { isBusy, problem, send, forget: () => setProblem(null) };
+  const here = { turn, lengthMs };
   return (
     <div class="speaker">
       <button
         ref={button}
         type="button"
-        class="unfold"
+        class={speaker ? "unfold" : "unfold unknown"}
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
         onClick={() => {
@@ -158,17 +187,17 @@ function KnownSpeaker({ speaker }: { speaker: Speaker }) {
           setProblem(null);
         }}
       >
-        {person?.name ?? `Speaker ${number}`}
+        {speaker ? calledNow(speaker) : "Unknown speaker"}
         <Icon name="down" />
       </button>
       {isOpen && (
         <div id={id} class="naming" ref={panel}>
-          {person ? (
-            <Named key={person.id} person={person} {...step} />
+          {!speaker ? (
+            <WhoSaidThis {...here} {...step} />
+          ) : person ? (
+            <Named key={person.id} speaker={speaker} person={person} {...here} {...step} />
           ) : (
-            <WhoIsThis {...step}>
-              Your server also uses the name in other recordings where it hears this voice.
-            </WhoIsThis>
+            <Unnamed key={speaker.number} speaker={speaker} {...here} {...step} />
           )}
         </div>
       )}
@@ -176,10 +205,17 @@ function KnownSpeaker({ speaker }: { speaker: Speaker }) {
   );
 }
 
+const calledNow = ({ number, person }: Speaker) => person?.name ?? `Speaker ${number}`;
+
+/** The lines that a name stands above. */
+interface Here {
+  turn: Place[];
+  lengthMs: number;
+}
+
 type Send = (doing: () => Promise<void>, about?: { name?: string; stays?: boolean }) => Promise<void>;
 
 interface Step {
-  speaker: Speaker;
   isBusy: boolean;
   /** Why the last thing that was sent wasn't done. Each part shows it beside what can be sent again. */
   problem: string | null;
@@ -197,18 +233,33 @@ function useNamingContext(): Naming {
 /** So many of the people who have a name are in the open. */
 const FEW = 8;
 
-function WhoIsThis({ speaker, isBusy, problem, send, children }: Step & { children: string }) {
-  const { people, call } = useNamingContext();
+function WhoIsThis({
+  not,
+  isBusy,
+  problem,
+  send,
+  say,
+  sayNobody,
+  children,
+}: Step & {
+  /** Who it is said not to be. */
+  not?: Person | null;
+  say: (name: string) => Promise<void>;
+  /** For when nobody knows who it is, if that can be said. */
+  sayNobody?: () => Promise<void>;
+  children?: string;
+}) {
+  const { people } = useNamingContext();
   const [typed, setTyped] = useState("");
   const [isLong, setLong] = useState(false);
   const looked = tidy(typed).toLocaleLowerCase();
   const known =
     people.state === "ready"
       ? people.value.people.filter(
-          ({ id, name }) => id !== speaker.person?.id && name.toLocaleLowerCase().includes(looked),
+          ({ id, name }) => id !== not?.id && name.toLocaleLowerCase().includes(looked),
         )
       : [];
-  const say = (name: string) => send(() => call(speaker, name), { name });
+  const choose = (name: string) => send(() => say(name), { name });
   return (
     <>
       <NameField
@@ -217,13 +268,13 @@ function WhoIsThis({ speaker, isBusy, problem, send, children }: Step & { childr
         isBusy={isBusy}
         problem={problem}
         onType={setTyped}
-        onName={say}
+        onName={choose}
       />
       {known.length > 0 && (
         // biome-ignore lint/a11y/useSemanticElements: a fieldset is for the parts of a form, and each of these is sent by itself.
         <div class="choices" role="group" aria-label="People you named">
           {known.slice(0, isLong ? undefined : FEW).map(({ id, name }) => (
-            <button key={id} type="button" class="button" aria-disabled={isBusy} onClick={() => say(name)}>
+            <button key={id} type="button" class="button" aria-disabled={isBusy} onClick={() => choose(name)}>
               {name}
             </button>
           ))}
@@ -234,7 +285,104 @@ function WhoIsThis({ speaker, isBusy, problem, send, children }: Step & { childr
           )}
         </div>
       )}
-      <p class="secondary">{children}</p>
+      {sayNobody && (
+        <button type="button" class="button" aria-disabled={isBusy} onClick={() => send(sayNobody)}>
+          Leave without a name
+        </button>
+      )}
+      {children && <p class="secondary">{children}</p>}
+    </>
+  );
+}
+
+function Unnamed({ speaker, turn, lengthMs, ...step }: Step & Here & { speaker: Speaker }) {
+  const { call } = useNamingContext();
+  const [isElse, setElse] = useState(false);
+  const turnTo = (next: boolean) => {
+    step.forget();
+    setElse(next);
+  };
+  if (isElse)
+    return (
+      <>
+        <WhoSaidThis speaker={speaker} turn={turn} lengthMs={lengthMs} {...step} />
+        <button type="button" class="button" onClick={() => turnTo(false)}>
+          Keep {calledNow(speaker)}
+        </button>
+      </>
+    );
+  return (
+    <>
+      <WhoIsThis {...step} say={(name) => call(speaker, name)}>
+        Your server also uses the name in other recordings where it hears this voice.
+      </WhoIsThis>
+      <button type="button" class="button" onClick={() => turnTo(true)}>
+        Someone else spoke here
+      </button>
+    </>
+  );
+}
+
+/** Asks who said the lines of one turn, or some of them. For someone with a name, it can be all of theirs. */
+function WhoSaidThis({ speaker, turn, lengthMs, ...step }: Step & Here & { speaker?: Speaker }) {
+  const { call, callLines } = useNamingContext();
+  const [isAll, setAll] = useState(false);
+  // Those left out, so that lines which come while this is open are in.
+  const [without, setWithout] = useState<ReadonlySet<string>>(new Set());
+  const id = useId();
+  const person = speaker?.person;
+  const chosen = turn.filter(({ key }) => !without.has(key));
+  const sayOf = async (name: string | null) => {
+    if (chosen.length === 0) throw new NoLines();
+    await callLines(chosen, name);
+  };
+  const isOne = turn.length === 1;
+  const which = !isAll && !isOne && (
+    // biome-ignore lint/a11y/useSemanticElements: a legend would say again what the choice above it says.
+    <div class="which" role="group" aria-label="Lines">
+      {turn.map(({ key, segment }) => (
+        <label key={key} class="check">
+          <input
+            type="checkbox"
+            checked={!without.has(key)}
+            onChange={({ currentTarget }) => {
+              const now = new Set(without);
+              if (currentTarget.checked) now.delete(key);
+              else now.add(key);
+              setWithout(now);
+            }}
+          />
+          <span>
+            <span class="secondary">{momentOf(segment, lengthMs)}</span> {segment.text}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+  return (
+    <>
+      {person ? (
+        <fieldset>
+          <legend>What did someone else say?</legend>
+          <label class="check">
+            <input type="radio" name={id} checked={!isAll} onChange={() => setAll(false)} />
+            {isOne ? "Only this line" : "Only these lines"}
+          </label>
+          {which}
+          <label class="check">
+            <input type="radio" name={id} checked={isAll} onChange={() => setAll(true)} />
+            Everything {person.name} says in this recording
+          </label>
+        </fieldset>
+      ) : (
+        which
+      )}
+      <WhoIsThis
+        {...step}
+        not={person}
+        say={(name) => (isAll && speaker ? call(speaker, name) : sayOf(name))}
+        sayNobody={speaker && !isAll ? () => sayOf(null) : undefined}
+      />
     </>
   );
 }
@@ -298,7 +446,13 @@ function NameField({
   );
 }
 
-function Named({ person, ...step }: Step & { person: Person }) {
+function Named({
+  speaker,
+  person,
+  turn,
+  lengthMs,
+  ...step
+}: Step & Here & { speaker: Speaker; person: Person }) {
   const { rename, remove } = useNamingContext();
   const { isBusy, problem, send, forget } = step;
   const [doing, setDoing] = useState<"rename" | "correct" | "remove" | null>(null);
@@ -377,7 +531,7 @@ function Named({ person, ...step }: Step & { person: Person }) {
           <p class="secondary">It changes in every recording.</p>
         </>
       ) : (
-        <WhoIsThis {...step}>It changes in this recording only.</WhoIsThis>
+        <WhoSaidThis speaker={speaker} turn={turn} lengthMs={lengthMs} {...step} />
       )}
       {back}
     </>

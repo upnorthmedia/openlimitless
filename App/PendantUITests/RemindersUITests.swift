@@ -107,6 +107,10 @@ final class RemindersUITests: UITestCase {
         app.open(try server.momentLink(at: 8280))
         try expectOpened(title, at: "0:08")
         app.attachScreenshot(to: self, named: "Opened from a link")
+        // Also when it's the first thing that was said, which is where a recording opens by itself, at its summary.
+        app.open(try server.momentLink(at: 0))
+        try expectOpened(title, at: "0:00")
+        XCTAssertTrue(app.buttons["Transcript"].wait(for: \.isSelected, toEqual: true, timeout: 5))
 
         // It also starts the app, which then has to read its recordings first.
         app.terminate()

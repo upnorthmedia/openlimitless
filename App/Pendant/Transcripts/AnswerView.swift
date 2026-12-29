@@ -168,7 +168,7 @@ private struct CitationRow: View {
 
     private var row: some View {
         MomentRow(
-            recording: citation.recording, onThisIPhone: recording, time: time,
+            recording: citation.recording, onThisIPhone: recording, match: citation.match,
             words: AttributedString("“\(citation.match.text)”"), isSmall: true
         )
     }

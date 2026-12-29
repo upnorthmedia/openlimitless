@@ -35,8 +35,8 @@ extension XCUIApplication {
 
     /// What a day says about itself, or the one line it is folded to once it is over: the newest recording is an hour
     /// old, so shortly after midnight it's yesterday's.
-    func recap(_ start: String = "You made one short test recording", folded: String = "Recap") -> XCUIElement {
-        let isEither = NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", start, "\(folded) and 3 to-dos")
+    func recap(_ start: String = "You made one short test recording", folded: String = "Recap and 3 to-dos") -> XCUIElement {
+        let isEither = NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", start, folded)
         return descendants(matching: .any).matching(isEither).firstMatch
     }
 

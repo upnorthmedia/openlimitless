@@ -53,7 +53,8 @@ struct RecordingRow: View {
                     .opacity(editMode?.wrappedValue.isEditing == true ? 0 : 1)
             }
         } lead: {
-            let showsLength = title != nil || status != nil
+            // Beside "Encrypted" there is no length to show.
+            let showsLength = title != nil || status != nil && !isEncrypted
             if textSize.isAccessibilitySize {
                 Text(showsLength ? "\(recording.title.whole), \(length)" : recording.title).font(.detailStrong).monospacedDigit()
             } else {

@@ -12,7 +12,9 @@ struct DayStrip: View {
     private struct Block {
         let recording: Recording
         let start: Date
-        /// In hours since midnight.
+        /// When its last sound was recorded, so with the pauses that the pendant skipped.
+        let end: Date
+        /// In hours since midnight, and no further than the next one.
         let hours: ClosedRange<Double>
     }
 
@@ -50,17 +52,23 @@ struct DayStrip: View {
             // A drawing, so it stops where the words around it go on growing.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .accessibilityElement()
-            .accessibilityLabel(Self.spoken(blocks.map(\.start)))
+            .accessibilityLabel(Self.spoken(blocks))
         }
     }
 
     private var blocks: [Block] {
         recordings.compactMap { recording in
             guard let start = recording.startedAt, recording.duration > 0 else { return nil }
-            let time = Calendar.current.dateComponents([.hour, .minute, .second], from: start)
-            let from = Double(time.hour ?? 0) + Double(time.minute ?? 0) / 60 + Double(time.second ?? 0) / 3600
-            return Block(recording: recording, start: start, hours: from...min(24, from + recording.duration / 3600))
+            let end = max(start, recording.date(at: Int(recording.duration * 1000)) ?? start.addingTimeInterval(recording.duration))
+            let from = Self.hour(of: start)
+            let to = Calendar.current.isDate(end, inSameDayAs: start) ? Self.hour(of: end) : 24
+            return Block(recording: recording, start: start, end: end, hours: from...max(from, to))
         }
+    }
+
+    private static func hour(of date: Date) -> Double {
+        let time = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
+        return Double(time.hour ?? 0) + Double(time.minute ?? 0) / 60 + Double(time.second ?? 0) / 3600
     }
 
     /// Those with a name. The strip starts and ends on one, and covers the whole day once something lies outside the
@@ -73,9 +81,9 @@ struct DayStrip: View {
         max(place(block.hours.lowerBound) - x, x - place(block.hours.upperBound), 0)
     }
 
-    private static func spoken(_ starts: [Date]) -> String {
-        let times = [starts.min(), starts.max()].compactMap { $0?.formatted(date: .omitted, time: .shortened) }
-        return starts.count == 1 ? "Recorded at \(times[0])" : "Recorded between \(times[0]) and \(times[1])"
+    private static func spoken(_ blocks: [Block]) -> String {
+        let times = [blocks.map(\.start).min(), blocks.map(\.end).max()].compactMap { $0?.formatted(date: .omitted, time: .shortened) }
+        return "\(blocks.count) recording\(blocks.count == 1 ? "" : "s"), between \(times[0]) and \(times[1])"
     }
 }
 

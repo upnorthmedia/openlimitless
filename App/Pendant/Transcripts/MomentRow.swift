@@ -8,8 +8,8 @@ struct MomentRow: View {
     let recording: ServerRecording
     /// The same one on this iPhone. Nil when only the server has it.
     let onThisIPhone: Recording?
-    /// Nil when nothing says when the words were said.
-    let time: String?
+    /// Nil when nothing says where in it the words are.
+    let match: SearchAnswer.Match?
     let words: AttributedString
     /// Under an answer, which should be read first.
     var isSmall = false
@@ -20,6 +20,7 @@ struct MomentRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        let time = match.map { recording.time(at: $0.startMs, saidAt: $0.saidAt, in: onThisIPhone) }
         let notes = notes + (onThisIPhone == nil ? ["This recording isn't on this iPhone."] : [])
         Ledger {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -57,7 +58,11 @@ struct MomentRow: View {
 
     private var start: Date? { onThisIPhone?.startedAt ?? recording.startedAt }
 
-    private var day: String { start?.shortDayTitle ?? "Date unknown" }
+    /// The day of the words, because a recording can go on past midnight.
+    private var day: String {
+        let said = match.map { recording.date(at: $0.startMs, saidAt: $0.saidAt, in: onThisIPhone) } ?? start
+        return said?.shortDayTitle ?? "Date unknown"
+    }
 }
 
 private extension Date {

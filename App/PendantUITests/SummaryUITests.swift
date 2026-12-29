@@ -31,7 +31,8 @@ final class SummaryUITests: UITestCase {
         write(about: asked, on: server)
         comeBack()
         XCTAssertTrue(recap.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.button(with: title).exists)
+        // The owner chose who spoke and how much is left to do for each row.
+        XCTAssertTrue(app.button(with: "\(title), Ben and Priya, 3 to-dos").exists)
         app.attachScreenshot(to: self, named: "Recordings with a recap")
 
         // It can all be read while the server is away, and leaves with it.
@@ -264,10 +265,21 @@ final class SummaryUITests: UITestCase {
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         app.goBack()
         server.answer("GET /v1/recordings") { (_: [String: String]) in Examples.recordings(asked) }
-        server.answer("GET /v1/recaps") { (_: [String: String]) in Examples.recaps(asked, isWritten: false) }
+        server.answer("GET /v1/recaps") { (_: [String: String]) in Examples.recaps(asked, [.failed]) }
         comeBack()
-        XCTAssertTrue(app.recap("Your server couldn't write this day's recap.", folded: "Could not write the recap").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.recap("Your server couldn't write this day's recap.", folded: "Could not write the recap, 3 to-dos").waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "No recap could be written")
+
+        // DESIGN.md: "What is missing stands under what there is." One is written again, and the other failed.
+        server.answer("GET /v1/recaps") { (_: [String: String]) in Examples.recaps(asked, [.failed, .outOfDate]) }
+        comeBack()
+        let folded = app.button(with: "Could not write all of the recap, 6 to-dos"), text = recap
+        XCTAssertTrue(app.recap("Your server couldn't write all of this day's recap.", folded: "Could not write all of the recap, 6 to-dos").waitForExistence(timeout: 10))
+        if folded.exists { folded.tap() }
+        for part in [text, sentence("Not all of the recap is ready"), sentence("Your server couldn't write all of this day's recap.")] {
+            XCTAssertTrue(part.waitForExistence(timeout: 5), "\(part)")
+        }
+        app.attachScreenshot(to: self, named: "Half a recap")
     }
 
     // MARK: - Steps

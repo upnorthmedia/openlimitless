@@ -220,9 +220,72 @@ final class RecordingSummariesTests {
         try await wait { summaries.title(of: page(1)) != nil }
 
         try answerPeople([10: ["Dana"]], [1: ["Dana"]])
-        summaries.peopleChanged()
+        await summaries.peopleChanged()
         try await wait { summaries.people(in: page(1)) == ["Dana"] }
         #expect(summaries.people(in: page(10)) == ["Dana"])
+    }
+
+    /// A name that the owner changed or took back isn't shown again. The server can be gone right after it did that,
+    /// and then nothing but this iPhone knows.
+    @Test(.needsUnlockedScreen) func aNameThatWasTakenBackLeavesTheListWithoutAnotherAnswer() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecaps { _ in ([:], nil) }
+        try answerPeople([100: ["Anna", "Ben"], 90: ["Ben", "Luis"]], [1: ["Anna"]])
+        let cache = TranscriptCache(folder: folder)
+        let summaries = RecordingSummaries(cache: cache, pause: .seconds(600))
+        let following = Task { await summaries.follow(connection) }
+        defer { following.cancel() }
+        try await wait { summaries.people(in: page(1)) == ["Anna"] }
+        server.answer("GET /v1/recordings", .failure(.cannotConnectToHost))
+        try server.answer("GET /v1/transcript", example: "transcript-speakers")
+        let transcript = RecordingTranscript(of: key, lastPage: 118, connection: connection, cache: cache, summaries: summaries, hidden: { .init() })
+        await transcript.follow()
+        func names(_ summaries: RecordingSummaries) -> [[String]] { [100, 90, 1].map { summaries.people(in: page($0)) } }
+
+        let anna = Person(id: "019b56b4-7c1e-7a50-9d3b-52f1c0a9e677", name: "Anna"), renamed = Person(id: anna.id, name: "Anna Maria")
+        server.answer("PATCH /v1/people/\(anna.id)", .json(200, Data(try String(decoding: example("person"), as: UTF8.self)
+            .replacing("Anna", with: renamed.name).utf8)))
+        try await transcript.rename(anna, renamed.name)
+        #expect(names(summaries) == [["Anna Maria", "Ben"], ["Ben", "Luis"], ["Anna Maria"]])
+
+        // In this one recording it was somebody else.
+        let another = try String(decoding: example("transcript-speakers"), as: UTF8.self)
+            .replacing(anna.id, with: "019b56b4-0000-7000-8000-000000000000").replacing("\"Anna\"", with: "\"Dana\"")
+        server.answer("PUT /v1/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a5/speakers/2", .json(200, Data(another.utf8)))
+        try await transcript.name(.init(number: 2, person: renamed), "Dana")
+        #expect(names(summaries) == [["Ben"], ["Ben", "Luis"], ["Anna Maria"]])
+
+        // The owner's own name is never in a row.
+        server.answer("PUT /v1/people/self", .json(204, Data()))
+        try await NamedPeople(connection: connection, summaries: summaries).markSelf(Person(id: "ben", name: "Ben"))
+        #expect(names(summaries) == [[], ["Luis"], ["Anna Maria"]])
+
+        server.answer("DELETE /v1/people/\(anna.id)", .json(204, Data()))
+        try await transcript.remove(renamed)
+        #expect(names(summaries) == [[], ["Luis"], []])
+        following.cancel()
+        await following.value
+
+        let later = self.summaries()
+        async let _ = later.follow(connection)
+        try await wait { later.people(in: page(90)) == ["Luis"] }
+        #expect(names(later) == [[], ["Luis"], []])
+    }
+
+    /// DESIGN.md: a row says how many to-dos were said in it. The recap of a server in another time zone can be about
+    /// the recordings of two of this iPhone's days, and stands with the later one.
+    @Test func countsTheToDosOfEachRecordingOfARecap() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecordings { _ in ([10: "Late", 9: "Early", 8: "The day before"], nil) }
+        try answerRecaps { _ in (["24": [9, 10], "23": [8]], nil) }
+        let summaries = summaries()
+        async let _ = summaries.follow(connection)
+        try await wait { !summaries.recaps(for: [page(10)]).isEmpty }
+        #expect(summaries.toDoCounts() == [page(10): 2, page(9): 2, page(8): 2])
+        let deleted = DeletedPages([Deletion(
+            source: .init(deviceID: key.pendantId, storageInstance: key.storageInstance), pages: 8...8, askedAt: .now
+        )])
+        #expect(summaries.toDoCounts(without: deleted) == [page(10): 2, page(9): 2])
     }
 
     /// DESIGN.md: a row says "Transcript not ready" or "Could not transcribe" where its title would be.

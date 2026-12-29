@@ -146,11 +146,11 @@ struct PlayerWithTranscript: View {
         .correctsWords($isCorrecting, with: correcting)
         .task(id: server.isPaired ? server.serverID : nil) {
             let transcript = RecordingTranscript(
-                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache,
+                of: recording.key, lastPage: recording.pages.upperBound, connection: server, cache: cache, summaries: summaries,
                 hidden: { [model] in model.hidden }
             )
             self.transcript = transcript
-            people = NamedPeople(connection: server)
+            people = NamedPeople(connection: server, summaries: summaries)
             correcting = Correcting(transcript)
             isCorrecting = false
         }
@@ -159,10 +159,6 @@ struct PlayerWithTranscript: View {
         // another device can have changed them.
         .task(id: NameAsked(speakers: speakers, isAsking: asked != nil)) {
             if !speakers.isEmpty { await people?.refresh() }
-        }
-        // The names in the list come from the same people.
-        .onChange(of: [transcript?.timesNamed, people?.marks]) { old, new in
-            if zip(old, new).contains(where: { ($0 ?? 0) < ($1 ?? 0) }) { summaries.peopleChanged() }
         }
         .task(id: transcript?.lastChange) {
             // The list shows a title that was corrected here as soon as somebody goes back to it.

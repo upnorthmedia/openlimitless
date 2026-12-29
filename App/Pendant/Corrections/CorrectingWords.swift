@@ -169,9 +169,9 @@ struct UnplacedCorrections: View {
                             }
                             UnderTimedLine {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Button("Remove") { Task { await correcting.remove(correction) } }
-                                        .accessibilityLabel("Remove “\(correction.corrected)”")
-                                        .noteButton(correcting)
+                                    NoteButton(verb: "Remove", spoken: "Remove “\(correction.corrected)”", correcting: correcting) {
+                                        await correcting.remove(correction)
+                                    }
                                     WhyNot(error: correcting.problem(with: .unplaced(correction.id)))
                                 }
                             }
@@ -216,21 +216,24 @@ private struct Note<Changed>: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         layout {
             Text(text).font(.detail).foregroundStyle(.secondary)
-            Button(verb) { Task { _ = await change() } }
-                .accessibilityLabel(spoken ?? verb)
-                .noteButton(correcting)
+            NoteButton(verb: verb, spoken: spoken ?? verb, correcting: correcting) { _ = await change() }
         }
     }
 }
 
-private extension View {
-    func noteButton(_ correcting: Correcting) -> some View {
-        font(.detailStrong)
-            .buttonStyle(.borderless)
-            .fixedSize()
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(.rect)
-            .disabled(correcting.changing != nil)
+private struct NoteButton: View {
+    let verb: String
+    let spoken: String
+    let correcting: Correcting
+    let action: () async -> Void
+
+    var body: some View {
+        Button { Task { await action() } } label: {
+            Text(verb).font(.detailStrong).fixedSize().frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(spoken)
+        .disabled(correcting.changing != nil)
     }
 }
 

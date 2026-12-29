@@ -87,6 +87,12 @@ final class TranscriptUITests: UITestCase {
     /// The owner's ask: a transcript shows the actual time, "6:15pm instead of 3:15:24". The player says how
     /// far into the audio it is, and the audio leaves out the pause of 4 minutes.
     func testShowsWhenWordsWereSaidAfterAPause() throws {
+        // What was synced before stays as old as it is. From an empty folder, this recording began an hour ago.
+        app.terminate()
+        app.launchArguments = ["-SavedIn", UUID().uuidString]
+        app.launch()
+        app.syncPendant()
+        app.show("Recordings")
         let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
@@ -96,6 +102,14 @@ final class TranscriptUITests: UITestCase {
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: asked, afterThePause: true) }
         app.goBack()
+        // Only today has its hours, and shortly after midnight an hour ago is yesterday.
+        if Calendar.current.isDateInToday(.now - 3900) {
+            let hours = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES '[0-9]+ recordings?, between .+ and .+'")).firstMatch
+            XCTAssertTrue(hours.waitForExistence(timeout: 5))
+            let end = hours.label.spaceless
+            let times = try app.clock(176.1 + 240, after: title).map(\.spaceless)
+            XCTAssertTrue(times.contains { end.hasSuffix("and\($0)") }, "\(times) in \(end)")
+        }
         app.show("Search")
         let field = app.searchFields["Search recordings"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -116,6 +130,23 @@ final class TranscriptUITests: UITestCase {
             XCTAssertTrue(written.contains { line in times.contains(where: line.contains) }, "\(times) in \(written)")
         }
         app.attachScreenshot(to: self, named: "Transcript across a pause")
+
+        // One can go on past midnight, and then its words are from another day than its start.
+        let midnight = Calendar.current.startOfDay(for: .now - 3 * 86_400)
+        server.answer("GET /v1/search") { Examples.search($0, for: "dentist", saidAt: midnight + 600, inOneFrom: midnight - 600) }
+        app.goBack()
+        // On iOS 26 the menu has only a button for Search until it is pressed again.
+        app.show("Search")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.buttons["Clear text"].tap()
+        field.tap()
+        field.typeText("dentist")
+        let after = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", "This recording isn't on this iPhone.")).firstMatch
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        for part in [midnight.formatted(.dateTime.month(.abbreviated).day()), "At \(app.clock(midnight + 600))"] {
+            XCTAssertTrue(after.label.contains(part), "\(part) in \(after.label)")
+        }
+        app.attachScreenshot(to: self, named: "Said after midnight")
     }
 
     /// ROADMAP.md, "Ask your recordings, with links to the exact moment".

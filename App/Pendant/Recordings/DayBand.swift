@@ -4,26 +4,29 @@ import SwiftUI
 
 /// What the server wrote about a day, for the band above its recordings.
 struct DayNews {
-    enum Recap { case written([String]), notReady, failed }
-
-    /// Nil when the server says nothing about the day.
-    let recap: Recap?
+    /// The recap, or what there is of it.
+    let sentences: [String]
+    /// It is yet to be written, or written again after the day's recordings changed.
+    let isWaiting: Bool
+    /// The server's model gave up on it.
+    let hasFailed: Bool
     let toDos: [ToDo]
 
     /// - Parameters:
-    ///   - recaps: more than one when the server's day ends at another hour than this iPhone's.
+    ///   - recaps: two when the server's day ends at another hour than this iPhone's. One can be there without the other.
     ///   - recordings: those on this iPhone.
-    init(_ recaps: [ServerKit.Recap], _ recordings: [RecordingKey: Recording]) {
+    init(_ recaps: [Recap], _ recordings: [RecordingKey: Recording]) {
+        sentences = recaps.flatMap(\.sentences)
+        isWaiting = recaps.contains { $0.status == .queued }
+        hasFailed = recaps.contains { $0.status == .failed }
         toDos = recaps.flatMap { ToDo.all(in: $0, from: recordings) }
-        let sentences = recaps.flatMap(\.sentences)
-        recap = if recaps.contains(where: { $0.status == .failed }) {
-            .failed
-        } else if !sentences.isEmpty {
-            .written(sentences)
-        } else {
-            recaps.isEmpty ? nil : .notReady
-        }
     }
+
+    /// False when the server says nothing about the day.
+    var hasRecap: Bool { !sentences.isEmpty || isWaiting || hasFailed }
+
+    /// Whether what isn't there is only a part of it.
+    var isPartOfARecap: Bool { !sentences.isEmpty || isWaiting && hasFailed }
 }
 
 /// A day opens with a band in the icon's ink. Today's says when you recorded and what happened. That of a day that is
@@ -83,7 +86,7 @@ struct DayBand: View {
         return Text("^[\(recordings.count) recording](inflect: true), \(Recording.text(for: length).whole)").monospacedDigit()
     }
 
-    private var hasMore: Bool { news.recap != nil || !news.toDos.isEmpty }
+    private var hasMore: Bool { news.hasRecap || !news.toDos.isEmpty }
 
     /// The one line of an earlier day that has more to it.
     @ViewBuilder private var opener: some View {
@@ -92,7 +95,7 @@ struct DayBand: View {
                 withAnimation(.snappy) { isOpen = true }
             } label: {
                 HStack(spacing: 6) {
-                    if case .failed = news.recap { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
+                    if news.hasFailed { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
                     Text(whatItHas)
                     Spacer(minLength: 12)
                     Image(systemName: "chevron.down").font(.caption.weight(.bold)).accessibilityHidden(true)
@@ -107,25 +110,22 @@ struct DayBand: View {
 
     private var whatItHas: String {
         let toDos = news.toDos.isEmpty ? nil : news.toDos.count == 1 ? "1 to-do" : "\(news.toDos.count) to-dos"
-        let recap: String? = switch news.recap {
-        case .written: "Recap"
-        case .notReady: "Recap not ready"
-        case .failed: "Could not write the recap"
-        case nil: nil
+        let recap: String? = if news.hasFailed {
+            news.isPartOfARecap ? "Could not write all of the recap" : "Could not write the recap"
+        } else if news.isWaiting {
+            news.isPartOfARecap ? "Not all of the recap is ready" : "Recap not ready"
+        } else {
+            news.hasRecap ? "Recap" : nil
         }
-        return [recap, toDos].compactMap(\.self).joined(separator: " and ")
+        // Joined with "and", the to-dos would seem to be missing as well.
+        return [recap, toDos].compactMap(\.self).joined(separator: news.isWaiting || news.hasFailed ? ", " : " and ")
     }
 
     @ViewBuilder private var recap: some View {
-        switch news.recap {
-        case .written(let sentences):
-            RecapLines(sentences: sentences, isOpen: $isOpen, closesAsAWhole: !isToday)
-        case .notReady:
-            RecapNote(isOpen: $isOpen, closes: !isToday) { StatusLine("Recap not ready", systemImage: "clock").foregroundStyle(.secondary) }
-        case .failed:
-            RecapNote(isOpen: $isOpen, closes: !isToday) { NotWritten(what: "this day's recap") }
-        case nil:
-            if !isToday, isOpen { CloseDay(isOpen: $isOpen) }
+        if news.hasRecap {
+            RecapPart(news: news, isOpen: $isOpen, closesAsAWhole: !isToday)
+        } else if !isToday, isOpen {
+            CloseDay(isOpen: $isOpen)
         }
     }
 }
@@ -157,19 +157,19 @@ private struct DayBackup: View {
 
     var body: some View {
         let states = recordings.compactMap { model.backup?.state(of: $0) }
-        let left = states.count { $0 != .backedUp }
+        let left = states.count { $0 != .backedUp }, isSending = states.contains(.backingUp)
         if !states.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: left == 0 ? "checkmark" : states.contains(.backingUp) ? "arrow.up" : "clock").accessibilityHidden(true)
-                Text(left == 0 ? "Backed up" : states.contains(.backingUp) ? "Backing up" : "\(left) waiting to back up")
+                Image(systemName: left == 0 ? "checkmark" : isSending ? "arrow.up" : "clock").accessibilityHidden(true)
+                Text(left == 0 ? "Backed up" : isSending ? "Backing up, \(left) left" : "\(left) waiting to back up")
             }
         }
     }
 }
 
-/// What happened on a day, one sentence to a line.
-private struct RecapLines: View {
-    let sentences: [String]
+/// What happened on a day, one sentence to a line, and what is missing from that.
+private struct RecapPart: View {
+    let news: DayNews
     @Binding var isOpen: Bool
     let closesAsAWhole: Bool
 
@@ -181,6 +181,11 @@ private struct RecapLines: View {
                 ForEach(shown.indices, id: \.self) { index in
                     Text(shown[index]).font(.detail).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 }
+                if news.isWaiting {
+                    StatusLine(news.isPartOfARecap ? "Not all of the recap is ready" : "Recap not ready", systemImage: "clock")
+                        .foregroundStyle(.secondary)
+                }
+                if news.hasFailed { NotWritten(what: news.isPartOfARecap ? "all of this day's recap" : "this day's recap") }
                 if textSize.isAccessibilitySize { more }
             }
         } lead: {
@@ -192,42 +197,19 @@ private struct RecapLines: View {
     }
 
     /// So many that the recordings stay near the top.
-    private var usual: Int { closesAsAWhole ? sentences.count : textSize.isAccessibilitySize ? 1 : 2 }
+    private var usual: Int { closesAsAWhole ? news.sentences.count : textSize.isAccessibilitySize ? 1 : 2 }
 
-    private var shown: [String] { isOpen ? sentences : Array(sentences.prefix(usual)) }
+    private var shown: [String] { isOpen ? news.sentences : Array(news.sentences.prefix(usual)) }
 
     @ViewBuilder private var more: some View {
+        let count = news.sentences.count - usual
         if closesAsAWhole {
             CloseDay(isOpen: $isOpen)
-        } else if sentences.count > usual {
-            let count = sentences.count - usual
+        } else if count > 0 {
             MoreButton(
                 count: count, isOpen: isOpen,
                 spoken: isOpen ? "Show less of the recap" : "Show \(count) more sentence\(count == 1 ? "" : "s") of the recap"
             ) { isOpen.toggle() }
-        }
-    }
-}
-
-/// Why a day has no recap, where it would be.
-private struct RecapNote<Note: View>: View {
-    @Binding var isOpen: Bool
-    let closes: Bool
-    @ViewBuilder let note: Note
-
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    var body: some View {
-        Ledger {
-            VStack(alignment: .leading, spacing: 9) {
-                note
-                if textSize.isAccessibilitySize, closes { CloseDay(isOpen: $isOpen) }
-            }
-        } lead: {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Recap").font(.smallStrong)
-                if !textSize.isAccessibilitySize, closes { CloseDay(isOpen: $isOpen) }
-            }
         }
     }
 }

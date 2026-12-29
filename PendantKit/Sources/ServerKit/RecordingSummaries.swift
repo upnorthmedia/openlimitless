@@ -98,9 +98,22 @@ public final class RecordingSummaries {
 
     /// Asks about every recording again at once. The server uses a name wherever it hears the voice, so after somebody
     /// was named, renamed or removed from here, or marked as the owner, any of them can say others.
-    public func peopleChanged() {
+    ///
+    /// The answer can take until the server is reachable again, and a name that was taken back may not show for so long.
+    /// - Parameters:
+    ///   - old: a name that is wrong now. The server gives no two people the same one.
+    ///   - new: what stands in its place already.
+    ///   - key: the one recording where it is wrong. Nil for all of them.
+    func peopleChanged(without old: String? = nil, but new: String? = nil, in key: RecordingKey? = nil) async {
         timesNamed += 1
         nap?.cancel()
+        guard let old, let people = overview.people else { return }
+        overview.people = people.reduce(into: people) { people, heard in
+            guard key == nil || key == heard.key, heard.value.names.contains(old) else { return }
+            let names = heard.value.names.compactMap { $0 == old ? new : $0 }
+            people[heard.key] = names.isEmpty ? nil : People(names: names, lastPage: heard.value.lastPage)
+        }
+        if let serverID { try? await cache.save(overview, from: serverID) }
     }
 
     /// Whether the server listened to all of a recording and heard nobody speak. One that has grown since waits for
@@ -125,6 +138,13 @@ public final class RecordingSummaries {
         let keys = Set(keys)
         return overview.recaps.filter { !$0.isAbout(deleted) }.reduce(into: [:]) { places, recap in
             if let newest = recap.recordings.last(where: { keys.contains($0.key) }) { places[newest.key, default: []].append(recap) }
+        }
+    }
+
+    /// How many things to do were said in each recording, whichever day's recap has them.
+    public func toDoCounts(without deleted: DeletedPages = .init()) -> [RecordingKey: Int] {
+        overview.recaps.filter { !$0.isAbout(deleted) }.flatMap(\.newestFirst).reduce(into: [:]) { counts, toDo in
+            counts[toDo.recording.key, default: 0] += 1
         }
     }
 

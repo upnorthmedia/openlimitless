@@ -263,7 +263,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 - **Pages opened from there** have an ink bar with a small title, never a large one (`.inkBar()`). A page with a band of its own lets that go on under the bar (`.inkBehindBar()`).
 - **On those pages a note is gray.** What a section means stands under its rows as a `PageNote`, and an empty field says what belongs in it in the same gray (`prompt: .prompt("Name")`). The third color of a page is for lines, and too pale for words and arrows.
 - **A recording hides the menu.** The player takes its place.
-- **Picking recordings starts at the first day.** With no bar to hold it, Select stands across from its name. While you pick, a bar takes the menu's place: Cancel, how many are picked, the trash can and the Share symbol. The arrows go, because a row then leads nowhere. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.15:1 on the accent.
+- **Picking recordings starts at the first day.** With no bar to hold it, Select stands across from its name. While you pick, a bar takes the menu's place: Cancel, how many are picked, the trash can and the Share symbol. The arrows go, because a row then leads nowhere. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.71:1 on amber.
 - Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.
 
 ### What needs you
@@ -430,9 +430,9 @@ The whole row opens the recording, and a chevron at the end says so. Rows are gr
 
 - **What it is about**, in `.rowTitle`. It's never cut short.
 - **Who spoke**, by the names you gave them, whoever said most first, on one line, or as many as they need at accessibility sizes. You and voices without a name aren't in it, and with nobody to name the line isn't there.
-- **How many to-dos were said in it**, "2 to-dos", at the end of that line. It counts the day's to-dos, so it's there only when that day has a recap.
+- **How many to-dos were said in it**, "2 to-dos", at the end of that line. It counts what a day's recap lists, also when that recap stands with the day after, so a recording that no recap is about has none.
 - **Without a title** the row says why, with its icon: "Encrypted", "Waiting to back up", "Backing up", "Transcript not ready" or "Could not transcribe". When none is true, the length stands there, because it's what tells one recording from another.
-- **"Backed up" stands once for a day**, in its band, and not on each row. While something is left to send, the band says how much, and so does the row, under its names or in place of a title. That means the only copy is still on the phone.
+- **"Backed up" stands once for a day**, in its band, and not on each row. While something is left to send, the band says how much, "Backing up, 2 left", and the row says that it is one of those, under its names or in place of a title. That means the only copy is still on the phone.
 - With no server set up, there's no backup state.
 
 **On the web** the time is the title, because it's how people remember a conversation. The recording's own title goes on a line under it, and the length to the end.
@@ -451,9 +451,9 @@ What happened on a day and what's left to do, between the day's name and its rec
 
 **On iPhone** a day opens with an ink band:
 
-- **Today** has its name, how much was recorded, the hours in a strip, then the recap. Pressing a recording in the strip brings its row to your finger. The strip runs from 6 AM to 10 PM, and over the whole day when a recording lies outside that. It's a picture of the rows under it, so VoiceOver reads it as one line, and at accessibility sizes it isn't there.
+- **Today** has its name, how much was recorded, the hours in a strip, then the recap. Pressing a recording in the strip brings its row to your finger. The strip runs from 6 AM to 10 PM, and over the whole day when a recording lies outside that. It's a picture of the rows under it, so VoiceOver reads it as one line, "3 recordings, between 8:02 AM and 5:40 PM", and at accessibility sizes it isn't there.
 - **The recap is one sentence to a line**, in the server's own words. The first two show, and "2 more" under "Recap" opens the rest. At accessibility sizes it's one, so a recording still reaches the first screen. Text that doesn't come apart cleanly, such as a list, stays in one piece.
-- While it's being written, the line says "Recap not ready". When that failed, it says so and what to check.
+- **What is missing stands under what there is.** While it's being written, that's "Recap not ready". When that failed, it says so and what to check. When only a part is missing, because the day got another recording or your server's days end at another hour, the text stays and the words are "Not all of the recap is ready".
 - **An earlier day is one short band** with a line that opens the rest, "Recap and 1 to-do". The page is then mostly its recordings.
 
 **What is left to do is the one amber band of a page.** On iPhone it stands under the day's recap, and on a recording's own page under its summary.
@@ -472,7 +472,7 @@ Position, elapsed and total time, back 15 seconds, play or pause, forward 15 sec
 
 - Play is the one filled control, and the largest. On iPhone it's amber.
 - On the web, the position is a native range input that announces the time ("0:48"), not a number.
-- Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, like the accent, so you couldn't see how much has played.
+- Draw its track in Firefox, as the specimen does. Firefox's own is nearly white in dark mode, too close to the accent to see how much has played.
 - It stays in view while a long transcript scrolls. On the web so do the recording's time and day above it, and on a narrow page the way back above them. On iPhone it's at the bottom, within reach of a thumb, also with no server and so no words above it.
 
 ### A recording's page and its summary

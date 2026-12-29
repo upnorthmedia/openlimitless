@@ -141,11 +141,9 @@ private struct SampleBanner: View {
     }
 
     private var leave: some View {
-        Button("Leave samples") { samples.leave() }
-            .font(.detailStrong)
-            .lineLimit(1)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
-            .buttonStyle(.plain)
+        Button { samples.leave() } label: {
+            Text("Leave samples").font(.detailStrong).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }

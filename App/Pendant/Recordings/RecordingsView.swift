@@ -140,7 +140,7 @@ struct RecordingsView: View {
     }
 
     private func row(_ recording: Recording, of day: Day) -> some View {
-        let row = RecordingRow(recording: recording, toDos: day.toDoCounts[recording.id] ?? 0)
+        let row = RecordingRow(recording: recording, toDos: day.toDoCounts[recording.key] ?? 0)
         return Group {
             // Once a recording was opened, the list opens most rows that are tapped to pick them, as long as they
             // are links.
@@ -173,16 +173,15 @@ struct RecordingsView: View {
         let isToday: Bool
         let recordings: [Recording]
         let news: DayNews
+        /// Of every recording, because a recap that stands with one day can be about recordings of the day before too.
+        let toDoCounts: [RecordingKey: Int]
         /// The day itself, because "Today" is another tomorrow.
         let id: String
-
-        var toDoCounts: [Recording.ID: Int] { news.toDos.reduce(into: [:]) { counts, toDo in
-            if let recording = toDo.recording { counts[recording.id, default: 0] += 1 }
-        } }
     }
 
     private func days(of recordings: [Recording]) -> [Day] {
         let recaps = summaries.recaps(for: recordings.map(\.key), without: model.hidden)
+        let toDoCounts = summaries.toDoCounts(without: model.hidden)
         let onThisIPhone = Dictionary(model.recordings.map { ($0.key, $0) }) { first, _ in first }
         var days: [(start: Date?, recordings: [Recording])] = []
         for recording in recordings {
@@ -196,7 +195,7 @@ struct RecordingsView: View {
         return days.map { start, recordings in
             Day(
                 title: start?.dayTitle ?? "Date unknown", isToday: start.map(Calendar.current.isDateInToday) ?? false, recordings: recordings,
-                news: DayNews(recordings.flatMap { recaps[$0.key] ?? [] }, onThisIPhone),
+                news: DayNews(recordings.flatMap { recaps[$0.key] ?? [] }, onThisIPhone), toDoCounts: toDoCounts,
                 id: start?.formatted(.iso8601.year().month().day()) ?? "unknown \(recordings[0].id)"
             )
         }

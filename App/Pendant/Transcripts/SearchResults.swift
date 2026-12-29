@@ -192,12 +192,7 @@ private struct SearchResultRow: View {
     }
 
     private var row: some View {
-        MomentRow(recording: result.recording, onThisIPhone: recording, time: time, words: snippet, notes: notes)
-    }
-
-    /// When the words were said, and not when the recording began.
-    private var time: String? {
-        result.matches.first.map { result.recording.time(at: $0.startMs, saidAt: $0.saidAt, in: recording) }
+        MomentRow(recording: result.recording, onThisIPhone: recording, match: result.matches.first, words: snippet, notes: notes)
     }
 
     private var notes: [String] {

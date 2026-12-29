@@ -77,6 +77,38 @@ final class LayoutUITests: UITestCase {
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
     }
 
+    /// DESIGN.md: "Targets are at least 44 by 44 pt." The position is a line right above the buttons, and took the
+    /// presses on their upper edge.
+    func testTheWholeOfEachPlayerButtonAnswersAndTheLineCanBeDragged() throws {
+        openSynced()
+        app.button(with: app.length(seconds: 176)).tap()
+        let elapsed = app.staticTexts["elapsed"], line = app.sliders["Position"]
+        let (back, play, forward) = (app.buttons["Back 15 seconds"], app.buttons["Play"], app.buttons["Forward 15 seconds"])
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        for (one, name) in [(back, "back"), (play, "play"), (forward, "forward"), (line, "line")] {
+            XCTAssertGreaterThanOrEqual(one.frame.width, 44, name)
+            XCTAssertGreaterThanOrEqual(one.frame.height, 44, name)
+        }
+        func press(_ button: XCUIElement, _ x: CGFloat, _ y: CGFloat) {
+            button.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        }
+        press(forward, 0.05, 0.05)
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:15", timeout: 5), elapsed.label)
+        press(forward, 0.95, 0.95)
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:30", timeout: 5), elapsed.label)
+        press(back, 0.95, 0.05)
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:15", timeout: 5), elapsed.label)
+        press(play, 0.5, 0.05)
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        press(app.buttons["Pause"], 0.5, 0.95)
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+
+        let from = CGFloat(try app.seconds(elapsed.label)) / 176
+        line.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        XCTAssertEqual(Double(try app.seconds(elapsed.label)), 88, accuracy: 9)
+    }
+
     func testANearlyFullPendantAsksForASyncOnRecordings() {
         openSynced(with: "storageFull")
         let row = app.buttons.matching(NSPredicate(format: "label MATCHES 'Pendant storage [0-9]+% full, It stops recording when it.s full.'")).firstMatch

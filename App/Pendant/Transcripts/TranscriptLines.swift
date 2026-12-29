@@ -477,6 +477,11 @@ extension ServerRecording {
     /// - Parameters:
     ///   - saidAt: the server's time for it, which counts when the recording isn't on this iPhone.
     ///   - recording: the same one on this iPhone, if it is there.
+    func date(at milliseconds: Int, saidAt: Date?, in recording: Recording?) -> Date? {
+        recording.map { $0.date(at: milliseconds) } ?? date(at: milliseconds, saidAt: saidAt)
+    }
+
+    /// The same as a time of day, or how far into the recording if its date is unknown.
     func time(at milliseconds: Int, saidAt: Date?, in recording: Recording?) -> String {
         if let recording { return recording.time(at: milliseconds) }
         return date(at: milliseconds, saidAt: saidAt)?.clockTime

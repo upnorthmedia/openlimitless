@@ -28,7 +28,8 @@ struct PlayerBand: View {
         }
         .font(.small)
         .monospacedDigit()
-        .band(top: 14, bottom: 4)
+        // The line can be pressed as far down as the buttons begin.
+        .band(top: PositionLine.height - PositionLine.above, bottom: 4)
         .overlay(alignment: .top) {
             PositionLine(player: player, time: player.time, spoken: time(player.time))
                 .frame(height: PositionLine.height)
@@ -44,19 +45,18 @@ struct PlayerBand: View {
 
     private var buttons: some View {
         HStack(spacing: 22) {
-            Button("Back 15 seconds", systemImage: "gobackward.15") { player.seek(to: player.time - 15) }
-                .font(.title2)
-                .frame(minWidth: 44, minHeight: 44)
-            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
+            Button { player.seek(to: player.time - 15) } label: { arrow("Back 15 seconds", systemImage: "gobackward.15") }
+            Button {
                 if player.isPlaying { player.pause() } else { player.play() }
+            } label: {
+                Label(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Color(.onAmber))
+                    .frame(width: 48, height: 48)
+                    .background(Color(.amber), in: .circle)
+                    .contentShape(.rect)
             }
-            .font(.system(size: 20, weight: .bold))
-            .foregroundStyle(Color(.onAmber))
-            .frame(width: 48, height: 48)
-            .background(Color(.amber), in: .circle)
-            Button("Forward 15 seconds", systemImage: "goforward.15") { player.seek(to: player.time + 15) }
-                .font(.title2)
-                .frame(minWidth: 44, minHeight: 44)
+            Button { player.seek(to: player.time + 15) } label: { arrow("Forward 15 seconds", systemImage: "goforward.15") }
         }
         // Any larger, and these would outgrow the play button, which has one size.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -64,6 +64,11 @@ struct PlayerBand: View {
         // Otherwise an arrow takes the band's second color, and looks like one that can't be pressed.
         .symbolRenderingMode(.monochrome)
         .buttonStyle(.plain)
+    }
+
+    /// A press counts only inside a button's label, so the room for a finger is part of it.
+    private func arrow(_ words: String, systemImage: String) -> some View {
+        Label(words, systemImage: systemImage).font(.title2).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
     }
 
     private func time(_ seconds: TimeInterval) -> String {
@@ -80,7 +85,7 @@ private struct PositionLine: UIViewRepresentable {
     let spoken: String
 
     /// As high as a finger needs, with the line this far from its top.
-    static let height: CGFloat = 44, above: CGFloat = 14
+    static let height: CGFloat = 44, above: CGFloat = 22
 
     func makeUIView(context: Context) -> Line {
         let line = Line()

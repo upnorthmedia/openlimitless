@@ -6,8 +6,8 @@ struct RecordingView: View {
     let recording: Recording
     /// Where a search found its words. The recording opens at the first one.
     var matches: [SearchAnswer.Match] = []
-    /// Where to open it otherwise, in milliseconds.
-    var start = 0
+    /// The moment to open it at otherwise, in milliseconds. Nil when nobody asked for one.
+    var start: Int?
     /// Whether it also plays from there without being asked.
     var playsAtOnce = false
 
@@ -30,7 +30,7 @@ struct RecordingView: View {
             if let player, server.state != .notPaired {
                 PlayerWithTranscript(
                     recording: recording, player: player, matches: matches,
-                    opensAtWords: playsAtOnce || start > 0 || !matches.isEmpty, isCorrecting: $isCorrecting
+                    opensAtWords: playsAtOnce || start != nil || !matches.isEmpty, isCorrecting: $isCorrecting
                 )
             } else {
                 RecordingPage(title: title ?? recording.title, hasBandGone: $hasBandGone) {
@@ -95,7 +95,7 @@ struct RecordingView: View {
                 // The page may have closed, or somebody deleted the recording, while the file was being prepared.
                 guard !Task.isCancelled, !isDeleted else { throw CancellationError() }
                 let opened = try RecordingPlayer(contentsOf: file)
-                opened.seek(to: Double(matches.first?.startMs ?? start) / 1000)
+                opened.seek(to: Double(matches.first?.startMs ?? start ?? 0) / 1000)
                 player = opened
             }
             isYetToPlay = playsAtOnce

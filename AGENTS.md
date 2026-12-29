@@ -95,6 +95,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `server/src/wordfob/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
 | `docs/privacy.md`, `App/Pendant/Privacy/` | What is recorded, stored and sent, and where the app says so | Privacy in the app |
+| `docs/app-store/`, `docs/support.md` | Wordfob's page in the App Store, the answers Apple asks for, and help for people who use the app | Store submission |
 | `docs/export.md`, `server/src/wordfob/export.py` | Taking recordings out of the server, as a folder or a zip | Export |
 | `App/Pendant/Deleting/`, `PendantKit/Sources/ServerKit/Deleting/`, `PageStore+Deletions.swift` | Deleting on the iPhone, and agreeing on it with the server | Deleting on the iPhone |
 | `App/Pendant/Sharing/`, `PendantKit/Sources/ServerKit/Sharing/` | Sharing recordings from the iPhone | Export |

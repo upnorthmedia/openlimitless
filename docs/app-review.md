@@ -1,35 +1,45 @@
 # Notes for Apple's app review
 
-The app needs a pendant, and its transcripts need a server somebody runs. A reviewer has neither, so the app brings sample recordings. [Apple's guideline 2.1](https://developer.apple.com/app-store/review/guidelines/#app-completeness) accepts a demo mode in place of an account once Apple has agreed to it, so the notes ask for that first.
+The app needs a pendant, and its transcripts need a server somebody runs. A reviewer has neither, so the app brings sample recordings, and a video shows a real iPhone pairing with a real pendant. [Apple's guideline 2.1](https://developer.apple.com/app-store/review/guidelines/#app-completeness) accepts a demo mode in place of an account once Apple has agreed to it, so the notes ask for that first.
 
-Paste this into Notes under App Review Information in App Store Connect, and leave Sign-in required off:
+In App Store Connect, under App Review Information, paste this into Notes, attach the video and leave Sign-in required off. TestFlight's Test Information has a field for the same notes. Apple takes 4,000 bytes at most.
 
 ```text
-Wordfob has no accounts and nothing to sign in to. It works with a Limitless Pendant, a wearable voice recorder that connects over Bluetooth, and optionally with a server the user runs at home. As you will have neither, we ask you to accept the built-in sample recordings as its demo mode. They run the same screens and the same code as a real pendant does.
+Wordfob has no accounts and no sign-in. It copies recordings from a Limitless Pendant, a wearable voice recorder the user already owns, over Bluetooth, and plays them. Optionally it backs them up to a server the user runs at home, which transcribes them. You will have neither, so please accept the built-in sample recordings as the demo mode. They run the app's own screens and code.
 
-To open them:
-1. Open the app. On the first screen, tap "Try sample recordings". The same button is at the bottom of the Settings tab.
-2. A simulated pendant connects and copies four recordings in a few seconds. The list shows three of them, because nobody speaks in the fourth.
+VIDEO
+The attachment, filmed by a camera, shows a real iPhone pairing with the real pendant and syncing. The sync finishes at about 0:31. To hear a recording play, use the samples.
 
-What to try:
-- Recordings: tap one to open it, then "Transcript" and the play button at the bottom. The transcript follows along. Tap any word to hear it from there.
-- Recordings without words: turn on "Show recordings without words" under the first day. The fourth recording appears at the end of yesterday's.
-- Speakers: a name such as "Speaker 1" stands beside each turn in the transcript. Tap it to say who that is, and the list of recordings names them too. Tap the name again to change or remove it, or to mark that person as yourself.
-- Corrections: in an open recording, tap the three dots and "Correct words". Tap a word, write another one and save. "Undo" under the line brings the old words back, and tapping the title changes that. "Done" at the top ends it.
-- Summaries: each recording with words has a title in the list, and its page opens with a summary and what is left to do. Under "Yesterday", tap "Recap and 3 to-dos" to read what that day was about, then tap a to-do to hear it.
-- Search: type "plumber" or "dentist", then tap a result. The recording opens at that moment. Type "bread Emma" to see a partial match, which names the word nobody said.
-- Ask: in Search, type "When can I pick up the car?" and tap "Ask it as a question". Tap the quote under the answer to hear it. The samples' answers, titles, summaries and recap are written in advance. For real recordings, a language model that the user chose for their server writes them.
-- Share: tap the share button in an open recording, or "Select" beside the first day to pick several. The files are the sound and the transcript.
-- Delete: tap the trash can in an open recording, or "Select" to pick several. The app says what is erased and when before it deletes. In Settings, "Recently deleted" puts a sample back, or erases it with "Delete now". The user's own recordings and server are not touched.
-- Settings: the pendant's connection, battery and storage, "Sync now" and "Sync history". Under Privacy, "Who gets your words" says "Only your server" for the samples. The privacy policy opens in the browser.
+OPEN THE SAMPLES
+On the first screen tap "Try sample recordings" (also at the bottom of Settings). A simulated pendant connects and copies four recordings. Three are listed, as nobody speaks in the fourth. They need no network, Bluetooth or permission. All voices are computer-generated.
 
-Three things are left out of the samples, because they need a real recording or a server: "Add to Reminders" under a to-do, "Transcribe again" in the menu of an open recording, and "Word list" in Settings. Chapters appear in the summary of recordings of about 15 minutes and longer, and the samples are shorter.
+TRY
+- Recordings: tap one, then "Transcript" and play. Tap a word to hear it.
+- "Show recordings without words" under the first day lists the fourth.
+- Speakers: tap "Speaker 1" in a transcript to name them.
+- Corrections: three dots, "Correct words", tap a word.
+- Summaries: under "Yesterday" tap "Recap and 3 to-dos", then a to-do to hear it.
+- Search: type "plumber" and tap a result.
+- Ask: in Search type "When can I pick up the car?" and tap "Ask it as a question". The samples' answers and summaries are written in advance. For real recordings, a language model the user chose for their server writes them.
+- Share or delete: the buttons in an open recording, or "Select". Settings > "Recently deleted" puts one back.
+- "Leave samples" deletes them. Then Settings > "This iPhone" has the Face ID lock, alerts, Siri and shortcuts, and the widget.
+Not in the samples: "Add to Reminders", "Transcribe again", "Word list", and chapters, which need a recording of about 15 minutes.
 
-Four things belong to the app itself, so they are in its own Settings, under "This iPhone", once you tap "Leave samples". "Lock with Face ID" covers the app, and the samples too, until the iPhone's owner unlocks it. "Alerts" tells you about a full pendant, a day without a sync or a backup that stopped, and asks for notifications only when you turn one on. "Siri and shortcuts" is for the actions "Sync now", "Search recordings" and "Play the latest" in the Shortcuts app. "Widget" shows the pendant's battery, the last sync and the backup on the Home Screen.
+PERMISSIONS
+Bluetooth to reach the pendant, the camera to scan the server's code, the local network if the server is in the same home. Each is asked for when it is first needed. Notifications and Face ID are asked for only when the user turns on an alert or the lock, and the app works without them.
 
-Apart from those web pages, the samples need no network, no Bluetooth and no permission. All voices are computer-generated. A line at the top of every screen says these are samples. "Leave samples" deletes them and returns to the app as it was.
+BACKGROUND MODES
+- bluetooth-central: the pendant records all day and stops when full, so the app copies recordings while it is in the background.
+- audio: a recording goes on playing when the user leaves the app.
 
-With a real pendant, "Connect pendant" first shows a page on what is recorded, that it records other people too and that asking them is up to the wearer. After "Agree and connect", iPhone's own sheet for adding a Bluetooth accessory opens. If the user's server uses a company's language model, the app names that company and asks before it sends the first question. The camera is used only to scan the pairing code that the user's own server shows.
+RECORDING AND CONSENT
+The pendant records, not the iPhone: the app never uses the microphone. Before the first pairing the app says that the pendant records other people too and that asking them is up to the wearer, and goes on only after "Agree and connect". The app says when the pendant's recording is off.
+
+PRIVACY
+We run no server and receive no data. The server is the user's own, on their computer, at an https address they pair by scanning its QR code, the camera's only use. If they set it to use a company's language model, the app names that company and asks before the first question goes to it. Settings > "Who gets your words" shows who gets them. The privacy policy is in Settings.
+
+ABOUT
+For people who own this pendant. Free, open source, no purchases, ads or tracking, and the same in every region. External services: none of ours; only what users set up on their own server. An independent project, not affiliated with Limitless or Meta; the name only says which pendant it works with. Tested on an iPhone 18 Pro with iOS 27.0.1, and on iOS 18, 26 and 27 in the simulator.
 ```
 
 Before each submission, open the samples on a Release build and follow these steps. When the app gets a new feature, the samples have to show it, and this text has to name it.

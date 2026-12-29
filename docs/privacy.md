@@ -1,6 +1,6 @@
 # What is recorded, where it is kept and who gets it
 
-Wordfob is an app on your iPhone, and a server that you run yourself if you want one. The people who make it run neither, and get none of your recordings, words or statistics.
+Wordfob is an app on your iPhone, and a server that you run yourself if you want one. The people who make it run neither, and get none of your recordings or words. The app sends them nothing about how you use it.
 
 This page is Wordfob's privacy policy and says what the software does. It is not legal advice.
 
@@ -76,7 +76,8 @@ Nobody, until you choose one of these. The app's Settings, under Who gets your w
 | Whoever runs a [bucket](scaling.md#keep-audio-in-an-s3-compatible-bucket) for the playable audio | That audio, not encrypted by the server | Once the server's settings name it |
 | Whoever you [share or export](export.md) a recording to | The audio and its transcript with the names of its speakers, not encrypted. The `.json` files of an export from your server also have what was heard before you corrected it, and corrections that no longer fit. | When you share it |
 | Apple | An action item you add to Reminders, in the words you leave there, with when it was said and a link that holds the pendant's number and the place in the recording. Never audio. | When you add it, if your Reminders sync with iCloud. The app says so before the first one. |
-| Apple | What is in your iCloud backup. With TestFlight, crash reports and the feedback you send. | Your iPhone's settings decide |
+| Apple | What is in your iCloud backup | Your iPhone's settings decide |
+| Apple, which passes it on to the people who make Wordfob | Crash reports, and statistics on how the app is used. With TestFlight, also the feedback you send. Never recordings or their words, unless you write them into the feedback. | With the App Store, only while [Share With App Developers](https://support.apple.com/en-us/108971) is on in your iPhone's settings. With TestFlight, always. |
 
 With a [language model on your own computers](summaries.md#a-model-on-your-own-computer), the words stay there.
 

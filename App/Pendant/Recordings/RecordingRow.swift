@@ -81,7 +81,8 @@ struct RecordingRow: View {
     }
 
     private func names(_ people: [String]) -> some View {
-        Text(people.joined(separator: ", ")).font(.detail).foregroundStyle(.secondary).lineLimit(1)
+        Text(people.joined(separator: ", ")).font(.detail).foregroundStyle(.secondary)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
     }
 
     /// Whether what is left to send stands apart. Otherwise it is the status, which is what the words wait for.

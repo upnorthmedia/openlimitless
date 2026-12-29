@@ -429,7 +429,7 @@ The whole row opens the recording, and a chevron at the end says so. Rows are gr
 **On iPhone** the time column has when it began and how long it ran. Beside it stand:
 
 - **What it is about**, in `.rowTitle`. It's never cut short.
-- **Who spoke**, by the names you gave them, whoever said most first, on one line. You and voices without a name aren't in it, and with nobody to name the line isn't there.
+- **Who spoke**, by the names you gave them, whoever said most first, on one line, or as many as they need at accessibility sizes. You and voices without a name aren't in it, and with nobody to name the line isn't there.
 - **How many to-dos were said in it**, "2 to-dos", at the end of that line. It counts the day's to-dos, so it's there only when that day has a recap.
 - **Without a title** the row says why, with its icon: "Encrypted", "Waiting to back up", "Backing up", "Transcript not ready" or "Could not transcribe". When none is true, the length stands there, because it's what tells one recording from another.
 - **"Backed up" stands once for a day**, in its band, and not on each row. While something is left to send, the band says how much, and so does the row, under its names or in place of a title. That means the only copy is still on the phone.

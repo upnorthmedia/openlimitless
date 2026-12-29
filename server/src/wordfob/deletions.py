@@ -289,7 +289,7 @@ def bring_back(conn: Connection, row: dict[str, Any]) -> None:
     found = conn.execute(
         f"""
         SELECT recording.id::text AS recording_id, transcript.id::text AS transcript_id,
-            transcript.status, again, summary.status AS summary
+            transcript.status, text IS NOT NULL AS has_words, summary.status AS summary
         FROM recording JOIN transcript ON transcript.owner_id = recording.owner_id
             AND recording_id = recording.id
         LEFT JOIN summary ON summary.owner_id = transcript.owner_id AND transcript_id = transcript.id
@@ -299,14 +299,12 @@ def bring_back(conn: Connection, row: dict[str, Any]) -> None:
         row,
     ).fetchall()
     for one in found:
-        for kind, state in (("transcribe", one["status"]), ("transcribe_again", one["again"])):
-            if state in ("queued", "running"):
-                enqueue(
-                    conn, source.owner_id, kind, {"recording_id": one["recording_id"]}, one["recording_id"]
-                )
-        if one["status"] == "ready" and one["summary"] in ("queued", "running"):
+        if one["status"] in ("queued", "running"):
+            id = one["recording_id"]
+            enqueue(conn, source.owner_id, "transcribe", {"recording_id": id}, dedup_key=id)
+        if one["has_words"] and one["summary"] in ("queued", "running"):
             try_summary(conn, source.owner_id, one["transcript_id"])
-        elif one["status"] == "ready" and not one["summary"] and llm.is_on():
+        elif one["has_words"] and not one["summary"] and llm.is_on():
             queue_summary(conn, source.owner_id, one["transcript_id"])
     queue_recaps(conn, source.owner_id)
 

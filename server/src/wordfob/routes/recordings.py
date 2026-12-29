@@ -30,7 +30,15 @@ from wordfob.recordings.store import (
     source_of,
     write_audio,
 )
-from wordfob.recordings.wire import RECORDING, restore_id, wire_recording, with_time, with_times
+from wordfob.recordings.wire import (
+    AGAIN,
+    RECORDING,
+    TRANSCRIPT_STATUS,
+    restore_id,
+    wire_recording,
+    with_time,
+    with_times,
+)
 from wordfob.summaries.store import wire_summary
 
 router = APIRouter()
@@ -149,8 +157,9 @@ def _with_transcript(conn: Connection, condition: str, values: list[Any]) -> dic
 
 def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]) -> dict[str, Any]:
     transcript = conn.execute(
-        """
-        SELECT status, language, engine, model, coalesce(text, '') AS text, error, again,
+        f"""
+        SELECT {TRANSCRIPT_STATUS} AS status, language, engine, model, coalesce(text, '') AS text, error,
+            {AGAIN} AS again,
             speakers AS speakers_status,
             (SELECT coalesce(jsonb_agg(jsonb_build_object(
                     'start_ms', start_ms, 'end_ms', end_ms, 'speaker', speaker, 'text', segment.text,

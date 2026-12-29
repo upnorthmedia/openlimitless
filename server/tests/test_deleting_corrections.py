@@ -169,7 +169,7 @@ def test_what_is_left_keeps_its_corrections_and_none_tells_of_what_was_deleted(
     # One whose neighbor went with the deleted pages is found without it when the words are heard again.
     for part in left:
         ask(api, "POST", f"recordings/{opened(api, part[0])['recording']['id']}/transcript", 202)
-    work("transcribe_again")
+    work("transcribe")
     is_kept()
 
 
@@ -353,7 +353,7 @@ def test_a_correction_stays_without_a_word_that_somebody_said_across_it(
     assert "correction" in tables_that_say(conn, "anna")
 
 
-@pytest.mark.parametrize("late", ["transcribe", "transcribe_again", "summarize"])
+@pytest.mark.parametrize("late", ["first words", "words again", "summary"])
 @pytest.mark.parametrize("ends", ["erased", "undone"])
 def test_a_job_that_ends_after_the_deletion_leaves_what_was_corrected_since(
     api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel, ears: Ears,
@@ -378,7 +378,7 @@ def test_a_job_that_ends_after_the_deletion_leaves_what_was_corrected_since(
         ears.words = whole
 
     title = "Breakfast"
-    if late == "summarize":
+    if late == "summary":
 
         def write(text: str) -> Reply:
             model.reply = repeats
@@ -388,7 +388,7 @@ def test_a_job_that_ends_after_the_deletion_leaves_what_was_corrected_since(
         model.reply = write
         summarized()
     else:
-        if late == "transcribe_again":
+        if late == "words again":
             summarized()
             title = "The surprise for Emma"
             entitle(api, 100, None, title)
@@ -401,7 +401,7 @@ def test_a_job_that_ends_after_the_deletion_leaves_what_was_corrected_since(
             return hear(samples, vocabulary)
 
         monkeypatch.setattr(ears, "transcribe", transcribe_late)
-        work(late)
+        work("transcribe")
     [id] = deletions
 
     def is_kept() -> None:
@@ -416,18 +416,18 @@ def test_a_job_that_ends_after_the_deletion_leaves_what_was_corrected_since(
         work("erase_deleted")
         is_kept()
         ask(api, "POST", f"recordings/{opened(api, 100)['recording']['id']}/transcript", 202)
-        work("transcribe_again")
+        work("transcribe")
         is_kept()
         return
     ask(api, "POST", f"deletions/{id}/undo")
-    work("transcribe_again")
+    work("transcribe")
     summarized()
     again = opened(api, 100)
     assert (told(again), again["recording"]["title"]) == ("please Anna tomorrow", title)
     assert again["corrections"]["written_title"] == "About a tomorrow"
     listed = [one["corrected"] for one in again["corrections"]["unplaced"]]
     assert listed == ([] if title == "Breakfast" else ["Breakfast"])
-    assert conn.execute("SELECT FROM transcript WHERE status <> 'ready' OR again IS NOT NULL").rowcount == 0
+    assert conn.execute("SELECT FROM transcript WHERE status <> 'ready'").rowcount == 0
 
 
 @pytest.mark.parametrize(

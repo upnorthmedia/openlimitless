@@ -4,6 +4,8 @@ A language model you choose can read each transcript once it is ready and write 
 
 The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items above the transcript, and each day's recap under the day. In both you can [correct](transcription.md#correct-what-was-heard) a title, and yours stays when the summary is written again.
 
+A recording that is still growing keeps its title and summary until new ones replace them. They are written again every 15 minutes at most, and once more after it ends: at once when the pendant has begun another recording, and otherwise within those 15 minutes.
+
 In the iPhone app, the button beside an action item offers it to Apple's Reminders. You can change the words there before you add them. The reminder has a link that opens the recording at the second it was said. If your Reminders sync with iCloud, its words go to Apple.
 
 This is off until you choose a model. **A local model keeps the words of your transcripts on your own computers. A hosted model is sent them.** Audio is never sent to either kind.

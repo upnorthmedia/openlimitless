@@ -2360,6 +2360,9 @@ Needs a device token or a browser's session.
 
 The recording and its transcript. While `status` is `queued`, `running` or `failed`,
 `text` is empty and there are no segments. `failed` comes with the reason in `error`.
+Once it is `ready` it stays so while the recording grows, and `again` says how far the
+words of the rest are. Only when earlier pages arrive or change, so that the words would
+be at wrong times, does it start over.
 `summary` is null until the transcript is ready, and for as long as nobody has chosen
 a model to write it.
 
@@ -2912,6 +2915,9 @@ Needs a device token or a browser's session.
 
 The recording and its transcript. While `status` is `queued`, `running` or `failed`,
 `text` is empty and there are no segments. `failed` comes with the reason in `error`.
+Once it is `ready` it stays so while the recording grows, and `again` says how far the
+words of the rest are. Only when earlier pages arrive or change, so that the words would
+be at wrong times, does it start over.
 `summary` is null until the transcript is ready, and for as long as nobody has chosen
 a model to write it.
 
@@ -9362,7 +9368,7 @@ What was deleted, by its pages. It holds no title and no words. New kinds may be
 | `duration_ms` | integer | yes | At least 0. |
 | `has_encrypted_audio` | boolean | yes | Some of it was encrypted for another app and cannot be played or transcribed. |
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
-| `has_words` | boolean or null | yes | Whether any words were heard in it. Null until its transcript is ready. The apps leave recordings without words out of their list, until somebody asks for them. |
+| `has_words` | boolean or null | yes | Whether any words were heard in it. Null until its transcript is ready, and while there are none yet but a new transcript is to be made, as when the recording has grown. The apps leave recordings without words out of their list, until somebody asks for them. |
 | `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its first summary is ready. |
 
 ### ListedRecording
@@ -9380,7 +9386,7 @@ A recording in the list, with who speaks in it.
 | `duration_ms` | integer | yes | At least 0. |
 | `has_encrypted_audio` | boolean | yes | Some of it was encrypted for another app and cannot be played or transcribed. |
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
-| `has_words` | boolean or null | yes | Whether any words were heard in it. Null until its transcript is ready. The apps leave recordings without words out of their list, until somebody asks for them. |
+| `has_words` | boolean or null | yes | Whether any words were heard in it. Null until its transcript is ready, and while there are none yet but a new transcript is to be made, as when the recording has grown. The apps leave recordings without words out of their list, until somebody asks for them. |
 | `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its first summary is ready. |
 | `people` | array of string | yes | The names the owner gave to the people who speak in it, the one with the most words first. Leaves out the person the owner marked as themselves, and voices without a name. Empty when nobody is left, and until its speakers are known. Older servers do not send it. |
 
@@ -9424,7 +9430,7 @@ Written by the model the server's owner chose. It can be wrong.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `status` | one of `queued`, `running`, `ready`, `failed` | yes |  |
-| `title` | string or null | yes | As in the recording. Null until ready, and when nothing was said. After the owner corrected the transcript, the title and summary from before stay until the new ones are ready. Without a model `status` stays `ready`, and they are written again once one is on. |
+| `title` | string or null | yes | As in the recording. Null until ready, and when nothing was said. After the transcript changed, the title and summary from before stay until the new ones are ready. While a recording grows they are written again every 15 minutes at most, and `status` stays `ready` in between. Without a model it stays `ready` too, and they are written again once one is on. |
 | `summary` | string or null | yes |  |
 | `action_items` | array of [ActionItem](#actionitem) | yes | In the order they were said. |
 | `chapters` | array of [Chapter](#chapter) | yes | Where the talk turns to something else, in order and 12 at most. Empty for a recording under about 15 minutes, for one that stays with one thing, and until a long recording summarized by an older version of the server has got its chapters. |
@@ -9459,7 +9465,7 @@ Written by the model the server's owner chose. It can be wrong.
 | `model` | string or null | yes |  |
 | `text` | string | yes |  |
 | `error` | string or null | yes | Why it failed, for people. Null unless `status` or `again` is `failed`. |
-| `again` | one of `queued`, `running`, `failed`, `null` | yes | What became of asking for this transcript once more. Null when nobody did, or when this is the new one.<br>- `queued` or `running`: a new one is on its way, and this one stays until then.<br>- `failed`: this one stays, and `error` says why there is no new one. |
+| `again` | one of `queued`, `running`, `failed`, `null` | yes | How far the next transcript is, when there is to be one: the recording has grown, or somebody asked for its transcript once more. Null when this is the newest.<br>- `queued` or `running`: a new one is on its way, and this one stays until then. If the recording has grown, this one ends before it does.<br>- `failed`: this one stays, and `error` says why there is no new one. |
 | `segments` | array of [Segment](#segment) | yes |  |
 | `speakers_status` | one of `none`, `queued`, `ready`, `failed` | yes | - `none`: the words are not ready, so nobody has looked for speakers.<br>- `queued`: the words are ready and the speakers follow.<br>- `ready`: every segment has its speaker, as far as the server can tell.<br>- `failed`: the server tried and gave up. The words are unaffected. |
 | `speakers` | array of [Speaker](#speaker) | yes | In the order they first speak. Empty until `speakers_status` is `ready`. |
@@ -9647,9 +9653,9 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 
 ### JobKind
 
-What the job does: `derive_recordings`, `transcribe`, `transcribe_again`, `label_speakers`,
-`learn_voice`, `summarize`, `add_chapters`, `recap`, `embed_segments` or `erase_deleted`, which
-waits until a deletion can no longer be undone. More may come.
+What the job does: `derive_recordings`, `transcribe`, `label_speakers`, `learn_voice`,
+`summarize`, `add_chapters`, `recap`, `embed_segments` or `erase_deleted`, which waits until a
+deletion can no longer be undone. More may come.
 
 String.
 

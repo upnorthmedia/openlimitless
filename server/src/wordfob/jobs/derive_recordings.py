@@ -45,7 +45,6 @@ def _derive(conn: Connection, source: Source) -> None:
                 started_at, clock IS NULL AS clock_unread, transcript.status AS transcript_status
             FROM recording LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
                 AND transcript.recording_id = recording.id
-                AND transcript.content_sha256 = recording.content_sha256
             WHERE recording.owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s
                 AND storage_instance = %(storage_instance)s
             """,
@@ -63,6 +62,7 @@ def _derive(conn: Connection, source: Source) -> None:
     # Where undoing left two that start together, the longer one is the original.
     same_start = {row["first_page"]: row for row in sorted(shown, key=lambda row: row["last_page"])}
     kept: dict[int, dict[str, Any]] = {}
+    grown: set[int] = set()
     cut: dict[int, tuple[str, Recording]] = {}
     shifted: dict[int, Recording] = {}
     looked_into = set(new)
@@ -72,12 +72,12 @@ def _derive(conn: Connection, source: Source) -> None:
         # pages that are no longer in it, and a job at work on those could add more.
         if row and row["last_page"] <= recording.last_page:
             kept[recording.first_page] = row
+            if row["content_sha256"] == recording.content_sha256 or not (old := _previous(row, known)):
+                continue
+            if recording.goes_on_from(old):
+                grown.add(recording.first_page)
             # Appending pages leaves every name in place. Filling a gap moves the audio after it.
-            if (
-                row["content_sha256"] != recording.content_sha256
-                and any(page.index < row["last_page"] and page in looked_into for page in recording.pages)
-                and (old := _previous(row, known))
-            ):
+            if any(page.index < row["last_page"] and page in looked_into for page in recording.pages):
                 shifted[recording.first_page] = old
         elif former := _cut_from(recording, before, known):
             cut[recording.first_page] = former
@@ -96,7 +96,7 @@ def _derive(conn: Connection, source: Source) -> None:
                 take_names(conn, source, recording_id, recording, *former)
             elif old := shifted.get(recording.first_page):
                 people.move_names(conn, source.owner_id, recording_id, recording.audio_in(old))
-            transcribe(conn, source, recording_id, recording)
+            transcribe(conn, source, recording_id, recording, keep_words=recording.first_page in grown)
             continue
         # The date can change while the pages do not: it can depend on the page after them.
         same = (row["audio_path"], row["started_at"]) == (audio_path, recording.started_at)
@@ -111,7 +111,7 @@ def _derive(conn: Connection, source: Source) -> None:
         if row["transcript_status"] == "failed" and looked_into & set(recording.pages):
             # The same pages came again because their stored bytes were damaged. That may be
             # why it failed, and nothing else would try it again.
-            transcribe(conn, source, row["id"], recording)
+            transcribe(conn, source, row["id"], recording, keep_words=True)
     conn.execute(
         "DELETE FROM recording WHERE owner_id = %s AND id = ANY(%s)",
         [source.owner_id, [row["id"] for row in shown if row is not kept.get(row["first_page"])]],

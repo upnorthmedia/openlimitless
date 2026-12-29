@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from conftest import docker
 from description import API
@@ -24,9 +25,10 @@ from wordfob import llm
 from wordfob.auth import token_hash
 from wordfob.db import Connection
 from wordfob.jobs import transcribe
-from wordfob.recordings.engine import Segment, Word
+from wordfob.recordings.engine import Segment, Transcription, Word
+from wordfob.recordings.samples import RATE
 from wordfob.summaries import moments
-from wordfob.summaries.store import catch_up, queue_recaps
+from wordfob.summaries.store import GROWING, catch_up, queue_recaps
 from wordfob.summaries.writing import recap, summarize
 
 type Work = Callable[..., None]
@@ -191,18 +193,94 @@ def test_a_transcript_that_changes_gets_a_new_summary(
     store(conn, owner, {index: body for index, body in pages.items() if index < 105})
     work("derive_recordings", "transcribe", "summarize")
     assert only_recording(api)["title"] == "Earlier"
+    before = opened(api)["summary"]
 
     hears("hello and goodbye")
     store(conn, owner, pages)
     work("derive_recordings")
-    assert only_recording(api)["title"] is None
+    assert only_recording(api)["title"] == "Earlier"
     work("transcribe")
-    assert opened(api)["summary"]["title"] is None
+    assert opened(api)["summary"] == before
+    pass_time(conn, GROWING)
     work("summarize")
     assert only_recording(api)["title"] == "Later"
 
 
-def test_a_summary_of_words_that_changed_meanwhile_is_dropped(
+def pass_time(conn: Connection, time: timedelta) -> None:
+    """What waits for a later moment comes that much closer."""
+    conn.execute("UPDATE job SET run_at = run_at - %s WHERE status = 'queued'", [time])
+
+
+def test_the_summary_of_a_growing_recording_is_written_now_and_then_and_once_when_it_ends(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """OPEN-239: one that lasted 55 minutes had its summary written 4 times in 6 of them."""
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Hearing())
+    model.reply = lambda text: DENTIST | {"title": f"{text.count('word')} words"}
+    pages = iter(audio_pages(speech()).items())
+
+    def grow() -> None:
+        store(conn, owner, dict([next(pages)]))
+        work()
+
+    def written() -> tuple[str | None, int]:
+        asked = [text for text in model.written_about if "[1] " in text]
+        return only_recording(api)["title"], len(asked)
+
+    grow()
+    assert written() == ("1 words", 1)
+    for _ in range(3):
+        grow()
+        pass_time(conn, timedelta(minutes=4))
+        work()
+        assert written() == ("1 words", 1)
+        assert opened(api)["summary"]["status"] == "ready"
+    # 12 minutes after the first of them, and then 16.
+    pass_time(conn, timedelta(minutes=4))
+    work()
+    assert written() == ("4 words", 2)
+
+    # It ends with this page, and nothing else comes.
+    grow()
+    assert written() == ("4 words", 2)
+    pass_time(conn, GROWING)
+    work()
+    assert written() == ("5 words", 3)
+    pass_time(conn, 10 * GROWING)
+    work()
+    assert written() == ("5 words", 3)
+
+
+def test_the_last_summary_does_not_wait_once_another_recording_has_begun(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: StandInModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """OPEN-239: its summary is written once when the recording ends."""
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Hearing())
+    model.reply = lambda text: DENTIST | {"title": f"{text.count('word')} words"}
+    pages = audio_pages(speech())
+    last = pages.pop(108)
+    store(conn, owner, pages)
+    work()
+    store(conn, owner, {108: last} | audio_pages(speech()[:72], 200, STARTED + HOUR))
+    work()
+    recordings = ask(api, "/v1/recordings")["recordings"]
+    assert {one["first_page"]: one["title"] for one in recordings} == {100: "9 words", 200: "1 words"}
+
+
+class Hearing:
+    """An engine that hears one word in each page of audio."""
+
+    name, model = "stand-in", "none"
+
+    def transcribe(self, sound: np.ndarray, vocabulary: list[str]) -> Transcription:
+        starts = range(0, int(len(sound) / RATE * 1000), 1440)
+        words = [Word("word", start, start + 400, 0.9) for start in starts]
+        return Transcription("en", [Segment("word", word.start_ms, word.end_ms, [word]) for word in words])
+
+
+def test_a_summary_of_words_that_changed_meanwhile_gives_way_to_another(
     api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel
 ) -> None:
     pages = audio_pages(speech())
@@ -219,6 +297,10 @@ def test_a_summary_of_words_that_changed_meanwhile_is_dropped(
     hears("hello")
     store(conn, owner, pages)
     work("derive_recordings", "transcribe", "summarize")
+    # OPEN-239: the recording has grown, and a new summary comes every GROWING at most.
+    assert only_recording(api)["title"] == "Earlier"
+    pass_time(conn, GROWING)
+    work("summarize")
     assert only_recording(api)["title"] == "Later"
 
 

@@ -108,7 +108,6 @@ def find(
         FROM best
         JOIN transcript ON transcript.id = transcript_id AND transcript.owner_id = %(owner)s
         JOIN {SHOWN_RECORDING} ON recording.id = recording_id AND recording.owner_id = %(owner)s
-            AND recording.content_sha256 = transcript.content_sha256
         ORDER BY has_words DESC, score DESC, recording.started_at DESC NULLS LAST, recording.id DESC
         LIMIT %(limit)s
         """,

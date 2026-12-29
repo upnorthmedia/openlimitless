@@ -23,6 +23,6 @@ takes back what gave_up marked as failed, so that run does not pass over it and 
 
 Optional. For jobs that take minutes: they wait until no other kind has a job due.
 A higher number waits for the lower ones too: summaries are 2, so they never hold up transcripts.
-Transcripts made again are 4, after everything somebody is still waiting for. Chapters for the
-summaries from before there were any are 5.
+Chapters for the summaries from before there were any are 5. Transcripts made again wait until the recaps
+are done (`after` in queue.enqueue), because somebody is still waiting for everything else.
 """

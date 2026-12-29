@@ -22,16 +22,21 @@ TITLE = f"""
 """The owner's title for a recording if they gave it one, or else the model's: its newest, or the one that
 was there when the owner took theirs back."""
 
+TRANSCRIPT_STATUS = "CASE WHEN transcript.text IS NULL THEN transcript.status ELSE 'ready' END"
+"""A transcript is ready from its first words on. They stay while others are made, and then `again` says how
+that goes."""
+AGAIN = "CASE WHEN transcript.text IS NOT NULL AND transcript.status <> 'ready' THEN transcript.status END"
+
 RECORDING = f"""
     SELECT recording.id::text, recording.pendant_id::text, recording.storage_instance::text,
         recording.first_page, recording.last_page, recording.started_at, recording.duration_ms,
-        recording.has_encrypted_audio, coalesce(transcript.status, 'none') AS transcript_status,
-        CASE WHEN transcript.status = 'ready' THEN EXISTS (SELECT FROM segment
+        recording.has_encrypted_audio, coalesce({TRANSCRIPT_STATUS}, 'none') AS transcript_status,
+        CASE WHEN EXISTS (SELECT FROM segment
             WHERE segment.owner_id = transcript.owner_id AND segment.transcript_id = transcript.id
-        ) END AS has_words,
+        ) THEN true WHEN transcript.status = 'ready' THEN false END AS has_words,
         transcript.id AS transcript_id, {TITLE} AS title, recording.clock
     FROM {SHOWN_RECORDING} LEFT JOIN transcript ON transcript.owner_id = recording.owner_id
-        AND transcript.recording_id = recording.id AND transcript.content_sha256 = recording.content_sha256
+        AND transcript.recording_id = recording.id
     LEFT JOIN summary ON summary.owner_id = transcript.owner_id AND summary.transcript_id = transcript.id
 """
 

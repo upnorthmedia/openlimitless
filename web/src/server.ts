@@ -64,6 +64,8 @@ export interface Segment {
 
 export interface Transcript {
   status: "queued" | "running" | "ready" | "failed";
+  /** How far a newer one is, which takes the place of these words. Null when none is made. */
+  again: "queued" | "running" | "failed" | null;
   language: string | null;
   segments: Segment[];
   /** Who spoke is worked out after the words. */

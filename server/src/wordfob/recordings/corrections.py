@@ -41,7 +41,7 @@ from wordfob.recordings.rewording import (
 from wordfob.recordings.shown import SHOWN_CORRECTION, TITLE_ORDER
 from wordfob.recordings.store import find_recording, read_copies, source_of
 from wordfob.recordings.wire import with_times
-from wordfob.summaries.store import queue_recaps, queue_summary
+from wordfob.summaries.store import CORRECTING, queue_recaps, queue_summary
 
 
 class Changed(Exception):
@@ -157,7 +157,7 @@ def correct_lines(
     if made:
         _write(conn, owner_id, transcript_id, lines, made)
         queue_embedding(conn, owner_id)
-        queue_summary(conn, owner_id, transcript_id, keep=True)
+        queue_summary(conn, owner_id, transcript_id, CORRECTING)
     return list(wrong), set(chosen)
 
 
@@ -272,13 +272,13 @@ def put_back_again(conn: Connection, owner_id: str, recording_id: str) -> None:
     transcript = conn.execute(
         """
         SELECT id::text FROM transcript
-        WHERE owner_id = %s AND recording_id = %s AND status = 'ready' FOR UPDATE
+        WHERE owner_id = %s AND recording_id = %s AND text IS NOT NULL FOR UPDATE
         """,
         [owner_id, recording_id],
     ).fetchone()
     if found and transcript and put_back(conn, row, found[1], transcript["id"]):
         queue_embedding(conn, owner_id)
-        queue_summary(conn, owner_id, transcript["id"], keep=True)
+        queue_summary(conn, owner_id, transcript["id"], CORRECTING)
 
 
 def _turn(one: dict[str, Any]) -> tuple[int, bool, int]:

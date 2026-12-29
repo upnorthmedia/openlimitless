@@ -1,6 +1,6 @@
 """Works out who says each line of a transcript, and cuts lines where the speaker changes.
 
-Payload: transcript_id. A recording that grows gets another transcript, with a job of its own.
+Payload: transcript_id. New words for a transcript come with a job of their own.
 Each run listens to one part of a few minutes and keeps what it heard, and the last one compares
 the voices of all parts. The finished parts still hold when the recording grows or a worker stops.
 """
@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 from wordfob import people
 from wordfob.db import Connection
 from wordfob.jobs.embed_segments import queue_embedding
-from wordfob.queue import Job
+from wordfob.queue import Job, is_queued_again
 from wordfob.recordings.grouping import PACKET_MS, Recording
 from wordfob.recordings.parts import done_until, fingerprint, read_part
 from wordfob.recordings.rewording import compare, places
@@ -60,9 +60,9 @@ def run(conn: Connection, job: Job) -> bool:
     if not part.is_last:
         _keep(conn, row, recording, HeardPart(start * PACKET_MS, stop * PACKET_MS, heard), model)
         return True
-    # Asked again, because the recording may have grown meanwhile.
-    row = _transcript(conn, job, "FOR UPDATE OF transcript")
-    if row:
+    # Asked again, because there can be new words meanwhile, for more pages than were heard here.
+    now = _transcript(conn, job, "FOR UPDATE OF transcript")
+    if now and now["words_from"] == row["words_from"]:
         end = HeardPart(start * PACKET_MS, row["duration_ms"], heard)
         said = people.said_by(conn, job.owner_id, row["id"])
         _label(conn, row, join([*_read_parts(conn, row, end.start_ms), end], said), model)
@@ -126,6 +126,8 @@ def _read_parts(conn: Connection, row: dict[str, Any], until_ms: int) -> Iterato
 
 
 def gave_up(conn: Connection, job: Job, error: str) -> None:
+    if is_queued_again(conn, job):
+        return
     conn.execute(
         """
         UPDATE transcript SET speakers = 'failed'
@@ -148,12 +150,11 @@ def retried(conn: Connection, job: Job) -> None:
 def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | None:
     return conn.execute(
         f"""
-        SELECT transcript.id::text AS transcript_id, recording.*
+        SELECT transcript.id::text AS transcript_id, transcript.content_sha256 AS words_from, recording.*
         FROM recording JOIN transcript ON transcript.owner_id = recording.owner_id
             AND transcript.recording_id = recording.id
-            AND transcript.content_sha256 = recording.content_sha256
         WHERE transcript.owner_id = %s AND transcript.id = %s
-            AND transcript.status = 'ready' AND transcript.speakers = 'queued' {lock}
+            AND transcript.text IS NOT NULL AND transcript.speakers = 'queued' {lock}
         """,
         [job.owner_id, job.payload["transcript_id"]],
     ).fetchone()

@@ -40,6 +40,7 @@ def enqueue(
     payload: dict[str, Any],
     dedup_key: str | None = None,
     delay: timedelta = timedelta(),
+    after: str | None = None,
 ) -> str:
     """Queues a job in the caller's transaction, so it exists only if that commits. Returns its id.
 
@@ -47,12 +48,19 @@ def enqueue(
     That job stays locked until the caller commits, so no worker can start it early and miss
     what the caller is writing. Queue last in a transaction to keep that wait short. Of two
     delays the shorter one counts.
+
+    With after, the job waits until no job of that slow kind is due either, instead of having the turn
+    of its own kind. Queued once more without it, it no longer waits for those.
     """
+    if after:
+        payload = payload | {"after": after}
     row = conn.execute(
         """
         INSERT INTO job (owner_id, kind, payload, dedup_key, run_at) VALUES (%s, %s, %s, %s, now() + %s)
         ON CONFLICT (owner_id, kind, dedup_key) WHERE status = 'queued'
-        DO UPDATE SET run_at = least(job.run_at, excluded.run_at), payload = excluded.payload
+        DO UPDATE SET run_at = least(job.run_at, excluded.run_at),
+            payload = CASE WHEN job.payload ? 'after' THEN excluded.payload
+                ELSE excluded.payload - 'after' END
         RETURNING id::text
         """,
         [owner_id, kind, Jsonb(payload), dedup_key, delay],
@@ -80,7 +88,8 @@ def claim(
                     SELECT FROM job AS running
                     WHERE running.status = 'running' AND running.owner_id = next.owner_id
                         AND running.kind = next.kind AND running.dedup_key = next.dedup_key))
-            ORDER BY coalesce(array_position(%(slow)s::text[], kind), 0), run_at, id
+            ORDER BY coalesce(array_position(%(slow)s::text[], coalesce(payload ->> 'after', kind)), 0),
+                payload ? 'after', run_at, id
             LIMIT 1
             FOR UPDATE SKIP LOCKED)
         RETURNING id::text, owner_id::text, kind, payload, attempts, max_attempts, locked_by
@@ -155,6 +164,18 @@ def give_up(conn: Connection, job: Job, error: str) -> bool:
             _mine(job, error=error),
         ).rowcount
     )
+
+
+def is_queued_again(conn: Connection, job: Job) -> bool:
+    """Whether the same work waits once more, for a run after this one."""
+    found = conn.execute(
+        """
+        SELECT FROM job JOIN job AS this USING (owner_id, kind, dedup_key)
+        WHERE this.id = %s AND job.status = 'queued' AND job.id <> this.id
+        """,
+        [job.id],
+    )
+    return bool(found.rowcount)
 
 
 def retry_later(conn: Connection, job: Job, error: str) -> bool:

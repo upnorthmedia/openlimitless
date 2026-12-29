@@ -43,10 +43,10 @@ def add(conn: Connection, owner: str, first_page: int, said: list[str]) -> str:
     ).fetchone()["id"]
     transcript = conn.execute(
         """
-        INSERT INTO transcript (owner_id, recording_id, content_sha256, status)
-        VALUES (%s, %s, sha256('pages'), 'ready') RETURNING id
+        INSERT INTO transcript (owner_id, recording_id, content_sha256, status, text)
+        VALUES (%s, %s, sha256('pages'), 'ready', %s) RETURNING id
         """,
-        [owner, recording],
+        [owner, recording, " ".join(said)],
     ).fetchone()["id"]
     with conn.cursor() as cursor:
         cursor.executemany(

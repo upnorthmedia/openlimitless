@@ -28,13 +28,13 @@ def run(args: argparse.Namespace) -> None:
                 SELECT transcript.id::text FROM transcript
                 JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                     AND recording.id = recording_id
-                WHERE transcript.owner_id = %(owner)s AND transcript.status = 'ready' AND (
+                WHERE transcript.owner_id = %(owner)s AND transcript.text IS NOT NULL AND (
                     %(since)s::date IS NULL OR (started_at AT TIME ZONE %(zone)s)::date >= %(since)s)
                 ORDER BY started_at DESC NULLS LAST
                 """,
                 {"owner": owner_id, "since": args.since, "zone": time_zone(conn)},
             ).fetchall()
             for transcript in transcripts:
-                queue_summary(conn, owner_id, transcript["id"], keep=True)
+                queue_summary(conn, owner_id, transcript["id"])
     count = len(transcripts)
     print(f"Queued {count} {'recording' if count == 1 else 'recordings'}. Each keeps what it has until then.")

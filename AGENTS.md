@@ -159,8 +159,9 @@ Someone without a pendant or a server, such as Apple's reviewer, sees the app's 
 - A failed job waits 10 seconds, then twice as long each time, and is marked failed after 5 tries. A handler therefore has to be safe to repeat.
 - Long work goes a part at a time: a run that saved one part returns `True`, and the job goes back in its place with its tries started over. Transcripts and speaker labels are made this way, 5 minutes of audio at a time (`recordings/parts.py`), so a restart loses at most one part, and new pages repeat only the end.
 - A worker takes only the kinds it has a handler for. Other kinds stay queued.
-- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2, recaps 3, transcripts made again 4 and chapters for older summaries 5.
-- Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again.
+- A kind that sets `slow = True` waits until no other kind has a job due, so listing a new recording does not wait for hours of transcription. A higher number waits for the lower ones too: summaries are 2, recaps 3 and chapters for older summaries 5. `after` in `queue.enqueue` lets one job wait for another kind, as transcripts made again do for recaps.
+- Whatever changes a transcript's words or times calls `queue_summary`, so its summary is written again. For a recording that may still grow it is `queue_summary_of_more`, which does that every 15 minutes at most.
+- A recording has one transcript, made by one kind of job: the first time, when it has grown and when somebody asks for it again. Its words, title and summary stay until the new ones replace them. They go only when earlier pages arrive or change, because then the words are at wrong times. So a transcript with words can end before its recording does, and `content_sha256` says which pages it was made from.
 - A new transcript replaces the lines of the old one, and `put_back` in `recordings/corrections.py` gives it the owner's corrections. Whatever saves new lines calls it in the same transaction.
 - With a dedup key, one job waits and one runs at most. Work queued during a run is done after it.
 

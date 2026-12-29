@@ -7,7 +7,7 @@ import pytest
 from psycopg import errors
 
 from wordfob.db import Connection, connect
-from wordfob.migrate import migrate
+from wordfob.migrate import migrate, migrations
 
 # These describe the server itself. Any other table holds someone's data and needs an owner.
 NO_OWNER = {"owner", "server_state", "backup_run", "schema_migration", "server_version"}
@@ -66,3 +66,52 @@ def test_a_restart_keeps_the_servers_identity(conn: Connection) -> None:
     before = conn.execute("SELECT * FROM server_state").fetchone()
     assert migrate(conn) == []
     assert conn.execute("SELECT * FROM server_state").fetchone() == before
+
+
+def test_an_update_keeps_the_words_and_what_was_asked_for_with_one_job_for_every_transcript(
+    empty_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OPEN-271, finding 1: before, one that was made again had states and a kind of job of its own."""
+    before = [
+        # What it was, whether it had words, and what had become of asking for it again.
+        ("ready", "hello", None),
+        ("ready", "hello", "queued"),
+        ("ready", "hello", "failed"),
+        ("queued", None, None),
+        ("failed", None, None),
+    ]
+    known = migrations()
+    with monkeypatch.context() as earlier, connect() as conn:
+        earlier.setattr("wordfob.migrate.migrations", lambda: {n: sql for n, sql in known.items() if n < 24})
+        migrate(conn)
+        owner = conn.execute("SELECT id FROM owner").fetchone()["id"]
+        for page, state in enumerate(before):
+            conn.execute(
+                """
+                WITH made AS (
+                    INSERT INTO recording (owner_id, pendant_id, storage_instance, first_page, last_page,
+                        duration_ms, has_encrypted_audio, content_sha256)
+                    VALUES (%s, 1, 1, %s, %s, 20, false, sha256('pages')) RETURNING *),
+                heard AS (
+                    INSERT INTO transcript (owner_id, recording_id, content_sha256, status, text, again)
+                    SELECT owner_id, id, content_sha256, %s, %s, %s FROM made RETURNING *)
+                INSERT INTO job (owner_id, kind, payload, dedup_key)
+                SELECT owner_id, CASE WHEN again IS NULL THEN 'transcribe' ELSE 'transcribe_again' END,
+                    jsonb_build_object('recording_id', recording_id), recording_id
+                FROM heard WHERE 'queued' IN (status, again)
+                """,
+                [owner, page, page, *state],
+            )
+    with connect() as conn:
+        migrate(conn)
+        after = conn.execute("""
+            SELECT transcript.status, text, job.kind, payload ->> 'after' AS after
+            FROM transcript JOIN recording ON recording.id = recording_id
+            LEFT JOIN job ON dedup_key = recording_id::text ORDER BY first_page""").fetchall()
+    assert [tuple(row.values()) for row in after] == [
+        ("ready", "hello", None, None),
+        ("queued", "hello", "transcribe", "recap"),
+        ("failed", "hello", None, None),
+        ("queued", None, "transcribe", None),
+        ("failed", None, None, None),
+    ]

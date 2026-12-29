@@ -30,12 +30,14 @@ def run(conn: Connection, job: Job) -> None:
             return
         row = conn.execute(
             f"""
-            UPDATE summary SET status = 'running', error = NULL
+            UPDATE summary SET status = 'running', error = NULL, is_outdated = false,
+                -- Another id says that a recap made from the one before is out of date.
+                id = CASE summary.status WHEN 'ready' THEN uuidv7() ELSE summary.id END
             FROM transcript JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                 AND recording.id = recording_id
             WHERE summary.owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
                 AND transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
-                AND summary.status <> 'ready'
+                AND (summary.status <> 'ready' OR is_outdated)
             RETURNING summary.id
             """,
             mine,
@@ -133,10 +135,10 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict], is_owner_know
     model = llm.load_model()
     if not model:
         # Turned off since this was queued. The next worker that has a model finds the transcript. What was
-        # written before the owner corrected something stays until then.
+        # written before stays until then.
         here = "WHERE owner_id = %(owner_id)s AND id = %(id)s"
         conn.execute(f"DELETE FROM summary {here} AND summary IS NULL", mine)
-        conn.execute(f"UPDATE summary SET status = 'ready' {here}", mine)
+        conn.execute(f"UPDATE summary SET status = 'ready', is_outdated = true {here}", mine)
         return
     written, in_day = None, True
     if any(segment["text"].strip() for segment in segments):
@@ -153,7 +155,7 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict], is_owner_know
         """
         UPDATE summary SET status = 'ready', title = %(title)s, summary = %(summary)s,
             action_items = %(action_items)s, chapters = %(chapters)s,
-            provider = %(provider)s, model = %(model)s, in_day = %(in_day)s, is_outdated = false
+            provider = %(provider)s, model = %(model)s, in_day = %(in_day)s
         WHERE owner_id = %(owner_id)s AND id = %(id)s
         """,
         mine

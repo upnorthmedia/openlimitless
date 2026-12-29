@@ -1,7 +1,9 @@
 """Turns a recording's audio into text with a time for every word.
 
-Payload: recording_id. Each run does one part of a few minutes and keeps it, and the last one puts
-the parts together. When the recording grows, or a worker stops, the finished parts still hold.
+Payload: recording_id. It is the same work for the first words, for a recording that has grown and when
+somebody asks for the words once more: those that are there stay until the new ones are done, also if that
+fails. Each run does one part of a few minutes and keeps it, and the last one puts the parts together. When
+the recording grows, or a worker stops, the finished parts still hold.
 """
 
 from collections import Counter
@@ -15,14 +17,14 @@ from wordfob import vocabulary
 from wordfob.db import Connection
 from wordfob.deletions import hold
 from wordfob.jobs.embed_segments import queue_embedding
-from wordfob.queue import Job, enqueue
+from wordfob.queue import Job, enqueue, is_queued_again
 from wordfob.recordings.corrections import put_back
 from wordfob.recordings.engine import Engine, Segment, Transcription, Word, load_engine
 from wordfob.recordings.grouping import PACKET_MS, Recording
 from wordfob.recordings.parts import done_until, fingerprint, read_part
 from wordfob.recordings.shown import SHOWN_RECORDING
 from wordfob.recordings.store import find_recording
-from wordfob.summaries.store import queue_summary
+from wordfob.summaries.store import queue_summary, queue_summary_of_more
 
 slow = True
 
@@ -35,7 +37,7 @@ def run(conn: Connection, job: Job) -> bool:
             FROM {SHOWN_RECORDING}
             WHERE recording.id = %s AND recording.owner_id = %s
                 AND transcript.recording_id = recording.id AND transcript.owner_id = recording.owner_id
-                AND transcript.content_sha256 = recording.content_sha256 AND transcript.status <> 'ready'
+                AND transcript.status <> 'ready'
             RETURNING transcript.id AS transcript_id, recording.*
             """,
             [job.payload["recording_id"], job.owner_id],
@@ -59,6 +61,8 @@ def run(conn: Connection, job: Job) -> bool:
 
 
 def gave_up(conn: Connection, job: Job, error: str) -> None:
+    if is_queued_again(conn, job):
+        return
     conn.execute(
         """
         UPDATE transcript SET status = 'failed', error = %s
@@ -106,6 +110,9 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
     if not _is_shown(conn, row):
         return False
     _hold_parts(conn, row)
+    if not _is_same(conn, row):
+        # It has grown meanwhile, and has a job for that. The words it has stay until then.
+        return False
     if _done_until(conn, row, recording, engine) != start:
         # The parts before this one were deleted or replaced meanwhile, so there would be a gap.
         return True
@@ -116,6 +123,16 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
 def _is_shown(conn: Connection, row: dict[str, Any]) -> bool:
     found = conn.execute(
         f"SELECT FROM {SHOWN_RECORDING} WHERE owner_id = %s AND id = %s", [row["owner_id"], row["id"]]
+    )
+    return bool(found.rowcount)
+
+
+def _is_same(conn: Connection, row: dict[str, Any]) -> bool:
+    """Whether the recording still has the pages it was read with. The caller holds its transcript, so new
+    pages come after what is saved now."""
+    found = conn.execute(
+        "SELECT FROM recording WHERE owner_id = %s AND id = %s AND content_sha256 = %s",
+        [row["owner_id"], row["id"], row["content_sha256"]],
     )
     return bool(found.rowcount)
 
@@ -143,10 +160,10 @@ def _hold_parts(conn: Connection, row: dict[str, Any]) -> bool:
         "SELECT FROM recording WHERE owner_id = %s AND id = %s FOR KEY SHARE", [row["owner_id"], row["id"]]
     )
     transcript = conn.execute(
-        "SELECT again FROM transcript WHERE owner_id = %s AND recording_id = %s FOR UPDATE",
+        "SELECT status FROM transcript WHERE owner_id = %s AND recording_id = %s FOR UPDATE",
         [row["owner_id"], row["id"]],
     ).fetchone()
-    return bool(transcript) and transcript["again"] == "queued"
+    return bool(transcript) and transcript["status"] == "queued"
 
 
 def _keep(
@@ -219,15 +236,23 @@ def _finish(
 
     saved = conn.execute(
         """
-        UPDATE transcript SET status = 'ready', engine = %(engine)s, model = %(model)s,
-            language = %(language)s, text = %(text)s, error = NULL, speakers = 'queued',
+        UPDATE transcript SET engine = %(engine)s, model = %(model)s, language = %(language)s,
+            text = %(text)s, content_sha256 = %(content_sha256)s, error = NULL, speakers = 'queued',
             -- Asked for once more while this was made: that has a job waiting.
-            again = CASE again WHEN 'queued' THEN again END
+            status = CASE status WHEN 'queued' THEN status ELSE 'ready' END
         WHERE id = %(id)s AND owner_id = %(owner_id)s
+        RETURNING old.content_sha256 <> new.content_sha256 AS has_grown
         """,
-        mine | {"engine": engine.name, "model": engine.model, "language": language, "text": text},
-    )
-    if not saved.rowcount:
+        mine
+        | {
+            "engine": engine.name,
+            "model": engine.model,
+            "language": language,
+            "text": text,
+            "content_sha256": row["content_sha256"],
+        },
+    ).fetchone()
+    if not saved:
         # Its pages changed meanwhile. The new transcript has a job of its own.
         return
     conn.execute("DELETE FROM segment WHERE transcript_id = %(id)s AND owner_id = %(owner_id)s", mine)
@@ -251,8 +276,23 @@ def _finish(
     enqueue(
         conn, mine["owner_id"], "label_speakers", {"transcript_id": transcript_id}, dedup_key=transcript_id
     )
-    queue_summary(conn, mine["owner_id"], transcript_id)
+    if saved["has_grown"] and not _is_over(conn, row):
+        queue_summary_of_more(conn, mine["owner_id"], transcript_id)
+    else:
+        queue_summary(conn, mine["owner_id"], transcript_id)
     queue_embedding(conn, mine["owner_id"])
+
+
+def _is_over(conn: Connection, row: dict[str, Any]) -> bool:
+    """Whether the pendant has begun another recording since. Until then, more of this one can come."""
+    found = conn.execute(
+        """
+        SELECT FROM recording WHERE owner_id = %(owner_id)s AND pendant_id = %(pendant_id)s
+            AND storage_instance = %(storage_instance)s AND first_page > %(last_page)s LIMIT 1
+        """,
+        row,
+    )
+    return bool(found.rowcount)
 
 
 def _together(

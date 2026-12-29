@@ -166,6 +166,23 @@ def test_slow_kinds_wait_until_no_other_kind_is_due(conn: Connection, owner: str
     assert queue.claim(conn, kinds, "worker", 60, slow=["transcribe"]).id == transcribe
 
 
+def test_work_that_can_wait_goes_after_another_kind_until_it_is_queued_without_waiting(
+    conn: Connection, owner: str
+) -> None:
+    """OPEN-271, finding 1: Transcribe again has the job of the first transcript, and still comes last."""
+    slow = ["transcribe", "recap"]
+    again, grown = (
+        queue.enqueue(conn, owner, "transcribe", {}, dedup_key=name, after="recap") for name in ("a", "b")
+    )
+    recap = queue.enqueue(conn, owner, "recap", {})
+    first = queue.enqueue(conn, owner, "transcribe", {}, dedup_key="c")
+    # It has grown since somebody asked for it. Asking once more does not make it wait again.
+    queue.enqueue(conn, owner, "transcribe", {}, dedup_key="b")
+    queue.enqueue(conn, owner, "transcribe", {}, dedup_key="b", after="recap")
+    taken = [queue.claim(conn, slow, "worker", 60, slow).id for _ in range(4)]
+    assert (set(taken[:2]), taken[2:]) == ({first, grown}, [recap, again])
+
+
 def test_long_work_goes_a_part_at_a_time_and_lets_quicker_kinds_in_between(
     conn: Connection, owner: str, worker: Callable[..., Worker]
 ) -> None:

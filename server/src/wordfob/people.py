@@ -276,7 +276,7 @@ def label_again(conn: Connection, owner_id: str, recording_id: str) -> None:
     ready = conn.execute(
         """
         UPDATE transcript SET speakers = 'queued'
-        WHERE owner_id = %s AND recording_id = %s AND status = 'ready' RETURNING id::text
+        WHERE owner_id = %s AND recording_id = %s AND text IS NOT NULL RETURNING id::text
         """,
         [owner_id, recording_id],
     ).fetchone()

@@ -7,16 +7,29 @@ struct AskedQuestion: Hashable {
     let text: String
 }
 
-/// Offers to answer what was typed, above the recordings that a search for it found.
+/// Offers to answer what was typed, under what a search for it found.
 struct AskRow: View {
     let question: String
+    let ask: () -> Void
 
     var body: some View {
-        Section {
-            NavigationLink(value: AskedQuestion(text: question)) {
-                IconColumn { Text("Ask “\(question)”") } icon: { Image(systemName: "questionmark.bubble") }
+        Button(action: ask) {
+            HStack(spacing: 10) {
+                Image(systemName: "questionmark.bubble").fontWeight(.semibold)
+                Text("Ask it as a question").frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
             }
+            .font(.toDo)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 48)
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.5), lineWidth: 1) }
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        // The words are in the field, which VoiceOver may have left.
+        .accessibilityLabel("Ask it as a question, “\(question)”")
     }
 }
 
@@ -37,25 +50,31 @@ struct AnswerView: View {
     }
 
     var body: some View {
-        List {
-            switch shown {
-            case .answered(let claims):
-                answer(claims)
-            case .needsPermission(let host):
-                Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 6) {
+                    PageName(question.text)
+                    if let notice = question.notice { Text(notice).font(.detail).foregroundStyle(.secondary) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .band(top: 4)
+                switch shown {
+                case .answered(let claims):
+                    answer(claims)
+                case .needsPermission(let host):
                     QuestionPermission(host: host) {
                         server.allowQuestions(to: host)
                         attempts += 1
                     }
-                } header: {
-                    SectionTitle(question.text)
+                    .padding(.horizontal, Grid.margin)
+                    .padding(.vertical, 20)
+                default:
+                    whyThereIsNone
                 }
-            default:
-                Section { whyThereIsNone.listRowBackground(Color.clear) } header: { AnswerHeader(question: question) }
             }
         }
-        .navigationTitle("Answer")
-        .navigationBarTitleDisplayMode(.inline)
+        .beginsWithABand()
+        .inkBar("Answer")
         // Runs again whenever the page comes back into sight.
         .task(id: Attempt(number: attempts, serverID: server.serverID)) { question.ask(on: server) }
         .onChange(of: scenePhase) {
@@ -87,52 +106,41 @@ struct AnswerView: View {
         case .asking:
             VStack(spacing: 8) {
                 ProgressView("Looking through your transcripts")
-                Text("This can take a few minutes.").font(.footnote).foregroundStyle(.secondary)
+                Text("This can take a few minutes.").font(.small).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, Grid.margin)
+            .padding(.top, 40)
         case .nothing:
-            ContentUnavailableView(
-                "No answer found", systemImage: "questionmark.bubble",
-                description: Text("Nothing in your transcripts answers this. Try asking it in other words.")
-            )
+            Notice("No answer found", detail: "Nothing in your transcripts answers this. Try asking it in other words.").onThePage()
         case .failed(let error):
-            AnswerProblem(error: error) { attempts += 1 }
+            AnswerProblem(error: error) { attempts += 1 }.onThePage()
         }
     }
 
-    private func answer(_ claims: [AskAnswer.Claim]) -> some View {
+    @ViewBuilder private func answer(_ claims: [AskAnswer.Claim]) -> some View {
         let recordings = Dictionary(model.recordings.map { ($0.key, $0) }) { first, _ in first }
         // By their place, because a model can say the same thing twice.
-        return ForEach(claims.indices, id: \.self) { index in
-            Section {
-                Text(claims[index].text)
-                ForEach(claims[index].citations.indices, id: \.self) { place in
-                    let citation = claims[index].citations[place]
-                    CitationRow(citation: citation, recording: recordings[citation.recording.key])
-                }
-            } header: {
-                if index == claims.startIndex { AnswerHeader(question: question) }
-            } footer: {
-                if index == claims.endIndex - 1 {
-                    Text("A language model wrote this, and it can be wrong. Press a moment to hear what was said.")
-                }
+        ForEach(claims.indices, id: \.self) { index in
+            Text(claims[index].text)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Grid.margin)
+                .padding(.top, 20)
+                .padding(.bottom, 8)
+            ForEach(claims[index].citations.indices, id: \.self) { place in
+                let citation = claims[index].citations[place]
+                Hairline().padding(.leading, Grid.margin)
+                CitationRow(citation: citation, recording: recordings[citation.recording.key])
             }
+            Hairline()
         }
-    }
-}
-
-/// The question, and under it what the server has to say about how it looked for the answer.
-private struct AnswerHeader: View {
-    let question: RecordingQuestion
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(question.text)
-            // The color, the case and the spacing are a list's own, which are for headings.
-            if let notice = question.notice { Text(notice).font(.subheadline).foregroundStyle(Color(.label)).textCase(nil) }
-        }
-        .padding(.bottom, question.notice == nil ? 0 : 8)
+        Text("A language model wrote this, and it can be wrong. Press a moment to hear what was said.")
+            .font(.small)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Grid.margin)
+            .padding(.vertical, 16)
     }
 }
 
@@ -146,30 +154,37 @@ private struct CitationRow: View {
     /// Nil when only the server has it.
     let recording: Recording?
 
-    @Environment(\.dynamicTypeSize) private var textSize
-
     var body: some View {
         if let recording {
-            NavigationLink(value: FoundRecording(recording: recording, matches: [citation.match], playsAtOnce: true)) { label }
+            NavigationLink(value: FoundRecording(recording: recording, matches: [citation.match], playsAtOnce: true)) { row }
+                .buttonStyle(.plain)
                 .accessibilityHint("Plays from \(time)")
         } else {
-            label
+            row
         }
     }
 
-    private var label: some View {
-        let layout = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
-        return layout {
-            Text(time).monospacedDigit().foregroundStyle(.secondary).accessibilityLabel("At \(time)")
-            VStack(alignment: .leading, spacing: 4) {
-                Text("“\(citation.match.text)”")
-                Text(citation.recording.dayAndTime(recording)).foregroundStyle(.secondary)
-                if recording == nil { Text("This recording isn't on this iPhone.").foregroundStyle(.secondary) }
+    private var row: some View {
+        Ledger {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("“\(citation.match.text)”")
+                    Text(citation.recording.dayAndTime(recording)).font(.detail).foregroundStyle(.secondary)
+                    if recording == nil { Text("This recording isn't on this iPhone.").font(.detail).foregroundStyle(.secondary) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if recording != nil {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
             }
+        } lead: {
+            Text(time.whole).font(.detailStrong).monospacedDigit().accessibilityLabel("At \(time)")
         }
-        .font(.subheadline)
+        .font(.detail)
+        .padding(.vertical, 12)
+        .padding(.horizontal, Grid.margin)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 
@@ -186,12 +201,10 @@ private struct AnswerProblem: View {
         if error == .deviceRefused {
             ServerProblem(error: error, title: "Can't answer")
         } else {
-            ContentUnavailableView {
-                Label(error == .notReachable ? "Server not reachable" : "Can't answer", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(reason)
-            } actions: {
-                Button("Try again", action: tryAgain).fontWeight(.semibold)
+            Notice(
+                error == .notReachable ? "Server not reachable" : "Can't answer", systemImage: "exclamationmark.triangle", detail: reason
+            ) {
+                Button("Try again", action: tryAgain).outlinedButton()
             }
         }
     }

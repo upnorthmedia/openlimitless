@@ -14,7 +14,7 @@ final class CorrectingUITests: UITestCase {
         app.forgetServer()
         app.goBack()
         app.show("Recordings")
-        if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
+        if !app.button(with: long).waitForExistence(timeout: 2) {
             app.syncPendant()
             app.show("Recordings")
         }
@@ -28,7 +28,7 @@ final class CorrectingUITests: UITestCase {
         app.attachScreenshot(to: self, named: "Correcting words")
 
         try app.correct("stimulated", to: "simulated")
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Your server heard “stimulated”"].exists)
         XCTAssertTrue(app.staticTexts["“stimulated” is in 14 more lines"].exists)
         app.attachScreenshot(to: self, named: "Corrected one line")
@@ -38,7 +38,7 @@ final class CorrectingUITests: UITestCase {
         app.buttons["Undo the other lines"].tap()
         XCTAssertTrue(app.buttons["Correct 14 lines"].waitForExistence(timeout: 5))
         app.buttons["Undo “\(simulated)”"].tap()
-        XCTAssertTrue(line("Hello from the stimulated pendant").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: "Hello from the stimulated pendant").waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Your server heard “stimulated”"].exists)
 
         // The server keeps it, so it is there when the recording is opened again.
@@ -46,13 +46,14 @@ final class CorrectingUITests: UITestCase {
         app.buttons["Correct 14 lines"].tap()
         XCTAssertTrue(app.staticTexts["Corrected 14 more lines"].waitForExistence(timeout: 5))
         app.goBack()
-        app.staticTexts[long].firstMatch.tap()
-        let corrected = line("Hello from the simulated pendant")
+        app.button(with: long).tap()
+        app.openWords()
+        let corrected = app.button(with: "Hello from the simulated pendant")
         XCTAssertTrue(corrected.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Your server heard “stimulated”"].exists)
         XCTAssertTrue(app.buttons["Share"].exists)
 
-        // In the corrected line "test" is still said 4.06 seconds into the audio. The summary above has the word too.
+        // In the corrected line "test" is still said 4.06 seconds into the audio. The title above has the word too.
         let word = try app.coordinate(ofWord: "test", in: corrected), pressed = Date.now
         word.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
@@ -74,15 +75,15 @@ final class CorrectingUITests: UITestCase {
         app.buttons["Done"].tap()
         XCTAssertFalse(app.staticTexts["Your server wrote “\(written)”"].exists)
         app.goBack()
-        XCTAssertTrue(app.staticTexts["Three reminders"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts[written].exists)
+        XCTAssertTrue(app.button(with: "Three reminders").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.button(with: written).exists)
 
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         app.startCorrecting()
         app.buttons["Undo the title"].tap()
         XCTAssertTrue(app.buttons[written].waitForExistence(timeout: 5))
         app.goBack()
-        XCTAssertTrue(app.staticTexts[written].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: written).waitForExistence(timeout: 5))
         withExtendedLifetime(server) {}
     }
 
@@ -125,7 +126,7 @@ final class CorrectingUITests: UITestCase {
         try server.listen()
         app.buttons["Save words"].tap()
         XCTAssertTrue(app.buttons["Save words"].waitForNonExistence(timeout: 20))
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
     }
 
     func testShowsWhatAnotherDeviceSavedBeforeItIsReplaced() throws {
@@ -164,10 +165,10 @@ final class CorrectingUITests: UITestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("dentist")
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
+        let result = app.button(with: "call the dentist")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         result.tap()
-        let wrong = line("when no real device")
+        let wrong = app.button(with: "when no real device")
         XCTAssertTrue(wrong.waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Found word, marked")
         app.startCorrecting()
@@ -192,13 +193,10 @@ final class CorrectingUITests: UITestCase {
 
     private func open(on server: StandInServer) throws {
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the stimulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        app.openWords()
+        XCTAssertTrue(app.button(with: "Hello from the stimulated pendant").waitForExistence(timeout: 5))
     }
 
     private var lost: XCUIElement { app.buttons["“product” was corrected to “budget”"] }
-
-    private func line(_ start: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
-    }
 }

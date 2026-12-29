@@ -55,7 +55,7 @@ struct PairingScanner: View {
             .ignoresSafeArea(edges: .bottom)
             .overlay(alignment: .bottom) {
                 Text(problem ?? "Point the camera at the QR code from your server.")
-                    .font(.subheadline)
+                    .font(.detail)
                     .multilineTextAlignment(.center)
                     .padding()
                     .background(.regularMaterial, in: .rect(cornerRadius: 12))

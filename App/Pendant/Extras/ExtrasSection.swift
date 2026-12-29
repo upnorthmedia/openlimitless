@@ -7,29 +7,20 @@ struct ExtrasSection: View {
 
     var body: some View {
         @Bindable var extras = extras
-        Section {
+        PageGroup(
+            name: "This iPhone",
+            footer: extras.lock.isOn ? "While the lock is on, the widget shows nothing, and alerts and Siri give no details." : nil
+        ) {
             LockSwitch()
-            NavigationLink(value: SettingsPage.alerts) {
-                IconColumn {
-                    HStack {
-                        Text("Alerts")
-                        Spacer()
-                        Text(extras.canAlert ? "On" : "Off").foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "bell")
+            PageLink(page: SettingsPage.alerts) {
+                HStack {
+                    Text("Alerts")
+                    Spacer()
+                    Text(extras.canAlert ? "On" : "Off").font(.words).foregroundStyle(.secondary)
                 }
             }
-            Toggle(isOn: $extras.shortcutsAreOn) {
-                IconColumn { Text("Siri and shortcuts") } icon: { Image(systemName: "mic") }
-            }
-            Toggle(isOn: $extras.widgetIsOn) {
-                IconColumn { Text("Widget") } icon: { Image(systemName: "widget.small") }
-            }
-        } header: {
-            SectionTitle("This iPhone")
-        } footer: {
-            if extras.lock.isOn { Text("While the lock is on, the widget shows nothing, and alerts and Siri give no details.") }
+            Toggle("Siri and shortcuts", isOn: $extras.shortcutsAreOn).rowHeight()
+            Toggle("Widget", isOn: $extras.widgetIsOn).rowHeight()
         }
     }
 }
@@ -40,16 +31,13 @@ private struct LockSwitch: View {
 
     var body: some View {
         Toggle(isOn: Binding { extras.lock.isOn } set: { on in Task { await extras.turnLock(on: on) } }) {
-            IconColumn {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Lock with \(OwnerChecks.method.name)")
-                    if let problem { Text(problem).font(.footnote) }
-                }
-            } icon: {
-                Image(systemName: OwnerChecks.method.symbolName)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Lock with \(OwnerChecks.method.name)")
+                if let problem { Text(problem).font(.small) }
             }
         }
         .disabled(extras.lock.isAsking)
+        .rowHeight()
     }
 
     private var problem: String? {
@@ -67,16 +55,16 @@ struct AlertsView: View {
     @Environment(Extras.self) private var extras
 
     var body: some View {
-        List {
+        PageList {
             if extras.alertsAreRefused {
                 Section {
                     IconColumn {
                         VStack(alignment: .leading, spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Notifications are off").font(.headline)
-                                Text("Allow them for Wordfob in the iPhone's Settings to get alerts.").font(.subheadline)
+                                Text("Notifications are off").font(.rowTitle)
+                                Text("Allow them for Wordfob in the iPhone's Settings to get alerts.").font(.detail)
                             }
-                            Link("Open Settings", destination: URL(string: UIApplication.openNotificationSettingsURLString)!).fontWeight(.semibold)
+                            Link("Open Settings", destination: URL(string: UIApplication.openNotificationSettingsURLString)!).outlinedButton()
                         }
                     } icon: {
                         Image(systemName: "bell.slash").foregroundStyle(.secondary)
@@ -93,8 +81,7 @@ struct AlertsView: View {
             }
             .disabled(extras.alertsAreRefused)
         }
-        .navigationTitle("Alerts")
-        .navigationBarTitleDisplayMode(.inline)
+        .inkBar("Alerts")
     }
 }
 
@@ -115,7 +102,7 @@ private struct AlertSwitch: View {
         Toggle(isOn: Binding { extras.isOn(alert) } set: { on in Task { await extras.turn(alert, on: on) } }) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                Text(detail).font(.small).foregroundStyle(.secondary)
             }
         }
     }

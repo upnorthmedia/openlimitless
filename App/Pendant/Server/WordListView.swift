@@ -12,13 +12,10 @@ struct WordListView: View {
                 WordListEditor(list: list, words: words)
             } else {
                 // Not a list, which would draw the way to the server as a row instead of a button.
-                ScrollView { whyThereIsNone.frame(maxWidth: .infinity) }
-                    .defaultScrollAnchor(.center, for: .alignment)
-                    .background(Color(.systemGroupedBackground))
+                ScrollView { whyThereIsNone.frame(maxWidth: .infinity) }.page()
             }
         }
-        .navigationTitle("Word list")
-        .navigationBarTitleDisplayMode(.inline)
+        .inkBar("Word list")
         .task(id: server.isPaired ? server.serverID : nil) {
             let list = WordList(connection: server)
             self.list = list
@@ -37,26 +34,27 @@ struct WordListView: View {
     @ViewBuilder private var whyThereIsNone: some View {
         switch server.state {
         case .notPaired:
-            ContentUnavailableView {
-                Label("The word list needs your server", systemImage: "character.book.closed")
-            } description: {
-                Text("Your server makes the transcripts, and this list tells it how to spell names. Connect to it first.")
-            } actions: {
-                NavigationLink("Connect to server", value: SettingsPage.server).filledButton().controlSize(.large)
+            Notice(
+                "The word list needs your server",
+                detail: "Your server makes the transcripts, and this list tells it how to spell names. Connect to it first."
+            ) {
+                NavigationLink("Connect to server", value: SettingsPage.server).filledButton()
             }
+            .onThePage()
         case .refused:
-            ServerProblem(error: .deviceRefused, title: "Can't get the word list")
+            ServerProblem(error: .deviceRefused, title: "Can't get the word list").onThePage()
         case .paired, .unreadable:
             switch list?.state {
             case .unavailable(.notFound):
-                ContentUnavailableView(
+                Notice(
                     "Can't get the word list", systemImage: "exclamationmark.triangle",
-                    description: Text("Your server needs an update before it can keep one.")
+                    detail: "Your server needs an update before it can keep one."
                 )
+                .onThePage()
             case .unavailable(let error):
-                ServerProblem(error: error, title: "Can't get the word list")
+                ServerProblem(error: error, title: "Can't get the word list").onThePage()
             case nil, .loading, .ready:
-                ProgressView("Opening word list")
+                ProgressView("Opening word list").padding(.top, 40)
             }
         }
     }
@@ -78,7 +76,7 @@ private struct WordListEditor: View {
     @FocusState private var isTyping: Bool
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 if isFull { Text("The list is full. Remove a word to add another.") } else { newWord }
             } footer: {
@@ -122,7 +120,7 @@ private struct WordListEditor: View {
             }
         Button(action: add) {
             HStack {
-                Text("Add word").fontWeight(.semibold)
+                Text("Add word").font(.rowTitle)
                 if isAdding {
                     Spacer()
                     ProgressView()

@@ -2,11 +2,11 @@
 
 A language model you choose can read each transcript once it is ready and write a title and a short summary. Once it knows [which voice is yours](#your-action-items), it also lists action items: what you still have to do. Each links to the second it was said. A recording of 15 minutes or more also gets up to 12 chapters, each with the time it starts. Once a day's recordings have summaries, it writes a recap of the day. It also answers questions about what was said.
 
-The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items above the transcript, and each day's recap under the day. In both you can [correct](transcription.md#correct-what-was-heard) a title, and yours stays when the summary is written again.
+The iPhone app and the web app show a recording's title in the list, its summary, chapters and action items on its page, and each day's recap under the day. The iPhone app calls action items To do. In both you can [correct](transcription.md#correct-what-was-heard) a title, and yours stays when the summary is written again.
 
 A recording that is still growing keeps its title and summary until new ones replace them. They are written again every 15 minutes at most, and once more after it ends: at once when the pendant has begun another recording, and otherwise within those 15 minutes.
 
-In the iPhone app, the button beside an action item offers it to Apple's Reminders. You can change the words there before you add them. The reminder has a link that opens the recording at the second it was said. If your Reminders sync with iCloud, its words go to Apple.
+In the iPhone app, Add to Reminders under an action item offers it to Apple's Reminders. You can change the words there before you add them. The reminder has a link that opens the recording at the second it was said. If your Reminders sync with iCloud, its words go to Apple.
 
 This is off until you choose a model. **A local model keeps the words of your transcripts on your own computers. A hosted model is sent them.** Audio is never sent to either kind.
 
@@ -106,7 +106,7 @@ Without it, days are in UTC. A recap is written again when another recording of 
 
 ## Questions
 
-Type a question such as "What did the mechanic say about my car?" into the search, on the iPhone or in the browser, then press Ask above the results. Pressing a moment in the answer plays it. For other programs there is `POST /v1/ask`, which `docs/api/openapi.yaml` describes.
+Type a question such as "What did the mechanic say about my car?" into the search, then press Ask it as a question on the iPhone, or Ask above the results in the browser. Pressing a moment in the answer plays it. For other programs there is `POST /v1/ask`, which `docs/api/openapi.yaml` describes.
 
 With a hosted model, the iPhone app and the web app first name the company and ask whether it may have your questions, and they ask again when you set another one. Each iPhone and each browser asks for itself. You can take a yes back: on the iPhone in Settings, under Who gets your words, and in the browser with Stop sending, above the search results. Signing out of the browser takes it back too.
 

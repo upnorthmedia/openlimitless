@@ -56,14 +56,6 @@ enum OwnerChecks {
             case .passcode: "passcode"
             }
         }
-
-        var symbolName: String {
-            switch self {
-            case .faceID: "faceid"
-            case .touchID: "touchid"
-            case .passcode: "lock"
-            }
-        }
     }
 }
 

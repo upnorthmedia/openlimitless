@@ -184,9 +184,13 @@ public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
     public let hasWords: Bool?
     /// What it is about, in a few words. Nil until its summary is ready.
     public let title: String?
+    /// Who else spoke, by the names the owner gave them, whoever said most first. Only in the list of recordings,
+    /// and nil from a server that doesn't say.
+    public let people: [String]?
 
     enum CodingKeys: CodingKey {
         case id, pendantId, storageInstance, firstPage, lastPage, startedAt, durationMs, hasEncryptedAudio, transcriptStatus, hasWords, title
+        case people
     }
 
     public init(from decoder: any Decoder) throws {
@@ -208,6 +212,7 @@ public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
         transcriptStatus = try container.decode(TranscriptStatus.self, forKey: .transcriptStatus)
         hasWords = try container.decodeIfPresent(Bool.self, forKey: .hasWords)
         title = try container.decodeIfPresent(String.self, forKey: .title)
+        people = try container.decodeIfPresent([String].self, forKey: .people)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -223,6 +228,7 @@ public struct ServerRecording: Codable, Identifiable, Hashable, Sendable {
         try container.encode(transcriptStatus, forKey: .transcriptStatus)
         try container.encode(hasWords, forKey: .hasWords)
         try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(people, forKey: .people)
     }
 }
 

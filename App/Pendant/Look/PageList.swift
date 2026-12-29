@@ -1,0 +1,22 @@
+import SwiftUI
+
+/// The rows of a page that was opened from one of the four screens, or of a sheet: on the page's own color, from edge
+/// to edge, with a hairline between them.
+struct PageList<Rows: View>: View {
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        List {
+            Group { rows }
+                .listRowInsets(EdgeInsets(top: 12, leading: Grid.margin, bottom: 12, trailing: Grid.margin))
+                .listRowBackground(Color(.page))
+                .listRowSeparatorTint(Color(.hairline))
+                .listSectionSeparator(.hidden)
+                // Otherwise the line under a row with an icon starts at its words.
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        }
+        .listStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .page()
+    }
+}

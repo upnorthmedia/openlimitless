@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import PendantKit
 
-/// The titles and recaps the server's model wrote, and which recordings have no words: from the cache at once,
-/// then from the server for as long as someone looks at the app. Without a model there are no titles or recaps.
+/// The titles and recaps the server's model wrote, who spoke, and which recordings have no words: from the cache at
+/// once, then from the server for as long as someone looks at the app. Without a model there are no titles or recaps.
 @MainActor @Observable
 public final class RecordingSummaries {
     struct Overview: Codable, Equatable, Sendable {
@@ -13,20 +13,36 @@ public final class RecordingSummaries {
         /// The recordings in which the server heard nobody speak, each with the last page it listened to. Nil when an
         /// earlier version saved this.
         var wordless: [RecordingKey: Int]?
+        /// Who spoke, where the server says. Nil when an earlier version saved this.
+        var people: [RecordingKey: People]?
+        /// The recordings whose words aren't there. Nil when an earlier version saved this.
+        var withoutTranscript: [RecordingKey: TranscriptStatus]?
 
         mutating func take(_ recording: ServerRecording) {
             titles[recording.key] = recording.title.map { Title($0, lastPage: recording.lastPage) }
             wordless = wordless ?? [:]
             wordless?[recording.key] = recording.hasWords == false ? recording.lastPage : nil
+            people = people ?? [:]
+            people?[recording.key] = recording.people.flatMap { $0.isEmpty ? nil : People(names: $0, lastPage: recording.lastPage) }
+            withoutTranscript = withoutTranscript ?? [:]
+            withoutTranscript?[recording.key] = recording.transcriptStatus == .ready ? nil : recording.transcriptStatus
         }
 
         func without(_ deleted: DeletedPages) -> Overview {
             Overview(
                 titles: titles.filter { !$0.key.isDeleted(deleted, through: $0.value.lastPage) },
                 recaps: recaps.filter { !$0.isAbout(deleted) },
-                wordless: wordless?.filter { !$0.key.isDeleted(deleted, through: $0.value) }
+                wordless: wordless?.filter { !$0.key.isDeleted(deleted, through: $0.value) },
+                people: people?.filter { !$0.key.isDeleted(deleted, through: $0.value.lastPage) },
+                withoutTranscript: withoutTranscript?.filter { !$0.key.isDeleted(deleted, through: $0.key.firstPage) }
             )
         }
+    }
+
+    struct People: Codable, Equatable, Sendable {
+        let names: [String]
+        /// The last page of what they were heard in.
+        let lastPage: Int
     }
 
     struct Title: Codable, Equatable, Sendable {
@@ -52,6 +68,10 @@ public final class RecordingSummaries {
 
     /// How often something was corrected on the server from here. What it answered before that can lack it.
     public private(set) var timesCorrected = 0
+    /// How often who somebody is was changed on the server from here.
+    private var timesNamed = 0
+    /// The wait for the next time the server is asked.
+    private var nap: Task<Void, Never>?
     private var overview = Overview()
     /// Whose `overview` is.
     private var serverID: String?
@@ -66,6 +86,21 @@ public final class RecordingSummaries {
     /// One that was written from a deleted recording stays away until the server has written another.
     public func title(of key: RecordingKey, without deleted: DeletedPages = .init()) -> String? {
         overview.titles[key].flatMap { key.isDeleted(deleted, through: $0.lastPage) ? nil : $0.text }
+    }
+
+    /// Who else spoke, by the names the owner gave them, whoever said most first. Empty while the server doesn't say.
+    public func people(in key: RecordingKey, without deleted: DeletedPages = .init()) -> [String] {
+        overview.people?[key].flatMap { key.isDeleted(deleted, through: $0.lastPage) ? nil : $0.names } ?? []
+    }
+
+    /// Why a recording has no words yet. Nil when it has them, or the server hasn't said.
+    public func missingTranscript(of key: RecordingKey) -> TranscriptStatus? { overview.withoutTranscript?[key] }
+
+    /// Asks about every recording again at once. The server uses a name wherever it hears the voice, so after somebody
+    /// was named, renamed or removed from here, or marked as the owner, any of them can say others.
+    public func peopleChanged() {
+        timesNamed += 1
+        nap?.cancel()
     }
 
     /// Whether the server listened to all of a recording and heard nobody speak. One that has grown since waits for
@@ -88,7 +123,7 @@ public final class RecordingSummaries {
     /// One that was written from a deleted recording stays away until the server has written it again without.
     public func recaps(for keys: some Sequence<RecordingKey>, without deleted: DeletedPages = .init()) -> [RecordingKey: [Recap]] {
         let keys = Set(keys)
-        return overview.recaps.filter { $0.hasSomethingToShow && !$0.isAbout(deleted) }.reduce(into: [:]) { places, recap in
+        return overview.recaps.filter { !$0.isAbout(deleted) }.reduce(into: [:]) { places, recap in
             if let newest = recap.recordings.last(where: { keys.contains($0.key) }) { places[newest.key, default: []].append(recap) }
         }
     }
@@ -102,17 +137,18 @@ public final class RecordingSummaries {
             if let serverID, let saved = await cache.overview(from: serverID), self.serverID == serverID { overview = saved }
         }
         guard let serverID else { return }
-        var hasAskedForAll = false
+        /// `timesNamed` when every recording was last asked about.
+        var askedForAll: Int?
         while !Task.isCancelled {
-            let timesCorrected = timesCorrected
+            let timesCorrected = timesCorrected, timesNamed = timesNamed
             do {
                 // Any recording can have got its title while nobody looked. After that only the newest are likely to.
-                let current = try await hasAskedForAll ? newest(on: connection) : all(on: connection)
+                let current = try await askedForAll == timesNamed ? newest(on: connection) : all(on: connection)
                 // While the answers were on their way, the person may have connected to another server.
                 guard connection.serverID == serverID, self.serverID == serverID else { return }
                 // They may also have corrected something, and the answers can be from before that.
-                guard self.timesCorrected == timesCorrected else { continue }
-                hasAskedForAll = true
+                guard self.timesCorrected == timesCorrected, self.timesNamed == timesNamed else { continue }
+                askedForAll = timesNamed
                 if current != overview {
                     overview = current
                     // Without a saved copy they are only missing the next time the server is away.
@@ -121,7 +157,10 @@ public final class RecordingSummaries {
             } catch ServerError.deviceRefused, ServerError.notPaired {
                 return
             } catch {} // What was written before stays on screen, and the server screen says what is wrong.
-            try? await Task.sleep(for: pause)
+            guard self.timesNamed == timesNamed else { continue }
+            let nap = Task { [pause] in _ = try? await Task.sleep(for: pause) }
+            self.nap = nap
+            await withTaskCancellationHandler { await nap.value } onCancel: { nap.cancel() }
         }
     }
 
@@ -153,14 +192,42 @@ public final class RecordingSummaries {
 extension Recap {
     fileprivate func isAbout(_ deleted: DeletedPages) -> Bool { recordings.contains { $0.isDeleted(deleted) } }
 
-    /// The server lists a day once one of its recordings has a summary, before the recap is written.
-    fileprivate var hasSomethingToShow: Bool { text != nil || status == .failed || !actionItems.isEmpty }
+    /// The text, a sentence at a time. In one piece when it doesn't come apart cleanly, because half a sentence says
+    /// something else.
+    public var sentences: [String] {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return [] }
+        var sentences: [String] = []
+        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { sentence, _, _, _ in
+            guard let sentence = sentence?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty else { return }
+            // The system also ends a sentence after "Mr." or "J.".
+            if let last = sentences.last, last.endsWithAnAbbreviation {
+                sentences[sentences.count - 1] = "\(last) \(sentence)"
+            } else {
+                sentences.append(sentence)
+            }
+        }
+        return sentences.allSatisfy(\.isWholeSentence) ? sentences : [text]
+    }
 
-    /// What is left to do, from the newest recording to the oldest, as recordings are listed. Within one,
-    /// in the order it was said.
+    /// What is left to do, with what was said last first, as recordings are listed.
     public var newestFirst: [(recording: ServerRecording, item: ActionItem)] {
         recordings.reversed().flatMap { recording in
-            actionItems.filter { $0.recordingId == recording.id }.map { (recording, $0) }
+            actionItems.filter { $0.recordingId == recording.id }.sorted { $0.startMs > $1.startMs }.map { (recording, $0) }
         }
+    }
+}
+
+private extension String {
+    /// A short word with a capital before its period, such as "Mr." or "St.", or an initial. "Ben." looks the same, and
+    /// then two sentences stay on one line.
+    var endsWithAnAbbreviation: Bool {
+        guard last == ".", let word = split(separator: " ").last?.dropLast(), word.first?.isUppercase == true else { return false }
+        return word.count == 1 || word.count < 5 && word.dropFirst().allSatisfy(\.isLowercase)
+    }
+
+    /// Not a line of a list, a heading or what is left of a sentence.
+    var isWholeSentence: Bool {
+        guard let end = last(where: { !"\"'”’)]".contains($0) }), ".!?…".contains(end) else { return false }
+        return first?.isLowercase == false && split(separator: " ").count > 2
     }
 }

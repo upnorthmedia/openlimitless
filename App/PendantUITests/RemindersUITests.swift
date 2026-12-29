@@ -21,15 +21,14 @@ final class RemindersUITests: UITestCase {
         let server = try StandInServer()
         let title = try openLongRecording(on: server)
 
-        let button = app.buttons["Add “Call the dentist” to Reminders"]
-        button.tap()
+        try offer()
         let question = app.alerts["Add this to Reminders?"]
         XCTAssertTrue(question.waitForExistence(timeout: 5))
         XCTAssertTrue(question.staticTexts.matching(NSPredicate(format: "label CONTAINS 'go to Apple'")).firstMatch.exists)
         app.attachScreenshot(to: self, named: "Said once")
         question.buttons["Cancel"].tap()
         XCTAssertFalse(choice.waitForExistence(timeout: 2))
-        button.tap()
+        try offer()
         question.buttons["Continue"].tap()
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
         // Its pictures come in after it.
@@ -53,9 +52,9 @@ final class RemindersUITests: UITestCase {
         app.terminate()
         app.launchArguments = []
         app.launch()
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
-        button.tap()
+        app.button(with: long).tap()
+        XCTAssertTrue(toDo.waitForExistence(timeout: 5))
+        try offer()
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
         XCTAssertFalse(question.exists)
         choice.tap()
@@ -120,12 +119,17 @@ final class RemindersUITests: UITestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "A link to a recording that isn't here")
         alert.buttons["Close"].tap()
-        XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
     }
 
     // MARK: - Steps
 
     private var long: String { app.length(seconds: 176) }
+
+    private var toDo: XCUIElement { app.buttons["Call the dentist"] }
+
+    /// Presses "Add to Reminders". To VoiceOver it's an action of the to-do, so the tree doesn't say where it is.
+    private func offer() throws { try app.coordinate(ofWord: "Add to Reminders", in: toDo).tap() }
 
     /// Reminders, in the share sheet.
     private var choice: XCUIElement { app.cells["Reminders"].firstMatch }
@@ -137,14 +141,14 @@ final class RemindersUITests: UITestCase {
         app.forgetServer()
         app.goBack()
         app.show("Recordings")
-        if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
+        if !app.button(with: long).waitForExistence(timeout: 2) {
             app.syncPendant()
             app.show("Recordings")
         }
         server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .ready) }
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Action items"].waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(toDo.waitForExistence(timeout: 5))
         return app.pageTitle
     }
 

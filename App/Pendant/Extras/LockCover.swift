@@ -86,23 +86,33 @@ private struct LockedScreen: View {
     let lock: AppLock
 
     var body: some View {
-        ContentUnavailableView {
-            Label("Wordfob is locked", systemImage: "lock")
-        } description: {
-            switch lock.problem {
-            case .notRecognized: Text("That didn't work. Try again.")
-            case .noPasscode: Text("This iPhone has no passcode, so Wordfob can't tell who you are. Set one in the iPhone's Settings.")
-            case .cannotSave, nil: EmptyView()
+        ScrollView {
+            VStack(spacing: 20) {
+                PendantMark().frame(width: 72)
+                VStack(spacing: 8) {
+                    Text("Wordfob is locked").font(.pageName).accessibilityAddTraits(.isHeader)
+                    if let problem { Text(problem).font(.detail).foregroundStyle(.secondary) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if lock.isLocked {
+                    Button("Unlock Wordfob") { Task { await lock.unlock() } }.filledButton().disabled(lock.isAsking)
+                }
             }
-        } actions: {
-            if lock.isLocked {
-                Button("Unlock Wordfob") { Task { await lock.unlock() } }.filledButton().controlSize(.large).disabled(lock.isAsking)
-                    // Without a sentence above it the system puts the button right under the title.
-                    .padding(.top, lock.problem == nil ? 12 : 0)
-            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .band()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.center, for: .alignment)
+        .background(Color(.band), ignoresSafeAreaEdges: .all)
+    }
+
+    private var problem: String? {
+        switch lock.problem {
+        case .notRecognized: "That didn't work. Try again."
+        case .noPasscode: "This iPhone has no passcode, so Wordfob can't tell who you are. Set one in the iPhone's Settings."
+        case .cannotSave, nil: nil
+        }
     }
 }
 
@@ -117,7 +127,7 @@ private struct FirstUnlock: ViewModifier {
 
     func body(content: Content) -> some View {
         ZStack {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            Color(.band).ignoresSafeArea()
             if wasOpen || !lock.isLocked { content }
         }
         .onChange(of: lock.isLocked, initial: true) { if !lock.isLocked { wasOpen = true } }

@@ -79,7 +79,7 @@ private struct DeletingQuestion: ViewModifier {
                 NavigationStack {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            Text(title).font(.pageName).accessibilityAddTraits(.isHeader)
                             Text(consequence)
                             Button(role: .destructive) {
                                 isPresented = false
@@ -95,6 +95,7 @@ private struct DeletingQuestion: ViewModifier {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                     }
+                    .page()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { isPresented = false } }
                     }

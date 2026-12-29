@@ -6,32 +6,22 @@ struct PrivacySection: View {
     @Environment(ServerConnection.self) private var server
 
     var body: some View {
-        Section {
+        PageGroup(name: "Privacy") {
             if case .paired(let pairing) = server.state {
-                NavigationLink(value: SettingsPage.words) {
-                    IconColumn {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Who gets your words")
-                            // A line each: "api.openai.com and Claude on my laptop" reads as if both were on the laptop.
-                            ForEach(pairing.whoGetsWords, id: \.self) {
-                                HostName($0).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    } icon: {
-                        Image(systemName: "text.quote")
+                PageLink(page: SettingsPage.words) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Who gets your words")
+                        // A line each: "api.openai.com and Claude on my laptop" reads as if both were on the laptop.
+                        ForEach(pairing.whoGetsWords, id: \.self) { HostName($0).font(.detail).foregroundStyle(.secondary) }
                     }
                 }
                 .accessibilityIdentifier("Who gets your words")
                 // The server's settings may name another company since the app last asked.
                 .task { await server.check() }
             }
-            NavigationLink(value: SettingsPage.recentlyDeleted) {
-                IconColumn { Text("Recently deleted") } icon: { Image(systemName: "trash") }
-            }
-            PageLink("Privacy policy", systemImage: "hand.raised", destination: PrivacyPages.policy)
-            PageLink("Recording other people", systemImage: "person.2", destination: PrivacyPages.recordingOthers)
-        } header: {
-            SectionTitle("Privacy")
+            PageLink(page: SettingsPage.recentlyDeleted) { Text("Recently deleted") }
+            WebLink("Privacy policy", destination: PrivacyPages.policy)
+            WebLink("Recording other people", destination: PrivacyPages.recordingOthers)
         }
     }
 }
@@ -46,26 +36,24 @@ struct PrivacyIcon: View {
 }
 
 /// Opens a web page in the browser.
-private struct PageLink: View {
+private struct WebLink: View {
     let title: String
-    let systemImage: String
     let destination: URL
 
-    init(_ title: String, systemImage: String, destination: URL) {
+    init(_ title: String, destination: URL) {
         self.title = title
-        self.systemImage = systemImage
         self.destination = destination
     }
 
     var body: some View {
         Link(destination: destination) {
-            HStack {
-                IconColumn { Text(title) } icon: { PrivacyIcon(systemName: systemImage) }
-                Spacer()
-                Image(systemName: "arrow.up.right").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
+            HStack(spacing: 8) {
+                Text(title).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
-            .foregroundStyle(Color(.label))
+            .rowHeight()
         }
+        .buttonStyle(.plain)
         .accessibilityHint("Opens your browser")
     }
 }

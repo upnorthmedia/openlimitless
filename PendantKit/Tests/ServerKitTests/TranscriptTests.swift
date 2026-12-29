@@ -372,6 +372,26 @@ struct TranscriptWordsTests {
         #expect(answer.snippetMatches.map { String(snippet[$0]) } == expected)
     }
 
+    /// DESIGN.md: a found recording says "Said 4 times" when the answer can tell.
+    @Test(arguments: [
+        ("van", ["van", "Van,", "van."], 3),
+        (" Van? ", ["van"], 1),
+        // Two words are two matches each time, and a place that was found by its meaning is a whole line.
+        ("the van", ["the", "van"], nil),
+        ("van", ["We need to book the van."], nil),
+        ("van", [], nil),
+    ] as [(String, [String], Int?)])
+    func countsHowOftenAWordWasSaid(query: String, matches: [String], times: Int?) throws {
+        let recording = try JSONDecoder.server.decode(SearchAnswer.self, from: example("search")).results[0].recording
+        func said(_ words: [String]) -> Int? {
+            let matches = words.map { SearchAnswer.Match(startMs: 0, endMs: 300, saidAt: nil, text: $0) }
+            return SearchAnswer.Result(recording: recording, snippet: "", matches: matches, missingWord: nil).timesSaid(query)
+        }
+        #expect(said(matches) == times)
+        // The server lists no more than 100.
+        #expect(said(Array(repeating: "van", count: 100)) == nil)
+    }
+
     @Test func staysOnALineThroughAPause() async throws {
         let transcript = try JSONDecoder.server.decode(TranscriptAnswer.self, from: example("transcript")).transcript
         #expect(transcript.line(at: 0) == 0)

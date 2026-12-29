@@ -72,4 +72,14 @@ extension SearchAnswer.Result {
             }.ignoresCase())
         }
     }
+
+    /// How often the one word that was looked for was said in the recording. Nil when the answer doesn't tell: for
+    /// several words, for a place found by its meaning, and when there are more than the server lists.
+    public func timesSaid(_ query: String) -> Int? {
+        let edges = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        let word = query.trimmingCharacters(in: edges)
+        guard !word.isEmpty, !word.contains(where: \.isWhitespace), !matches.isEmpty, matches.count < 100 else { return nil }
+        let isTheWord = matches.allSatisfy { $0.text.trimmingCharacters(in: edges).caseInsensitiveCompare(word) == .orderedSame }
+        return isTheWord ? matches.count : nil
+    }
 }

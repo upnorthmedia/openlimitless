@@ -6,16 +6,17 @@ import XCTest
 final class LayoutUITests: UITestCase {
     private let app = XCUIApplication()
 
-    func testTheFirstConnectionStartsInTheMiddleOfRecordings() {
+    /// "With no recordings yet, the same words and button are the whole band", and that opens the page.
+    func testTheFirstConnectionStartsInTheBandOfRecordings() {
         app.launchArguments = ["-NothingSaved"]
         app.launch()
         let connect = app.buttons["Connect pendant"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
-        XCTAssertEqual(connect.frame.midY / app.frame.height, 0.55, accuracy: 0.1)
+        XCTAssertLessThan(connect.frame.maxY, app.frame.midY)
         XCTAssertEqual(app.buttons.matching(identifier: "Connect pendant").count, 1)
         app.attachScreenshot(to: self, named: "Before the first connection")
         app.connectPendant()
-        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.button(with: app.length(seconds: 176)).waitForExistence(timeout: 40))
         // All is well, so nothing stands above the days.
         XCTAssertFalse(connect.exists)
         XCTAssertFalse(app.buttons["Sync now"].exists)
@@ -69,7 +70,7 @@ final class LayoutUITests: UITestCase {
 
     func testARecordingHidesTheMenuUnderItsPlayer() {
         openSynced()
-        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
+        app.button(with: app.length(seconds: 176)).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForNonExistence(timeout: 5))
         app.goBack()

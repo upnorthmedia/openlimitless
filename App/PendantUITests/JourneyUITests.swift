@@ -20,27 +20,27 @@ final class JourneyUITests: UITestCase {
         app.goBack()
 
         app.syncPendant()
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 60))
         app.attachScreenshot(to: self, named: "2 Backed up")
 
         app.show("Recordings")
         // The longest one: 15 repeats of the speech, with a pause of 4 minutes after 5 of them.
-        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
+        app.button(with: app.length(seconds: 176)).tap()
         // The worker downloads its model before the first transcript.
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'dentist'")).firstMatch.waitForExistence(timeout: 300))
+        XCTAssertTrue(app.button(with: "dentist").waitForExistence(timeout: 300))
         app.attachScreenshot(to: self, named: "3 Transcript")
         let title = app.pageTitle
 
         // One of the lines is corrected, and the search finds the others.
         app.startCorrecting()
         try app.correct("dentist", to: "orthodontist")
-        let corrected = app.buttons.matching(NSPredicate(format: "label CONTAINS 'orthodontist'")).firstMatch
+        let corrected = app.button(with: "orthodontist")
         XCTAssertTrue(corrected.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Your server heard “dentist”'")).firstMatch.exists)
         app.attachScreenshot(to: self, named: "4 Corrected a line")
         app.goBack()
         // The words that this iPhone kept.
-        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
+        app.button(with: app.length(seconds: 176)).tap()
         XCTAssertTrue(corrected.waitForExistence(timeout: 10))
         app.goBack()
 
@@ -50,7 +50,7 @@ final class JourneyUITests: UITestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("orthodontist")
-        let kept = app.buttons.matching(NSPredicate(format: "label CONTAINS 'orthodontist' AND label CONTAINS %@", "\(title), At ")).firstMatch
+        let kept = app.buttons.matching(NSPredicate(format: "label CONTAINS 'orthodontist' AND label CONTAINS %@", "Recorded at \(title), ")).firstMatch
         // The server loads the model that compares meanings for its first search.
         XCTAssertTrue(kept.waitForExistence(timeout: 60))
         app.attachScreenshot(to: self, named: "5 Correction kept")
@@ -58,7 +58,7 @@ final class JourneyUITests: UITestCase {
         field.buttons["Clear text"].tap()
         field.typeText("dentist")
         // All three recordings say it, and only the one read above has the pause. A transcript can write "Dentist".
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'dentist' AND label CONTAINS %@", "\(title), At ")).firstMatch
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'dentist' AND label CONTAINS %@", "Recorded at \(title), ")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "6 Search results")
         // Any repeat is right. The server's sentences for looped speech differ from run to run,
@@ -102,13 +102,13 @@ final class JourneyUITests: UITestCase {
         // Delete now erases a recording everywhere. Which pages those are is typed in scripts/journey.
         let deleted = SimulatedRecording.short.length(in: app)
         app.show("Recordings")
-        app.staticTexts[deleted].firstMatch.tap()
+        app.button(with: deleted).tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.sheets.buttons["Delete"].waitForExistence(timeout: 5))
         app.sheets.buttons["Delete"].tap()
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts[deleted].exists)
+        XCTAssertFalse(app.button(with: deleted).exists)
         app.show("Settings")
         let recentlyDeleted = app.buttons["Recently deleted"]
         app.bringIntoView(recentlyDeleted)

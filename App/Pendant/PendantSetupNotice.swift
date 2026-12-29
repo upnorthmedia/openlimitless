@@ -8,7 +8,7 @@ struct PendantSetupNotice: View {
     var body: some View {
         if let problem = model.setup?.problem {
             StatusLine(problem.text, systemImage: "exclamationmark.triangle")
-            Button("Finish setup") { model.setUpPendant() }.buttonStyle(.bordered)
+            Button("Finish setup") { model.setUpPendant() }.outlinedButton()
         }
     }
 }

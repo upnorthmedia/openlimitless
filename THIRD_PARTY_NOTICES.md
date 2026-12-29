@@ -38,7 +38,7 @@ The server's image holds wordfreq (https://github.com/rspeer/wordfreq) by Robyn 
 
 ## Radio Canada
 
-The two font files in `design/fonts` are cut from Radio Canada 2.104 (https://github.com/cbcrc/radiocanadafonts), Copyright 2019 The Radio-Canada Project Authors, to the characters listed in `design/tokens.css` and to weights 400 to 600. They stay under the SIL Open Font License 1.1, which is in `design/fonts/OFL.txt`.
+The two font files in `design/fonts` are cut from Radio Canada 2.104 (https://github.com/cbcrc/radiocanadafonts), Copyright 2019 The Radio-Canada Project Authors, to the characters listed in `design/tokens.css` and to weights 400 to 600. The iPhone app has the Regular, SemiBold and Bold files of the same version in `App/Pendant/Look/Fonts`, unchanged. All of them stay under the SIL Open Font License 1.1, which is in `design/fonts/OFL.txt`.
 
 ## Preact
 

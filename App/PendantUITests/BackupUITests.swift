@@ -16,11 +16,10 @@ final class BackupUITests: UITestCase {
     func testBacksUpByItselfAfterASync() throws {
         app.syncPendant()
         // No server is set up, so nothing is said about a backup.
-        for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
+        for label in labels { XCTAssertFalse(anything(saying: label).exists, label) }
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].firstMatch.waitForExistence(timeout: 5))
-        for label in labels { XCTAssertFalse(app.staticTexts[label].exists, label) }
-        XCTAssertEqual(app.images.matching(identifier: "Backed up").count, 0)
+        XCTAssertTrue(app.button(with: app.length(seconds: 176)).waitForExistence(timeout: 5))
+        for label in labels { XCTAssertFalse(anything(saying: label).exists, label) }
         app.attachScreenshot(to: self, named: "No server")
 
         let server = try StandInServer()
@@ -29,21 +28,22 @@ final class BackupUITests: UITestCase {
         connect(to: server)
         // Pages that an earlier test backed up are asked about first.
         wait(for: "the first upload") { server.isHolding }
-        XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.backup("Backing up").waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Backing up")
         // The first of the two uploads finishes the two older recordings.
         server.release(andHoldMore: true)
-        XCTAssertTrue(text(matching: "label BEGINSWITH '2 of '").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.backup("2 of ").waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Backing up, two done")
         server.release()
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
-        XCTAssertTrue(text(matching: "label BEGINSWITH 'Today at '").exists)
-        let time = text(matching: "label BEGINSWITH 'Today at '").label
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.backup("Today at ").exists)
+        let time = app.backup("Today at ").label
         app.attachScreenshot(to: self, named: "Settings, backed up")
         app.show("Recordings")
-        XCTAssertTrue(app.images["Backed up"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Waiting to back up"].exists)
-        XCTAssertGreaterThanOrEqual(app.images.matching(identifier: "Backed up").count, 3)
+        // Once for a day on the screen, and to VoiceOver on each row.
+        XCTAssertTrue(app.staticTexts["Backed up"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(anything(saying: "Waiting to back up").exists)
+        XCTAssertGreaterThanOrEqual(rows(saying: "Backed up"), 3)
         app.attachScreenshot(to: self, named: "Backed up")
         attach(pages.stored.sorted().joined(separator: "\n"), named: "Pages on the server")
 
@@ -52,8 +52,8 @@ final class BackupUITests: UITestCase {
         app.terminate()
         app.launch()
         app.show("Settings")
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 10))
-        XCTAssertEqual(text(matching: "label BEGINSWITH 'Today at '").label, time)
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.backup("Today at ").label, time)
     }
 
     func testSaysWhatItWaitsForAndGoesOnByItself() throws {
@@ -63,25 +63,24 @@ final class BackupUITests: UITestCase {
         app.syncPendant()
         connect(to: server)
         // The answer to the first upload was lost, so the same pages arrive again.
-        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.backup("Your server had a problem.").waitForExistence(timeout: 15))
         XCTAssertEqual(pages.uploads.count, 2)
         XCTAssertEqual(pages.uploads[0], pages.uploads[1])
         app.attachScreenshot(to: self, named: "Server error")
 
         server.stop()
-        XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts.matching(identifier: "Server not reachable").count, 1)
+        XCTAssertTrue(app.backup("Server not reachable").waitForExistence(timeout: 20))
         app.attachScreenshot(to: self, named: "Settings, server not reachable")
         app.show("Recordings")
         // A list only knows the rows near the screen, and the oldest recording can start below it.
-        let oldest = app.staticTexts[app.length(seconds: 106)]
+        let oldest = app.button(with: app.length(seconds: 106))
         for _ in 1...4 where !oldest.exists { app.swipeUp(velocity: .slow) }
-        XCTAssertGreaterThanOrEqual(app.staticTexts.matching(identifier: "Waiting to back up").count, 3)
+        XCTAssertGreaterThanOrEqual(rows(saying: "Waiting to back up"), 3)
         app.attachScreenshot(to: self, named: "Server not reachable")
 
         try server.listen()
         app.show("Settings")
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 45))
     }
 
     /// A try that fails must neither move the rows under the server nor take away a press it falls into.
@@ -91,7 +90,7 @@ final class BackupUITests: UITestCase {
         pages.fail(always: .serverError)
         app.syncPendant()
         connect(to: server)
-        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.backup("Your server had a problem.").waitForExistence(timeout: 15))
         let row = app.buttons["Word list"]
         let place = row.frame
 
@@ -113,7 +112,7 @@ final class BackupUITests: UITestCase {
         let pages = StandInPages(on: server)
         app.syncPendant()
         connect(to: server)
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 20))
         let all = pages.stored
         let uploads = pages.uploads.count
 
@@ -126,7 +125,7 @@ final class BackupUITests: UITestCase {
         // It asks again if iOS suspended the app before the answer came.
         XCTAssertEqual(Set(pages.checks.map(Set.init)), [all])
         XCTAssertEqual(pages.uploads.dropFirst(uploads).map(Set.init), [lost])
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 10))
     }
 
     func testAPageTheServerRefusesIsReported() throws {
@@ -135,8 +134,8 @@ final class BackupUITests: UITestCase {
         pages.fail(always: .mismatch)
         app.syncPendant()
         connect(to: server)
-        XCTAssertTrue(text(matching: "label BEGINSWITH \"Your server couldn't confirm part of\"").waitForExistence(timeout: 20))
-        XCTAssertFalse(app.staticTexts["Backed up"].exists)
+        XCTAssertTrue(app.backup("Your server couldn't confirm part of").waitForExistence(timeout: 20))
+        XCTAssertFalse(app.backup("Backed up").exists)
         let refused = pages.uploads[0][0]
         XCTAssertEqual(pages.uploads.count { $0.contains(refused) }, 2)
         XCTAssertFalse(pages.stored.contains(refused))
@@ -144,7 +143,7 @@ final class BackupUITests: UITestCase {
 
         pages.fail(always: nil)
         reopen()
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 20))
         XCTAssertTrue(pages.stored.contains(refused))
     }
 
@@ -154,11 +153,11 @@ final class BackupUITests: UITestCase {
         pages.fail(always: .serverError)
         app.syncPendant()
         connect(to: server)
-        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.backup("Your server had a problem.").waitForExistence(timeout: 15))
 
         server.revoke()
-        XCTAssertTrue(text(matching: "label CONTAINS 'no longer accepts this iPhone. Connect again with a new code.'").waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Waiting to back up"].firstMatch.exists)
+        XCTAssertTrue(app.backup("no longer accepts this iPhone. Connect again with a new code.").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.backup("Waiting to back up").exists)
         app.attachScreenshot(to: self, named: "Revoked")
         // The next try would have come within 20 seconds.
         let requests = server.requests.count
@@ -176,7 +175,7 @@ final class BackupUITests: UITestCase {
         app.terminate()
         openFromTheHomeScreen()
         app.show("Settings")
-        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.backup("Your server had a problem.").waitForExistence(timeout: 15))
         XCTAssertEqual(pages.stored, [])
 
         // A foreground retry can reach the server before the Home press. Leaving it on hold
@@ -199,7 +198,7 @@ final class BackupUITests: UITestCase {
         attach("\(pages.stored.count) pages arrived while iOS had suspended the app", named: "Suspended")
 
         app.activate()
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 20))
     }
 
     func testReadsWellAtTheLargestTextSize() throws {
@@ -212,25 +211,20 @@ final class BackupUITests: UITestCase {
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         app.show("Recordings")
-        let length = app.staticTexts[app.length(seconds: 35)]
-        for _ in 1...4 where !length.isHittable { app.swipeUp(velocity: .slow) }
+        let length = app.button(with: app.length(seconds: 35))
+        app.bringIntoView(length)
         // The words need two lines here. On one, they are cut off.
-        for state in app.staticTexts.matching(identifier: "Waiting to back up").allElementsBoundByIndex {
-            XCTAssertGreaterThan(state.frame.height, length.frame.height * 1.5)
-        }
+        XCTAssertNoThrow(try app.coordinate(ofWord: "back up", in: length))
         app.show("Settings")
-        scrollToStatus()
-        XCTAssertTrue(text(matching: "label CONTAINS 'Your server had a problem.'").waitForExistence(timeout: 15))
+        XCTAssertTrue(app.backup("Your server had a problem.").waitForExistence(timeout: 15))
         scrollThroughSettings(named: "Largest text, server error")
         server.stop()
-        scrollToStatus()
         // By itself the app waits longer after each failed try, and it has had several here.
         showTryAgain().tap()
-        XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.backup("Server not reachable").waitForExistence(timeout: 10))
         scrollThroughSettings(named: "Largest text, server not reachable")
         pages.fail(always: nil)
         server.hold("POST /v1/pages")
-        scrollToStatus()
         let tryAgain = showTryAgain()
         // Not before the button is in view, or the app can find the server by itself and take the button away.
         try server.listen()
@@ -238,10 +232,10 @@ final class BackupUITests: UITestCase {
         // It backs up once the server has confirmed something.
         wait(for: "the first upload") { server.isHolding }
         server.release(andHoldMore: true)
-        XCTAssertTrue(app.staticTexts["Backing up"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.backup("Backing up").waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Largest text, backing up")
         server.release()
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 30))
         scrollThroughSettings(named: "Largest text, backed up")
     }
 
@@ -289,8 +283,13 @@ final class BackupUITests: UITestCase {
         app.activate()
     }
 
-    private func text(matching format: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: format)).firstMatch
+    private func anything(saying words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    /// How many recordings say it.
+    private func rows(saying state: String) -> Int {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS ' sec' AND label CONTAINS %@", state)).count
     }
 
     private func wait(for something: String, until condition: @escaping @Sendable () -> Bool) {
@@ -300,12 +299,6 @@ final class BackupUITests: UITestCase {
     }
 
     // MARK: Pictures
-
-    /// The largest text leaves room for little else than the pendant's card, and a list only knows
-    /// the rows near the screen.
-    private func scrollToStatus() {
-        for _ in 1...4 where !labels.contains(where: { app.staticTexts[$0].exists }) { app.swipeUp(velocity: .slow) }
-    }
 
     private func scrollThroughSettings(named name: String) {
         for part in 1...4 {

@@ -1,18 +1,16 @@
 import ServerKit
 import SwiftUI
 
-/// The server and where the backup to it stands. It opens the Server screen.
+/// The server by its name. It opens the Server screen.
 struct ServerRow: View {
     @Environment(ServerConnection.self) private var server
 
     var body: some View {
-        NavigationLink(value: SettingsPage.server) {
+        PageLink(page: SettingsPage.server) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.headline)
+                Text(name)
                 if case .refused = server.state { StatusLine("Needs a new code", systemImage: "exclamationmark.triangle") }
-                BackupLines()
             }
-            .padding(.vertical, 4)
         }
         .accessibilityIdentifier("Server")
     }
@@ -31,7 +29,7 @@ struct ServerView: View {
     @Environment(ServerConnection.self) private var server
 
     var body: some View {
-        List {
+        PageList {
             switch server.state {
             case .notPaired:
                 ConnectSections(address: "") {
@@ -46,11 +44,10 @@ struct ServerView: View {
                 PairedSections(pairing: pairing)
             case .unreadable:
                 ProblemLabel(text: "The saved connection can't be read right now.")
-                Button("Try again") { Task { await server.check() } }.fontWeight(.semibold)
+                Button("Try again") { Task { await server.check() } }.font(.rowTitle)
             }
         }
-        .navigationTitle("Server")
-        .navigationBarTitleDisplayMode(.inline)
+        .inkBar("Server")
         .task { await server.check() }
         .refreshable { await server.check() }
     }
@@ -64,22 +61,22 @@ private struct PairedSections: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(pairing.server.name).font(.headline)
-                Text(pairing.address.displayName).font(.body.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(pairing.server.name).font(.rowTitle)
+                Text(pairing.address.displayName).font(.body.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
             }
             switch server.reach {
             case .unknown:
-                Text("Checking").font(.subheadline).foregroundStyle(.secondary)
+                Text("Checking").font(.detail).foregroundStyle(.secondary)
             case .reachable:
-                Label("Connected", systemImage: "checkmark").font(.subheadline).foregroundStyle(.secondary)
+                Label("Connected", systemImage: "checkmark").font(.detail).foregroundStyle(.secondary)
             case .failed(let error):
                 if error == .notReachable {
                     ProblemLabel(text: "Server not reachable")
-                    Text(error.localizedDescription).font(.subheadline)
+                    Text(error.localizedDescription).font(.detail)
                 } else {
                     ProblemLabel(text: error.localizedDescription)
                 }
-                Button("Try again") { Task { await server.check() } }.fontWeight(.semibold)
+                Button("Try again") { Task { await server.check() } }.font(.rowTitle)
             }
         }
         Section { DisconnectButton(title: "Disconnect from server") }
@@ -95,7 +92,7 @@ private struct DisconnectButton: View {
 
     var body: some View {
         Button(title, role: .destructive) { isConfirming = true }
-            .fontWeight(.semibold)
+            .font(.rowTitle)
             .confirmationDialog("\(title)?", isPresented: $isConfirming, titleVisibility: .visible) {
                 Button(title, role: .destructive, action: disconnect)
             } message: {

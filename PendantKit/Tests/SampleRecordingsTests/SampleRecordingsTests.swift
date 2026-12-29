@@ -150,7 +150,7 @@ final class SampleRecordingsTests {
         let recap = try #require(recaps[keys[1]]?.first)
         #expect(recap.text?.hasPrefix("You had breakfast after the drive back from the lake") == true)
         #expect(recap.newestFirst.map { $0.item.text } == [
-            "Bring the car in tomorrow at nine", "Call the plumber about the kitchen sink", "Ask about the garden tap too",
+            "Bring the car in tomorrow at nine", "Ask about the garden tap too", "Call the plumber about the kitchen sink",
         ])
     }
 
@@ -159,7 +159,13 @@ final class SampleRecordingsTests {
         let recordings = try await sync(samples)
         let (garage, kitchen) = (try await transcript(of: recordings[1], in: samples), try await transcript(of: recordings[2], in: samples))
         func names(_ answer: TranscriptAnswer) -> [String?] { answer.transcript.speakers?.map { $0.person?.name } ?? [] }
+        /// Who the list of recordings names, in the garage and in the kitchen.
+        func listed() async throws -> [[String]?] {
+            let all = try await samples.server.perform { try await $0.recordings() }.recordings
+            return [garage, kitchen].map { shown in all.first { $0.id == shown.recording.id }?.people }
+        }
         #expect((names(garage), names(kitchen)) == ([nil, nil], [nil, nil]))
+        #expect(try await listed() == [[], []])
 
         let named = try await samples.server.perform { try await $0.nameSpeaker(2, in: garage.recording.id, "Emma") }
         #expect(names(named) == [nil, "Emma"])
@@ -171,9 +177,13 @@ final class SampleRecordingsTests {
         #expect(people.people.map(\.name) == ["Adam", "Emma"])
         #expect(people.selfId == nil)
         let (adam, emma) = (people.people[0].id, people.people[1].id)
+        // Adam says more in the kitchen than Emma.
+        #expect(try await listed() == [["Emma"], ["Adam", "Emma"]])
 
         try await samples.server.perform { try await $0.markSelf(emma) }
         #expect(try await samples.server.perform { try await $0.people() }.selfId == emma)
+        // A row names who else was there.
+        #expect(try await listed() == [[], ["Adam"]])
         await #expect(throws: ServerError.refused(status: 409, code: "name_taken", message: "Someone else already has that name.")) {
             try await samples.server.perform { try await $0.renamePerson(adam, "Emma") }
         }

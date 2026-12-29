@@ -48,33 +48,6 @@ extension View {
     }
 }
 
-/// A day's name, and at the end of the first one's line the way to pick recordings.
-struct DayTitle: View {
-    let title: String
-    /// Nil on every day but the first.
-    let selecting: Selecting?
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            SectionTitle(title)
-            if let selecting, !selecting.isOn {
-                Spacer()
-                Button { selecting.start() } label: {
-                    Text("Select")
-                        .font(.body.weight(.semibold))
-                        .textCase(nil)
-                        .fixedSize()
-                        // A finger needs 44 pt, which would push the first day down.
-                        .padding(12)
-                        .contentShape(.rect)
-                }
-                .padding(-12)
-                .accessibilityLabel("Select recordings")
-            }
-        }
-    }
-}
-
 private struct SelectingBar: ViewModifier {
     @Bindable var selecting: Selecting
     let recordings: [Recording]
@@ -101,7 +74,7 @@ private struct SelectingBar: ViewModifier {
                     }
                     if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .bottomBar) }
                     ToolbarItem(placement: statusPlacement) {
-                        Text(status).font(.subheadline).monospacedDigit().fixedSize()
+                        Text(status).font(.detail).monospacedDigit().fixedSize()
                             // iOS 26 draws glass around it, close to the words.
                             .padding(.horizontal, 12)
                     }

@@ -51,7 +51,7 @@ public final class NamedPeople {
 
     private let connection: ServerConnection
     /// How many times somebody was marked. An answer that was asked for before the last of them would undo it.
-    private var marks = 0
+    public private(set) var marks = 0
 
     public init(connection: ServerConnection) { self.connection = connection }
 

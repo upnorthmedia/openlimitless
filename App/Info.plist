@@ -35,10 +35,25 @@
 	<array>
 		<string>Bluetooth</string>
 	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>RadioCanada-Regular.ttf</string>
+		<string>RadioCanada-SemiBold.ttf</string>
+		<string>RadioCanada-Bold.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 		<string>bluetooth-central</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Band</string>
+	</dict>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
 </dict>
 </plist>

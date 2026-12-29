@@ -35,15 +35,16 @@ private struct TranscriptForgetter: ViewModifier {
     }
 }
 
-/// The player, and under it the recording's words or why there are none yet.
-struct PlayerWithTranscript<Player: View>: View {
+/// The page of a recording that a server knows: what it is about, its words or why there are none yet, and the player.
+struct PlayerWithTranscript: View {
     let recording: Recording
     let player: RecordingPlayer
     /// What was searched for, marked in the words.
     let matches: [SearchAnswer.Match]
+    /// Whether it was opened for something that was said in it.
+    let opensAtWords: Bool
     /// Whether pressing words corrects them instead of playing them.
     @Binding var isCorrecting: Bool
-    @ViewBuilder let controls: Player
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
@@ -59,10 +60,13 @@ struct PlayerWithTranscript<Player: View>: View {
     @State private var hasLeftSearchedServer = false
 
     var body: some View {
-        TranscriptScroller(player: player, state: transcript?.state, summary: transcript?.summary) { state in
-            if recording.hasEncryptedAudio {
-                Label("Part of this recording is encrypted and left out.", systemImage: "lock").font(.subheadline)
-            }
+        TranscriptScroller(
+            recording: recording, player: player, state: transcript?.state, summary: transcript?.summary,
+            // The list knows the title before the transcript has been opened.
+            title: transcript?.summary?.title ?? summaries.title(of: recording.key, without: model.hidden),
+            people: summaries.people(in: recording.key, without: model.hidden),
+            opensAtWords: opensAtWords, isCorrecting: isCorrecting
+        ) { state in
             if case .ready(let words) = state {
                 switch words.again {
                 case .queued, .running:
@@ -76,42 +80,43 @@ struct PlayerWithTranscript<Player: View>: View {
                     EmptyView()
                 }
             }
-            SummarySection(summary: transcript?.summary, recording: recording, player: player)
+        } words: { state in
             if let correcting, let corrections = transcript?.corrections {
                 UnplacedCorrections(corrections: corrections.unplaced, correcting: correcting, recording: recording, player: player)
             }
-            switch state {
-            case nil, .loading:
-                ProgressView("Opening transcript").frame(maxWidth: .infinity).padding(.top, 40)
-            case .ready(let words) where words.segments.isEmpty:
-                ContentUnavailableView(
-                    "No words found", systemImage: "waveform",
-                    description: Text("Your server didn't hear anyone speak. You can still play the recording.")
-                )
-            case .ready(let words):
-                TranscriptLines(transcript: words, recording: recording, player: player, matches: hasLeftSearchedServer ? [] : matches) { asked = $0 }
-            case .notReady:
-                ContentUnavailableView(
-                    "Transcript not ready", systemImage: "clock",
-                    description: Text("It appears here when your server finishes it. You can play the recording now.")
-                )
-            case .failed:
-                ContentUnavailableView {
-                    Label("Could not transcribe", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text("Your server couldn't turn this recording into text. You can still play it.")
-                } actions: {
-                    if let transcript { TryTranscribingAgain(transcript: transcript) }
+            Group {
+                switch state {
+                case nil, .loading:
+                    ProgressView("Opening transcript").frame(maxWidth: .infinity).padding(.top, 40)
+                case .ready(let words) where words.segments.isEmpty:
+                    Notice(
+                        "No words found", systemImage: "waveform",
+                        detail: "Your server didn't hear anyone speak. You can still play the recording."
+                    )
+                    .onThePage()
+                case .ready(let words):
+                    TranscriptLines(transcript: words, recording: recording, player: player, matches: hasLeftSearchedServer ? [] : matches) { asked = $0 }
+                case .notReady:
+                    Notice(
+                        "Transcript not ready", systemImage: "clock",
+                        detail: "It appears here when your server finishes it. You can play the recording now."
+                    )
+                    .onThePage()
+                case .failed:
+                    Notice(
+                        "Could not transcribe", systemImage: "exclamationmark.triangle",
+                        detail: "Your server couldn't turn this recording into text. You can still play it."
+                    ) {
+                        if let transcript { TryTranscribingAgain(transcript: transcript) }
+                    }
+                    .onThePage()
+                case .unavailable(let error):
+                    ServerProblem(error: error, title: "Can't get the transcript").onThePage()
                 }
-            case .unavailable(let error):
-                ServerProblem(error: error, title: "Can't get the transcript")
             }
             if transcript?.isMissingTheEnd == true {
                 TranscriptNote("The rest isn't transcribed yet. It appears here when your server finishes it.", systemImage: "clock")
-                    .padding(.top, 8)
             }
-        } controls: {
-            controls
         }
         .onChange(of: transcript?.state) { old, new in
             // Said only to someone who was waiting for it.
@@ -154,6 +159,10 @@ struct PlayerWithTranscript<Player: View>: View {
         // another device can have changed them.
         .task(id: NameAsked(speakers: speakers, isAsking: asked != nil)) {
             if !speakers.isEmpty { await people?.refresh() }
+        }
+        // The names in the list come from the same people.
+        .onChange(of: [transcript?.timesNamed, people?.marks]) { old, new in
+            if zip(old, new).contains(where: { ($0 ?? 0) < ($1 ?? 0) }) { summaries.peopleChanged() }
         }
         .task(id: transcript?.lastChange) {
             // The list shows a title that was corrected here as soon as somebody goes back to it.
@@ -206,7 +215,12 @@ private struct TranscriptNote: View {
     }
 
     var body: some View {
-        Label(text, systemImage: systemImage).font(.footnote).foregroundStyle(style)
+        Label(text, systemImage: systemImage)
+            .font(.detail)
+            .foregroundStyle(style)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Grid.margin)
+            .padding(.top, 16)
     }
 }
 
@@ -218,17 +232,13 @@ struct ServerProblem: View {
 
     var body: some View {
         if error == .notReachable {
-            ContentUnavailableView(
+            Notice(
                 "Server not reachable", systemImage: "exclamationmark.triangle",
-                description: Text("Check that it's running and that this iPhone can reach its network. The app keeps trying.")
+                detail: "Check that it's running and that this iPhone can reach its network. The app keeps trying."
             )
         } else {
-            ContentUnavailableView {
-                Label(title, systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(error.localizedDescription)
-            } actions: {
-                if error == .deviceRefused { NavigationLink("Connect to server") { ServerView() }.fontWeight(.semibold) }
+            Notice(title, systemImage: "exclamationmark.triangle", detail: error.localizedDescription) {
+                if error == .deviceRefused { NavigationLink("Connect to server") { ServerView() }.outlinedButton() }
             }
         }
     }

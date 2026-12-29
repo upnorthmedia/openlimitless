@@ -2,7 +2,7 @@ import PendantKit
 import SwiftUI
 
 /// The one thing about the pendant that needs you, with the button that fixes it. The rest of the
-/// row opens Settings, which has the whole story.
+/// band opens Settings, which has the whole story.
 struct AlertRow: View {
     let alert: PendantAlert
 
@@ -13,8 +13,8 @@ struct AlertRow: View {
         IconColumn {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(words.title).font(.headline)
-                    if let detail = words.detail { Text(detail).font(.subheadline) }
+                    Text(words.title).font(.rowTitle)
+                    if let detail = words.detail { Text(detail).font(.detail).foregroundStyle(.secondary) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
@@ -30,12 +30,11 @@ struct AlertRow: View {
         } icon: {
             Image(systemName: symbolName).foregroundStyle(costsAudio ? .red : .secondary)
         }
-        .padding(.vertical, 4)
         .contentShape(.rect)
         .onTapGesture(perform: navigation.openSettings)
     }
 
-    /// The card's own words, so both places say the same.
+    /// The band's own words, so both places say the same.
     private var words: (title: String, detail: String?) {
         switch alert {
         case .notConnected: (PendantSnapshot.Link.stopped.title, PendantSnapshot.Link.stopped.detail)

@@ -40,6 +40,8 @@ public final class RecordingTranscript {
     /// new transcript to `follow()`.
     public private(set) var timesAskedAgain = 0
     public private(set) var isAskingAgain = false
+    /// How often who somebody is was changed from here.
+    public private(set) var timesNamed = 0
 
     /// What the list of recordings should know after a correction from here.
     public struct Change: Equatable, Sendable {
@@ -320,6 +322,7 @@ public final class RecordingTranscript {
         }
         guard let serverID, connection.serverID == serverID else { return }
         await show(answer, serverID)
+        timesNamed += 1
     }
 
     private func replace(_ person: Person, with new: Person?, from serverID: String) async {

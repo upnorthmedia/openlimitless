@@ -33,7 +33,7 @@ struct SpeakerSheet: View {
         .environment(change)
         .presentationDetents([.medium, .large])
         // Names have to be easy to read, so the words behind them don't show through.
-        .presentationBackground(Color(.systemGroupedBackground))
+        .presentationBackground(Color(.page))
         .interactiveDismissDisabled(change.isRunning)
     }
 }
@@ -95,11 +95,11 @@ private struct WhoIsThis: View {
     @State private var typed = ""
 
     var body: some View {
-        List {
+        PageList {
             NameSection(typed: $typed, consequence: consequence, isFocusedAtOnce: others.isEmpty, save: save)
             if !known.isEmpty {
                 Section("People you named") {
-                    ForEach(known) { person in Button(person.name) { save(person.name) }.fontWeight(.semibold) }
+                    ForEach(known) { person in Button(person.name) { save(person.name) }.font(.rowTitle) }
                 }
                 .disabled(change.isRunning)
             }
@@ -137,7 +137,7 @@ private struct ChangeName: View {
     }
 
     var body: some View {
-        List {
+        PageList {
             NameSection(typed: $typed, consequence: "It changes in every recording.", isFocusedAtOnce: true) { name in
                 change.run(.name, name: name) { try await transcript.rename(person, name) } done: { close() }
             }
@@ -171,7 +171,7 @@ private struct NameSection: View {
             if let problem = change.problem(with: .name) { ProblemLabel(text: problem) }
             Button { if let name { save(name) } } label: {
                 HStack {
-                    Text("Save name").fontWeight(.semibold)
+                    Text("Save name").font(.rowTitle)
                     if change.running == .name {
                         Spacer()
                         ProgressView()
@@ -197,7 +197,7 @@ private struct NamedSpeaker: View {
     @State private var isConfirming = false
 
     var body: some View {
-        List {
+        PageList {
             // Until the server has said who is marked, this could only guess.
             if people.all != nil { thisIsMe }
             Section {
@@ -210,7 +210,7 @@ private struct NamedSpeaker: View {
                 }
             }
             Section {
-                Button("Remove \(person.name)", role: .destructive) { isConfirming = true }.fontWeight(.semibold)
+                Button("Remove \(person.name)", role: .destructive) { isConfirming = true }.font(.rowTitle)
                 if let problem = change.problem(with: .remove) { ProblemLabel(text: problem) }
             }
         }
@@ -234,7 +234,7 @@ private struct NamedSpeaker: View {
         return Section {
             Button(action: toggle) {
                 Label {
-                    Text("This is me").foregroundStyle(Color(.label))
+                    Text("This is me").foregroundStyle(Color(.words))
                 } icon: {
                     Image(systemName: isMe ? "checkmark.square.fill" : "square")
                 }

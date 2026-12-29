@@ -30,6 +30,6 @@ struct ProblemLabel: View {
     let text: String
 
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.primary)
+        Label(text, systemImage: "exclamationmark.triangle").font(.detail).foregroundStyle(.primary)
     }
 }

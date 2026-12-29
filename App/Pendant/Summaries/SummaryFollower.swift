@@ -37,7 +37,7 @@ struct NotWritten: View {
 
     var body: some View {
         IconColumn {
-            Text("Your server couldn't write \(what). Check its model settings, then start it again.").font(.subheadline)
+            Text("Your server couldn't write \(what). Check its model settings, then start it again.").font(.detail)
         } icon: {
             Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary)
         }

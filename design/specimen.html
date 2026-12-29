@@ -118,7 +118,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .player .play .icon { width: 1.5rem; height: 1.5rem; fill: currentColor; }
   .player .position { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); font: var(--type-secondary); color: var(--color-text-secondary); }
   .player input { width: 100%; height: var(--target); margin: 0; accent-color: var(--color-accent); }
-  /* Firefox's own track is nearly white in dark mode, and so is the accent, so the part that has played wouldn't show. */
+  /* Firefox's own track is nearly white in dark mode, too close to the amber of the part that has played. */
   @supports (-moz-appearance: none) {
     @media (forced-colors: none) {
       .player input { background: none; }
@@ -345,7 +345,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
     <section id="status">
       <h2>Status card</h2>
-      <p class="note">One card says how things are, what's happening and what you can do. Status is the only thing that gets a filled card. Green marks a live connection and nothing else. These are the iPhone app's pendant states in the web's style. The web app uses the same card for your server and your phones.</p>
+      <p class="note">One card says how things are, what's happening and what you can do. Status is the only thing that gets a filled card. Green marks a live connection and nothing else. These are the pendant's states, which the iPhone app shows in an ink band. The web app uses the same card for your server and your phones.</p>
       <div class="pair-grid">
         <article class="card">
           <h3 class="card-head"><svg class="icon live" aria-hidden="true"><use href="#connected"/></svg>Connected <span class="end secondary"><svg class="icon" aria-hidden="true"><use href="#battery"/></svg><span class="visually-hidden">Battery </span>62%</span></h3>
@@ -432,7 +432,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
     <section id="playback">
       <h2>Player and transcript</h2>
-      <p class="note">The word being spoken gets a pale slate background and an underline, so it doesn't depend on color. A search match gets an amber background and heavier type. A word that is both keeps the match and gains the underline. Pressing a word plays from it. The times on the left are underlined because they can be pressed too. With a keyboard, each one plays from its line. On the web, the way back and the recording's time and day stay above the player. What was written about the recording is in the smaller body style above its words. A name stands over the first line of each turn, and pressing it unfolds what can be said about who it is.</p>
+      <p class="note">The word being spoken gets a pale gray background and an underline, so it doesn't depend on color. A search match gets an amber background and heavier type. A word that is both keeps the match and gains the underline. Pressing a word plays from it. The times on the left are underlined because they can be pressed too. With a keyboard, each one plays from its line. On the web, the way back and the recording's time and day stay above the player. What was written about the recording is in the smaller body style above its words. A name stands over the first line of each turn, and pressing it unfolds what can be said about who it is.</p>
       <div class="heading">
         <button class="back" type="button"><svg class="icon" aria-hidden="true"><use href="#left"/></svg>Recordings</button>
         <div class="title"><h3>9:05 AM</h3><p class="secondary">Today</p></div>

@@ -1,0 +1,113 @@
+import PendantKit
+import SwiftUI
+import UIKit
+
+/// The player, in a band at the foot of the page. Along its top edge a thin line says where the audio is.
+struct PlayerBand: View {
+    let player: RecordingPlayer
+
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if textSize.isAccessibilitySize {
+                HStack {
+                    elapsed
+                    Spacer(minLength: 12)
+                    length
+                }
+                .padding(.bottom, 6)
+                buttons
+            } else {
+                HStack(spacing: 0) {
+                    elapsed.frame(maxWidth: .infinity, alignment: .leading)
+                    buttons
+                    length.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+        }
+        .font(.small)
+        .monospacedDigit()
+        .band(top: 14, bottom: 4)
+        .overlay(alignment: .top) {
+            PositionLine(player: player, time: player.time, spoken: time(player.time))
+                .frame(height: PositionLine.height)
+                .offset(y: -PositionLine.above)
+        }
+        .background(Color(.band), ignoresSafeAreaEdges: .all)
+    }
+
+    private var elapsed: some View { Text(time(player.time)).accessibilityIdentifier("elapsed") }
+
+    /// To the nearest second, like the length in the list.
+    private var length: some View { Text(time(player.duration.rounded())).font(.small).foregroundStyle(.secondary) }
+
+    private var buttons: some View {
+        HStack(spacing: 22) {
+            Button("Back 15 seconds", systemImage: "gobackward.15") { player.seek(to: player.time - 15) }
+                .font(.title2)
+                .frame(minWidth: 44, minHeight: 44)
+            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
+                if player.isPlaying { player.pause() } else { player.play() }
+            }
+            .font(.system(size: 20, weight: .bold))
+            .foregroundStyle(Color(.onAmber))
+            .frame(width: 48, height: 48)
+            .background(Color(.amber), in: .circle)
+            Button("Forward 15 seconds", systemImage: "goforward.15") { player.seek(to: player.time + 15) }
+                .font(.title2)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        // Any larger, and these would outgrow the play button, which has one size.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+    }
+
+    private func time(_ seconds: TimeInterval) -> String {
+        RecordingPlayer.text(for: seconds, showsHours: player.duration >= 3600)
+    }
+}
+
+/// UIKit's slider, because SwiftUI's can't be drawn as a line from edge to edge. What a finger and VoiceOver do with
+/// one is the system's own.
+private struct PositionLine: UIViewRepresentable {
+    let player: RecordingPlayer
+    let time: TimeInterval
+    /// `time` for VoiceOver.
+    let spoken: String
+
+    /// As high as a finger needs, with the line this far from its top.
+    static let height: CGFloat = 44, above: CGFloat = 14
+
+    func makeUIView(context: Context) -> Line {
+        let line = Line()
+        line.minimumTrackTintColor = UIColor(resource: .amber)
+        line.maximumTrackTintColor = UIColor(resource: .unplayed)
+        line.setThumbImage(Self.handle, for: .normal)
+        line.accessibilityLabel = "Position"
+        line.addAction(UIAction { [player] action in
+            guard let line = action.sender as? Line else { return }
+            player.seek(to: TimeInterval(line.value))
+        }, for: .valueChanged)
+        return line
+    }
+
+    func updateUIView(_ line: Line, context: Context) {
+        line.maximumValue = Float(player.duration)
+        // The handle stays with the finger that holds it.
+        if !line.isTracking { line.value = Float(time) }
+        line.accessibilityValue = spoken
+    }
+
+    private static let handle = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { context in
+        UIColor(resource: .amber).setFill()
+        context.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 16, height: 16))
+    }
+
+    final class Line: UISlider {
+        override func trackRect(forBounds bounds: CGRect) -> CGRect {
+            CGRect(x: 0, y: PositionLine.above, width: bounds.width, height: 4)
+        }
+    }
+}

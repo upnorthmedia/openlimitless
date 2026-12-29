@@ -13,6 +13,7 @@ struct RecordingView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(ServerConnection.self) private var server
+    @Environment(RecordingSummaries.self) private var summaries
     @Environment(\.transcripts) private var transcripts
     @Environment(Extras.self) private var extras
     @Environment(\.dismiss) private var dismiss
@@ -22,34 +23,30 @@ struct RecordingView: View {
     @State private var problem: String?
     @State private var sharing = Sharing()
     @State private var isCorrecting = false
+    @State private var hasBandGone = false
 
     var body: some View {
         Group {
-            if let problem {
-                ContentUnavailableView("Can't play this recording", systemImage: "waveform.slash", description: Text(problem))
-            } else if let player {
-                if server.state == .notPaired {
-                    VStack(spacing: 24) {
-                        if recording.hasEncryptedAudio {
-                            Label("Part of this recording is encrypted and left out.", systemImage: "lock").font(.subheadline)
-                        }
-                        PlayerControls(player: player)
-                    }
-                    .padding()
-                    .frame(maxHeight: .infinity)
-                    .offersMore(with: nil)
-                } else {
-                    PlayerWithTranscript(recording: recording, player: player, matches: matches, isCorrecting: $isCorrecting) {
-                        PlayerControls(player: player)
-                    }
-                }
+            if let player, server.state != .notPaired {
+                PlayerWithTranscript(
+                    recording: recording, player: player, matches: matches,
+                    opensAtWords: playsAtOnce || start > 0 || !matches.isEmpty, isCorrecting: $isCorrecting
+                )
             } else {
-                ProgressView("Opening recording")
+                RecordingPage(title: title ?? recording.title, hasBandGone: $hasBandGone) {
+                    if let problem {
+                        Notice("Can't play this recording", systemImage: "waveform.slash", detail: problem).onThePage()
+                    } else if player == nil {
+                        ProgressView("Opening recording").frame(maxWidth: .infinity).padding(.top, 40)
+                    }
+                } band: {
+                    RecordingHeader(recording: recording, title: title)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { if let player { PlayerBand(player: player).offersMore(with: nil) } }
             }
         }
         .navigationTitle(recording.title)
         .navigationBarTitleDisplayMode(.inline)
-        .subtitle(recording.startedAt?.formatted(date: .long, time: .omitted) ?? "Date unknown", under: recording.title)
         // The player takes the menu's place.
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -83,6 +80,8 @@ struct RecordingView: View {
         .onDisappear(perform: close)
     }
 
+    private var title: String? { summaries.title(of: recording.key, without: model.hidden) }
+
     private var isDeleted: Bool { model.hidden.overlap(recording.pages, from: recording.source) }
 
     private func open() async {
@@ -113,70 +112,5 @@ struct RecordingView: View {
         player.close()
         model.copies.remove(player.url)
         self.player = nil
-    }
-}
-
-private struct PlayerControls: View {
-    let player: RecordingPlayer
-
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-
-    var body: some View {
-        // On its side, an iPhone has no room for both rows and the words under them.
-        let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 12))
-        layout {
-            VStack(spacing: 4) {
-                Slider(value: Binding(get: { player.time }, set: { player.seek(to: $0) }), in: 0...player.duration)
-                    .accessibilityLabel("Position")
-                    .accessibilityValue(time(player.time))
-                HStack {
-                    Text(time(player.time)).accessibilityIdentifier("elapsed")
-                    Spacer()
-                    // To the nearest second, like the length in the list.
-                    Text(time(player.duration.rounded()))
-                }
-                .font(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 40) {
-                Button("Back 15 seconds", systemImage: "gobackward.15") { player.seek(to: player.time - 15) }.font(.title2)
-                Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.circle.fill" : "play.circle.fill") {
-                    if player.isPlaying { player.pause() } else { player.play() }
-                }
-                .font(.system(size: 54))
-                // Whatever is under the glass would show through the symbol's cut-out shape.
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(Color(.onAccent), .tint)
-                Button("Forward 15 seconds", systemImage: "goforward.15") { player.seek(to: player.time + 15) }.font(.title2)
-            }
-            // Any larger, and these would outgrow the play button, which has one size.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            .labelStyle(.iconOnly)
-        }
-    }
-
-    private func time(_ seconds: TimeInterval) -> String {
-        RecordingPlayer.text(for: seconds, showsHours: player.duration >= 3600)
-    }
-}
-
-private extension View {
-    /// iOS 18 has no subtitle, so there one view shows both.
-    @ViewBuilder func subtitle(_ subtitle: String, under title: String) -> some View {
-        if #available(iOS 26, *) {
-            navigationSubtitle(subtitle)
-        } else {
-            toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text(title).font(.headline)
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                }
-            }
-        }
     }
 }

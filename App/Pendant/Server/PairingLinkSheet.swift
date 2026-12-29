@@ -49,7 +49,7 @@ private struct PairingLinkSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PageList {
                 switch link {
                 case .success(let link): confirmation(link)
                 case .failure(let error): ProblemLabel(text: error.localizedDescription)
@@ -65,7 +65,7 @@ private struct PairingLinkSheet: View {
         }
         .presentationDetents([.medium, .large])
         // The address has to be easy to read, so the screen behind it does not show through.
-        .presentationBackground(Color(.systemGroupedBackground))
+        .presentationBackground(Color(.page))
         .interactiveDismissDisabled(attempt.isRunning)
     }
 
@@ -100,7 +100,7 @@ struct ConnectLabel: View {
 
     var body: some View {
         HStack {
-            Text(isRunning ? "Connecting" : "Connect to server").fontWeight(.semibold)
+            Text(isRunning ? "Connecting" : "Connect to server").font(.rowTitle)
             if isRunning {
                 Spacer()
                 ProgressView()

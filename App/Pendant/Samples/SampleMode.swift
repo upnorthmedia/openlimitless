@@ -126,20 +126,26 @@ private struct SampleBanner: View {
         }
         // It stays on screen, so any larger and it would take the room the samples need.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .padding(.horizontal, 20)
-        .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: [.top, .horizontal])
-        .overlay(alignment: .bottom) { Divider().ignoresSafeArea(edges: .horizontal) }
+        .onTheBand()
+        .background(Color(.band), ignoresSafeAreaEdges: [.top, .horizontal])
+        .overlay(alignment: .bottom) {
+            Hairline()
+                .foregroundStyle(.primary, .secondary, Color(.hairline))
+                .environment(\.colorScheme, .dark)
+                .ignoresSafeArea(edges: .horizontal)
+        }
     }
 
     private var title: some View {
-        Text("Sample recordings").font(.subheadline).lineLimit(1)
+        Text("Sample recordings").font(.detail).lineLimit(1)
     }
 
     private var leave: some View {
         Button("Leave samples") { samples.leave() }
-            .font(.subheadline.weight(.semibold))
+            .font(.detailStrong)
             .lineLimit(1)
             .frame(minHeight: 44)
             .contentShape(.rect)
+            .buttonStyle(.plain)
     }
 }

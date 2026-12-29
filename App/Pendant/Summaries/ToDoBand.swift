@@ -87,46 +87,8 @@ private struct ToDoLine: View {
     @State private var isAskedToRemind = false
 
     var body: some View {
-        if let recording = toDo.recording {
-            let line = lines
-                // One thing to VoiceOver, with what can be done with it as its actions.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(toDo.text)
-                .accessibilityValue(said)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Plays it")
-                .accessibilityAction { play(toDo) }
-            if canRemind {
-                line
-                    .accessibilityAction(named: "Add to Reminders") { isAskedToRemind = true }
-                    .offersToReminders($isAskedToRemind, toDo.text, saidAt: toDo.milliseconds, in: recording)
-            } else {
-                line
-            }
-        } else {
-            lines.accessibilityElement(children: .combine)
-        }
-    }
-
-    /// The link in the reminder would lead nowhere without the recording, or once the samples are deleted.
-    private var canRemind: Bool { toDo.recording != nil && !model.isSample }
-
-    private var said: String { "Said \(toDo.time)" }
-
-    private var lines: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Button { play(toDo) } label: {
-                Text(toDo.text)
-                    .font(.toDo)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // A finger that lands on the time under them means the words too.
-                    .padding(.bottom, 24)
-                    .contentShape(.rect)
-                    .padding(.bottom, -24)
-            }
-            .buttonStyle(.plain)
-            .allowsHitTesting(toDo.recording != nil)
+        let lines = VStack(alignment: .leading, spacing: 3) {
+            words
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     time
@@ -138,8 +100,44 @@ private struct ToDoLine: View {
                     remind
                 }
             }
+            // The words say this too, so that VoiceOver stops once for each to-do.
+            .accessibilityHidden(true)
+        }
+        if let recording = toDo.recording, canRemind {
+            lines.offersToReminders($isAskedToRemind, toDo.text, saidAt: toDo.milliseconds, in: recording)
+        } else {
+            lines
         }
     }
+
+    /// The link in the reminder would lead nowhere without the recording, or once the samples are deleted.
+    private var canRemind: Bool { toDo.recording != nil && !model.isSample }
+
+    @ViewBuilder private var words: some View {
+        let text = Text(toDo.text)
+            .font(.toDo)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        if toDo.recording == nil {
+            text.accessibilityValue(said)
+        } else {
+            Button { play(toDo) } label: {
+                text
+                    // A finger that lands on the time under them means the words too.
+                    .padding(.bottom, 24)
+                    .contentShape(.rect)
+                    .padding(.bottom, -24)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(said)
+            .accessibilityHint("Plays it")
+            .accessibilityActions {
+                if canRemind { Button("Add to Reminders") { isAskedToRemind = true } }
+            }
+        }
+    }
+
+    private var said: String { "Said \(toDo.time)" }
 
     private var time: some View {
         Text("Said \(toDo.time.whole)").font(.small).monospacedDigit().foregroundStyle(.secondary).allowsHitTesting(false)

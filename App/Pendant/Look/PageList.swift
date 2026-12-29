@@ -16,6 +16,9 @@ struct PageList<Rows: View>: View {
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .listStyle(.grouped)
+        .listSectionSpacing(16)
+        // A grouped list begins 35 pt down, which on a page of one color reads as something missing.
+        .contentMargins(.top, 8, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .page()
     }

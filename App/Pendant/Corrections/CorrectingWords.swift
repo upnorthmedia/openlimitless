@@ -59,8 +59,9 @@ private struct FieldOpener: ViewModifier {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(Color(.systemGray))
                         .padding(.horizontal, -6)
-                        // In the largest text a line's time stands right above the words, not beside them.
-                        .padding(.vertical, textSize.isAccessibilitySize ? -1 : -6)
+                        // Lines of one turn stand 8 pt apart. In the largest text a line's time stands right above
+                        // the words, not beside them.
+                        .padding(.vertical, textSize.isAccessibilitySize ? -1 : -3)
                 }
                 .contentShape(Rectangle().inset(by: -8))
                 .onTapGesture(perform: open)

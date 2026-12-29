@@ -7,15 +7,18 @@ struct AskedQuestion: Hashable {
     let text: String
 }
 
-/// Offers to answer what was typed, under what a search for it found.
+/// Offers to answer what was typed, in the band that says what a search for it found.
 struct AskRow: View {
     let question: String
     let ask: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
         Button(action: ask) {
             HStack(spacing: 10) {
-                Image(systemName: "questionmark.bubble").fontWeight(.semibold)
+                // The largest words need its width.
+                if !textSize.isAccessibilitySize { Image(systemName: "questionmark.bubble").fontWeight(.semibold) }
                 Text("Ask it as a question").frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
             }

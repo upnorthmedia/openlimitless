@@ -31,7 +31,7 @@ private struct BandAtTheTop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: CGFloat.self) { max(0, -$0.contentOffset.y - $0.contentInsets.top) } action: { pulled = $1 }
-            .background(alignment: .top) { Color(.band).frame(height: pulled) }
+            .background(alignment: .top) { Color(.band).frame(height: pulled).ignoresSafeArea(edges: .horizontal) }
             .page()
     }
 }
@@ -48,17 +48,24 @@ private struct Band: ViewModifier {
     let bottom: CGFloat
 
     @Environment(\.colorScheme) private var pageScheme
+    @Environment(\.besideRows) private var besideRows
+    @Environment(\.isBandRow) private var isBandRow
 
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, Grid.margin)
             .padding(.top, top)
             .padding(.bottom, bottom)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // At the largest text a list makes a row a point or two taller than what is in it, and the page would show
+            // there as a line.
+            .frame(maxWidth: .infinity, maxHeight: isBandRow ? .infinity : nil, alignment: .leading)
             .foregroundStyle(words, details, Color(.hairline))
             .environment(\.colorScheme, scheme)
             .environment(\.pageScheme, pageScheme)
-            .background(color)
+            // Beside the camera too, when the phone is turned.
+            .background {
+                color.ignoresSafeArea(edges: .horizontal).padding(.leading, -besideRows.leading).padding(.trailing, -besideRows.trailing)
+            }
     }
 }
 

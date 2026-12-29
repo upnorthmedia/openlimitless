@@ -32,12 +32,12 @@ struct LineLead: View {
         layout {
             switch turn {
             case .speaker(let speaker):
-                Button { ask(speaker) } label: { name(speaker.name).font(.detailStrong).reaches(up: 22, down: 4) }.buttonStyle(.plain)
+                Button { ask(speaker) } label: { name(speaker.name).font(.detailStrong).reaches(up: 25, down: 2) }.buttonStyle(.plain)
             case .unknown: name("Unknown speaker").font(.detail).foregroundStyle(.secondary)
             case nil: EmptyView()
             }
             Button(action: play) {
-                Text(start.whole).font(.small).monospacedDigit().foregroundStyle(.secondary).reaches(up: turn == nil ? 4 : 0, down: 26)
+                Text(start.whole).font(.small).monospacedDigit().foregroundStyle(.secondary).reaches(up: turn == nil ? 4 : 0, down: 28)
             }
             .buttonStyle(.plain)
         }

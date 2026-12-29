@@ -151,7 +151,7 @@ final class CorrectingUITests: UITestCase {
         app.attachScreenshot(to: self, named: "Changed on another device")
         app.buttons["Save words"].tap()
         XCTAssertTrue(app.buttons["Save words"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons[simulated].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: simulated).waitForExistence(timeout: 5))
     }
 
     func testAnOpenSearchLooksAgainAfterACorrection() throws {

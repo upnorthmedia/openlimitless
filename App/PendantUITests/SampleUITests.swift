@@ -29,7 +29,6 @@ final class SampleUITests: UITestCase {
         for title in ["Three reminders", "Engine light, and a time at the garage", "Kitchen sink and garden tap"] {
             XCTAssertTrue(app.button(with: title).waitForExistence(timeout: patience), title)
         }
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You had breakfast'")).firstMatch.exists)
         // Nobody speaks in the fourth.
         let quiet = app.button(with: app.length(seconds: 8))
         XCTAssertFalse(quiet.exists)
@@ -39,9 +38,13 @@ final class SampleUITests: UITestCase {
         app.attachScreenshot(to: self, named: "Samples with the one without words")
         wordless.tap()
         XCTAssertTrue(quiet.waitForNonExistence(timeout: patience))
-        app.buttons["Show 2 more to-dos"].tap()
+        // Two of them were yesterday, and an earlier day opens its recap and its to-dos when asked.
+        let recap = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You had breakfast'")).firstMatch
+        XCTAssertFalse(recap.exists)
+        app.buttons["Recap and 3 to-dos"].tap()
+        XCTAssertTrue(recap.waitForExistence(timeout: patience))
         let item = app.buttons["Call the plumber about the kitchen sink"]
-        XCTAssertTrue(item.waitForExistence(timeout: patience))
+        XCTAssertTrue(item.exists)
         try assertOffersNoReminder()
         app.attachScreenshot(to: self, named: "Sample recordings")
         // "call the plumber" is said at 14.38 seconds.
@@ -52,7 +55,7 @@ final class SampleUITests: UITestCase {
         XCTAssertLessThanOrEqual(Double(said), 14.38 + Date.now.timeIntervalSince(pressed))
         assertSaysTheyAreSamples()
         app.goBack()
-        app.buttons["Show fewer to-dos"].tap()
+        app.buttons["Close this day's recap"].tap()
         XCTAssertTrue(item.waitForNonExistence(timeout: patience))
 
         app.button(with: app.length(seconds: 19)).tap()

@@ -232,7 +232,7 @@ Both apps use [Radio Canada](https://github.com/cbcrc/radiocanadafonts), drawn f
 ### iPhone
 
 - **One column for when.** `Ledger` puts a column of 76 pt at the left, a gap of 14 pt and the words beside it. It says when something was, who said it or what a group is. A recording, a to-do, a chapter, a line somebody said, a search result and a row in Settings all start at the same two edges.
-- **Bands, not cards.** A band runs from edge to edge, without corners, border or shadow. The ink one opens a day or a page and starts behind the clock. The amber one holds what is left to do, once for a day or a recording. Everything else stands on the page.
+- **Bands, not cards.** A band runs from edge to edge, also when the phone is turned, without corners, border or shadow. The ink one opens a day or a page and starts behind the clock. The amber one holds what is left to do, once for a day or a recording. Everything else stands on the page.
 - The margin is 20 pt on both sides (`Grid`). Between rows is one hairline that starts at the margin.
 - At accessibility sizes the column goes above its words, and the page is one column.
 
@@ -262,7 +262,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 - **Nothing shows through the clock.** The ink of the bands goes on behind it on every page (`.inkBehindClock()`), so the clock is always white. iOS 26's soft edge alone leaves both the clock and the row unreadable.
 - **Pages opened from there** have an ink bar with a small title, never a large one (`.inkBar()`). A page with a band of its own lets that go on under the bar (`.inkBehindBar()`).
 - **A recording hides the menu.** The player takes its place.
-- **Picking recordings starts at the first day.** With no bar to hold it, Select stands across from its name. While you pick, a bar takes the menu's place: Cancel, how many are picked, the trash can and the Share symbol. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.15:1 on the accent.
+- **Picking recordings starts at the first day.** With no bar to hold it, Select stands across from its name. While you pick, a bar takes the menu's place: Cancel, how many are picked, the trash can and the Share symbol. The arrows go, because a row then leads nowhere. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.15:1 on the accent.
 - Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.
 
 ### What needs you

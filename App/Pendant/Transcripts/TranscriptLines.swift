@@ -32,6 +32,12 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
     /// The line somebody was reading when `shown` changed, or when they left for the summary.
     @State private var read: LinesOnScreen.Place?
 
+    private struct Above: Equatable {
+        let summary: Summary?
+        let title: String?
+        let people: [String]
+    }
+
     /// Where a part begins. It stands inside the section, because a scroll to a row leaves room for the names that are
     /// pinned over its section.
     private struct Beginning: Hashable {}
@@ -89,16 +95,18 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
                 // A place that is first shown with the page is jumped to.
                 show(new, in: scroller, animated: old != new && old != nil)
             }
+            // What stands above the words can come after them, and names can change how much room the lines take.
+            // Neither may push away the words somebody is reading.
+            .onChange(of: Above(summary: summary, title: title, people: people)) {
+                guard part == .transcript else { return }
+                rememberWhatIsRead()
+                stayWithTheWords(in: scroller)
+            }
             .onChange(of: state, initial: true) {
-                if part == .transcript { read = isFollowing ? nil : transcript.flatMap(linesOnScreen.firstReadable) }
+                if part == .transcript { rememberWhatIsRead() }
                 shown = state
             }
-            .onChange(of: shown) {
-                guard part == .transcript else { return }
-                // Names can change how much room the lines take, and must not push away the words somebody is reading.
-                goBackToRead(in: scroller)
-                show(place, in: scroller, animated: false)
-            }
+            .onChange(of: shown) { if part == .transcript { stayWithTheWords(in: scroller) } }
             .environment(\.followsPlayback, $isFollowing)
             .environment(\.linesOnScreen, linesOnScreen)
         }
@@ -116,6 +124,13 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
 
     /// A summary that arrives late must not take the page from somebody who reads or listens.
     private func stay() { chosen = chosen ?? part }
+
+    private func rememberWhatIsRead() { read = isFollowing ? nil : transcript.flatMap(linesOnScreen.firstReadable) }
+
+    private func stayWithTheWords(in scroller: ScrollViewProxy) {
+        goBackToRead(in: scroller)
+        show(place, in: scroller, animated: false)
+    }
 
     private func goBackToRead(in scroller: ScrollViewProxy) {
         if let read { scroller.scrollTo(TranscriptLines.Top(line: read.line), anchor: UnitPoint(x: 0.5, y: read.depth)) }
@@ -302,6 +317,9 @@ struct TimedLine<Words: View>: View {
         }
         // One stop for each line: a stop on every word would make an hour of talk unreadable.
         .accessibilityElement(children: .ignore)
+        // Otherwise VoiceOver's ring takes in where a finger reaches the name and the time, and goes around the lines
+        // above and below too.
+        .contentShape(.accessibility, .rect)
         .accessibilityLabel(turn.map { "\($0.name), \(start), \(text)" } ?? text)
         .accessibilityValue(isBeingSpoken ? "Playing" : "")
         .accessibilityHint(correct == nil ? "Plays from \(start)" : "Corrects the words")

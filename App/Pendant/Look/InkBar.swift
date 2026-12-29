@@ -27,10 +27,7 @@ extension View {
 
     /// For a page whose own band goes on under the bar.
     func inkBehindBar() -> some View {
-        inkBehindClock()
-            // The bar's own color would be the one for a dark page, because its scheme is.
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .buttonsOnInk()
+        inkBehindClock().modifier(ButtonsOnInk())
     }
 
     /// Whatever scrolls up goes behind this, and never through the clock or a bar's buttons. The clock is white on every
@@ -40,18 +37,33 @@ extension View {
             Color.clear
                 .frame(height: 0)
                 .frame(maxWidth: .infinity)
-                .background(Color(.band), ignoresSafeAreaEdges: .top)
+                .background(Color(.band), ignoresSafeAreaEdges: [.top, .horizontal])
                 .accessibilityHidden(true)
         }
     }
+}
 
-    @ViewBuilder private func buttonsOnInk() -> some View {
+private struct ButtonsOnInk: ViewModifier {
+    @Environment(\.colorScheme) private var pageScheme
+
+    func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             // The buttons have pale glass under them, also here. What scrolls under the bar needs no blur, because it
             // is always a band.
-            scrollEdgeEffectHidden(true, for: .top)
+            content.toolbarBackground(.hidden, for: .navigationBar).scrollEdgeEffectHidden(true, for: .top)
         } else {
-            toolbarColorScheme(.dark, for: .navigationBar)
+            // iOS draws the buttons and the search field for a dark bar only while the bar has a background.
+            content
+                .toolbarBackground(ink, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(.dark, for: .navigationBar)
         }
+    }
+
+    /// The bar's scheme would turn the color of the bands into the one for a dark page.
+    private var ink: Color.Resolved {
+        var page = EnvironmentValues()
+        page.colorScheme = pageScheme
+        return Color(.band).resolve(in: page)
     }
 }

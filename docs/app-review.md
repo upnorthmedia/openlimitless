@@ -16,7 +16,7 @@ What to try:
 - Recordings without words: turn on "Show recordings without words" under the first day. The fourth recording appears at the end of yesterday's.
 - Speakers: a name such as "Speaker 1" stands beside each turn in the transcript. Tap it to say who that is, and the list of recordings names them too. Tap the name again to change or remove it, or to mark that person as yourself.
 - Corrections: in an open recording, tap the three dots and "Correct words". Tap a word, write another one and save. "Undo" under the line brings the old words back, and tapping the title changes that. "Done" at the top ends it.
-- Summaries: each recording with words has a title in the list, and its page opens with a summary and what is left to do. Under "Yesterday", tap "Recap and 3 to-dos", then "2 more" beside the first to-do, and tap one to hear it.
+- Summaries: each recording with words has a title in the list, and its page opens with a summary and what is left to do. Under "Yesterday", tap "Recap and 3 to-dos" to read what that day was about, then tap a to-do to hear it.
 - Search: type "plumber" or "dentist", then tap a result. The recording opens at that moment. Type "bread Emma" to see a partial match, which names the word nobody said.
 - Ask: in Search, type "When can I pick up the car?" and tap "Ask it as a question". Tap the quote under the answer to hear it. The samples' answers, titles, summaries and recap are written in advance. For real recordings, a language model that the user chose for their server writes them.
 - Share: tap the share button in an open recording, or "Select" beside the first day to pick several. The files are the sound and the transcript.

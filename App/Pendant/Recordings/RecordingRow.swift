@@ -11,6 +11,7 @@ struct RecordingRow: View {
     @Environment(AppModel.self) private var model
     @Environment(RecordingSummaries.self) private var summaries
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.editMode) private var editMode
 
     var body: some View {
         let title = summaries.title(of: recording.key, without: model.hidden)
@@ -46,7 +47,9 @@ struct RecordingRow: View {
                     if saysBackup(title), let backup, backup != .backedUp { BackupLabel(state: backup) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // While recordings are picked, a row leads nowhere.
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .opacity(editMode?.wrappedValue.isEditing == true ? 0 : 1)
             }
         } lead: {
             let showsLength = title != nil || status != nil

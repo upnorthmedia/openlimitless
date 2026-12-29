@@ -258,9 +258,9 @@ extension XCUIApplication {
     /// Every line that is drawn, all at the same moment, so a page that moves can't mix two places.
     func linesNow() throws -> [Line] {
         func lines(in element: any XCUIElementSnapshot) -> [Line] {
-            let isLine = element.elementType == .button && element.label.contains(" ")
-            let own = isLine ? [Line(words: element.label, top: element.frame.minY, middle: element.frame.midY)] : []
-            return own + element.children.flatMap(lines)
+            guard element.elementType == .button, element.label.contains(" ") else { return element.children.flatMap(lines) }
+            // The name and the time in it can be pressed by themselves. VoiceOver never stops there, but XCTest lists them.
+            return [Line(words: element.label, top: element.frame.minY, middle: element.frame.midY)]
         }
         return lines(in: try snapshot())
     }

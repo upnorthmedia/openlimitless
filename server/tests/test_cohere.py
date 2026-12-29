@@ -110,6 +110,48 @@ def test_a_piece_that_stays_wrong_is_cut_three_times_and_no_more(cohere: Cohere)
     assert times(heard) == sorted(times(heard))
 
 
+def one_second_phrase() -> np.ndarray:
+    """A second of the computer's "call the dentist", with 2 quiet seconds on either side."""
+    quiet = np.zeros(2 * RATE, np.float32)
+    return np.concatenate([quiet, stretch(speech(), 0)[int(8.2 * RATE) : int(9.3 * RATE)], quiet])
+
+
+@pytest.mark.parametrize(
+    ("first", "others", "shown"),
+    [
+        # A short phrase is heard three times, and the text two share is kept.
+        ("Shrub.", [], "Call the dentist."),
+        # And if no two share one, the first is kept, so no words are lost.
+        ("Shrub.", ["Shut up.", "Turnbull."], "Shrub."),
+        # Two that hear nothing do not take the words away.
+        ("Shrub.", ["", ""], "Shrub."),
+    ],
+)
+def test_a_one_second_phrase_is_what_two_of_three_hearings_share(
+    cohere: Cohere, first: str, others: list[str], shown: str
+) -> None:
+    wrong = iter([first, *others])
+    model = GoesWrong(cohere, lambda heard: replace(heard, text=next(wrong, heard.text)), longest_s=0)
+    heard = cohere.transcribe(one_second_phrase())
+    assert written(heard).rstrip(".,").lower() == shown.rstrip(".").lower()
+    assert len(model.lengths) == 3
+    assert max(model.lengths) < 4
+    # Times count from the start of the recording, where the phrase starts at 2 seconds, however
+    # the piece was cut for the hearing that was kept.
+    said = [word for segment in heard.segments for word in segment.words]
+    if shown != first:
+        [dentist] = [word for word in said if "dentist" in word.text]
+        assert dentist.start_ms == pytest.approx(2450, abs=150)
+        assert times(heard) == sorted(times(heard))
+
+
+def test_a_piece_of_4_seconds_or_more_is_heard_once(cohere: Cohere) -> None:
+    """Only pieces under 4 seconds are heard again, so that transcribing takes little longer."""
+    model = GoesWrong(cohere, cut_off, longest_s=60)
+    cohere.transcribe(stretch(speech(), 0))
+    assert model.lengths == [pytest.approx(11.74, abs=0.1)]
+
+
 def test_chinese_gets_a_time_for_each_word_and_keeps_every_character(cohere: Cohere) -> None:
     """What the model gave for a computer voice, which said this in 8.9 seconds."""
     text = "早上好,我明天九点要去看牙医。你能带一些咖啡活面包吗?我们星期五在火车站见面。"

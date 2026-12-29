@@ -200,13 +200,19 @@ final class SummaryUITests: UITestCase {
         app.attachScreenshot(to: self, named: "The words of a chapter")
     }
 
-    /// DESIGN.md, A recording: each part begins right under the two names, with the same room. The first line touched
-    /// them when the page had been scrolled.
-    func testAPartHasTheSameRoomUnderItsNameFromAnywhere() throws {
+    /// DESIGN.md, A recording's page and its summary: each part begins under the two names with the same room, wherever
+    /// you were in the other. At the largest text a part opened in its middle, because the page only guessed where it
+    /// begins.
+    func testAPartBeginsWithTheSameRoomFromAnywhereAtTheLargestText() throws {
         let server = try StandInServer()
-        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .long) }
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .withChapters) }
         app.connect(to: server)
-        app.button(with: long).tap()
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let row = app.button(with: long)
+        app.bringIntoView(row)
+        row.tap()
         let summary = sentence("A made-up recording"), words = app.button(with: "Hello from the simulated pendant")
         let names = app.buttons["Transcript"]
         XCTAssertTrue(summary.waitForExistence(timeout: 5))

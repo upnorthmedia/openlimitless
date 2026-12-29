@@ -25,6 +25,11 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
     /// Nil until the person has begun with one of the parts. Then the page never changes it by itself.
     @State private var chosen: RecordingPart?
     @State private var hasBandGone = false
+    /// Under a finger, or by itself after one.
+    @State private var isMoving = false
+    /// Whether a part was opened while the page moved. iOS then drops the scroll to where the part begins, and lets the
+    /// page come to rest where it was going.
+    @State private var openedWhileMoving = false
     @State private var isFollowing = true
     /// `state`, one step later. In between, the old lines still say where they are.
     @State private var shown: RecordingTranscript.State?
@@ -38,14 +43,10 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
         let people: [String]
     }
 
-    /// Where a part begins, right under the names of the two.
-    private struct Beginning: Hashable {}
-
     var body: some View {
         ScrollViewReader { scroller in
             RecordingPage(title: title ?? recording.title, hasBandGone: $hasBandGone) {
                 Section {
-                    Color.clear.frame(height: 0).id(Beginning())
                     notes(shown)
                     switch part {
                     case .summary:
@@ -67,9 +68,15 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { PlayerBand(player: player) }
             .onScrollPhaseChange { _, phase in
+                isMoving = phase != .idle
                 if phase == .interacting {
                     isFollowing = false
                     stay()
+                    openedWhileMoving = false
+                }
+                if !isMoving, openedWhileMoving {
+                    openedWhileMoving = false
+                    goToPart(in: scroller)
                 }
             }
             // Words that move while somebody aims at them get another line opened, and what stands under a corrected
@@ -85,11 +92,8 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
                 show(place, in: scroller)
             }
             .onChange(of: part) {
-                // Otherwise the band is still there, and both parts begin under it.
-                // A plain `.top` leaves too little room for the names, and the first line would touch them.
-                if hasBandGone { scroller.scrollTo(Beginning(), anchor: UnitPoint(x: 0.5, y: linesOnScreen.top)) }
-                guard part == .transcript else { return }
-                if isFollowing, place != nil { show(place, in: scroller, animated: false) } else { goBackToRead(in: scroller) }
+                openedWhileMoving = isMoving
+                goToPart(in: scroller)
             }
             .onChange(of: place, initial: true) { old, new in
                 // A place that is first shown with the page is jumped to.
@@ -124,6 +128,13 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
 
     /// A summary that arrives late must not take the page from somebody who reads or listens.
     private func stay() { chosen = chosen ?? part }
+
+    private func goToPart(in scroller: ScrollViewProxy) {
+        // Otherwise the band is still there, and both parts begin under it.
+        if hasBandGone { scroller.scrollTo(RecordingPageContent(), anchor: .top) }
+        guard part == .transcript else { return }
+        if isFollowing, place != nil { show(place, in: scroller, animated: false) } else { goBackToRead(in: scroller) }
+    }
 
     private func rememberWhatIsRead() { read = isFollowing ? nil : transcript.flatMap(linesOnScreen.firstReadable) }
 

@@ -92,6 +92,9 @@ struct RecordingTabs: View {
     }
 }
 
+/// Names what stands under the band of a recording's page, for a scroll to where it begins.
+struct RecordingPageContent: Hashable {}
+
 /// A recording's page. Its band scrolls away, and the title then goes on in the bar.
 struct RecordingPage<Band: View, Content: View>: View {
     let title: String
@@ -104,9 +107,12 @@ struct RecordingPage<Band: View, Content: View>: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+            VStack(spacing: 0) {
                 band.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 }
-                content
+                // Without the band, whose height a lazy stack only guesses once it is off the screen. A scroll to
+                // where the content begins would then miss by as much as a screen at the largest text sizes.
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) { content }
+                    .id(RecordingPageContent())
             }
         }
         .onScrollGeometryChange(for: Bool.self) { [bandHeight] page in

@@ -13,7 +13,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from pendant import conversation
-from stand_in_model import StandInModel, asks_for_voices, to_do
+from stand_in_model import Reply, StandInModel, asks_for_voices, to_do
+from stand_in_model import said as model_said
 from test_speakers import ask, name, recording_at, script, store_garage, store_kitchen
 from test_summaries import model
 
@@ -165,6 +166,61 @@ def test_an_answer_about_the_voices_that_cannot_be_used_costs_no_summary(
     monkeypatch.setattr(model, "reply_to", lambda _: (503, {}))
     with pytest.raises(llm.ModelAway):
         said_there(llm.load_model(), lines)
+
+
+def test_a_voice_is_described_briefly_so_that_the_answer_is_not_cut_off(
+    model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A small model copies all a voice said into its description, unless the schema ends it."""
+    answer = model.reply_to
+
+    def reply(body: dict[str, Any]) -> Reply:
+        [voice] = body["response_format"]["json_schema"]["schema"]["$defs"].values()
+        if voice["properties"]["says"].get("maxLength", 1000) > 100:
+            return 200, model_said('{"speaker_1": {"says": "' + "hello " * 400, "length")
+        return answer(body)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    model.played = {"speaker_2"}
+    lines = [said(1), said(2)]
+    assert said_there(llm.load_model(), lines) == lines[:1]
+
+
+def test_a_hosted_model_is_asked_about_all_voices_at_once() -> None:
+    """It has no reply limit, and each question bills the whole text again."""
+    asked = []
+
+    class Hosted:
+        provider, name, context_tokens = "hosted", "stand-in", 64_000
+
+        def write(self, instructions: str, text: str, answer: type[llm.Shape]) -> llm.Shape:
+            names = answer.model_json_schema()["properties"]
+            asked.append(len(names))
+            if "source" in names:
+                return answer.model_validate({"source": "real people"})
+            return answer.model_validate({name: {"says": "", "source": "there"} for name in names})
+
+    said_there(Hosted(), [said(number) for number in range(1, 31)])
+    assert asked == [30, 1]
+
+
+def test_many_voices_are_asked_about_a_few_at_a_time(
+    model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local model's reply has room for about 20 voices. With more, all of them counted as people."""
+    answer = model.reply_to
+
+    def reply(body: dict[str, Any]) -> Reply:
+        if len(body["response_format"]["json_schema"]["schema"]["properties"]) > 20:
+            return 200, model_said('{"speaker_1": {', "length")
+        return answer(body)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    model.played = {"speaker_2", "speaker_30"}
+    lines = [said(number) for number in range(1, 31)]
+    assert said_there(llm.load_model(), lines) == [line for line in lines if line["speaker"] not in (2, 30)]
+    # Each time with the whole text, so that voices which answer each other are still seen together.
+    assert len(set(model.texts)) == 1
 
 
 def test_the_owner_is_never_taken_for_a_tv(model: StandInModel) -> None:

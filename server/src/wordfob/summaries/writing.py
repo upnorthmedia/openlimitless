@@ -5,14 +5,18 @@ from dataclasses import dataclass, field
 from math import ceil
 from typing import Any
 
-from wordfob.llm import Model, ModelError, Shape
+from pydantic import Field
+
+from wordfob.llm import Model, ModelError, Shape, at_most
 from wordfob.summaries import moments
 
 LONG_MS = 15 * 60_000
 """How far into a recording somebody has to talk before it gets chapters."""
 _MOST_CHAPTERS = 12
-# A local model's reply is cut off after 600 tokens, and the summary and action items need room too.
+# A local model's reply is cut off after 600 tokens. The lengths below leave room for a summary, a title and
+# this many chapters, and are far longer than what is asked for.
 _MOST_AT_ONCE = 5
+_TITLE_CHARS, _SUMMARY_CHARS, _RECAP_CHARS = 100, 900, 1500
 _SHORTEST_CHAPTER_MS = 60_000
 
 _ABOUT = """\
@@ -48,35 +52,35 @@ _SHORTEN = f"{_ABOUT}You get notes on part of a day, in order. Write them as a f
 
 
 class _Chapter(Shape):
-    title: str
+    title: str = at_most(60)
     line: int
-    quote: str
+    quote: str = at_most(80)
 
 
 class _Part(Shape):
-    summary: str
+    summary: str = at_most(_SUMMARY_CHARS)
 
 
 class _LongPart(_Part):
-    chapters: list[_Chapter]
+    chapters: list[_Chapter] = Field(json_schema_extra={"maxItems": _MOST_AT_ONCE})
 
 
 class _Whole(_Part):
-    title: str
+    title: str = at_most(_TITLE_CHARS)
 
 
 class _LongWhole(_Whole):
-    chapters: list[_Chapter]
+    chapters: list[_Chapter] = Field(json_schema_extra={"maxItems": _MOST_AT_ONCE})
 
 
 class _Combined(Shape):
     # In this order: after a summary, a small model often writes blank lines until it is cut off.
-    title: str
-    summary: str
+    title: str = at_most(_TITLE_CHARS)
+    summary: str = at_most(_SUMMARY_CHARS)
 
 
 class _Text(Shape):
-    text: str
+    text: str = at_most(_RECAP_CHARS)
 
 
 class Gone(Exception):

@@ -13,14 +13,14 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from wordfob import vocabulary
+from wordfob import people, vocabulary
 from wordfob.db import Connection
-from wordfob.deletions import hold
 from wordfob.jobs.embed_segments import queue_embedding
 from wordfob.queue import Job, enqueue, is_queued_again
 from wordfob.recordings.corrections import put_back
 from wordfob.recordings.engine import Engine, Segment, Transcription, Word, load_engine
 from wordfob.recordings.grouping import PACKET_MS, Recording
+from wordfob.recordings.line_names import keep_names, read_names
 from wordfob.recordings.parts import done_until, fingerprint, read_part
 from wordfob.recordings.shown import SHOWN_RECORDING
 from wordfob.recordings.store import find_recording
@@ -106,7 +106,8 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
         heard = Transcription(None, [])
     # The last part can take minutes. If the recording was deleted meanwhile, what the owner has corrected in
     # the rest of it since is not for this transcript to move. Undoing the deletion has this done again.
-    hold(conn, row["owner_id"])
+    # Nor may somebody be named or removed between reading who says what and writing it to the new words.
+    people.lock(conn, row["owner_id"])
     if not _is_shown(conn, row):
         return False
     _hold_parts(conn, row)
@@ -255,6 +256,8 @@ def _finish(
     if not saved:
         # Its pages changed meanwhile. The new transcript has a job of its own.
         return
+    transcript_id = str(mine["id"])
+    names = read_names(conn, mine["owner_id"], transcript_id)
     conn.execute("DELETE FROM segment WHERE transcript_id = %(id)s AND owner_id = %(owner_id)s", mine)
     with conn.cursor() as cursor:
         cursor.executemany(
@@ -270,8 +273,8 @@ def _finish(
                 for idx, segment in enumerate(segments)
             ],
         )  # fmt: skip
-    transcript_id = str(mine["id"])
     put_back(conn, row, recording, transcript_id)
+    keep_names(conn, mine["owner_id"], transcript_id, names)
     # A job of its own, so the words can be read before anyone knows who said them.
     enqueue(
         conn, mine["owner_id"], "label_speakers", {"transcript_id": transcript_id}, dedup_key=transcript_id

@@ -59,6 +59,7 @@ A browser's session is in the cookie `__Host-wordfob`. Set by `POST /v1/session`
 | [`GET /v1/recordings/{id}/transcript`](#get-v1recordingsidtranscript) | The transcript of a recording |
 | [`POST /v1/recordings/{id}/transcript`](#post-v1recordingsidtranscript) | Transcribe a recording once more, with the engine and the vocabulary of now |
 | [`PUT /v1/recordings/{id}/lines`](#put-v1recordingsidlines) | Correct what was heard |
+| [`PUT /v1/recordings/{id}/lines/speaker`](#put-v1recordingsidlinesspeaker) | Say who said single lines |
 | [`PUT /v1/recordings/{id}/title`](#put-v1recordingsidtitle) | Correct a recording's title |
 | [`DELETE /v1/recordings/{id}/corrections/{correction_id}`](#delete-v1recordingsidcorrectionscorrection_id) | Forget a correction that no longer fits |
 | [`GET /v1/vocabulary`](#get-v1vocabulary) | The words the server should know, such as names |
@@ -2367,7 +2368,8 @@ be at wrong times, does it start over.
 a model to write it.
 
 Who speaks is worked out after the words. While `speakers_status` is `queued`, ask
-again: labels appear, and segments are cut where the speaker changes.
+again: labels appear, and segments are cut where the speaker changes. When a recording has
+grown, its earlier words keep the speakers they had until then.
 
 Sent as `application/json`.
 
@@ -2922,7 +2924,8 @@ be at wrong times, does it start over.
 a model to write it.
 
 Who speaks is worked out after the words. While `speakers_status` is `queued`, ask
-again: labels appear, and segments are cut where the speaker changes.
+again: labels appear, and segments are cut where the speaker changes. When a recording has
+grown, its earlier words keep the speakers they had until then.
 
 Sent as `application/json`.
 
@@ -4479,6 +4482,253 @@ Body: [Error](#error).
 
 </details>
 
+### PUT /v1/recordings/{id}/lines/speaker
+
+Say who said single lines.
+
+Needs a device token or a browser's session.
+
+For lines that got the wrong speaker, all of them or none. Only these change: the speaker they
+had keeps every other line, and no voice is learned from them.
+
+The name of someone in `/v1/people` means that person, whatever its capitals. Any other name
+adds a person, whose voice the server doesn't know yet. Null takes the name off and gives no
+other, so `speaker` is null in these segments.
+
+This stays when the recording gets longer, is labeled again or its transcript is made again. The
+last request for a line counts, whether it was this one or the name of its whole speaker. The
+summary is written again about a minute later, because action items are found in what the owner
+said. The old one stays until then.
+
+#### Parameters
+
+| Name | In | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | path | [Id](#id) | yes |  |
+
+#### Request
+
+Sent as `application/json`.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `lines` | array of [SeenLine](#seenline) | yes | 1 to 10000 segments of the transcript, each of them once. At most 10000 items. |
+| `name` | [PersonName](#personname) or null | yes |  |
+
+<details>
+<summary>Example: named</summary>
+
+```json
+{
+  "lines": [
+    {
+      "start_ms": 22440,
+      "number": 1,
+      "count": 1,
+      "text": "Good idea. I will write both of them down so that I do not forget."
+    }
+  ],
+  "name": "Ben"
+}
+```
+
+</details>
+
+<details>
+<summary>Example: taken off</summary>
+
+```json
+{
+  "lines": [
+    {
+      "start_ms": 4440,
+      "number": 1,
+      "count": 1,
+      "text": "I did thank you. The new bed is much better than the old one we had."
+    },
+    {
+      "start_ms": 12600,
+      "number": 1,
+      "count": 1,
+      "text": "Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again."
+    }
+  ],
+  "name": null
+}
+```
+
+</details>
+
+#### Answer 200
+
+The recording and its transcript, with these lines changed.
+
+Sent as `application/json`.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `restore_id` | [Id](#id) | yes |  |
+| `recording` | [Recording](#recording) | yes |  |
+| `transcript` | [Transcript](#transcript) | yes |  |
+| `summary` | [Summary](#summary) or null | yes |  |
+| `corrections` | [Corrections](#corrections) | yes |  |
+
+#### Answer 401
+
+`token_invalid`. The token is missing, unknown or revoked. Pair again.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: token invalid</summary>
+
+```json
+{
+  "error": {
+    "code": "token_invalid",
+    "message": "This device is not paired with the server."
+  }
+}
+```
+
+</details>
+
+#### Answer 403
+
+`other_site`. A browser says that another page made this request, or does not say that the
+server's own page did. Never for a request with a token.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: other site</summary>
+
+```json
+{
+  "error": {
+    "code": "other_site",
+    "message": "Only the server's own pages can do this."
+  }
+}
+```
+
+</details>
+
+#### Answer 404
+
+`not_found`. The server has no such thing, or nothing for it yet.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: not found</summary>
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "Not Found"
+  }
+}
+```
+
+</details>
+
+#### Answer 409
+
+`transcript_changed`. The transcript has no such segment, it doesn't say `text` by now, or
+more or fewer than `count` begin then. No line was changed. Read the transcript again first.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: changed</summary>
+
+```json
+{
+  "error": {
+    "code": "transcript_changed",
+    "message": "The transcript has changed since. Read it again first."
+  }
+}
+```
+
+</details>
+
+#### Answer 413
+
+`too_large`. Send fewer pages at a time.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: too large</summary>
+
+```json
+{
+  "error": {
+    "code": "too_large",
+    "message": "Send at most 256 pages and 4 MiB at a time."
+  }
+}
+```
+
+</details>
+
+#### Answer 422
+
+`invalid_request`. The request does not have the described shape.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: invalid request</summary>
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "body.pages: Field required"
+  }
+}
+```
+
+</details>
+
+#### Answer 503
+
+`unavailable`. The server cannot reach its database. Try again shortly.
+
+Sent as `application/json`.
+
+Body: [Error](#error).
+
+<details>
+<summary>Example: unavailable</summary>
+
+```json
+{
+  "error": {
+    "code": "unavailable",
+    "message": "The server cannot reach its database. Try again shortly."
+  }
+}
+```
+
+</details>
+
 ### PUT /v1/recordings/{id}/title
 
 Correct a recording's title.
@@ -5074,6 +5324,7 @@ The name of someone in `/v1/people` means that person, whatever its capitals. An
 name adds a person. The server learns their voice, and the name appears wherever it
 hears that voice: in recordings it already has and in later ones. In this recording it
 stays on what this speaker says, also when the recording gets longer and is labeled again.
+`PUT /v1/recordings/{id}/lines/speaker` is for only some of their lines.
 
 If the speaker had been taken for someone else, only this recording changes at once. The
 voice is learned a little later, when the worker has listened to it again.
@@ -9467,8 +9718,8 @@ Written by the model the server's owner chose. It can be wrong.
 | `error` | string or null | yes | Why it failed, for people. Null unless `status` or `again` is `failed`. |
 | `again` | one of `queued`, `running`, `failed`, `null` | yes | How far the next transcript is, when there is to be one: the recording has grown, or somebody asked for its transcript once more. Null when this is the newest.<br>- `queued` or `running`: a new one is on its way, and this one stays until then. If the recording has grown, this one ends before it does.<br>- `failed`: this one stays, and `error` says why there is no new one. |
 | `segments` | array of [Segment](#segment) | yes |  |
-| `speakers_status` | one of `none`, `queued`, `ready`, `failed` | yes | - `none`: the words are not ready, so nobody has looked for speakers.<br>- `queued`: the words are ready and the speakers follow.<br>- `ready`: every segment has its speaker, as far as the server can tell.<br>- `failed`: the server tried and gave up. The words are unaffected. |
-| `speakers` | array of [Speaker](#speaker) | yes | In the order they first speak. Empty until `speakers_status` is `ready`. |
+| `speakers_status` | one of `none`, `queued`, `ready`, `failed` | yes | - `none`: the words are not ready, so nobody has looked for speakers.<br>- `queued`: the words are ready and the speakers follow. Words that had speakers before keep them until then.<br>- `ready`: every segment has its speaker, as far as the server can tell.<br>- `failed`: the server tried and gave up. The words are unaffected. |
+| `speakers` | array of [Speaker](#speaker) | yes | In the order they first speak. Empty until the first labels are ready. When the owner has put single lines right, a number can be missing. |
 
 ### Vocabulary
 
@@ -9502,7 +9753,7 @@ String, at least 1 character, at most 100 characters.
 
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
-| `speaker` | integer or null | yes | A `number` in `speakers`. Null before they are ready, or when too little was heard to tell. At least 1. |
+| `speaker` | integer or null | yes | A `number` in `speakers`. Null before they are ready, when too little was heard to tell, or when the owner took the name off this line. At least 1. |
 | `start_ms` | integer | yes | At least 0. |
 | `end_ms` | integer | yes | At least 0. |
 | `said_at` | [SaidAt](#saidat) | yes |  |
@@ -9522,6 +9773,15 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `s` | integer | yes | Where it starts. At least 0. |
 | `e` | integer | yes | Where it ends. At least 0. |
 | `p` | number | yes | How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which does not say. At least 0, at most 1. |
+
+### SeenLine
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `start_ms` | integer | yes | The segment's `start_ms`. At least 0. |
+| `number` | integer | yes | Which it is of the segments that begin then, from 1. At least 1. |
+| `count` | integer | yes | How many segments begin then. At least 1. |
+| `text` | string | yes | The segment's `text`. |
 
 ### CorrectedLine
 

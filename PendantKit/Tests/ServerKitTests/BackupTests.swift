@@ -92,6 +92,80 @@ struct BackupTests {
         #expect(server.pages == onServer(threeConversations.dropLast()))
     }
 
+    // MARK: Trying again after a failure
+
+    /// Shown as "Backing up", each try that fails would move what is under the status, and back.
+    @Test func aTryAfterAFailureShowsTheFailureUntilTheServerConfirmsSomething() async throws {
+        let (arrivals, arrival) = AsyncStream<Void>.makeStream()
+        server.fail { upload, _ in
+            if upload == 1 { return .serverError }
+            arrival.finish()
+            return .noAnswer
+        }
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        phone.backup.isInForeground = true
+        await phone.backup.run?.value
+
+        phone.backup.start()
+        for await _ in arrivals {}
+        #expect(phone.status == .waiting(recordings: 3, for: had500))
+        #expect(phone.recordings.map(phone.backup.state) == [.waiting, .waiting, .waiting])
+    }
+
+    @Test func aTryThatGetsSomethingConfirmedShowsAsBackingUp() async throws {
+        let (arrivals, arrival) = AsyncStream<Void>.makeStream()
+        server.fail { upload, _ in
+            if upload == 1 { return .serverError }
+            if upload == 2 { return nil }
+            arrival.finish()
+            return .noAnswer
+        }
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        phone.backup.isInForeground = true
+        await phone.backup.run?.value
+
+        phone.backup.start()
+        for await _ in arrivals {}
+        #expect(phone.status?.isBackingUp == true)
+        #expect(phone.recordings.map(phone.backup.state) == [.backingUp, .backedUp, .backedUp])
+    }
+
+    @Test func connectingAgainLeavesTheOldFailureBehind() async throws {
+        let (arrivals, arrival) = AsyncStream<Void>.makeStream()
+        server.fail { upload, _ in
+            if upload == 1 { return .serverError }
+            arrival.finish()
+            return .noAnswer
+        }
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        phone.backup.isInForeground = true
+        await phone.backup.run?.value
+
+        try await phone.connection.pair(with: PairingLink(address: server.http.address, code: "Kx7Qw9Tb"))
+        phone.backup.start()
+        for await _ in arrivals {}
+        #expect(phone.status?.isBackingUp == true)
+    }
+
+    @Test func aPhoneThatIsBackOnlineDoesNotShowTheOldFailure() async throws {
+        let (arrivals, arrival) = AsyncStream<Void>.makeStream()
+        server.fail { _, _ in
+            arrival.finish()
+            return .noAnswer
+        }
+        let phone = try await Phone(threeConversations.dropLast(), pairedWith: server)
+        server.isAway = true
+        phone.backup.isInForeground = true
+        phone.network.yield(false)
+        await phone.statuses { $0 == .waiting(recordings: 3, for: .offline) }
+        await phone.backup.run?.value
+
+        server.isAway = false
+        phone.network.yield(true)
+        for await _ in arrivals {}
+        #expect(phone.status?.isBackingUp == true)
+    }
+
     // MARK: Pages the server refuses
 
     @Test func aDamagedPageIsReadAgainAndThenReported() async throws {
@@ -566,4 +640,8 @@ struct BackupTests {
             "deletion", "deletion_server", "missed_page", "page", "page_row", "page_times", "pendant_storage", "unnoted_arrival",
         ])
     }
+}
+
+private extension BackupStatus {
+    var isBackingUp: Bool { if case .backingUp = self { true } else { false } }
 }

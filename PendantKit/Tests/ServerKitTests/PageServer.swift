@@ -67,6 +67,8 @@ final class PageServer: Sendable {
         /// when it hears.
         var readsTimeLeft = true
         var isRevoked = false
+        /// Each pairing makes the phone a new device.
+        var pairings = 0
         var fault: @Sendable (_ upload: Int, _ pages: [Page]) -> Fault? = { _, _ in nil }
     }
 
@@ -79,6 +81,7 @@ final class PageServer: Sendable {
         self.id = id
         self.owner = owner
         answer("POST /v1/pair") { server, _ in
+            server.state.withLock { $0.pairings += 1 }
             var answer = server.identity
             answer["token"] = server.token
             return .json(201, Self.json(answer))
@@ -182,7 +185,7 @@ final class PageServer: Sendable {
 
     private var identity: [String: Any] {
         [
-            "device": ["id": "device-\(id)-\(owner)", "name": "iPhone"], "owner": ["id": owner, "name": "Owner"],
+            "device": ["id": "device-\(id)-\(owner)-\(state.withLock { $0.pairings })", "name": "iPhone"], "owner": ["id": owner, "name": "Owner"],
             "server": ["id": id, "name": "Home recorder", "restore_id": state.withLock { $0.restoreId }, "version": "0.1.0"],
         ]
     }

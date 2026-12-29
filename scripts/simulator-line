@@ -17,10 +17,17 @@ Such a program is known by its --memory-mib and has to run what follows its -- o
 there. If that takes over a minute, it is stopped, the runs that were waiting have their turn, and
 then this one lines up again. The command's minutes start when it has its memory.
 
+A turn has one simulator, since each takes gigabytes of the Mac's memory. An xcodebuild test given to
+this script has parallel testing turned off and tests one destination at a time. A command that boots
+a second simulator some other way, such as a script or a parallel xcodebuild inside it, is stopped, what
+booted during its turn is shut down, and the exit code is 125. So is one that ends with two still booted. A simulator that somebody else boots
+during the turn counts too.
+
 A turn ends with its command, also when it crashes or is killed. If this script is killed too, the turn
 ends once everything the command started has ended. A simulator that was booted outside the line
-is waited for until it is shut down, or 30 minutes after it booted. None is ever shut down or deleted
-from here, so a command shuts down what it booted.
+is waited for until it is shut down, or 30 minutes after it booted. None is ever deleted from here, and
+only a command that was stopped for a second one has them shut down, so a command shuts down what it
+booted.
 """
 
 import contextlib
@@ -43,6 +50,12 @@ PATIENCE = 30 * 60  # seconds
 MEMORY_PATIENCE = 60  # for memory to be reserved, inside a turn
 GRACE = 60  # from stopping a command to killing it
 TIMED_OUT = 124
+SECOND_SIMULATOR = 125
+# The Mac's own simulators, and the copies that xcodebuild makes for parallel testing.
+SETS = ((), ("--set", "testing"))
+# What has xcodebuild test on one simulator. Each takes a value, and these replace what a command asked for.
+ONE_SIMULATOR = {"-parallel-testing-enabled": "NO", "-maximum-concurrent-test-simulator-destinations": "1"}
+COPY_OPTIONS = {*ONE_SIMULATOR, "-parallel-testing-worker-count", "-maximum-parallel-testing-workers"}
 POLL = 5
 STEP = "--granted"  # how this script is started again once the memory is reserved
 
@@ -59,8 +72,9 @@ def main() -> int:
     for program in [*reserve[:1], command[0]]:
         if not shutil.which(program):
             sys.exit(f"There is no command {program}")
+    command = one_simulator(command)
     if TURN in os.environ:
-        os.execvp(sys.argv[2], sys.argv[2:])
+        os.execvp(sys.argv[2], [*reserve, *command])
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     LINE.mkdir(mode=0o700, exist_ok=True)
     name = f"{shlex.join(command)[:80]} ({Path.cwd().name})"
@@ -80,6 +94,22 @@ def split(command: list) -> tuple:
             after = command.index("--", flag) + 1
             return command[:after], command[after:]
     return [], command
+
+
+def one_simulator(command: list) -> list:
+    """The command, but when it is an xcodebuild test, told to use one simulator."""
+    tool = command[1:] if Path(command[0]).name == "xcrun" else command
+    if not tool or Path(tool[0]).name != "xcodebuild" or not {"test", "test-without-building"} & set(tool):
+        return command
+    kept, parts = [], iter(command)
+    for part in parts:
+        if part in COPY_OPTIONS:
+            asked = next(parts, "")
+            if asked != ONE_SIMULATOR.get(part):
+                print(f"Simulator line: one simulator, so not {part} {asked}", file=sys.stderr, flush=True)
+        else:
+            kept.append(part)
+    return [*kept, *(word for option in ONE_SIMULATOR.items() for word in option)]
 
 
 def one_turn(name: str, joined: float, minutes: float, reserve: list, command: list) -> tuple:
@@ -155,13 +185,40 @@ def start(command: list, **how) -> subprocess.Popen:
 
 
 def run_for(minutes: float, command: list, **how) -> int:
+    before = set(running())
     child = start(command, **how)
-    try:
-        return status(child.wait(minutes * 60))
-    except subprocess.TimeoutExpired:
-        print(f"Simulator line: stopping the command, its {minutes:g} min are up", file=sys.stderr, flush=True)
-        stop(child)
-        return TIMED_OUT
+    end = time.monotonic() + minutes * 60
+    while True:
+        code = None
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            code = status(child.wait(max(0, min(POLL, end - time.monotonic()))))
+        if code is None and time.monotonic() >= end:
+            print(f"Simulator line: stopping the command, its {minutes:g} min are up", file=sys.stderr, flush=True)
+            stop(child)
+            return TIMED_OUT
+        booted = {}
+        with contextlib.suppress(subprocess.SubprocessError):  # simctl can fail on a busy Mac, so look again later
+            booted = running(but=before)
+        if len(booted) > 1:  # also when the command has ended and left them booted
+            names = ", ".join(booted.values())
+            print(f"Simulator line: one simulator at a time, but booted: {names}", file=sys.stderr, flush=True)
+            if code is None:
+                stop(child)
+            for which, udid in running(but=before):
+                subprocess.run(["xcrun", "simctl", *which, "shutdown", udid], check=False, capture_output=True)
+            return SECOND_SIMULATOR
+        if code is not None:
+            return code
+
+
+def running(but: set = frozenset()) -> dict:
+    """The name of each simulator that runs now, by its set and id, without those in `but`."""
+    return {
+        (which, device["udid"]): device["name"]
+        for which in SETS
+        for device in not_shut_down(which)
+        if device["state"] != "Shutting Down" and (which, device["udid"]) not in but
+    }
 
 
 def stop(child: subprocess.Popen) -> None:
@@ -267,13 +324,24 @@ def in_line() -> list:
 
 
 def booted_simulators() -> list:
-    """The name of each simulator that is not shut down, and when it was booted."""
-    listed = subprocess.run(["xcrun", "simctl", "list", "devices", "-j"], check=True, stdout=subprocess.PIPE)
+    """The name of each of the Mac's own simulators that is not shut down, and when it was booted."""
     return [
         (device["name"], datetime.fromisoformat(device["lastUsedAt"].replace("Z", "+00:00")).timestamp())
+        for device in not_shut_down(())
+        if "lastUsedAt" in device
+    ]
+
+
+def not_shut_down(which: tuple) -> list:
+    """The simulators of a set that are not shut down, as simctl lists them."""
+    command = ["xcrun", "simctl", *which, "list", "devices", "-j"]
+    # For the testing set, simctl also says on stderr where it is.
+    listed = subprocess.run(command, check=True, capture_output=True, timeout=60)
+    return [
+        device
         for devices in json.loads(listed.stdout)["devices"].values()
         for device in devices
-        if device["state"] != "Shutdown" and "lastUsedAt" in device
+        if device["state"] != "Shutdown"
     ]
 
 

@@ -204,7 +204,7 @@ final class SummaryUITests: UITestCase {
     /// them when the page had been scrolled.
     func testAPartHasTheSameRoomUnderItsNameFromAnywhere() throws {
         let server = try StandInServer()
-        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .withChapters) }
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .long) }
         app.connect(to: server)
         app.button(with: long).tap()
         let summary = sentence("A made-up recording"), words = app.button(with: "Hello from the simulated pendant")
@@ -217,7 +217,7 @@ final class SummaryUITests: UITestCase {
 
         app.buttons["Summary"].tap()
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        app.swipeUp(velocity: .slow)
+        app.swipeUp()
         XCTAssertEqual(names.frame.minY, app.navigationBars.firstMatch.frame.maxY, accuracy: 1, "The band is still there.")
         names.tap()
         XCTAssertTrue(words.waitForExistence(timeout: 5))

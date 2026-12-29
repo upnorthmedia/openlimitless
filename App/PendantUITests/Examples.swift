@@ -13,7 +13,7 @@ enum Examples {
     private static let beforeThePause = 5 * 11740
 
     /// What the server's model wrote about a recording, if one was chosen.
-    enum Summary { case none, ready, failed, withChapters }
+    enum Summary { case none, ready, failed, withChapters, long }
 
     /// Where the invented chapters of the long recording start: at the first line, at the second line of
     /// the speech after the pause, and near the end.
@@ -36,6 +36,10 @@ enum Examples {
             answer["summary"] = (answer["summary"] as! [String: Any]).merging([
                 "chapters": chapters.map { ["title": $0, "start_ms": $1, "said_at": NSNull()] as [String: Any] },
             ]) { $1 }
+        case .long:
+            var summary = answer["summary"] as! [String: Any]
+            summary["summary"] = Array(repeating: summary["summary"] as! String, count: 5).joined(separator: " ")
+            answer["summary"] = summary
         case .none: answer["summary"] = NSNull()
         case .failed:
             answer["summary"] = (answer["summary"] as! [String: Any]).merging([

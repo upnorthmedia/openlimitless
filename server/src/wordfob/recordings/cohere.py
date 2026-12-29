@@ -39,6 +39,10 @@ SIZES = {
 LANGUAGES = ("ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh")
 # The model takes 35 seconds at a time.
 _LONGEST_PIECE_S = 30
+# What the model writes for a piece shorter than this can change with where the piece is cut, so it
+# is heard three times: as it is, and with both ends moved out and in by up to this many samples.
+_SHORT_S = 4
+_MOVED = 3 * RATE // 10
 # A piece that went wrong is cut in two this many times over, and never when it is this short.
 _CUTS = 3
 _SHORTEST_CUT_S = 2
@@ -75,9 +79,29 @@ class Cohere:
 
         found: list[Segment] = []
         for piece in get_speech_timestamps(samples, max_speech_duration_s=_LONGEST_PIECE_S):
-            found += self._hear(samples[piece["start"] : piece["end"]], piece["start"], _CUTS)
+            found += self._steadied(samples, piece["start"], piece["end"])
         # It works the language out for itself and does not say which one it heard.
         return Transcription(self._language, found)
+
+    def _steadied(self, samples: np.ndarray, start: int, end: int) -> list[Segment]:
+        """What is said from one sample of the recording to another.
+
+        A short piece is heard three times, and the words two of them share are kept. Without such
+        words it is the first, so that none are lost.
+        """
+        first = self._hear(samples[start:end], start, _CUTS)
+        if end - start >= _SHORT_S * RATE:
+            return first
+        # Moved in, the piece keeps at least half of itself.
+        move = min(_MOVED, (end - start) // 4)
+        second, third = (
+            self._hear(samples[begin:stop], begin, _CUTS)
+            for begin, stop in (
+                (max(start - move, 0), min(end + move, len(samples))),
+                (start + move, end - move),
+            )
+        )
+        return second if _said(second) and _said(first) != _said(second) == _said(third) else first
 
     def _hear(self, samples: np.ndarray, start: int, cuts: int) -> list[Segment]:
         """What is said in a piece, which starts at a sample of the recording."""
@@ -106,6 +130,11 @@ class Cohere:
             if timed[0]:
                 return timed
         return text, words, whole
+
+
+def _said(segments: list[Segment]) -> list[str]:
+    """The words alone, because capitals and marks can change while the words stay."""
+    return re.findall(r"\w+", "".join(segment.text for segment in segments).lower())
 
 
 def _unspaced(text: str) -> str | None:

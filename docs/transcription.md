@@ -145,6 +145,7 @@ A cloud engine fits the same way, but there is none. It would send your recordin
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) runs an 8-bit copy of Cohere's model, [Nano](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) or [large](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), both Apache 2.0 and each fixed to one version.
 
 - **It hears a piece of up to 30 seconds at a time.** If the text of one breaks off, or repeats the same words 8 times in a row, the server cuts the piece where it is quietest near the middle and lets it hear both halves again, up to three times over. In 6 hours of public speech none broke off, and one repeated itself: where people talked at once, it wrote "no" 14 times, and in the halves it heard "No, a new topic."
+- **A piece under 4 seconds is heard three times**: as it is, and with both ends moved out and in by up to 0.3 seconds, because what the model writes for so little sound can change with where it is cut. The words two of them share are kept, and without such words the first, so none are lost. This makes a short line only a little steadier, not certainly right: on 50 short pieces of public speech, each cut 8 slightly different ways, 35 in 100 answers still differed from the usual one, where one hearing gave 38.
 - **Chinese and Japanese are heard twice**, unless `.env` names the language. Only with the language given does the model say when each character was spoken.
 
 ### Parakeet

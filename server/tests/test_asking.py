@@ -145,7 +145,8 @@ def test_an_answer_links_to_the_second_it_was_said(
     [claim] = answer(api, "What did I want to do about my teeth?")
     assert claim["text"] == "You wanted to call the dentist."
     [citation] = claim["citations"]
-    assert citation["recording"] == only_recording(api)
+    # The list also says who speaks. Nobody has a name here.
+    assert citation["recording"] | {"people": []} == only_recording(api)
     # "call the dentist" is said from 8.28 to 8.98 seconds: docs/api/examples/transcript.json.
     assert citation["match"]["start_ms"] == pytest.approx(8280, abs=400)
     assert citation["match"]["end_ms"] == pytest.approx(8980, abs=400)

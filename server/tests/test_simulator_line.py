@@ -5,6 +5,7 @@ Each simulator takes gigabytes of memory, and one command could start four.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -27,12 +28,9 @@ LEFT = ("own", "iPad mini")
 def line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Line:
     """The script with a queue of its own, apart from the real one, and stand-ins for Xcode's tools."""
     source = (ROOT / "scripts/simulator-line").read_text()
-    for real, own in (
-        ('Path(f"/tmp/openlimitless-simulator-line-{os.getuid()}")', f"Path({str(tmp_path / 'line')!r})"),
-        ("POLL = 5\n", "POLL = 0.1\n"),
-    ):
-        assert real in source
-        source = source.replace(real, own)
+    for setting, own in (("LINE", f"Path({str(tmp_path / 'line')!r})"), ("POLL", "0.1")):
+        source, found = re.subn(rf"^{setting} = .*$", f"{setting} = {own}", source, flags=re.MULTILINE)
+        assert found == 1
     script = tmp_path / "simulator-line"
     script.write_text(source)
     script.chmod(0o755)

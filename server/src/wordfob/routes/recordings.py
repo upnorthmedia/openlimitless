@@ -15,6 +15,7 @@ from wordfob.auth import SignedIn
 from wordfob.db import Connection
 from wordfob.deps import Database, Snapshot
 from wordfob.errors import ApiError
+from wordfob.people import names_heard
 from wordfob.ranges import head_and_rest
 from wordfob.recordings.again import transcribe_again
 from wordfob.recordings.audio_storage import Unavailable, audio_storage
@@ -48,7 +49,7 @@ UInt64 = Annotated[str, Query(pattern=r"^(0|[1-9][0-9]{0,19})$")]
 @router.get("/v1/recordings")
 def list_recordings(
     caller: SignedIn,
-    conn: Database,
+    conn: Snapshot,
     before: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, Any]:
@@ -66,9 +67,13 @@ def list_recordings(
     ).fetchall()
     more = len(rows) > limit
     rows = rows[:limit]
+    transcripts = [row["transcript_id"] for row in rows if row["transcript_id"]]
+    people = names_heard(conn, caller.owner_id, transcripts)
     return {
         "restore_id": restore_id(conn),
-        "recordings": [wire_recording(row) for row in rows],
+        "recordings": [
+            wire_recording(row) | {"people": people.get(row["transcript_id"], [])} for row in rows
+        ],
         "next_before": _cursor(rows[-1]) if more else None,
     }
 

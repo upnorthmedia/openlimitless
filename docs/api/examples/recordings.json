@@ -12,7 +12,8 @@
       "has_encrypted_audio": false,
       "transcript_status": "ready",
       "has_words": true,
-      "title": "Test recording and three reminders"
+      "title": "Test recording and three reminders",
+      "people": ["Ben", "Priya"]
     },
     {
       "id": "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77",
@@ -25,7 +26,8 @@
       "has_encrypted_audio": true,
       "transcript_status": "queued",
       "has_words": null,
-      "title": null
+      "title": null,
+      "people": []
     }
   ],
   "next_before": null

@@ -28,8 +28,10 @@ from test_transcripts import ask, only_recording
 from wordfob.auth import token_hash
 from wordfob.db import Connection
 from wordfob.jobs import embed_segments, label_speakers, learn_voice, transcribe
+from wordfob.recordings import saving
 from wordfob.recordings.engine import Segment, Transcription, Word
 from wordfob.recordings.speakers import Turn
+from wordfob.recordings.store import find_recording
 from wordfob.summaries.store import catch_up
 from wordfob.tool_access import make_token
 
@@ -149,8 +151,18 @@ def made_again(api: TestClient, work: Work) -> list[dict[str, Any]]:
     """The lines after the owner asked for the transcript to be made again."""
     asked = api.post(f"/v1/recordings/{only_recording(api)['id']}/transcript")
     assert asked.status_code == 202, asked.text
-    work("transcribe_again")
+    work("transcribe")
     return lines_of(api)
+
+
+def started_over(conn: Connection, work: Work) -> None:
+    """Has the transcript made as after a page in the middle arrived: nothing is left of the one before."""
+    row = conn.execute("SELECT * FROM recording").fetchone()
+    source, recording = find_recording(conn, row)
+    with conn.transaction():
+        saving.transcribe(conn, source, str(row["id"]), recording)
+    assert conn.execute("SELECT id FROM segment").fetchall() == []
+    work("transcribe")
 
 
 def entitle(api: TestClient, title: str | None, expect: int = 200) -> dict[str, Any]:
@@ -1418,7 +1430,7 @@ def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
 ) -> None:
     entitle(api, "Monday morning")
     monkeypatch.delenv("WORDFOB_AI_PROVIDER")
-    made_again(api, work)
+    started_over(conn, work)
     assert (opened(api)["summary"], opened(api)["corrections"]["written_title"]) == (None, "Breakfast 1")
 
     back = entitle(api, None)
@@ -1426,7 +1438,7 @@ def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
     # It is still one that can be corrected and taken back.
     assert entitle(api, "Tuesday")["corrections"]["written_title"] == "Breakfast 1"
     entitle(api, None)
-    made_again(api, work)
+    started_over(conn, work)
     assert only_recording(api)["title"] == "Breakfast 1"
 
     # Only until the model writes another, which is then the one that is kept.
@@ -1435,7 +1447,7 @@ def test_taking_a_title_back_gives_the_models_also_when_no_model_is_on(
     later(conn, work)
     assert titles_in(api) == {"Breakfast 2"}
     monkeypatch.delenv("WORDFOB_AI_PROVIDER")
-    made_again(api, work)
+    started_over(conn, work)
     assert only_recording(api)["title"] == "Breakfast 2"
 
 
@@ -1447,7 +1459,7 @@ def test_the_newest_title_of_the_model_is_there_when_the_owner_takes_theirs_back
     later(conn, work)
     # Without a model, no summary is left that has it.
     monkeypatch.delenv("WORDFOB_AI_PROVIDER")
-    made_again(api, work)
+    started_over(conn, work)
     whole = opened(api)
     assert (whole["recording"]["title"], whole["summary"]) == ("Monday morning", None)
     assert whole["corrections"]["written_title"] == "Breakfast 2"

@@ -101,6 +101,12 @@ Deleting a recording deletes its corrections too. If you delete only a part of o
 
 A correction counts for its own recording. For a name that is heard wrong again and again, [add it to the list](#tell-it-names).
 
+## Recordings that are still growing
+
+While you still record, the server gets the beginning first. Each time more of it arrives, the words you have stay, and search finds them, until the server has transcribed the rest. It goes on from the last finished part of about 5 minutes. If that fails, the words stay and the app says so.
+
+Only when pages from the middle arrive late does the transcript go until the new one is ready, because the words after them would be at the wrong time.
+
 ## Transcribe older recordings again
 
 After changing the engine or the list, ask for the ones you want:

@@ -286,23 +286,35 @@ def test_a_recording_says_whether_words_were_heard_once_it_has_a_transcript(
     assert only_recording(api)["has_words"] is True
 
 
-def test_a_recording_that_grows_is_transcribed_again(
-    api: TestClient, conn: Connection, owner: str, work: Work
+@pytest.mark.parametrize("last_page", ["whole", "unfinished"])
+def test_a_recording_that_grows_keeps_its_words_until_it_has_all_of_them(
+    api: TestClient, conn: Connection, owner: str, work: Work, last_page: str
 ) -> None:
+    """OPEN-271, finding 1: new pages took the words of a recording away until it was transcribed again."""
     pages = audio_pages(speech())
-    store(conn, owner, {index: body for index, body in pages.items() if index < 105})
+    first_pages = {index: body for index, body in pages.items() if index < 105}
+    if last_page == "unfinished":
+        # The pendant was still writing it, and sends it again when it is full.
+        first_pages[104] = page(STARTED + 4 * 72 * 20, speech()[4 * 72 :][:30])
+    store(conn, owner, first_pages)
     work()
     first = only_recording(api)
-    assert "Friday" not in transcript_of(api, first)["text"]
+    before = transcript_of(api, first)
+    assert before["segments"]
+    assert "Friday" not in before["text"]
 
     store(conn, owner, pages)
     work("derive_recordings")
-    assert only_recording(api)["transcript_status"] == "queued"
-    assert ask(api, "/v1/search", q="hello")["results"] == []
-    work()
     grown = only_recording(api)
     assert (grown["id"], grown["last_page"], grown["duration_ms"]) == (first["id"], 108, 11_740)
-    assert transcript_of(api, grown)["text"].count("Friday") == 1
+    assert grown["transcript_status"] == "ready"
+    assert transcript_of(api, grown) == before | {"again": "queued"}
+    [found] = ask(api, "/v1/search", q="hello")["results"]
+    assert found["recording"]["id"] == first["id"]
+    work()
+    after = transcript_of(api, grown)
+    assert (after["again"], after["text"].count("Friday")) == (None, 1)
+    assert len(ask(api, "/v1/search", q="hello")["results"]) == 1
     assert packets_in(api.get(f"/v1/recordings/{grown['id']}/audio").content)[0] == speech()
 
 
@@ -403,6 +415,30 @@ def test_a_transcript_of_audio_that_has_changed_is_dropped(
     work()
     assert transcript_of(api, only_recording(api))["text"] == "whole"
     assert ask(api, "/v1/search", q="early", mode="words")["results"] == []
+
+
+def test_a_recording_that_grew_keeps_its_words_when_nobody_can_hear_the_rest(
+    api: TestClient, conn: Connection, owner: str, work: Work, use_engine: Callable
+) -> None:
+    """OPEN-271, finding 1: the words stay until new ones replace them, however long that takes."""
+    pages = audio_pages(speech())
+    last = pages.pop(108)
+    use_engine(lambda: said("early"))
+    store(conn, owner, pages)
+    work()
+
+    def breaks() -> Segment:
+        raise MemoryError("Out of memory")
+
+    use_engine(breaks)
+    store(conn, owner, {108: last})
+    work("derive_recordings")
+    conn.execute("UPDATE job SET max_attempts = 1 WHERE status = 'queued'")
+    work()
+    failed = transcript_of(api, only_recording(api))
+    assert (failed["status"], failed["again"], failed["text"]) == ("ready", "failed", "early")
+    assert "Out of memory" in failed["error"]
+    assert len(ask(api, "/v1/search", q="early", mode="words")["results"]) == 1
 
 
 def test_a_transcript_that_keeps_failing_says_why_and_can_be_tried_again(
@@ -689,6 +725,11 @@ def test_a_page_that_changes_has_its_part_and_those_after_it_transcribed_again(
 
     listening.given.clear()
     store(conn, owner, {120: pages[120]})
+    work("derive_recordings")
+    # What was said after it has moved, so the words of before would be at wrong times.
+    shifted = transcript_of(api, only_recording(api))
+    assert (shifted["status"], shifted["again"], shifted["segments"]) == ("queued", None, [])
+    assert ask(api, "/v1/search", q="word", mode="words")["results"] == []
     work()
     assert starts(api)[: len(kept)] == kept
     assert sum(listening.given) == pytest.approx(6 * 11.74 - kept[-1] / 1000)

@@ -116,9 +116,9 @@ def _opened(recording: dict[str, Any], zone: str) -> str:
 def _words(conn: Connection, recording: dict[str, Any]) -> list[Word]:
     mine = [recording["owner_id"], recording["id"]]
     transcript = conn.execute(
-        "SELECT id, status FROM transcript WHERE owner_id = %s AND recording_id = %s", mine
+        "SELECT id FROM transcript WHERE owner_id = %s AND recording_id = %s AND text IS NOT NULL", mine
     ).fetchone()
-    if not transcript or transcript["status"] != "ready":
+    if not transcript:
         sys.exit("This recording has no finished transcript yet, which says where the page was read.")
     segments = conn.execute(
         "SELECT words FROM segment WHERE owner_id = %s AND transcript_id = %s ORDER BY idx",

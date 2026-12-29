@@ -31,7 +31,6 @@ _PLACES = f"""
     FROM segment
     JOIN transcript ON transcript.owner_id = segment.owner_id AND transcript.id = transcript_id
     JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
-        AND recording.content_sha256 = transcript.content_sha256
     LEFT JOIN person ON person.owner_id = segment.owner_id AND person.id = person_id
     LEFT JOIN unnest(%(recordings)s::uuid[], %(from_ms)s::bigint[], %(to_ms)s::bigint[])
         AS asked_day(recording_id, from_ms, to_ms) USING (recording_id)

@@ -77,8 +77,8 @@ def make_transcripts() -> None:
                     sha256(string_agg(sha256, '' ORDER BY page_index))
                 FROM page GROUP BY owner_id, pendant_id, storage_instance, page_index < 109 RETURNING *),
             heard AS (
-                INSERT INTO transcript (owner_id, recording_id, content_sha256, status, speakers)
-                SELECT owner_id, id, content_sha256, 'ready', 'ready' FROM made RETURNING *)
+                INSERT INTO transcript (owner_id, recording_id, content_sha256, status, text, speakers)
+                SELECT owner_id, id, content_sha256, 'ready', 'Good morning.', 'ready' FROM made RETURNING *)
             INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, speaker)
             SELECT owner_id, id, 0, 0, 4000, 'Good morning.', 1 FROM heard
         """)
@@ -514,7 +514,7 @@ def test_a_version_without_corrections_gets_what_was_deleted_and_undone_since(
     make_server(BEFORE_CORRECTIONS, pages)
     worker()
     with live() as conn:
-        conn.execute("UPDATE transcript SET status = 'ready'")
+        conn.execute("UPDATE transcript SET status = 'ready', text = 'Good morning.'")
     with Phone() as phone:
         id = delete(phone, 110, 118)["id"]
     worker()

@@ -105,6 +105,7 @@ test("what was misheard is the words that were changed, and not the whole line",
 test("a line that somebody corrects stays until the field closes, beside what the others say now", () => {
   const transcript = (...lines: [start_ms: number, text: string][]): Transcript => ({
     status: "ready",
+    again: null,
     language: "en",
     speakers_status: "none",
     speakers: [],

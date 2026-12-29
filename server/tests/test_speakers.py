@@ -279,11 +279,14 @@ def test_a_recording_that_grows_keeps_its_names_and_drops_its_unnamed_voices(
     store(conn, owner, {index: body for index, body in pages.items() if index < 112})
     work()
     name(api, 100, 2, "Adam")
+    people = "SELECT id, name FROM person ORDER BY name NULLS LAST"
+    [adam, before] = conn.execute(people).fetchall()
     store(conn, owner, pages)
-    work("derive_recordings")
-    assert conn.execute("SELECT name FROM person").fetchall() == [{"name": "Adam"}]
     work()
     assert names(transcript_at(api, 100)) == [None, "Adam"]
+    [still_adam, after] = conn.execute(people).fetchall()
+    assert (still_adam, after["name"]) == (adam, None)
+    assert after["id"] != before["id"]
 
 
 def grow(conn: Connection, owner: str, work: Work, before: Callable[[], None]) -> None:

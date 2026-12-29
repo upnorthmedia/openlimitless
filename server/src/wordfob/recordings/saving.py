@@ -42,17 +42,34 @@ def save(
     ).fetchone()["id"]
 
 
-def transcribe(conn: Connection, source: Source, recording_id: str, recording: Recording) -> None:
-    """Drops the transcript it has, whose word times belong to other audio, and queues a new one."""
-    conn.execute(
-        "DELETE FROM transcript WHERE owner_id = %s AND recording_id = %s", [source.owner_id, recording_id]
+def transcribe(
+    conn: Connection, source: Source, recording_id: str, recording: Recording, *, keep_words: bool = False
+) -> None:
+    """Queues the transcript of a new recording, or of what one has become.
+
+    With keep_words, those it has stay until the new ones replace them. That is only right while they keep
+    their times, because everybody reads and searches them as if they were made from the recording.
+    """
+    mine = [source.owner_id, recording_id]
+    if not (keep_words and recording.duration_ms):
+        conn.execute("DELETE FROM transcript WHERE owner_id = %s AND recording_id = %s", mine)
+    if not recording.duration_ms:
+        return
+    # A run that is at work goes on, because a part it finishes can still be used. 'queued' would tell it that
+    # nothing heard before may be.
+    waiting = conn.execute(
+        """
+        UPDATE transcript SET status = CASE status WHEN 'running' THEN status ELSE 'queued' END, error = NULL
+        WHERE owner_id = %s AND recording_id = %s
+        """,
+        mine,
     )
-    if recording.duration_ms:
+    if not waiting.rowcount:
         conn.execute(
             "INSERT INTO transcript (owner_id, recording_id, content_sha256) VALUES (%s, %s, %s)",
-            [source.owner_id, recording_id, recording.content_sha256],
+            [*mine, recording.content_sha256],
         )
-        enqueue(conn, source.owner_id, "transcribe", {"recording_id": recording_id}, dedup_key=recording_id)
+    enqueue(conn, source.owner_id, "transcribe", {"recording_id": recording_id}, dedup_key=recording_id)
 
 
 def take_names(

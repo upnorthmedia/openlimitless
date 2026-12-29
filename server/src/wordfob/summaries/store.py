@@ -19,6 +19,8 @@ log = logging.getLogger("wordfob.summaries")
 AWAY = timedelta(hours=1)
 # Who corrects one line often corrects the next, and one summary is enough for all of them.
 CORRECTING = timedelta(minutes=1)
+# How often the summary of a recording is written while it grows, which can be every minute for hours.
+GROWING = timedelta(minutes=15)
 
 # The summaries that say something of the owner's day, each with the day its recording started. A TV that
 # played is not part of it, nor is talk they only listened to. A recording from before the pendant knew the
@@ -29,7 +31,6 @@ TOLD = f"""
     FROM summary
     JOIN transcript ON transcript.owner_id = summary.owner_id AND transcript.id = transcript_id
     JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id AND recording.id = recording_id
-        AND recording.content_sha256 = transcript.content_sha256
     WHERE summary.owner_id = %(owner_id)s AND summary.status = 'ready' AND summary.summary IS NOT NULL
         AND summary.in_day AND started_at IS NOT NULL
 """
@@ -47,35 +48,57 @@ def time_zone(conn: Connection) -> str:
     return zone
 
 
-def queue_summary(conn: Connection, owner_id: str, transcript_id: str, keep: bool = False) -> None:
-    """Drops what was written about a transcript and has it written again, in the caller's transaction.
+def queue_summary(
+    conn: Connection, owner_id: str, transcript_id: str, delay: timedelta = timedelta()
+) -> None:
+    """Has a transcript summarized, in the caller's transaction. What was written before stays until then.
 
-    Whatever changes a transcript's words or times calls this, last in its transaction. With keep, what
-    was written stays until the new summary is there. If no model is on, catch_up has it written once one is.
+    Whatever changes a transcript's words or times calls this, last in its transaction. If no model is on,
+    catch_up has it written once one is.
     """
-    if keep:
-        # A summary that is being written from the old words finds no row with its id, and is dropped.
-        kept = conn.execute(
-            """
-            UPDATE summary SET id = uuidv7(), error = NULL, is_outdated = true,
-                status = CASE WHEN %(is_on)s THEN 'queued' ELSE 'ready' END
-            WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
-                AND (%(is_on)s OR summary IS NOT NULL)
-            """,
-            {"owner_id": owner_id, "transcript_id": transcript_id, "is_on": llm.is_on()},
-        ).rowcount
-        if kept:
-            if llm.is_on():
-                try_summary(conn, owner_id, transcript_id, CORRECTING)
-            return
-    conn.execute("DELETE FROM summary WHERE owner_id = %s AND transcript_id = %s", [owner_id, transcript_id])
-    if llm.is_on():
+    # A summary that is being written from the old words finds no row with its id, and is dropped.
+    kept = conn.execute(
+        """
+        UPDATE summary SET id = uuidv7(), error = NULL, is_outdated = true,
+            status = CASE WHEN %(is_on)s THEN 'queued' ELSE 'ready' END
+        WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
+            AND (%(is_on)s OR summary IS NOT NULL)
+        """,
+        {"owner_id": owner_id, "transcript_id": transcript_id, "is_on": llm.is_on()},
+    ).rowcount
+    if not llm.is_on():
+        if not kept:
+            conn.execute(
+                "DELETE FROM summary WHERE owner_id = %s AND transcript_id = %s", [owner_id, transcript_id]
+            )
+        return
+    if not kept:
         # Two workers that start together both find what is missing.
         conn.execute(
             "INSERT INTO summary (owner_id, transcript_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
             [owner_id, transcript_id],
         )
-        try_summary(conn, owner_id, transcript_id)
+    try_summary(conn, owner_id, transcript_id, delay)
+
+
+def queue_summary_of_more(conn: Connection, owner_id: str, transcript_id: str) -> None:
+    """The same for a recording that has grown and may go on doing so.
+
+    Its summary is still right about what was said until then, so it counts as ready, and one that is being
+    written goes on. The next is written when GROWING is over, from all the words there are by then. As every
+    change queues one, that also happens once after the last.
+    """
+    told = conn.execute(
+        """
+        UPDATE summary SET is_outdated = true
+        WHERE owner_id = %s AND transcript_id = %s AND (summary IS NOT NULL OR status = 'running')
+        """,
+        [owner_id, transcript_id],
+    ).rowcount
+    if not told:
+        queue_summary(conn, owner_id, transcript_id)
+    elif llm.is_on():
+        try_summary(conn, owner_id, transcript_id, GROWING)
 
 
 def try_summary(conn: Connection, owner_id: str, transcript_id: str, delay: timedelta = timedelta()) -> None:
@@ -117,7 +140,7 @@ def queue_recaps(conn: Connection, owner_id: str) -> None:
 
 
 def catch_up(conn: Connection) -> None:
-    """Queues everything that has no summary, chapters or recap, failed to get one, or was corrected since.
+    """Queues everything that has no summary, chapters or recap, failed to get one, or has changed since.
 
     For the start of a worker, which is when a model has just been chosen or its settings mended.
     """
@@ -131,7 +154,7 @@ def catch_up(conn: Connection) -> None:
                 AND summary.transcript_id = transcript.id
             JOIN {SHOWN_RECORDING} ON recording.owner_id = transcript.owner_id
                 AND recording.id = transcript.recording_id
-            WHERE transcript.status = 'ready' AND (coalesce(summary.status, 'queued') = 'queued' OR {again})
+            WHERE transcript.text IS NOT NULL AND (coalesce(summary.status, 'queued') = 'queued' OR {again})
             ORDER BY recording.started_at DESC NULLS LAST""").fetchall()
         for row in waiting:
             if row["is_known"]:

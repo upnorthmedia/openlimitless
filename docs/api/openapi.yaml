@@ -631,6 +631,9 @@ paths:
           description: |
             The recording and its transcript. While `status` is `queued`, `running` or `failed`,
             `text` is empty and there are no segments. `failed` comes with the reason in `error`.
+            Once it is `ready` it stays so while the recording grows, and `again` says how far the
+            words of the rest are. Only when earlier pages arrive or change, so that the words would
+            be at wrong times, does it start over.
             `summary` is null until the transcript is ready, and for as long as nobody has chosen
             a model to write it.
 
@@ -2022,8 +2025,9 @@ components:
         has_words:
           type: [boolean, "null"]
           description: |
-            Whether any words were heard in it. Null until its transcript is ready. The apps leave
-            recordings without words out of their list, until somebody asks for them.
+            Whether any words were heard in it. Null until its transcript is ready, and while there are
+            none yet but a new transcript is to be made, as when the recording has grown. The apps
+            leave recordings without words out of their list, until somebody asks for them.
         title:
           type: [string, "null"]
           description: |
@@ -2084,9 +2088,11 @@ components:
         title:
           type: [string, "null"]
           description: |
-            As in the recording. Null until ready, and when nothing was said. After the owner
-            corrected the transcript, the title and summary from before stay until the new ones are
-            ready. Without a model `status` stays `ready`, and they are written again once one is on.
+            As in the recording. Null until ready, and when nothing was said. After the transcript
+            changed, the title and summary from before stay until the new ones are ready. While a
+            recording grows they are written again every 15 minutes at most, and `status` stays
+            `ready` in between. Without a model it stays `ready` too, and they are written again once
+            one is on.
         summary: { type: [string, "null"] }
         action_items:
           type: array
@@ -2156,10 +2162,11 @@ components:
           description: Why it failed, for people. Null unless `status` or `again` is `failed`.
         again:
           description: |
-            What became of asking for this transcript once more. Null when nobody did, or when this
-            is the new one.
+            How far the next transcript is, when there is to be one: the recording has grown, or
+            somebody asked for its transcript once more. Null when this is the newest.
 
-            - `queued` or `running`: a new one is on its way, and this one stays until then.
+            - `queued` or `running`: a new one is on its way, and this one stays until then. If the
+              recording has grown, this one ends before it does.
             - `failed`: this one stays, and `error` says why there is no new one.
           enum: [queued, running, failed, null]
         segments:
@@ -2471,9 +2478,9 @@ components:
     JobKind:
       type: string
       description: |
-        What the job does: `derive_recordings`, `transcribe`, `transcribe_again`, `label_speakers`,
-        `learn_voice`, `summarize`, `add_chapters`, `recap`, `embed_segments` or `erase_deleted`, which
-        waits until a deletion can no longer be undone. More may come.
+        What the job does: `derive_recordings`, `transcribe`, `label_speakers`, `learn_voice`,
+        `summarize`, `add_chapters`, `recap`, `embed_segments` or `erase_deleted`, which waits until a
+        deletion can no longer be undone. More may come.
 
     FailedJob:
       type: object

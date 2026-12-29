@@ -306,7 +306,7 @@ def test_no_recap_says_what_was_deleted_once_no_model_writes_another(
     [middle] = [one for one in ask(api, "GET", "recordings")["recordings"] if one["first_page"] == 109]
     ask(api, "POST", f"recordings/{middle['id']}/transcript", 202)
     ears.words = SAID[109]
-    work("transcribe_again", "summarize")
+    work("transcribe", "summarize")
     monkeypatch.delenv("WORDFOB_AI_PROVIDER")
 
     erase(api, *MIDDLE)

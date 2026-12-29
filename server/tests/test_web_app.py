@@ -1154,6 +1154,30 @@ def test_the_words_appear_when_the_server_finishes_them(
     assert heard_at(app) < 2000
 
 
+def test_the_words_of_a_growing_recording_stay_until_the_rest_is_there(
+    app: Page, conn: Connection, owner: str, work: Work
+) -> None:
+    """OPEN-271, finding 1, and DESIGN.md, Transcript: "one note at the top of the page says so". Nothing else
+    about the recording changes when its new words are done, so the page has to ask for them."""
+    record(conn, owner)
+    work()
+    refresh(app)
+    main = app.get_by_role("main")
+    expect(word(app, "Hello", 0)).to_be_visible()
+    expect(word(app, "Hello", SPEECH_MS)).to_have_count(0)
+
+    record(conn, owner, times=2)
+    work("derive_recordings")
+    refresh(app)
+    note = main.get_by_text("Your server is making a new transcript. This one stays until it's ready.")
+    expect(note).to_be_visible()
+    expect(word(app, "Hello", 0)).to_be_visible()
+    work()
+    refresh(app)
+    expect(word(app, "Hello", SPEECH_MS)).to_be_visible()
+    expect(note).to_have_count(0)
+
+
 def test_a_recording_shows_its_title_its_summary_and_what_to_do_above_its_words(
     app: Page, conn: Connection, owner: str, work: Work, model: StandInModel
 ) -> None:

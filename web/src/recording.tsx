@@ -235,11 +235,13 @@ function Playable({
   }, [answer, show]);
 
   const isLabeling = transcript?.speakers_status === "queued";
+  const isRemaking = transcript?.again === "queued" || transcript?.again === "running";
+  const isWaiting = isRemaking || isLabeling || isWriting;
   // Seldom, because it can take hours and each answer has every word in it. A summary that is written again
   // can come with the same title, so nothing else says that it is there.
   useEvery(
     30,
-    useCallback(() => (isLabeling || isWriting) && askAgain(), [isLabeling, isWriting, askAgain]),
+    useCallback(() => isWaiting && askAgain(), [isWaiting, askAgain]),
   );
   // Only a server with a language model writes summaries.
   const has = { hasSpeakers: Boolean(transcript?.speakers.length), canAsk: summary !== null };
@@ -296,6 +298,18 @@ function Playable({
         <p class="state">
           <Icon name="lock" />
           Part of this recording is encrypted and left out.
+        </p>
+      )}
+      {isRemaking && (
+        <p class="state">
+          <Icon name="clock" />
+          Your server is making a new transcript. This one stays until it's ready.
+        </p>
+      )}
+      {transcript?.again === "failed" && (
+        <p class="state">
+          <Icon name="alert" />
+          Your server couldn't make a new transcript, so this one stays.
         </p>
       )}
       {(summary || calledIt) && (

@@ -449,7 +449,7 @@ def test_a_retry_does_the_work_that_failed(
 
     transcribe_again(conn, owner, [only_recording(api)["id"]])
     use_engine(breaks)
-    give_up("transcribe_again")
+    give_up("transcribe")
     use_engine(lambda: said("better"))
     work()
     better = transcript_of(api, only_recording(api))

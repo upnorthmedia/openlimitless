@@ -14,7 +14,7 @@ import pytest
 from pendant import STARTED, audio_pages, conversation, store
 from playwright.sync_api import APIResponse, BrowserContext, Locator, Page, Route, expect
 from stand_in_model import StandInModel
-from test_corrections import GREAT, MAKING, Ears, Said, Work, ears, kitchen, later
+from test_corrections import GREAT, MAKING, Ears, Said, Work, ears, kitchen, later, started_over
 from test_web_app import (
     Server,
     app,
@@ -228,13 +228,14 @@ def test_a_corrected_title_stays_without_a_model(
     entitled.reload()
     expect(line(entitled, MISHEARD)).to_be_visible()
     expect(heading(entitled, "Monday morning")).to_be_visible()
-    expect(entitled.get_by_text("Emma makes breakfast.")).to_have_count(0)
+    # OPEN-271, finding 1: the summary stays until another replaces it.
+    expect(entitled.get_by_text("Emma makes breakfast.")).to_be_visible()
 
 
 def hear_again(conn: Connection, owner: str, work: Work) -> None:
     [recording] = conn.execute("SELECT id::text FROM recording").fetchall()
     transcribe_again(conn, owner, [recording["id"]])
-    work("transcribe_again")
+    work("transcribe")
 
 
 def test_a_correction_that_no_longer_fits_is_listed_until_it_is_removed(
@@ -379,15 +380,15 @@ def test_what_was_typed_stays_when_its_line_is_no_longer_there(
 
 
 def test_a_title_that_was_typed_stays_when_the_recording_has_none_any_more(
-    entitled: Page, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+    entitled: Page, conn: Connection, work: Work, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = entitled
     app.get_by_role("button", name="Undo the title").click()
     app.get_by_role("button", name="Correct Coughing for breakfast").click()
     app.keyboard.type("Tuesday")
-    # Nothing is left of the model's title once the words are heard again without a model.
+    # Nothing is left of the model's title once the transcript starts over without a model.
     monkeypatch.delenv("WORDFOB_AI_PROVIDER")
-    hear_again(conn, owner, work)
+    started_over(conn, work)
     app.keyboard.press("Enter")
     expect(app.get_by_role("alert").filter(has_text="Your server can't find this any more")).to_be_visible()
     field = app.get_by_role("textbox", name="Title")

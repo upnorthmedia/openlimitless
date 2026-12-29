@@ -2,7 +2,6 @@
 const WORK: Record<string, [one: string, many: string]> = {
   derive_recordings: ["list of recordings", "list of recordings"],
   transcribe: ["transcript", "transcripts"],
-  transcribe_again: ["new transcript", "new transcripts"],
   label_speakers: ["speaker labels", "speaker labels"],
   learn_voice: ["voice", "voices"],
   embed_segments: ["search index", "search index"],

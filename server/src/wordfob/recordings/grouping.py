@@ -123,6 +123,21 @@ class Recording:
                 shared.append((start, there[page], page.packet_count))
         return [tuple(packets * PACKET_MS for packets in run) for run in shared]
 
+    def goes_on_from(self, start: "Recording") -> bool:
+        """Whether this is that recording with more at its end, so that everything in it keeps its time.
+
+        The pendant may still have been writing the last page it had, which is here with more in it.
+        """
+        at = len(start.pages) - 1
+        if len(self.pages) <= at or self.pages[:at] != start.pages[:at]:
+            return False
+        now, then = self.pages[at], start.pages[at]
+        return (
+            (now.index, now.started_at_ms, now.audio_from_ms)
+            == (then.index, then.started_at_ms, then.audio_from_ms)
+            and now.packet_count >= then.packet_count
+        )  # fmt: skip
+
     def audio_before(self, moment_ms: int) -> int:
         """How many milliseconds of its audio were recorded before a moment.
 

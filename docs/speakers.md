@@ -74,6 +74,18 @@ If a recording gets more pages after it was labeled, its new part is transcribed
 
 `docker compose exec worker wordfob retry-transcripts` also tries again to label transcripts where that failed.
 
+## Label older recordings again
+
+A recording keeps the labels it got, also when an update tells voices apart better. To have some labeled again, and their titles, summaries and [action items](summaries.md#your-action-items) written from the new labels, open each in the web app and copy the id from the end of its address:
+
+```sh
+docker compose exec worker wordfob label-again <id> <id>
+```
+
+The words, the audio, what you corrected and the people you named stay, and each recording keeps its old labels and summary until the new ones are there. The server still knows what it heard in most of the recording, so it listens to the last few minutes only. It listens to all of it if you removed a person since. Names that came by voice can go from a line or come to one, which is what this is for.
+
+**A name you gave in the recording itself stays on every line that speaker had then.** If that speaker had already taken in other people, their lines keep the name too.
+
 ## Which speaker is you
 
 For [questions](summaries.md#questions) such as "What did I say yesterday?", name your voice as you would anyone else's. Then press your name above something you said, in either app, and check "This is me".

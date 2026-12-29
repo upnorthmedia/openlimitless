@@ -25,7 +25,7 @@ def run(conn: Connection, job: Job) -> None:
     mine = {"owner_id": job.owner_id, "transcript_id": job.payload["transcript_id"]}
     with conn.transaction():
         if _is_being_labeled(conn, mine):
-            # By another worker. Whose voices there are says what a TV said.
+            # By another worker, or after a try that failed. Whose voices there are says what a TV said.
             store.try_summary(conn, job.owner_id, job.payload["transcript_id"], LABELING)
             return
         row = conn.execute(
@@ -109,7 +109,8 @@ def _is_being_labeled(conn: Connection, mine: dict) -> bool:
     found = conn.execute(
         """
         SELECT FROM job WHERE owner_id = %(owner_id)s AND kind = 'label_speakers'
-            AND dedup_key = %(transcript_id)s AND status = 'running' AND locked_until > now()
+            AND dedup_key = %(transcript_id)s
+            AND (status = 'running' AND locked_until > now() OR status = 'queued' AND attempts > 0)
         """,
         mine,
     )

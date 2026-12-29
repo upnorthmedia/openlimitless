@@ -79,7 +79,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `.github/workflows/image.yml` | Publishes the server's image | End-to-end proof |
 | `.github/workflows/simulator.yml` | The app's simulator tests on a Mac at GitHub or Avrea | Simulator tests on Avrea |
 | `DESIGN.md`, `design/` | The design reference and its tokens | Design reference |
-| `docs/speakers.md`, `server/src/wordfob/people.py` | Who speaks, and whose voice is whose | Speaker labels |
+| `docs/speakers.md`, `server/src/wordfob/people.py`, `recordings/line_names.py`, `routes/line_names.py` | Who speaks, and whose voice is whose | Speaker labels |
 | `scripts/move-recordings` | Moving an iPhone's recordings from one app to another | Phone move |
 | `server/src/wordfob/deletions.py`, `server/src/wordfob/erasing.py` | The list of deletions, and erasing what is on it | Deleting on the server |
 | `docs/release.md`, `scripts/release` | Sending a version to TestFlight, and seeing it on the iPhone | TestFlight releases |

@@ -73,6 +73,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Speaker labels and named people on the server and in its API. *Speaker labels*
 - [x] Speakers and their names in the web app. *Speaker labels*
 - [x] Speakers and their names in the iPhone app. *Speaker labels*
+- [x] A speaker's name taken off or corrected on single lines, in the web app and in the iPhone app. *Speaker labels*
 - [x] Custom vocabulary, and a choice of local engines. *Vocabulary and engines*
 - [x] A repeatable check of how accurate the transcripts are. *Accuracy check*
 - [x] A check of the engines on one page you read aloud, on your own server. *Own voice check*

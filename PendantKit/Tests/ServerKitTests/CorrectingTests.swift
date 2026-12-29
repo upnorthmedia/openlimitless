@@ -514,7 +514,7 @@ final class CorrectingTests {
         let anna = Person(id: "p1", name: "Anna")
         let spoken = Transcript(
             status: .ready, language: nil, engine: nil, model: nil, text: nil, again: nil, segments: read.transcript.segments,
-            speakersStatus: .ready, speakers: [.init(number: 1, person: anna)]
+            speakersStatus: .ready, speakers: [.init(number: 1, person: anna)], linesNamed: false
         )
         let key = RecordingKey(pendantId: 1, storageInstance: 1, firstPage: 1), cache = TranscriptCache(folder: folder)
         try await cache.save(.init(serverID: "s", lastPage: 1, transcript: spoken, corrections: read.corrections), for: key)

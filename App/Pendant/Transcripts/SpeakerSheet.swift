@@ -1,9 +1,11 @@
+import PendantKit
 import ServerKit
 import SwiftUI
 
-/// Says who a speaker is. For somebody with a name it offers what can be changed about that.
+/// Says who a speaker is, or who said some lines. For somebody with a name it offers what can be changed about that.
 struct SpeakerSheet: View {
-    let speaker: Transcript.Speaker
+    let asked: AskedAbout
+    let recording: Recording
     let transcript: RecordingTranscript
     let people: NamedPeople
 
@@ -13,12 +15,11 @@ struct SpeakerSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let person = speaker.person {
-                    NamedSpeaker(person: person, speaker: speaker, transcript: transcript, people: people, close: { dismiss() })
+                if let person = asked.speaker?.person {
+                    NamedSpeaker(person: person, asked: asked, recording: recording, transcript: transcript, people: people, close: { dismiss() })
                 } else {
                     WhoIsThis(
-                        speaker: speaker, transcript: transcript, people: people,
-                        consequence: "Your server also uses the name in other recordings where it hears this voice.",
+                        asked: asked, isAboutLines: asked.speaker == nil, recording: recording, transcript: transcript, people: people,
                         close: { dismiss() }
                     )
                 }
@@ -26,7 +27,7 @@ struct SpeakerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     // Marking yourself is done at once, so there is nothing to cancel.
-                    Button(speaker.person == nil ? "Cancel" : "Close") { dismiss() }.disabled(change.isRunning)
+                    Button(asked.speaker?.person == nil ? "Cancel" : "Close") { dismiss() }.disabled(change.isRunning)
                 }
             }
         }
@@ -75,7 +76,7 @@ private final class SpeakerChange {
         switch error {
         case ServerError.refused(_, "name_taken", _):
             "Someone else is already called \(name). If they spoke here, go back and choose “Someone else spoke here”."
-        case ServerError.notFound:
+        case let error as ServerError where error.saysItChanged:
             "Nothing was saved, because this speaker has changed on your server. Close this and look again."
         default: error.localizedDescription
         }
@@ -84,24 +85,47 @@ private final class SpeakerChange {
 
 /// A name field, and the people who have one already.
 private struct WhoIsThis: View {
-    let speaker: Transcript.Speaker
+    let asked: AskedAbout
+    /// Whether it asks who said the lines, and not who the speaker is.
+    let isAboutLines: Bool
+    let recording: Recording
     let transcript: RecordingTranscript
     let people: NamedPeople
-    /// What else changes with it.
-    let consequence: String
     let close: () -> Void
 
     @Environment(SpeakerChange.self) private var change
     @State private var typed = ""
+    /// Whether somebody else said everything that has this name, and not only the lines.
+    @State private var isAll = false
+    /// The lines that keep who they have.
+    @State private var without: Set<SeenLine> = []
+    @State private var opened: Page?
+
+    private enum Page { case lines, someoneElse }
 
     var body: some View {
         PageList {
-            NameSection(typed: $typed, consequence: consequence, isFocusedAtOnce: others.isEmpty, save: save)
+            if isAboutLines { which }
+            NameSection(
+                typed: $typed, consequence: isAboutLines ? nil : "Your server also uses the name in other recordings where it hears this voice.",
+                // The keyboard would also cover which lines it is about.
+                isFocusedAtOnce: others.isEmpty && !(isAboutLines && (asked.lines.count > 1 || person != nil)), save: save,
+                saveNobody: isAboutLines && !isAll && asked.speaker != nil ? { save(nil) } : nil
+            )
+            .disabled(isMissingLines)
+            if !isAboutLines { RowButton { opened = .someoneElse } label: { OpensPage { Text("Someone else spoke here") } } }
             if !known.isEmpty {
                 Section("People you named") {
                     ForEach(known) { person in Button(person.name) { save(person.name) }.font(.rowTitle) }
                 }
-                .disabled(change.isRunning)
+                .disabled(change.isRunning || isMissingLines)
+            }
+        }
+        .navigationDestination(item: $opened) { page in
+            switch page {
+            case .lines: WhichLines(lines: asked.lines, recording: recording, without: $without)
+            case .someoneElse:
+                WhoIsThis(asked: asked, isAboutLines: true, recording: recording, transcript: transcript, people: people, close: close)
             }
         }
         .navigationTitle("Who is this?")
@@ -109,15 +133,96 @@ private struct WhoIsThis: View {
         .onDisappear(perform: change.forgetProblem)
     }
 
-    private var others: [Person] { (people.all ?? []).filter { $0.id != speaker.person?.id } }
+    @ViewBuilder private var which: some View {
+        let isOne = asked.lines.count == 1
+        if person != nil || !isOne {
+            Section {
+                if let person {
+                    Picker("What did someone else say?", selection: $isAll) {
+                        Text(isOne ? "Only this line" : "Only these lines").foregroundStyle(Color(.words)).tag(false)
+                        Text("Everything \(person.name) says in this recording").foregroundStyle(Color(.words)).tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                if !isAll, !isOne {
+                    RowButton { opened = .lines } label: {
+                        OpensPage {
+                            LabeledContent("Lines") {
+                                Text(without.isEmpty ? "All \(asked.lines.count)" : "\(chosen.count) of \(asked.lines.count)")
+                            }
+                        }
+                    }
+                    if isMissingLines { ProblemLabel(text: "Check at least one line first.") }
+                }
+            } header: {
+                if person != nil { Text("What did someone else say?") }
+            }
+            .disabled(change.isRunning)
+        }
+    }
+
+    private var person: Person? { asked.speaker?.person }
+
+    private var chosen: [SeenLine] { asked.lines.filter { !without.contains($0) } }
+
+    private var isMissingLines: Bool { isAboutLines && !isAll && chosen.isEmpty }
+
+    private var others: [Person] { (people.all ?? []).filter { $0.id != person?.id } }
 
     private var known: [Person] {
         guard let name = Person.name(from: typed) else { return others }
         return others.filter { $0.name.localizedStandardContains(name) }
     }
 
-    private func save(_ name: String) {
-        change.run(.name, name: name) { try await transcript.name(speaker, name) } done: { close() }
+    /// - Parameter name: nil leaves the lines without one.
+    private func save(_ name: String?) {
+        change.run(.name, name: name ?? "") {
+            if let name, let speaker = asked.speaker, !isAboutLines || isAll {
+                try await transcript.name(speaker, name)
+            } else {
+                try await transcript.name(chosen, of: asked.speaker, name)
+            }
+        } done: { close() }
+    }
+}
+
+/// The lines of one turn, to leave some of them out.
+private struct WhichLines: View {
+    let lines: [SeenLine]
+    let recording: Recording
+    @Binding var without: Set<SeenLine>
+
+    var body: some View {
+        PageList {
+            ForEach(lines, id: \.self) { line in
+                CheckRow(isChecked: !without.contains(line)) {
+                    if without.remove(line) == nil { without.insert(line) }
+                } label: {
+                    Text("\(Text(recording.time(at: line.startMs)).foregroundStyle(Color(.details))) \(line.text)")
+                }
+            }
+        }
+        .navigationTitle("Lines")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Something that is on or off, as a checkbox.
+private struct CheckRow: View {
+    let isChecked: Bool
+    let toggle: () -> Void
+    @ViewBuilder let label: Text
+
+    var body: some View {
+        Button(action: toggle) {
+            Label { label.foregroundStyle(Color(.words)) } icon: {
+                // In one color, or the check is lighter than the empty box.
+                Image(systemName: isChecked ? "checkmark.square.fill" : "square").symbolRenderingMode(.monochrome)
+            }
+        }
+        // VoiceOver says whether it is on, which a button can't tell it.
+        .accessibilityRepresentation { Toggle(isOn: Binding { isChecked } set: { _ in toggle() }) { label } }
     }
 }
 
@@ -150,10 +255,13 @@ private struct ChangeName: View {
 
 private struct NameSection: View {
     @Binding var typed: String
-    let consequence: String
+    /// What else changes with it.
+    let consequence: String?
     /// The keyboard would cover the names there are to choose from.
     let isFocusedAtOnce: Bool
     let save: (String) -> Void
+    /// For when nobody knows who it is, if that can be said.
+    var saveNobody: (() -> Void)?
 
     @Environment(SpeakerChange.self) private var change
     @FocusState private var isTyping: Bool
@@ -179,8 +287,9 @@ private struct NameSection: View {
                 }
             }
             .disabled(name == nil || change.isRunning)
+            if let saveNobody { Button("Leave without a name", action: saveNobody).font(.rowTitle).disabled(change.isRunning) }
         } footer: {
-            PageNote(consequence)
+            if let consequence { PageNote(consequence) }
         }
     }
 }
@@ -188,7 +297,8 @@ private struct NameSection: View {
 /// What can be said about somebody who has a name.
 private struct NamedSpeaker: View {
     let person: Person
-    let speaker: Transcript.Speaker
+    let asked: AskedAbout
+    let recording: Recording
     let transcript: RecordingTranscript
     let people: NamedPeople
     let close: () -> Void
@@ -217,10 +327,7 @@ private struct NamedSpeaker: View {
             switch page {
             case .newName: ChangeName(person: person, transcript: transcript, close: close)
             case .someoneElse:
-                WhoIsThis(
-                    speaker: speaker, transcript: transcript, people: people,
-                    consequence: "It changes in this recording only.", close: close
-                )
+                WhoIsThis(asked: asked, isAboutLines: true, recording: recording, transcript: transcript, people: people, close: close)
             }
         }
         .navigationTitle(person.name)
@@ -240,15 +347,7 @@ private struct NamedSpeaker: View {
         let isMe = people.selfID == person.id
         let toggle = { change.run(.mark) { try await people.markSelf(isMe ? nil : person) } }
         return Section {
-            Button(action: toggle) {
-                Label {
-                    Text("This is me").foregroundStyle(Color(.words))
-                } icon: {
-                    Image(systemName: isMe ? "checkmark.square.fill" : "square")
-                }
-            }
-            // VoiceOver says whether it is on, which a button can't tell it.
-            .accessibilityRepresentation { Toggle("This is me", isOn: Binding { isMe } set: { _ in toggle() }) }
+            CheckRow(isChecked: isMe, toggle: toggle) { Text("This is me") }
             if let problem = change.problem(with: .mark) { ProblemLabel(text: problem) }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {

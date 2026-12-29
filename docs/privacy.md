@@ -50,7 +50,7 @@ A server you connect gets every recording, always over https. It turns them into
 - transcripts with the time of every word
 - what you corrected in transcripts and titles, beside the words it had heard or written, also when a correction no longer fits
 - numbers that stand for the meaning of each line, for search
-- speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them and which one is you
+- speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them, which one is you, and which lines you said were someone else's
 - titles, summaries, chapters, action items and recaps, if you chose [a language model](summaries.md)
 - the words you taught it to know
 - a list of what you deleted, without its words or audio. With it, the server refuses a recording you deleted even if a phone sends it again, and a backup that you [put back on this server](backups.md#recordings-you-deleted) doesn't return it. [A new computer](backups.md#move-to-another-computer) knows only the deletions in the backup you give it, until an iPhone that knows of more connects to it.

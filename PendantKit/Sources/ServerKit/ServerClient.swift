@@ -19,6 +19,8 @@ public enum ServerError: Error, Equatable {
     case notPaired
     /// The server is too old to say who would get a question, so it isn't sent.
     case doesNotSayWhoGetsWords
+    /// The server is too old to name some of a speaker's lines without the others.
+    case cannotNameLines
     /// There may be a pairing, but it can't be read now.
     case pairingUnreadable
     /// The pairing worked but could not be kept.
@@ -40,6 +42,7 @@ extension ServerError: LocalizedError {
         case .unexpectedAnswer: "This address didn't answer like a Wordfob server. Check the address."
         case .notPaired: "This iPhone isn't connected to a server."
         case .doesNotSayWhoGetsWords: "Your server is too old to say who gets your words. Upgrade it, then try again."
+        case .cannotNameLines: "Your server is too old to name single lines. Upgrade it, then try again."
         case .pairingUnreadable: "The saved connection can't be read right now."
         case .notSaved: "This iPhone couldn't save the connection. Make a new code and try again."
         }
@@ -154,6 +157,21 @@ public struct ServerClient: Sendable {
     /// Says who a speaker is. The name of somebody known means that person, and any other adds one.
     public func nameSpeaker(_ number: Int, in recordingID: ServerRecording.ID, _ name: String) async throws -> TranscriptAnswer {
         try await send("PUT", "v1/recordings/\(recordingID)/speakers/\(number)", body: JSONEncoder.server.encode(["name": name]))
+    }
+
+    /// Says who said some lines of a transcript. All of them or, when one has changed since it was read, none.
+    /// - Parameter name: nil takes the name off them and gives no other.
+    public func nameLines(_ lines: [SeenLine], in recordingID: ServerRecording.ID, _ name: String?) async throws -> TranscriptAnswer {
+        do {
+            return try await send(
+                "PUT", "v1/recordings/\(recordingID)/lines/speaker",
+                body: JSONEncoder.server.encode(LinesNamed(lines: lines, name: name))
+            )
+        } catch ServerError.notFound {
+            // An older server answers the same for a recording it doesn't have.
+            if (try? await transcript(recordingID: recordingID)) != nil { throw ServerError.cannotNameLines }
+            throw ServerError.notFound
+        }
     }
 
     public func people() async throws -> PeopleAnswer {
@@ -307,6 +325,20 @@ private final class RedirectRefuser: NSObject, URLSessionTaskDelegate {
 extension URLSession {
     /// Keeps no cookies and no copy of an answer on disk.
     public static let server = URLSession(configuration: .ephemeral)
+}
+
+private struct LinesNamed: Encodable {
+    let lines: [SeenLine]
+    let name: String?
+
+    private enum CodingKeys: CodingKey { case lines, name }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(lines, forKey: .lines)
+        // Also when it is nil, which the server doesn't take for a name that was forgotten.
+        try container.encode(name, forKey: .name)
+    }
 }
 
 extension JSONEncoder {

@@ -2,8 +2,16 @@ import PendantKit
 import ServerKit
 import SwiftUI
 
-extension Transcript.Speaker: @retroactive Identifiable {
-    public var id: Int { number }
+/// Whose name was pressed, and the lines it stands for.
+struct AskedAbout: Identifiable {
+    let turn: Transcript.Turn
+    /// Until somebody else speaks.
+    let lines: [SeenLine]
+
+    var id: [SeenLine] { lines }
+
+    /// Nil when nobody could tell.
+    var speaker: Transcript.Speaker? { if case .speaker(let speaker) = turn { speaker } else { nil } }
 }
 
 extension Transcript.Turn {
@@ -21,7 +29,7 @@ struct LineLead: View {
     /// Nil when the line goes on with what the one before it says.
     let turn: Transcript.Turn?
     let start: String
-    let ask: (Transcript.Speaker) -> Void
+    let ask: () -> Void
     let play: () -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
@@ -31,9 +39,9 @@ struct LineLead: View {
             ? AnyLayout(Flow(spacing: 12, lineSpacing: 2)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
         layout {
             switch turn {
-            case .speaker(let speaker):
-                Button { ask(speaker) } label: { name(speaker.name).font(.detailStrong).reaches(up: 25, down: 2) }.buttonStyle(.plain)
-            case .unknown: name("Unknown speaker").font(.detail).foregroundStyle(.secondary)
+            case .speaker(let speaker): Button(action: ask) { name(speaker.name).font(.detailStrong).reaches(up: 25, down: 2) }.buttonStyle(.plain)
+            case .unknown:
+                Button(action: ask) { name("Unknown speaker").font(.detail).foregroundStyle(.secondary).reaches(up: 25, down: 2) }.buttonStyle(.plain)
             case nil: EmptyView()
             }
             Button(action: play) {

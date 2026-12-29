@@ -53,6 +53,18 @@ struct TurnTests {
         #expect(try turns(answer) == ["1", "unknown", nil, "Anna", "1", "Anna"])
     }
 
+    /// docs/api, `lines_named`: "When they took every name off, `speakers` is empty and this is still true." Then
+    /// somebody can still say who it was.
+    @Test func everyLineIsOfNobodyKnownOnceItsNameWasTakenOff() throws {
+        let answer = try conversation {
+            withoutSpeakers(&$0)
+            $0["speakers_status"] = "ready"
+            $0["speakers"] = [Any]()
+            $0["lines_named"] = true
+        }
+        #expect(try turns(answer) == ["unknown", nil, nil, nil, nil, nil])
+    }
+
     @Test func nothingIsMissingWhereNoSpeakerIsKnown() throws {
         let older = try conversation(withoutSpeakers)
         #expect(try turns(older) == Array(repeating: nil, count: 6))
@@ -126,6 +138,66 @@ final class SpeakersTests {
         #expect(try server.requests.last?.json == JSONSerialization.jsonObject(with: example("name-request")) as? NSDictionary)
         #expect(names(transcript) == [nil, "Anna"])
         #expect(await names(cache.entry(for: key, from: try #require(connection.serverID))?.transcript) == [nil, "Anna"])
+    }
+
+    private let naming = "PUT /v1/recordings/\(recordingID)/lines/speaker"
+
+    /// Anna, and the lines the examples say she didn't speak.
+    private func wrongLines(in transcript: RecordingTranscript) throws -> (speaker: Transcript.Speaker?, lines: [SeenLine]) {
+        guard case .ready(let words) = transcript.state else { throw ServerError.notFound }
+        return (words.speakers?.last, words.lines(ofTurnAt: 1) + words.lines(ofTurnAt: 3))
+    }
+
+    /// The task: "The owner can take a speaker's name off, or correct it on, only the lines someone else said".
+    @Test(.needsUnlockedScreen) func aNameIsTakenOffSomeLinesOnly() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript-speakers")
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        let wrong = try wrongLines(in: transcript)
+        server.answer(naming, .json(200, try conversation {
+            var segments = $0["segments"] as! [[String: Any]]
+            for line in [1, 3] { segments[line]["speaker"] = NSNull() }
+            $0["segments"] = segments
+            $0["lines_named"] = true
+        }))
+        try await transcript.name(wrong.lines, of: wrong.speaker, nil)
+        #expect(try server.requests.last?.json == JSONSerialization.jsonObject(with: example("line-speaker-off-request")) as? NSDictionary)
+        func speakers(_ transcript: Transcript?) -> [Int?]? { transcript?.segments.map(\.speaker) }
+        guard case .ready(let words) = transcript.state else { throw ServerError.notFound }
+        #expect(speakers(words) == [1, nil, 1, nil, 1, 2])
+        #expect(await speakers(cache.entry(for: key, from: try #require(connection.serverID))?.transcript) == [1, nil, 1, nil, 1, 2])
+        // The page follows again after this, and so gets the summary that is written again.
+        #expect(transcript.timesCorrected == 1)
+    }
+
+    /// docs/api: "409 `transcript_changed`", when the recording was labeled again meanwhile.
+    @Test func linesThatChangedMeanwhileAreSeenBeforeTheNextTry() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript-speakers")
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        let wrong = try wrongLines(in: transcript)
+        try server.answer(naming, 409, example: "error-transcript-changed")
+        server.answer("GET /v1/transcript", .json(200, try conversation {
+            $0["speakers"] = [["number": 1, "person": NSNull()], ["number": 2, "person": NSNull()]]
+        }))
+        await #expect { try await transcript.name(wrong.lines, of: wrong.speaker, "Ben") } throws: { ($0 as? ServerError)?.saysItChanged == true }
+        #expect(names(transcript) == [nil, nil])
+    }
+
+    /// An app can be newer than its server. "Look again" would send somebody in circles there.
+    @Test func aServerWithoutSingleLinesIsSaidToBeTooOld() async throws {
+        let connection = try await pairedConnection(to: server)
+        try server.answer("GET /v1/transcript", example: "transcript-speakers")
+        let transcript = transcript(on: connection)
+        await transcript.follow()
+        let wrong = try wrongLines(in: transcript)
+        try server.answer(naming, 404, example: "error-not-found")
+        try server.answer("GET /v1/recordings/\(recordingID)/transcript", example: "transcript-speakers")
+        await #expect(throws: ServerError.cannotNameLines) { try await transcript.name(wrong.lines, of: wrong.speaker, nil) }
+        try server.answer("GET /v1/recordings/\(recordingID)/transcript", 404, example: "error-not-found")
+        await #expect(throws: ServerError.notFound) { try await transcript.name(wrong.lines, of: wrong.speaker, nil) }
     }
 
     /// The server numbers the speakers anew for what is left. The transcript in the example ends at page 118.

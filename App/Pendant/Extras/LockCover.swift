@@ -86,25 +86,30 @@ private struct LockedScreen: View {
     let lock: AppLock
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                PendantMark().frame(width: 72)
-                VStack(spacing: 8) {
-                    Text("Wordfob is locked").font(.pageName).accessibilityAddTraits(.isHeader)
-                    if let problem { Text(problem).font(.detail).foregroundStyle(.secondary) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                if lock.isLocked {
-                    Button("Unlock Wordfob") { Task { await lock.unlock() } }.filledButton().disabled(lock.isAsking)
-                }
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .band()
+        // A scroll view has a scroll bar for VoiceOver even when all of it shows.
+        ViewThatFits(in: .vertical) {
+            words
+            ScrollView { words }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.center, for: .alignment)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.band), ignoresSafeAreaEdges: .all)
+    }
+
+    private var words: some View {
+        VStack(spacing: 20) {
+            PendantMark().frame(width: 72)
+            VStack(spacing: 8) {
+                Text("Wordfob is locked").font(.pageName).accessibilityAddTraits(.isHeader)
+                if let problem { Text(problem).font(.detail).foregroundStyle(.secondary) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if lock.isLocked {
+                Button("Unlock Wordfob") { Task { await lock.unlock() } }.filledButton().disabled(lock.isAsking)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .band()
     }
 
     private var problem: String? {

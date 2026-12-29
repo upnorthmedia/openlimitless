@@ -6,16 +6,17 @@ import XCTest
 final class LayoutUITests: UITestCase {
     private let app = XCUIApplication()
 
-    func testTheFirstConnectionStartsInTheMiddleOfRecordings() {
+    /// "With no recordings yet, the same words and button are the whole band", and that opens the page.
+    func testTheFirstConnectionStartsInTheBandOfRecordings() {
         app.launchArguments = ["-NothingSaved"]
         app.launch()
         let connect = app.buttons["Connect pendant"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
-        XCTAssertEqual(connect.frame.midY / app.frame.height, 0.55, accuracy: 0.1)
+        XCTAssertLessThan(connect.frame.maxY, app.frame.midY)
         XCTAssertEqual(app.buttons.matching(identifier: "Connect pendant").count, 1)
         app.attachScreenshot(to: self, named: "Before the first connection")
         app.connectPendant()
-        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.button(with: app.length(seconds: 176)).waitForExistence(timeout: 40))
         // All is well, so nothing stands above the days.
         XCTAssertFalse(connect.exists)
         XCTAssertFalse(app.buttons["Sync now"].exists)
@@ -69,11 +70,43 @@ final class LayoutUITests: UITestCase {
 
     func testARecordingHidesTheMenuUnderItsPlayer() {
         openSynced()
-        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
+        app.button(with: app.length(seconds: 176)).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForNonExistence(timeout: 5))
         app.goBack()
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
+    }
+
+    /// DESIGN.md: "Targets are at least 44 by 44 pt." The position is a line right above the buttons, and took the
+    /// presses on their upper edge.
+    func testTheWholeOfEachPlayerButtonAnswersAndTheLineCanBeDragged() throws {
+        openSynced()
+        app.button(with: app.length(seconds: 176)).tap()
+        let elapsed = app.staticTexts["elapsed"], line = app.sliders["Position"]
+        let (back, play, forward) = (app.buttons["Back 15 seconds"], app.buttons["Play"], app.buttons["Forward 15 seconds"])
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        for (one, name) in [(back, "back"), (play, "play"), (forward, "forward"), (line, "line")] {
+            XCTAssertGreaterThanOrEqual(one.frame.width, 44, name)
+            XCTAssertGreaterThanOrEqual(one.frame.height, 44, name)
+        }
+        func press(_ button: XCUIElement, _ x: CGFloat, _ y: CGFloat) {
+            button.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        }
+        press(forward, 0.05, 0.05)
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:15", timeout: 5), elapsed.label)
+        press(forward, 0.95, 0.95)
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:30", timeout: 5), elapsed.label)
+        press(back, 0.95, 0.05)
+        XCTAssertTrue(elapsed.wait(for: \.label, toEqual: "0:15", timeout: 5), elapsed.label)
+        press(play, 0.5, 0.05)
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        press(app.buttons["Pause"], 0.5, 0.95)
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+
+        let from = CGFloat(try app.seconds(elapsed.label)) / 176
+        line.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        XCTAssertEqual(Double(try app.seconds(elapsed.label)), 88, accuracy: 9)
     }
 
     func testANearlyFullPendantAsksForASyncOnRecordings() {

@@ -143,10 +143,14 @@ enum Examples {
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
+    /// How far the server's model is with a recap. One that is out of date comes with its older text.
+    enum Recap { case written, outOfDate, failed }
+
     /// - Parameters:
     ///   - request: the app's request for the transcript of the day's recording.
-    ///   - isWritten: false when the model gave up on the day.
-    static func recaps(_ request: String, isWritten: Bool = true) -> Data? {
+    ///   - states: of each recap, newest first. The app shows two for one of its days when the server's days end at
+    ///     another hour. Here both are about the one recording, because two can lie on both sides of midnight.
+    static func recaps(_ request: String, _ states: [Recap] = [.written]) -> Data? {
         var answer = example("recaps")
         var recap = (answer["recaps"] as! [[String: Any]])[0]
         recap["recordings"] = [recording((recap["recordings"] as! [Any])[0], for: query(of: request))]
@@ -154,8 +158,15 @@ enum Examples {
         var items = recap["action_items"] as! [[String: Any]]
         items[2] = moved(items[2], by: beforeThePause, ["start_ms", "end_ms"])
         recap["action_items"] = items
-        if !isWritten { recap.merge(["status": "failed", "text": NSNull(), "error": "The model does not know this name."]) { $1 } }
-        answer["recaps"] = [recap]
+        answer["recaps"] = states.enumerated().map { place, state in
+            var one = recap.merging(["day": "2026-12-\(24 - place)"]) { $1 }
+            switch state {
+            case .written: break
+            case .outOfDate: one["status"] = "queued"
+            case .failed: one.merge(["status": "failed", "text": NSNull(), "error": "The model does not know this name."]) { $1 }
+            }
+            return one
+        }
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 
@@ -193,6 +204,16 @@ enum Examples {
             results[0]["matches"] = (results[0]["matches"] as! [[String: Any]]).map { moved($0, by: beforeThePause, ["start_ms", "end_ms"]) }
         }
         answer["results"] = query["q"] == words ?? answer["query"] as? String ? results : []
+        return try? JSONSerialization.data(withJSONObject: answer)
+    }
+
+    /// Finds words in a recording that this iPhone doesn't have.
+    static func search(_ query: [String: String], for words: String, saidAt: Date, inOneFrom start: Date) -> Data? {
+        var answer = example("search")
+        var result = (answer["results"] as! [[String: Any]])[0]
+        result["recording"] = (result["recording"] as! [String: Any]).merging(["started_at": start.formatted(.iso8601)]) { $1 }
+        result["matches"] = (result["matches"] as! [[String: Any]]).map { $0.merging(["said_at": saidAt.formatted(.iso8601)]) { $1 } }
+        answer["results"] = query["q"] == words ? [result] : []
         return try? JSONSerialization.data(withJSONObject: answer)
     }
 

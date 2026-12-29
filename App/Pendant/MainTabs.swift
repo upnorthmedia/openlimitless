@@ -21,7 +21,7 @@ final class Navigation {
 
     /// The app's own Settings, not iPhone's.
     func openSettings() {
-        // Whatever was open there would cover the card this leads to.
+        // Whatever was open there would cover the band this leads to.
         settingsPath = []
         place = .settings
     }
@@ -31,11 +31,22 @@ final class Navigation {
 struct MainTabs: View {
     @State private var navigation = Navigation()
 
+    init() {
+        // Over a dark band the menu's glass turns dark on a light page too. A tint stays ink there, which nobody can
+        // see. The colors of an appearance are resolved for the glass they're on.
+        let appearance = UITabBarAppearance()
+        for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+            layout.selected.iconColor = UIColor(resource: .accent)
+            layout.selected.titleTextAttributes = [.foregroundColor: UIColor(resource: .accent)]
+        }
+        UITabBar.appearance().standardAppearance = appearance
+    }
+
     var body: some View {
         TabView(selection: $navigation.place) {
-            Tab("Recordings", systemImage: "waveform", value: .recordings) { RecordingsView() }
-            Tab("Settings", systemImage: "gearshape", value: .settings) { SettingsView() }
-            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
+            Tab("Recordings", systemImage: "waveform", value: .recordings) { RecordingsView().tint(Color(.accent)) }
+            Tab("Settings", systemImage: "gearshape", value: .settings) { SettingsView().tint(Color(.accent)) }
+            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView().tint(Color(.accent)) }
         }
         .opensSearchField()
         .opensWhatWasAsked()

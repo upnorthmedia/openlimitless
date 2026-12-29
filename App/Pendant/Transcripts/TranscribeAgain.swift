@@ -101,7 +101,7 @@ struct TryTranscribingAgain: View {
 
     var body: some View {
         Button("Try again") { Task { problem = await transcript.problemAskingAgain() } }
-            .fontWeight(.semibold)
+            .outlinedButton()
             .disabled(transcript.isAskingAgain)
             .saysWhyItCannotTranscribe($problem)
     }

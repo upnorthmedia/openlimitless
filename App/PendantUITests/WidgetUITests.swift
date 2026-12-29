@@ -27,7 +27,7 @@ final class WidgetUITests: UITestCase {
         app.connect(toServerAt: server.address, code: StandInServer.code)
         XCTAssertTrue(app.staticTexts["Home recorder"].waitForExistence(timeout: 15))
         app.goBack()
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 20))
         XCTAssertFalse(pages.stored.isEmpty)
         XCUIDevice.shared.press(.home)
         for words in ["Battery 82 percent", "Today at", "Backed up"] { assertWidgetSays(words) }

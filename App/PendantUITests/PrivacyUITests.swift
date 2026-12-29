@@ -23,7 +23,7 @@ final class PrivacyUITests: UITestCase {
         connect.tap()
         XCTAssertTrue(agree.waitForExistence(timeout: 5))
         agree.tap()
-        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.button(with: app.length(seconds: 176)).waitForExistence(timeout: 40))
 
         // Once is enough. The argument would hide the saved yes.
         app.terminate()
@@ -31,7 +31,7 @@ final class PrivacyUITests: UITestCase {
         app.launch()
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
         connect.tap()
-        XCTAssertTrue(app.staticTexts[app.length(seconds: 176)].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.button(with: app.length(seconds: 176)).waitForExistence(timeout: 40))
         XCTAssertFalse(agree.exists)
     }
 
@@ -101,7 +101,7 @@ final class PrivacyUITests: UITestCase {
     }
 
     private func ask() {
-        let ask = app.buttons["Ask “\(question)”"]
+        let ask = app.button(with: "Ask it as a question, “\(question)”")
         XCTAssertTrue(ask.waitForExistence(timeout: 5))
         ask.tap()
     }

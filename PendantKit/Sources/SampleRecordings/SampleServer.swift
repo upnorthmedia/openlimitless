@@ -50,7 +50,7 @@ final class SampleServer: Sendable {
         case ("GET", "/v1/me"):
             answer = identity
         case ("GET", "/v1/recordings"):
-            answer = ["recordings": entries.indices.reversed().map(recording), "next_before": NSNull()]
+            answer = ["recordings": entries.indices.reversed().map(listed), "next_before": NSNull()]
         case ("GET", "/v1/transcript"):
             answer = entries.indices.first {
                 request.query["pendant_id"] == String(SimulatedPendant.deviceID)
@@ -109,6 +109,16 @@ final class SampleServer: Sendable {
             "has_encrypted_audio": false, "transcript_status": "ready", "has_words": !entry.recording.lines.isEmpty,
             "title": title(index) ?? NSNull(),
         ]
+    }
+
+    /// As the list has it: also with the names of who else speaks in it, whoever says most first.
+    private func listed(_ index: Int) -> [String: Any] {
+        let people = people.withLock { $0 }
+        let words = entries[index].recording.lines.reduce(into: [String: Int]()) { words, line in
+            guard let person = people.person(.init(recording: index, number: line.speaker)), person.id != people.selfID else { return }
+            words[person.name, default: 0] += line.words.count
+        }
+        return recording(index).merging(["people": words.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map(\.key)]) { $1 }
     }
 
     private func title(_ index: Int) -> String? {

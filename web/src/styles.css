@@ -592,7 +592,7 @@ input:not([type="range"], [type="checkbox"]) {
   accent-color: var(--color-accent);
 }
 
-/* Firefox's own track is nearly white in dark mode, and so is the accent, so the part that has played wouldn't show. */
+/* Firefox's own track is nearly white in dark mode, too close to the amber of the part that has played. */
 @supports (-moz-appearance: none) {
   @media (forced-colors: none) {
     .player input {

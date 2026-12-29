@@ -26,7 +26,7 @@ final class DeletingUITests: UITestCase {
 
     func testADeletedRecordingStaysHiddenAndCanBePutBack() throws {
         openWithoutServer()
-        app.staticTexts[long].tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "An open recording")
         app.buttons["Delete"].tap()
@@ -38,8 +38,8 @@ final class DeletingUITests: UITestCase {
         confirm("Delete")
 
         // Back on the list, without it.
-        XCTAssertTrue(app.staticTexts[short].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts[long].exists)
+        XCTAssertTrue(app.button(with: short).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.button(with: long).exists)
         app.terminate()
         // A reminder's link starts the app, which has to know by then what is deleted.
         app.open(try linkToTheDeletedRecording())
@@ -48,8 +48,8 @@ final class DeletingUITests: UITestCase {
         XCTAssertTrue(alert.staticTexts["You can put it back, under Recently deleted in Settings."].exists)
         app.attachScreenshot(to: self, named: "A link to a deleted recording")
         alert.buttons["Close"].tap()
-        XCTAssertTrue(app.staticTexts[short].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts[long].exists)
+        XCTAssertTrue(app.button(with: short).waitForExistence(timeout: 10))
+        XCTAssertFalse(app.button(with: long).exists)
 
         openRecentlyDeleted()
         XCTAssertTrue(row(of: long).waitForExistence(timeout: 5))
@@ -59,8 +59,8 @@ final class DeletingUITests: UITestCase {
         XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Nothing to put back")
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 5))
-        app.staticTexts[long].tap()
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
+        app.button(with: long).tap()
         expectToHearIt()
     }
 
@@ -73,13 +73,8 @@ final class DeletingUITests: UITestCase {
         server.answer("GET /v1/transcript", Examples.transcript)
         connect(to: server)
         app.show("Recordings")
-        app.staticTexts[oldest].tap()
+        app.button(with: long).tap()
         XCTAssertTrue(words.waitForExistence(timeout: 10))
-        let otherTitle = app.pageTitle
-        app.goBack()
-        app.staticTexts[long].tap()
-        XCTAssertTrue(words.waitForExistence(timeout: 10))
-        let title = app.pageTitle
         app.goBack()
         let two = Examples.AboutTwo(
             request: try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") }),
@@ -93,17 +88,17 @@ final class DeletingUITests: UITestCase {
 
         func expectEverything(_ isThere: Bool, _ when: String) {
             app.show("Recordings")
-            XCTAssertTrue(app.staticTexts[Examples.AboutTwo.titles[1]].waitForExistence(timeout: 10), when)
-            for element in [recap, app.staticTexts[Examples.AboutTwo.titles[0]], app.staticTexts[long]] {
+            XCTAssertTrue(app.button(with: Examples.AboutTwo.titles[1]).waitForExistence(timeout: 10), when)
+            for element in [app.recap(), app.button(with: Examples.AboutTwo.titles[0]), app.button(with: long)] {
                 XCTAssertTrue(isThere ? element.waitForExistence(timeout: 10) : !element.exists, "\(element) \(when)")
             }
-            XCTAssertTrue(app.staticTexts[oldest].exists, when)
+            XCTAssertTrue(app.button(with: oldest).exists, when)
             app.attachScreenshot(to: self, named: "Recordings \(when)")
         }
         func expectResults(_ isThere: Bool, _ when: String) {
-            XCTAssertTrue(app.staticTexts[isThere ? "2 recordings" : "1 recording"].waitForExistence(timeout: 10), when)
-            XCTAssertEqual(result(from: title).exists, isThere, when)
-            XCTAssertTrue(result(from: otherTitle).exists, when)
+            XCTAssertTrue(app.staticTexts[isThere ? "Found in 2 recordings" : "Found in 1 recording"].waitForExistence(timeout: 10), when)
+            XCTAssertEqual(result(in: Examples.AboutTwo.titles[0]).exists, isThere, when)
+            XCTAssertTrue(result(in: Examples.AboutTwo.titles[1]).exists, when)
             app.attachScreenshot(to: self, named: "Search \(when)")
         }
         func expectClaims(_ isThere: Bool, _ when: String) {
@@ -111,7 +106,7 @@ final class DeletingUITests: UITestCase {
             XCTAssertEqual(app.staticTexts[Examples.AboutTwo.claims[0]].exists, isThere, when)
             app.attachScreenshot(to: self, named: "Answer \(when)")
         }
-        let ask = app.buttons["Ask “\(question)”"]
+        let ask = app.button(with: "Ask it as a question, “\(question)”")
 
         // The app asks for titles and recaps again when it comes to the front.
         XCUIDevice.shared.press(.home)
@@ -124,11 +119,11 @@ final class DeletingUITests: UITestCase {
 
         // The answer stays open meanwhile.
         app.show("Recordings")
-        app.staticTexts[long].tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         app.buttons["Delete"].tap()
         confirm("Delete")
-        XCTAssertTrue(app.staticTexts[oldest].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: oldest).waitForExistence(timeout: 5))
         expectEverything(false, "after")
         app.show("Search")
         expectClaims(false, "after")
@@ -150,7 +145,7 @@ final class DeletingUITests: UITestCase {
         app.show("Search")
         expectClaims(true, "put back")
         app.show("Recordings")
-        app.staticTexts[long].tap()
+        app.button(with: long).tap()
         XCTAssertTrue(words.waitForExistence(timeout: 10))
         expectToHearIt()
         wait(for: "the server to hear that it was put back") { deletions.statuses == ["undone"] }
@@ -182,8 +177,8 @@ final class DeletingUITests: UITestCase {
         XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 20))
         XCTAssertFalse(row(of: oldest).exists)
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 5))
-        for length in [short, oldest] { XCTAssertFalse(app.staticTexts[length].exists, length) }
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
+        for length in [short, oldest] { XCTAssertFalse(app.button(with: length).exists, length) }
     }
 
     /// Its pages stay, hidden, until the pendant has shown that it holds none of them.
@@ -193,7 +188,7 @@ final class DeletingUITests: UITestCase {
         app.buttons["Select recordings"].tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Delete"].isEnabled)
-        for length in [short, oldest] { app.staticTexts[length].tap() }
+        for length in [short, oldest] { app.button(with: length).tap() }
         XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Selecting")
         app.buttons["Delete"].tap()
@@ -201,8 +196,8 @@ final class DeletingUITests: UITestCase {
         app.attachScreenshot(to: self, named: "Asking about two")
         confirm("Delete")
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts[long].exists)
-        for length in [short, oldest] { XCTAssertFalse(app.staticTexts[length].exists, length) }
+        XCTAssertTrue(app.button(with: long).exists)
+        for length in [short, oldest] { XCTAssertFalse(app.button(with: length).exists, length) }
 
         openRecentlyDeleted()
         for length in [short, oldest] { XCTAssertTrue(row(of: length).waitForExistence(timeout: 5), length) }
@@ -294,12 +289,12 @@ final class DeletingUITests: UITestCase {
         let server = try StandInServer()
         let pages = StandInPages(on: server), deletions = StandInDeletions(on: server)
         connect(to: server)
-        XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.backup("Backed up").waitForExistence(timeout: 20))
         XCTAssertGreaterThan(pages.stored.count, 0)
 
         server.stop()
         app.show("Recordings")
-        app.staticTexts[short].tap()
+        app.button(with: short).tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts[
@@ -319,7 +314,7 @@ final class DeletingUITests: UITestCase {
         wait(for: "the server to hear that it was put back") { deletions.statuses == ["undone"] }
 
         app.show("Recordings")
-        app.staticTexts[short].tap()
+        app.button(with: short).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
         deletions.deleteTheFirstOneAgain()
         // The app asks when it comes to the front, and closes what nobody should hear any more.
@@ -327,8 +322,8 @@ final class DeletingUITests: UITestCase {
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
         app.activate()
         XCTAssertTrue(app.buttons["Play"].waitForNonExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts[short].exists)
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.button(with: short).exists)
     }
 
     /// "Hidden at once" also holds for what lies over the recording's page.
@@ -339,16 +334,16 @@ final class DeletingUITests: UITestCase {
         let people = StandInPeople(on: server)
         connect(to: server)
         app.show("Recordings")
-        app.staticTexts[short].tap()
-        let speaker = app.scrollViews.buttons["Speaker 1"].firstMatch
+        app.button(with: short).tap()
+        let speaker = app.turn(of: "Speaker 1")
         XCTAssertTrue(speaker.waitForExistence(timeout: 20))
-        speaker.tap()
+        app.pressName(of: speaker)
         let question = app.navigationBars["Who is this?"]
         XCTAssertTrue(question.waitForExistence(timeout: 5))
         try deleteElsewhere(SimulatedRecording.short.pages)
         XCTAssertTrue(question.waitForNonExistence(timeout: Self.untilTheAppAsksAgain))
-        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts[short].exists)
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.button(with: short).exists)
         XCTAssertEqual(people.known.names, [])
     }
 
@@ -360,10 +355,10 @@ final class DeletingUITests: UITestCase {
         let people = StandInPeople(on: server)
         connect(to: server)
         app.show("Recordings")
-        app.staticTexts[short].tap()
-        let speaker = app.scrollViews.buttons["Speaker 1"].firstMatch
+        app.button(with: short).tap()
+        let speaker = app.turn(of: "Speaker 1")
         XCTAssertTrue(speaker.waitForExistence(timeout: 20))
-        speaker.tap()
+        app.pressName(of: speaker)
         let question = app.navigationBars["Who is this?"]
         XCTAssertTrue(question.waitForExistence(timeout: 5))
         try deleteElsewhere(Examples.lastPage...Examples.lastPage)
@@ -382,8 +377,9 @@ final class DeletingUITests: UITestCase {
         let corrections = StandInCorrections(on: server)
         connect(to: server)
         app.show("Recordings")
-        app.staticTexts[long].tap()
-        let words = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hello from the stimulated pendant'")).firstMatch
+        app.button(with: long).tap()
+        let words = app.button(with: "Hello from the stimulated pendant")
+        app.openWords()
         XCTAssertTrue(words.waitForExistence(timeout: 20))
         app.startCorrecting()
         try app.coordinate(ofWord: "stimulated").tap()
@@ -413,13 +409,13 @@ final class DeletingUITests: UITestCase {
         let samples = app.buttons["Try sample recordings"], sample = app.length(seconds: 19), other = app.length(seconds: 12)
         app.bringIntoView(samples)
         samples.tap()
-        XCTAssertTrue(app.staticTexts[sample].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.button(with: sample).waitForExistence(timeout: 20))
         openRecentlyDeleted()
         XCTAssertTrue(app.staticTexts["Nothing to put back"].waitForExistence(timeout: 5))
         // The menu keeps each screen where it was left, and this page is opened from the start again below.
         app.goBack()
         app.show("Recordings")
-        app.staticTexts[sample].tap()
+        app.button(with: sample).tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 20))
         app.buttons["Delete"].tap()
         // The samples have no server, though the person has one.
@@ -428,8 +424,8 @@ final class DeletingUITests: UITestCase {
         ].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Asking about a sample")
         confirm("Delete")
-        XCTAssertTrue(app.staticTexts[other].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts[sample].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.button(with: other).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.button(with: sample).waitForNonExistence(timeout: 10))
         openRecentlyDeleted()
         XCTAssertTrue(row(of: sample).waitForExistence(timeout: 5))
         XCTAssertFalse(waitingLine("Waiting for your server").exists)
@@ -448,7 +444,7 @@ final class DeletingUITests: UITestCase {
         button("Put back").tap()
         wait(for: "the server to hear of it") { deletions.statuses == ["undone"] }
         app.show("Recordings")
-        for length in [short, long] { XCTAssertTrue(app.staticTexts[length].waitForExistence(timeout: 5), length) }
+        for length in [short, long] { XCTAssertTrue(app.button(with: length).waitForExistence(timeout: 5), length) }
     }
 
     func testAnAppThatIsOlderThanTheRecordingsSaysSoAndLeavesThemAlone() throws {
@@ -469,8 +465,8 @@ final class DeletingUITests: UITestCase {
         app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        app.bringIntoView(app.staticTexts[short])
-        app.staticTexts[short].tap()
+        app.bringIntoView(app.button(with: short))
+        app.button(with: short).tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
         app.buttons["Delete"].tap()
         // iOS's own question cuts its words off at this size, so a page asks, and its button is below them.
@@ -515,7 +511,7 @@ final class DeletingUITests: UITestCase {
         app.goBack()
         app.syncPendant()
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 10))
     }
 
     private static let middle = 290...320
@@ -529,7 +525,7 @@ final class DeletingUITests: UITestCase {
         openWithoutServer()
         try connectWhereAnotherPhoneDeleted(Self.middle)
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts[try lengthOfThePart()].waitForExistence(timeout: 20))
+        XCTAssertTrue(try app.button(with: lengthOfThePart()).waitForExistence(timeout: 20))
     }
 
     private func connectWhereAnotherPhoneDeleted(_ pages: ClosedRange<Int>) throws {
@@ -545,12 +541,12 @@ final class DeletingUITests: UITestCase {
 
     private func expectTheMiddleToComeBack() throws {
         elsewhere?.deletions.putBackEverything()
-        XCTAssertTrue(app.staticTexts[long].waitForExistence(timeout: Self.untilTheAppAsksAgain))
-        XCTAssertFalse(app.staticTexts[try lengthOfThePart()].exists)
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: Self.untilTheAppAsksAgain))
+        XCTAssertFalse(try app.button(with: lengthOfThePart()).exists)
     }
 
     private func pickThePart() throws {
-        let part = app.staticTexts[try lengthOfThePart()]
+        let part = try app.button(with: lengthOfThePart())
         app.buttons["Select recordings"].tap()
         app.bringIntoView(part)
         part.tap()
@@ -563,7 +559,7 @@ final class DeletingUITests: UITestCase {
     }
 
     private func expectOnlyThePartIsDeleted() throws {
-        XCTAssertTrue(app.staticTexts[long].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.button(with: long).waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
         XCTAssertEqual(try numbers("SELECT first_page FROM deletion WHERE undone_at_ms IS NULL"), [Self.part.lowerBound])
         XCTAssertEqual(try numbers("SELECT last_page FROM deletion WHERE undone_at_ms IS NULL"), [Self.part.upperBound])
@@ -581,7 +577,7 @@ final class DeletingUITests: UITestCase {
     private func delete(_ lengths: [String]) {
         app.buttons["Select recordings"].tap()
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
-        for length in lengths { app.staticTexts[length].tap() }
+        for length in lengths { app.button(with: length).tap() }
         app.buttons["Delete"].tap()
         confirm("Delete")
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
@@ -606,16 +602,10 @@ final class DeletingUITests: UITestCase {
     }
 
     /// The first words of every recording.
-    private var words: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hello from the simulated pendant'")).firstMatch
-    }
+    private var words: XCUIElement { app.button(with: "Hello from the simulated pendant") }
 
-    private var recap: XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You made one short test recording'")).firstMatch
-    }
-
-    /// What search found in the recording whose page has this title, which is its time.
-    private func result(from title: String) -> XCUIElement {
+    /// What search found in the recording with this title.
+    private func result(in title: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'dentist'", title)).firstMatch
     }
 

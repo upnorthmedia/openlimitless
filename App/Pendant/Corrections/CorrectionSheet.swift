@@ -22,9 +22,9 @@ struct CorrectionSheet: View {
     var body: some View {
         let isSaving = saving != nil || correcting.changing != nil
         NavigationStack {
-            List {
+            PageList {
                 Section {
-                    TextField(opened.fieldLabel, text: $text, selection: $selection, axis: .vertical)
+                    TextField(opened.fieldLabel, text: $text, selection: $selection, prompt: .prompt(opened.fieldLabel), axis: .vertical)
                         .focused($isTyping)
                         // It knows no names, and would put the wrong word back.
                         .autocorrectionDisabled()
@@ -47,7 +47,7 @@ struct CorrectionSheet: View {
                     }
                     Button(action: save) {
                         HStack {
-                            Text(opened.verb).fontWeight(.semibold)
+                            Text(opened.verb).font(.rowTitle)
                             if isSaving {
                                 Spacer()
                                 ProgressView()
@@ -56,7 +56,7 @@ struct CorrectionSheet: View {
                     }
                     .disabled(isSaving || Correcting.tidied(text).isEmpty)
                 } footer: {
-                    if let before = before { Text(before) }
+                    if let before { PageNote(before) }
                 }
             }
             .navigationTitle(opened.pageTitle)
@@ -69,7 +69,7 @@ struct CorrectionSheet: View {
         }
         .presentationDetents([.medium, .large])
         // The words have to be easy to read, so those behind them don't show through.
-        .presentationBackground(Color(.systemGroupedBackground))
+        .presentationBackground(Color(.page))
         // A swipe would lose what was typed.
         .interactiveDismissDisabled(isSaving || text != opened.text)
         .onAppear { isTyping = true }

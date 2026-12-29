@@ -50,10 +50,15 @@ public final class NamedPeople {
     public private(set) var selfID: Person.ID?
 
     private let connection: ServerConnection
+    private let summaries: RecordingSummaries?
     /// How many times somebody was marked. An answer that was asked for before the last of them would undo it.
     private var marks = 0
 
-    public init(connection: ServerConnection) { self.connection = connection }
+    /// - Parameter summaries: what the list of recordings says, which has everybody but whoever is marked.
+    public init(connection: ServerConnection, summaries: RecordingSummaries? = nil) {
+        self.connection = connection
+        self.summaries = summaries
+    }
 
     /// Keeps what it has when the server doesn't answer.
     public func refresh() async {
@@ -76,5 +81,6 @@ public final class NamedPeople {
             selfID = before
             throw error
         }
+        await summaries?.peopleChanged(without: person?.name)
     }
 }

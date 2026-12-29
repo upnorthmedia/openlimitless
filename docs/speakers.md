@@ -2,7 +2,7 @@
 
 A transcript appears first. Then the worker works out who said each line, and cuts a line where the speaker changes. Until somebody says who they are, speakers are "Speaker 1", "Speaker 2" and so on, in the order they first speak.
 
-Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. A question such as "What did Sam say yesterday?" is then [answered from Sam's lines](summaries.md#questions). In the iPhone app or the web app, press "Speaker 1" above what they said and type the name. `docs/api/openapi.yaml` describes the calls for your own tools.
+Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. A question such as "What did Sam say yesterday?" is then [answered from Sam's lines](summaries.md#questions). In the iPhone app, open "Transcript" and press "Speaker 1" beside what they said. At the largest text sizes it stands above the words, as it does in the web app. Then type the name. `docs/api/openapi.yaml` describes the calls for your own tools.
 
 All of it runs on your server's processor, without a GPU, a key or an account. The first recording downloads two models from Hugging Face, 33 MB together. After that this part sends nothing to anyone. If you ask questions with a [hosted model](summaries.md#a-hosted-model-with-your-own-key), it is sent the names of the people whose lines it reads.
 
@@ -88,7 +88,7 @@ The words, the audio, what you corrected and the people you named stay, and each
 
 ## Which speaker is you
 
-For [questions](summaries.md#questions) such as "What did I say yesterday?", name your voice as you would anyone else's. Then press your name above something you said, in either app, and check "This is me".
+For [questions](summaries.md#questions) such as "What did I say yesterday?", name your voice as you would anyone else's. Then press your name at something you said, in either app, and check "This is me".
 
 It also gives you [action items](summaries.md#your-action-items), which there are none of before, and keeps recordings you never speak in out of [your day's recap](summaries.md#your-day-and-a-tv). For recordings that already have a summary, have it written again as described there.
 

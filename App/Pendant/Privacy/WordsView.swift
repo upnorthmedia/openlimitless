@@ -6,12 +6,12 @@ struct WordsView: View {
     @Environment(ServerConnection.self) private var server
 
     var body: some View {
-        List {
+        PageList {
             if case .paired(let pairing) = server.state {
                 if case .failed(let error) = server.reach {
                     Section {
                         ProblemLabel(text: error == .notReachable ? "Server not reachable" : error.localizedDescription)
-                        if pairing.languageModel != nil { Text("This is what it said last.").font(.subheadline) }
+                        if pairing.languageModel != nil { Text("This is what it said last.").font(.detail) }
                     }
                 }
                 if let languageModel = pairing.languageModel, let tools = pairing.tools {
@@ -22,8 +22,7 @@ struct WordsView: View {
                 }
             }
         }
-        .navigationTitle("Who gets your words")
-        .navigationBarTitleDisplayMode(.inline)
+        .inkBar("Who gets your words")
         .task { await server.check() }
         .refreshable { await server.check() }
     }
@@ -42,21 +41,21 @@ private struct LanguageModelSection: View {
             case .hosted:
                 let host = model.host ?? ""
                 VStack(alignment: .leading, spacing: 4) {
-                    HostName(host).font(.headline)
+                    HostName(host).font(.rowTitle)
                     Text("Your server sends the words of every transcript to the company behind this address, to make titles, summaries and recaps. Your server's own settings do that, so this iPhone can't stop it.")
-                        .font(.subheadline)
+                        .font(.detail)
                 }
                 Toggle("Send my questions too", isOn: Binding { allowsQuestions } set: { change(to: $0, host: host) })
                 if isNotSaved { ProblemLabel(text: "This iPhone couldn't save that. Try again.") }
             case .local:
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("On your own computers").font(.headline)
-                    Text("Your server's language model runs there, so no company gets the words from it.").font(.subheadline)
+                    Text("On your own computers").font(.rowTitle)
+                    Text("Your server's language model runs there, so no company gets the words from it.").font(.detail)
                 }
             case .none:
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("None").font(.headline)
-                    Text("Your server has no language model, so it sends the words to no company.").font(.subheadline)
+                    Text("None").font(.rowTitle)
+                    Text("Your server has no language model, so it sends the words to no company.").font(.detail)
                 }
             }
         } header: {
@@ -103,5 +102,5 @@ private struct Note: View {
 
     init(_ text: String) { self.text = text }
 
-    var body: some View { Text(text).font(.subheadline).foregroundStyle(Color(.label)) }
+    var body: some View { Text(text).font(.detail).foregroundStyle(Color(.words)).textCase(nil) }
 }

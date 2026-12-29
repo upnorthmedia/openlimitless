@@ -2,8 +2,8 @@
  * Design tokens for the web. DESIGN.md gives the reason for each one and the
  * contrast of each color pair; specimen.html draws them all.
  *
- * The iPhone app does not read this file. Its brand colors are in its asset
- * catalog and the rest are the system's, which DESIGN.md maps to these roles.
+ * The iPhone app does not read this file. It has the same colors in its asset
+ * catalog, and DESIGN.md says what each is for there.
  */
 
 /*
@@ -42,28 +42,28 @@
   /* light-dark() follows color-scheme, so one element can be drawn in the other scheme by setting that alone. */
   color-scheme: light dark;
 
-  /* Surfaces */
-  --color-bg: light-dark(#ffffff, #101116);
-  --color-surface: light-dark(#f2f3f6, #1b1d23);
-  --color-fill: light-dark(#e2e4e8, #2b2e36);
+  /* Surfaces: the logo's cream with a little ink in it, or its ink and the tile of the dark icon. */
+  --color-bg: light-dark(#f6f3ec, #1e2435);
+  --color-surface: light-dark(#ebe9e3, #323b55);
+  --color-fill: light-dark(#e0deda, #4a5167);
 
   /* Lines. --color-line is too faint to be the only edge of a control: use --color-border there. */
-  --color-line: light-dark(#d7d9dd, #34363e);
-  --color-border: light-dark(#7d8088, #7d8088);
+  --color-line: light-dark(#d8d6d2, #414552);
+  --color-border: light-dark(#7d8088, #8b8f9c);
 
   /* Text */
-  --color-text: light-dark(#151822, #f6f5f2);
-  --color-text-secondary: light-dark(#555860, #adafb6);
+  --color-text: light-dark(#1e2435, #f6f3ec);
+  --color-text-secondary: light-dark(#5c6070, #b9b8b6);
 
-  /* Anything you can press, and the focus ring */
-  --color-accent: light-dark(#202638, #f2eee6);
-  --color-on-accent: light-dark(#ffffff, #12161f);
+  /* Anything you can press, and the focus ring. Ink in light, and the disc's amber in dark. */
+  --color-accent: light-dark(#1e2435, #ffb938);
+  --color-on-accent: light-dark(#f6f3ec, #1e2435);
 
   /* Behind the word being spoken, and behind a word that matches a search. A match is amber in dark mode too, so its
-     words need a dark color of their own: --color-text is 1.57:1 there. */
-  --color-spoken: light-dark(#d6dbe6, #424854);
-  --color-match: light-dark(#fdc860, #ffb938);
-  --color-on-match: light-dark(#151822, #101116);
+     words need a dark color of their own: --color-text is 1.54:1 there. */
+  --color-spoken: light-dark(#dcdad6, #494d5a);
+  --color-match: #ffb938;
+  --color-on-match: #1e2435;
 
   /* Live connection only, and act-now only */
   --color-live: light-dark(#1b7a34, #4ccb6c);

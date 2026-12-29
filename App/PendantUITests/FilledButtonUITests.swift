@@ -8,7 +8,7 @@ final class FilledButtonUITests: UITestCase {
     private typealias Pixel = (red: UInt8, green: UInt8, blue: UInt8)
 
     /// AccentColor in dark mode, which `--color-accent` in design/tokens.css owns.
-    private let accent: Pixel = (0xf2, 0xee, 0xe6)
+    private let accent: Pixel = (0xff, 0xb9, 0x38)
     private let app = XCUIApplication()
     private let appearance = XCUIDevice.shared.appearance
 

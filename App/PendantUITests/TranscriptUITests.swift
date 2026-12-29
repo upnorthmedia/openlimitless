@@ -15,7 +15,7 @@ final class TranscriptUITests: UITestCase {
         app.forgetServer()
         app.goBack()
         app.show("Recordings")
-        if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
+        if !app.button(with: long).waitForExistence(timeout: 2) {
             app.syncPendant()
             app.show("Recordings")
         }
@@ -26,8 +26,8 @@ final class TranscriptUITests: UITestCase {
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
 
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "0:00")
         let title = app.pageTitle
         app.attachScreenshot(to: self, named: "Transcript")
@@ -43,9 +43,9 @@ final class TranscriptUITests: UITestCase {
 
         // The mark moves on at 9.8 seconds. The next line lasts 1.4 seconds, which a slow computer can spend
         // between two looks at the screen, so the mark may already be on any line after the tapped one.
-        wait(for: [expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: line("when no real device"))], timeout: 10)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "isSelected == true")).firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(line("Hello from the simulated pendant").isSelected)
+        wait(for: [expectation(for: NSPredicate(format: "value != 'Playing'"), evaluatedWith: app.button(with: "when no real device"))], timeout: 10)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "value == 'Playing'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(app.button(with: "Hello from the simulated pendant").value as? String, "Playing")
         app.buttons["Pause"].tap()
 
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
@@ -57,14 +57,14 @@ final class TranscriptUITests: UITestCase {
         app.attachScreenshot(to: self, named: "Search")
         field.tap()
         field.typeText("dentist")
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
+        let result = app.button(with: "call the dentist")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertTrue(try says(result, 8.68, after: title), result.label)
         app.attachScreenshot(to: self, named: "Search results")
         result.tap()
-        XCTAssertTrue(line("when no real device").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: "when no real device").waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "0:08")
-        XCTAssertTrue(line("when no real device").isSelected)
+        XCTAssertEqual(app.button(with: "when no real device").value as? String, "Playing")
         app.attachScreenshot(to: self, named: "Opened from search")
 
         // One server's words and results don't stay when another takes its place.
@@ -73,7 +73,7 @@ final class TranscriptUITests: UITestCase {
         XCUIDevice.shared.system.open(app.pairingLink(to: other))
         app.acceptPairingLink()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
-        XCTAssertFalse(line("when no real device").exists)
+        XCTAssertFalse(app.button(with: "when no real device").exists)
         // Neither does the recording close when that one stops accepting this iPhone. The transcript asks
         // again every 5 seconds. Leaving the app to hurry it can lose the tap on Back below, which then
         // lands while the app is still opening.
@@ -87,21 +87,35 @@ final class TranscriptUITests: UITestCase {
     /// The owner's ask: a transcript shows the actual time, "6:15pm instead of 3:15:24". The player says how
     /// far into the audio it is, and the audio leaves out the pause of 4 minutes.
     func testShowsWhenWordsWereSaidAfterAPause() throws {
+        // What was synced before stays as old as it is. From an empty folder, this recording began an hour ago.
+        app.terminate()
+        app.launchArguments = ["-SavedIn", UUID().uuidString]
+        app.launch()
+        app.syncPendant()
+        app.show("Recordings")
         let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
         let title = app.pageTitle
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: asked, afterThePause: true) }
         app.goBack()
+        // Only today has its hours, and shortly after midnight an hour ago is yesterday.
+        if Calendar.current.isDateInToday(.now - 3900) {
+            let hours = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES '[0-9]+ recordings?, between .+ and .+'")).firstMatch
+            XCTAssertTrue(hours.waitForExistence(timeout: 5))
+            let end = hours.label.spaceless
+            let times = try app.clock(176.1 + 240, after: title).map(\.spaceless)
+            XCTAssertTrue(times.contains { end.hasSuffix("and\($0)") }, "\(times) in \(end)")
+        }
         app.show("Search")
         let field = app.searchFields["Search recordings"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("dentist")
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
+        let result = app.button(with: "call the dentist")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         // 5 times 11.74 seconds, the pause, and 8.68 seconds.
         XCTAssertTrue(try says(result, 58.7 + 240 + 8.68, after: title), result.label)
@@ -109,13 +123,30 @@ final class TranscriptUITests: UITestCase {
         result.tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertEqual(elapsed.label, "1:07")
-        XCTAssertTrue(line("when no real device").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: "when no real device").waitForExistence(timeout: 5))
         let written = try app.writtenOnScreen().map(\.string.spaceless)
         for seconds in [4.68, 58.7 + 240 + 4.68] {
             let times = try app.clock(seconds, after: title).map(\.spaceless)
             XCTAssertTrue(written.contains { line in times.contains(where: line.contains) }, "\(times) in \(written)")
         }
         app.attachScreenshot(to: self, named: "Transcript across a pause")
+
+        // One can go on past midnight, and then its words are from another day than its start.
+        let midnight = Calendar.current.startOfDay(for: .now - 3 * 86_400)
+        server.answer("GET /v1/search") { Examples.search($0, for: "dentist", saidAt: midnight + 600, inOneFrom: midnight - 600) }
+        app.goBack()
+        // On iOS 26 the menu has only a button for Search until it is pressed again.
+        app.show("Search")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.buttons["Clear text"].tap()
+        field.tap()
+        field.typeText("dentist")
+        let after = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", "This recording isn't on this iPhone.")).firstMatch
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        for part in [midnight.formatted(.dateTime.month(.abbreviated).day()), "At \(app.clock(midnight + 600))"] {
+            XCTAssertTrue(after.label.contains(part), "\(part) in \(after.label)")
+        }
+        app.attachScreenshot(to: self, named: "Said after midnight")
     }
 
     /// ROADMAP.md, "Ask your recordings, with links to the exact moment".
@@ -123,8 +154,8 @@ final class TranscriptUITests: UITestCase {
         let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
         let title = app.pageTitle
         let recording = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         app.goBack()
@@ -137,9 +168,9 @@ final class TranscriptUITests: UITestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(question)
-        let ask = app.buttons["Ask “\(question)”"]
+        let ask = app.button(with: "Ask it as a question, “\(question)”")
         XCTAssertTrue(ask.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["1 recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Found in 1 recording"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Search with a question")
         ask.tap()
 
@@ -164,12 +195,12 @@ final class TranscriptUITests: UITestCase {
         app.attachScreenshot(to: self, named: "Asking")
         // The answer also comes while another screen is open.
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
         server.release()
         wait(for: [expectation(for: NSPredicate { _, _ in server.asked == 3 }, evaluatedWith: nil)], timeout: 5)
         app.show("Search")
         XCTAssertTrue(app.staticTexts["You wanted to call the dentist."].waitForExistence(timeout: 5))
-        let moment = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
+        let moment = app.button(with: "call the dentist")
         XCTAssertTrue(moment.exists)
         XCTAssertTrue(try says(moment, 8.28, after: title), moment.label)
         XCTAssertTrue(notice.exists)
@@ -189,7 +220,7 @@ final class TranscriptUITests: UITestCase {
     }
 
     func testSaysWhyThereIsNoTranscriptAndKeepsTheOnesItHas() throws {
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(elapsed.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Transcript not ready"].exists)
         app.attachScreenshot(to: self, named: "Recording without a server")
@@ -197,23 +228,23 @@ final class TranscriptUITests: UITestCase {
 
         let server = try StandInServer()
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Play"].isEnabled)
         app.attachScreenshot(to: self, named: "Transcript not ready")
 
         // It appears without leaving the screen.
         server.answer("GET /v1/transcript", Examples.transcript)
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 10))
         app.goBack()
 
         server.stop()
         app.terminate()
         app.launch()
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
         app.goBack()
-        app.staticTexts[short].firstMatch.tap()
+        app.button(with: short).tap()
         XCTAssertTrue(app.staticTexts["Server not reachable"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Server not reachable")
         app.goBack()
@@ -221,7 +252,7 @@ final class TranscriptUITests: UITestCase {
         app.forgetServer()
         app.goBack()
         app.show("Recordings")
-        XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
         app.show("Search")
         XCTAssertTrue(app.staticTexts["Search needs your server"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.searchFields.firstMatch.exists)
@@ -230,7 +261,7 @@ final class TranscriptUITests: UITestCase {
     /// The intent is that a person can ask for a recording's transcript again, that the old one stays
     /// until the new one is ready, and that without a server the menu says what is missing.
     func testTranscribesAgainAndKeepsTheOldWordsMeanwhile() throws {
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         openMenu()
         XCTAssertFalse(transcribeAgain.isEnabled)
         XCTAssertTrue(transcribeAgain.label.contains("Connect to your server first"), transcribeAgain.label)
@@ -241,8 +272,8 @@ final class TranscriptUITests: UITestCase {
         let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("POST /v1/recordings/\(Examples.recordingID)/transcript") { (_: Request) in
             // From here on, as the server does it.
@@ -259,7 +290,7 @@ final class TranscriptUITests: UITestCase {
         question.buttons["Transcribe again"].tap()
 
         XCTAssertTrue(note("Your server is making a new transcript").waitForExistence(timeout: 5))
-        XCTAssertTrue(line("Hello from the simulated pendant").exists)
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").exists)
         app.attachScreenshot(to: self, named: "Transcribing again")
         openMenu()
         XCTAssertFalse(transcribeAgain.isEnabled)
@@ -267,15 +298,15 @@ final class TranscriptUITests: UITestCase {
 
         // The new one takes its place without leaving the screen.
         server.answer("GET /v1/transcript") { Examples.transcript(for: $0, hearing: "Greetings", insteadOf: "Hello") }
-        XCTAssertTrue(line("Greetings from the simulated pendant").waitForExistence(timeout: 10))
-        XCTAssertFalse(line("Hello from the simulated pendant").exists)
+        XCTAssertTrue(app.button(with: "Greetings from the simulated pendant").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.button(with: "Hello from the simulated pendant").exists)
         XCTAssertFalse(note("Your server is making a new transcript").exists)
         app.goBack()
 
         server.answer("GET /v1/transcript") { Examples.transcript(for: $0, again: "failed") }
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(note("Your server couldn't make a new transcript").waitForExistence(timeout: 5))
-        XCTAssertTrue(line("Hello from the simulated pendant").exists)
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").exists)
         app.attachScreenshot(to: self, named: "No new transcript")
     }
 
@@ -284,7 +315,7 @@ final class TranscriptUITests: UITestCase {
         let server = try StandInServer()
         server.answer("GET /v1/transcript") { Examples.withoutWords("failed", for: $0) }
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.staticTexts["Could not transcribe"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Could not transcribe")
 
@@ -302,7 +333,7 @@ final class TranscriptUITests: UITestCase {
         app.buttons["Try again"].tap()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 5))
         server.answer("GET /v1/transcript", Examples.transcript)
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 10))
     }
 
     private var transcribeAgain: XCUIElement {
@@ -330,11 +361,6 @@ final class TranscriptUITests: UITestCase {
     /// Whether a search result or a moment has the time of what was said some seconds after the title's.
     private func says(_ element: XCUIElement, _ seconds: Double, after title: String) throws -> Bool {
         try app.clock(seconds, after: title).contains { element.label.contains("At \($0)") }
-    }
-
-    /// The first line that starts with these words.
-    private func line(_ start: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 }
 

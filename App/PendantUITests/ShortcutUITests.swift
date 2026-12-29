@@ -38,14 +38,14 @@ final class ShortcutUITests: UITestCase {
         let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         app.connect(to: server)
-        app.staticTexts[app.length(seconds: 176)].firstMatch.tap()
+        app.button(with: app.length(seconds: 176)).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 15))
         app.goBack()
         let asked = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         server.answer("GET /v1/search") { Examples.search($0, found: asked) }
 
         search(for: "dentist")
-        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'call the dentist'")).firstMatch
+        let result = app.button(with: "call the dentist")
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         app.attachScreenshot(to: self, named: "Search recordings")
     }

@@ -18,7 +18,7 @@ final class ReadabilityUITests: UITestCase {
         XCTAssertFalse(row.label.contains("unable to open"), row.label)
     }
 
-    func testThePendantCardBreaksNoWordAtTheLargestText() {
+    func testThePendantBandBreaksNoWordAtTheLargestText() {
         app.launchArguments = largestText
         app.launch()
         app.syncPendant()
@@ -26,7 +26,7 @@ final class ReadabilityUITests: UITestCase {
         let title = app.staticTexts["Connected"]
         let battery = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Battery '")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        app.attachScreenshot(to: self, named: "Largest text, pendant card")
+        app.attachScreenshot(to: self, named: "Largest text, pendant band")
         // One line of this size is about 65 points, two are about 130.
         XCTAssertLessThan(title.frame.height, 90)
         XCTAssertLessThan(battery.frame.height, 90)

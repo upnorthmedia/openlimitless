@@ -6,45 +6,61 @@ extension Transcript.Speaker: @retroactive Identifiable {
     public var id: Int { number }
 }
 
-/// Who says the lines under it, over their words and not over their times. Pressing it asks who that is.
-struct SpeakerName: View {
-    let turn: Transcript.Turn
-    let recording: Recording
+extension Transcript.Turn {
+    var name: String {
+        switch self {
+        case .speaker(let speaker): speaker.name
+        case .unknown: "Unknown speaker"
+        }
+    }
+}
+
+/// Who speaks and when, in the column beside the words, so the eye finds a voice without reading them. Pressing a name
+/// asks who that is, and pressing the time plays from it.
+struct LineLead: View {
+    /// Nil when the line goes on with what the one before it says.
+    let turn: Transcript.Turn?
+    let start: String
     let ask: (Transcript.Speaker) -> Void
+    let play: () -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.followsPlayback) private var followsPlayback
 
     var body: some View {
-        HStack(spacing: 12) {
-            // At accessibility sizes the words are under the time and not beside it.
-            if !textSize.isAccessibilitySize { TimeColumn(recording: recording).accessibilityHidden(true) }
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(Flow(spacing: 12, lineSpacing: 2)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        layout {
             switch turn {
             case .speaker(let speaker):
-                Button {
-                    // The page stays while somebody says who this is, and after.
-                    followsPlayback.wrappedValue = false
-                    ask(speaker)
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(speaker.name).multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
-                    }
-                    .font(.headline)
-                    // Low in its target, near the words that are this person's.
-                    .frame(minWidth: 44, minHeight: 44, alignment: .bottomLeading)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityHint(speaker.person == nil ? "Asks who this is" : "Changes who this is")
-            case .unknown:
-                Text("Unknown speaker")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44, alignment: .bottomLeading)
+                Button { ask(speaker) } label: { name(speaker.name).font(.detailStrong).reaches(up: 25, down: 2) }.buttonStyle(.plain)
+            case .unknown: name("Unknown speaker").font(.detail).foregroundStyle(.secondary)
+            case nil: EmptyView()
             }
+            Button(action: play) {
+                Text(start.whole).font(.small).monospacedDigit().foregroundStyle(.secondary).reaches(up: turn == nil ? 4 : 0, down: 28)
+            }
+            .buttonStyle(.plain)
         }
-        // VoiceOver can go from turn to turn.
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Breaks only between its words. A longer one is drawn smaller.
+    private func name(_ text: String) -> some View {
+        Flow(spacing: 4, lineSpacing: 0) {
+            let parts = text.split(separator: " ")
+            ForEach(parts.indices, id: \.self) { Text(parts[$0]).lineLimit(1).minimumScaleFactor(0.6) }
+        }
+    }
+}
+
+private extension View {
+    /// A finger needs 44 pt, and nothing may move for that. Where a turn is too low for both, the name of the next one
+    /// takes what the time would reach into.
+    func reaches(up: CGFloat, down: CGFloat) -> some View {
+        frame(minWidth: 60, alignment: .leading)
+            .padding(.top, up)
+            .padding(.bottom, down)
+            .contentShape(.rect)
+            .padding(.top, -up)
+            .padding(.bottom, -down)
     }
 }

@@ -10,25 +10,21 @@ struct RecentlyDeletedView: View {
     @State private var problem: Problem?
 
     var body: some View {
-        List {
+        PageList {
             if let deletions = model.deletions {
                 WaitingCopies(deletions: deletions)
                 Section {
                     ForEach(deletions.recentlyDeleted) { DeletedRow(recording: $0, deletions: deletions, problem: $problem) }
                 }
                 if deletions.recentlyDeleted.isEmpty {
-                    MiddleOfPage {
-                        ContentUnavailableView(
-                            "Nothing to put back", systemImage: "trash",
-                            description: Text("Recordings you delete stay here for 30 days.")
-                        )
-                    }
+                    Notice("Nothing to put back", detail: "Recordings you delete stay here for 30 days.")
+                        .onThePage()
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
                 }
             }
         }
-        .measuresPage()
-        .navigationTitle("Recently deleted")
-        .navigationBarTitleDisplayMode(.inline)
+        .inkBar("Recently deleted")
         .alert(problem?.title ?? "", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in
             Button("Close") {}
         } message: {
@@ -95,8 +91,8 @@ private struct WaitingCopies: View {
     private func line(_ title: String, _ detail: String, _ systemImage: String) -> some View {
         IconColumn {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail).font(.subheadline)
+                Text(title).font(.rowTitle)
+                Text(detail).font(.detail)
             }
         } icon: {
             Image(systemName: systemImage)
@@ -122,7 +118,7 @@ private struct DeletedRow: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.rowTitle).fixedSize(horizontal: false, vertical: true)
                 beside {
                     if recording.duration > 0 {
                         Text(Recording.text(for: recording.duration)).monospacedDigit()
@@ -134,7 +130,7 @@ private struct DeletedRow: View {
                     // what was deleted just now.
                     TimelineView(.everyMinute) { _ in Text(timeLeft(at: .now)) }
                 }
-                .font(.subheadline)
+                .font(.detail)
                 .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
@@ -159,7 +155,7 @@ private struct DeletedRow: View {
                         if let asked { change { try await deletions.deleteNow(asked) } }
                     }
             }
-            .fontWeight(.semibold)
+            .font(.rowTitle)
             // Otherwise a press anywhere in the row presses both.
             .buttonStyle(.borderless)
             .disabled(isBusy)
@@ -169,7 +165,7 @@ private struct DeletedRow: View {
 
     private var title: String {
         guard let start = recording.startedAt else { return "Date unknown" }
-        return "\(start.dayTitle), \(start.formatted(date: .omitted, time: .shortened))"
+        return "\(start.dayTitle), \(start.clockTime)"
     }
 
     private func timeLeft(at now: Date) -> String {

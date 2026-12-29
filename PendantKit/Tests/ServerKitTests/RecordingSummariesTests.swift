@@ -1,9 +1,10 @@
 import Foundation
+import PendantKit
 import Testing
 @testable import ServerKit
 
-// The intent is the plan's "Titles, summaries and action items" and "Daily recap", on the iPhone. The
-// first answers are examples from docs/api.
+// The intent is the plan's "Titles, summaries and action items" and "Daily recap", on the iPhone, and what
+// DESIGN.md says a row and a day show. The first answers are examples from docs/api.
 
 private let key = RecordingKey(pendantId: 0xF000_0000_0000_0B52, storageInstance: 1_733_774_400_123, firstPage: 100)
 private let title = "Test recording and three reminders"
@@ -38,10 +39,10 @@ final class RecordingSummariesTests {
         #expect(later.title(of: key) == title)
         let recap = try #require(later.recaps(for: [key])[key]?.first)
         #expect(recap.text?.hasPrefix("You made one short test recording") == true)
-        #expect(recap.newestFirst.map(\.item.startMs) == [7320, 8280, 9600])
+        #expect(recap.newestFirst.map(\.item.startMs) == [9600, 8280, 7320])
         #expect(recap.newestFirst.allSatisfy { $0.recording.key == key })
         // The owner's ask is the actual time something was said. The example's are 7, 8 and 9 seconds in.
-        #expect(try recap.newestFirst.map(\.item.saidAt) == [12, 13, 14].map { try Date("2026-12-24T15:04:\($0)Z", strategy: .iso8601) })
+        #expect(try recap.newestFirst.map(\.item.saidAt) == [14, 13, 12].map { try Date("2026-12-24T15:04:\($0)Z", strategy: .iso8601) })
     }
 
     /// Over years there are thousands of recordings, and only the newest are asked for while the app is open.
@@ -145,24 +146,160 @@ final class RecordingSummariesTests {
         try await wait { !summaries.recaps(for: [page(5)]).isEmpty }
         let recaps = summaries.recaps(for: [page(3), page(5)])
         #expect(Set(recaps.keys) == [page(5)])
-        // As the list under it is ordered.
-        #expect(recaps[page(5)]?.first?.newestFirst.map(\.item.text) == ["First of 7", "Then of 7", "First of 5", "Then of 5", "First of 3", "Then of 3"])
+        // DESIGN.md on to-dos: "The newest comes first, as with the rows."
+        #expect(recaps[page(5)]?.first?.newestFirst.map(\.item.text) == ["Then of 7", "First of 7", "Then of 5", "First of 5", "Then of 3", "First of 3"])
     }
 
-    /// DESIGN.md: "A day without a recap has nothing in its place."
-    @Test func leavesOutADayUntilThereIsSomethingToShow() async throws {
+    /// DESIGN.md: a day whose recap is being written says "Recap not ready".
+    @Test func knowsOfARecapThatIsBeingWritten() async throws {
         let connection = try await pairedConnection(to: server)
         try server.answer("GET /v1/recordings", example: "recordings")
         try answerOneRecap { $0["status"] = "queued"; $0["text"] = NSNull(); $0["action_items"] = [Any]() }
         let summaries = summaries()
         async let _ = summaries.follow(connection)
-        try await wait { summaries.title(of: key) != nil }
-        #expect(summaries.recaps(for: [key]).isEmpty)
+        try await wait { summaries.recaps(for: [key])[key] != nil }
+        let recap = try #require(summaries.recaps(for: [key])[key]?.first)
+        #expect((recap.status, recap.sentences, recap.newestFirst.count) == (.queued, [], 0))
+    }
 
-        try answerOneRecap { $0["status"] = "queued"; $0["text"] = NSNull() }
-        try await wait { summaries.recaps(for: [key])[key]?.first?.newestFirst.count == 3 }
-        try answerOneRecap { $0["status"] = "failed"; $0["text"] = NSNull(); $0["action_items"] = [Any]() }
-        try await wait { summaries.recaps(for: [key])[key]?.first?.status == .failed }
+    /// DESIGN.md: "one sentence to a line", in the server's own words.
+    @Test(arguments: [
+        (
+            "Mr. Okafor will split the repair with you. The samples go to Dana at 9 a.m. on Monday.",
+            ["Mr. Okafor will split the repair with you.", "The samples go to Dana at 9 a.m. on Monday."]
+        ),
+        ("  You called the dentist.\nYou bought coffee.  ", ["You called the dentist.", "You bought coffee."]),
+        // Half a sentence says something else, so what doesn't come apart cleanly stays in one piece.
+        ("Today:\n- coffee\n- the dentist", ["Today:\n- coffee\n- the dentist"]),
+        ("\"Is it $3,200?\" Marco asked. You said yes.", ["\"Is it $3,200?\" Marco asked. You said yes."]),
+        ("", []),
+    ])
+    func aRecapComesApartAtItsSentences(text: String, sentences: [String]) throws {
+        var answer = try JSONSerialization.jsonObject(with: example("recaps")) as! [String: Any]
+        var recap = (answer["recaps"] as! [[String: Any]])[0]
+        recap["text"] = text
+        answer["recaps"] = [recap]
+        #expect(try JSONDecoder.server.decode(RecapsAnswer.self, from: Self.data(answer)).recaps[0].sentences == sentences)
+    }
+
+    /// The names in a row are the owner's choice for this list. A server from before it named them says nothing.
+    @Test(.needsUnlockedScreen) func knowsWhoSpokeAlsoWhileTheServerIsAway() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecaps { _ in ([:], nil) }
+        try answerPeople([10: ["Dana", "Luis"], 9: [], 8: nil])
+        let summaries = summaries()
+        let following = Task { await summaries.follow(connection) }
+        try await wait { summaries.people(in: page(10)) == ["Dana", "Luis"] }
+        #expect(summaries.people(in: page(9)) == [])
+        #expect(summaries.people(in: page(8)) == [])
+        // Asking again means the first answers have been saved.
+        let asked = server.requests.count
+        try await wait { server.requests.count > asked + 2 }
+        following.cancel()
+        await following.value
+
+        server.answer("GET /v1/recordings", .failure(.cannotConnectToHost))
+        let later = self.summaries()
+        async let _ = later.follow(connection)
+        try await wait { later.people(in: page(10)) == ["Dana", "Luis"] }
+        let deleted = DeletedPages([Deletion(
+            source: .init(deviceID: key.pendantId, storageInstance: key.storageInstance), pages: 10...10, askedAt: .now
+        )])
+        #expect(later.people(in: page(10), without: deleted) == [])
+    }
+
+    /// Naming a voice in one recording names it in others, also in those that are too old to be asked about each time.
+    @Test func asksAboutEveryRecordingAgainOnceSomebodyIsNamed() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecaps { _ in ([:], nil) }
+        try answerPeople([10: []], [1: []])
+        // Longer than the test may take, so only the change can make it ask again.
+        let summaries = RecordingSummaries(cache: TranscriptCache(folder: folder), pause: .seconds(600))
+        let following = Task { await summaries.follow(connection) }
+        defer { following.cancel() }
+        try await wait { summaries.title(of: page(1)) != nil }
+
+        try answerPeople([10: ["Dana"]], [1: ["Dana"]])
+        await summaries.peopleChanged()
+        try await wait { summaries.people(in: page(1)) == ["Dana"] }
+        #expect(summaries.people(in: page(10)) == ["Dana"])
+    }
+
+    /// A name that the owner changed or took back isn't shown again. The server can be gone right after it did that,
+    /// and then nothing but this iPhone knows.
+    @Test(.needsUnlockedScreen) func aNameThatWasTakenBackLeavesTheListWithoutAnotherAnswer() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecaps { _ in ([:], nil) }
+        try answerPeople([100: ["Anna", "Ben"], 90: ["Ben", "Luis"]], [1: ["Anna"]])
+        let cache = TranscriptCache(folder: folder)
+        let summaries = RecordingSummaries(cache: cache, pause: .seconds(600))
+        let following = Task { await summaries.follow(connection) }
+        defer { following.cancel() }
+        try await wait { summaries.people(in: page(1)) == ["Anna"] }
+        server.answer("GET /v1/recordings", .failure(.cannotConnectToHost))
+        try server.answer("GET /v1/transcript", example: "transcript-speakers")
+        let transcript = RecordingTranscript(of: key, lastPage: 118, connection: connection, cache: cache, summaries: summaries, hidden: { .init() })
+        await transcript.follow()
+        func names(_ summaries: RecordingSummaries) -> [[String]] { [100, 90, 1].map { summaries.people(in: page($0)) } }
+
+        let anna = Person(id: "019b56b4-7c1e-7a50-9d3b-52f1c0a9e677", name: "Anna"), renamed = Person(id: anna.id, name: "Anna Maria")
+        server.answer("PATCH /v1/people/\(anna.id)", .json(200, Data(try String(decoding: example("person"), as: UTF8.self)
+            .replacing("Anna", with: renamed.name).utf8)))
+        try await transcript.rename(anna, renamed.name)
+        #expect(names(summaries) == [["Anna Maria", "Ben"], ["Ben", "Luis"], ["Anna Maria"]])
+
+        // In this one recording it was somebody else.
+        let another = try String(decoding: example("transcript-speakers"), as: UTF8.self)
+            .replacing(anna.id, with: "019b56b4-0000-7000-8000-000000000000").replacing("\"Anna\"", with: "\"Dana\"")
+        server.answer("PUT /v1/recordings/019b56b2-10f8-7f7c-8f55-7d3c3ac0f1a5/speakers/2", .json(200, Data(another.utf8)))
+        try await transcript.name(.init(number: 2, person: renamed), "Dana")
+        #expect(names(summaries) == [["Ben"], ["Ben", "Luis"], ["Anna Maria"]])
+
+        // The owner's own name is never in a row.
+        server.answer("PUT /v1/people/self", .json(204, Data()))
+        try await NamedPeople(connection: connection, summaries: summaries).markSelf(Person(id: "ben", name: "Ben"))
+        #expect(names(summaries) == [[], ["Luis"], ["Anna Maria"]])
+
+        server.answer("DELETE /v1/people/\(anna.id)", .json(204, Data()))
+        try await transcript.remove(renamed)
+        #expect(names(summaries) == [[], ["Luis"], []])
+        following.cancel()
+        await following.value
+
+        let later = self.summaries()
+        async let _ = later.follow(connection)
+        try await wait { later.people(in: page(90)) == ["Luis"] }
+        #expect(names(later) == [[], ["Luis"], []])
+    }
+
+    /// DESIGN.md: a row says how many to-dos were said in it. The recap of a server in another time zone can be about
+    /// the recordings of two of this iPhone's days, and stands with the later one.
+    @Test func countsTheToDosOfEachRecordingOfARecap() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecordings { _ in ([10: "Late", 9: "Early", 8: "The day before"], nil) }
+        try answerRecaps { _ in (["24": [9, 10], "23": [8]], nil) }
+        let summaries = summaries()
+        async let _ = summaries.follow(connection)
+        try await wait { !summaries.recaps(for: [page(10)]).isEmpty }
+        #expect(summaries.toDoCounts() == [page(10): 2, page(9): 2, page(8): 2])
+        let deleted = DeletedPages([Deletion(
+            source: .init(deviceID: key.pendantId, storageInstance: key.storageInstance), pages: 8...8, askedAt: .now
+        )])
+        #expect(summaries.toDoCounts(without: deleted) == [page(10): 2, page(9): 2])
+    }
+
+    /// DESIGN.md: a row says "Transcript not ready" or "Could not transcribe" where its title would be.
+    @Test func knowsWhyARecordingHasNoWords() async throws {
+        let connection = try await pairedConnection(to: server)
+        try answerRecaps { _ in ([:], nil) }
+        let recordings = try [10: "ready", 9: "queued", 8: "failed"].map { (page: Int, status: String) in
+            try Self.recording(page, title: status).merging(["transcript_status": status]) { $1 }
+        }
+        server.answer("GET /v1/recordings", .json(200, Self.data(["restore_id": "r", "recordings": recordings, "next_before": NSNull()])))
+        let summaries = summaries()
+        async let _ = summaries.follow(connection)
+        try await wait { summaries.title(of: page(10)) != nil }
+        #expect([10, 9, 8, 7].map { summaries.missingTranscript(of: page($0)) } == [nil, .queued, .failed, nil])
     }
 
     /// One server's words must not be shown as another's.
@@ -208,6 +345,23 @@ final class RecordingSummariesTests {
     nonisolated private static func recordings(_ titles: [Int: String?], before next: String?) throws -> Data {
         let recordings = try titles.sorted { $0.key > $1.key }.map { try recording($0.key, title: $0.value) }
         return data(["restore_id": "r", "recordings": recordings, "next_before": next ?? NSNull()])
+    }
+
+    /// - Parameters:
+    ///   - people: who spoke in the newest recordings, by first page. Nil where the server doesn't say.
+    ///   - older: the same on the second page of the list.
+    private func answerPeople(_ people: [Int: [String]?], _ older: [Int: [String]?] = [:]) throws {
+        func answer(_ people: [Int: [String]?], before next: String?) throws -> Data {
+            let recordings = try people.sorted { $0.key > $1.key }.map { page, names in
+                var recording = try Self.recording(page, title: "A title")
+                recording["last_page"] = page
+                recording["people"] = names
+                return recording
+            }
+            return Self.data(["restore_id": "r", "recordings": recordings, "next_before": next ?? NSNull()])
+        }
+        let (first, second) = (try answer(people, before: older.isEmpty ? nil : "p2"), try answer(older, before: nil))
+        server.answer("GET /v1/recordings", .reply { .json(200, $0.query?.contains("before=p2") == true ? second : first) })
     }
 
     /// - Parameter answer: the first pages of each day's recordings, by the day in December.

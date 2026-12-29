@@ -54,9 +54,9 @@ struct PendantAction: View {
         case .stopped, .problem(.pairingRefused), .problem(.pairingForgotten):
             Button("Connect pendant") { model.connect() }.filledButton().disabled(model.setup?.isRunning == true)
         case .problem(.bluetoothNotAllowed):
-            Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!).fontWeight(.semibold)
+            Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!).filledButton()
         case .searching, .connecting:
-            Button("Stop looking") { model.disconnect() }.buttonStyle(.bordered)
+            Button("Stop looking") { model.disconnect() }.outlinedButton()
         case .connected:
             // Without the button's place, rows below it would move under a finger when a sync starts by itself.
             syncNow.disabled(isSyncing)
@@ -70,7 +70,7 @@ struct PendantAction: View {
     @ViewBuilder private var syncNow: some View {
         let button = Button("Sync now") { model.syncNow() }
         // Waiting could cost audio.
-        if model.pendant.storage?.isNearlyFull == true { button.filledButton() } else { button.buttonStyle(.bordered) }
+        if model.pendant.storage?.isNearlyFull == true { button.filledButton() } else { button.outlinedButton() }
     }
 }
 
@@ -80,7 +80,7 @@ struct SyncProgress: View {
 
     var body: some View {
         ProgressView(value: total > 0 ? Double(done) / Double(total) : 0) {
-            Text(total > 0 ? "Copying recordings" : "Checking for recordings").font(.subheadline)
+            Text(total > 0 ? "Copying recordings" : "Checking for recordings").font(.detail)
         }
     }
 }

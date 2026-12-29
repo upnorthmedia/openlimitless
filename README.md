@@ -12,7 +12,7 @@ Add a server that you run yourself, and it backs the recordings up and turns the
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 
-<img src="docs/images/iphone.webp" alt="Two iPhone screens. The first lists recordings by day, under a recap of the day. The second shows one recording's summary, action items and transcript with each speaker's name, and the player below." width="560">
+<img src="docs/images/iphone.webp" alt="Two iPhone screens. The first opens with today, its hours and its recap, then what is left to do and the recordings with who spoke. The second shows one recording's summary and what is left to do from it, and the player at the foot." width="560">
 
 *Wordfob with made-up recordings.*
 
@@ -38,7 +38,7 @@ This is an independent project. It is not affiliated with or endorsed by Limitle
 - **Claude and other tools** can [search and read](docs/mcp.md) your recordings if you let them. They can change nothing.
 - **Export** of [everything, or of some days](docs/export.md).
 
-<img src="docs/images/web.webp" alt="The web app. Recordings are listed by day on the left. On the right is one recording, with its player, summary, action items and transcript." width="760">
+<img src="docs/images/web.webp" alt="The web app. Recordings are listed by day on the left. On the right is one recording, with its player, summary, chapters, action items and transcript." width="760">
 
 *The web app with made-up recordings.*
 

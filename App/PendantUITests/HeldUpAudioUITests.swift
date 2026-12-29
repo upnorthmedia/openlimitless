@@ -94,7 +94,7 @@ final class HeldUpAudioUITests: UITestCase {
     func testSaysThatNothingIsHeldUpOnceAPageCameLate() {
         open("audioComesLate")
         assertRecordingsSay("Some audio didn't arrive", "Sync again to retry.")
-        XCTAssertTrue(app.staticTexts[app.length(seconds: 16)].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.button(with: app.length(seconds: 16)).waitForExistence(timeout: 5), app.debugDescription)
         app.attachScreenshot(to: self, named: "Came late, Recordings")
         app.show("Settings")
         XCTAssertTrue(app.staticTexts["Some audio didn't arrive. Sync again to retry."].waitForExistence(timeout: 5))

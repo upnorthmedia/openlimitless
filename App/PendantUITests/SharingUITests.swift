@@ -17,7 +17,7 @@ final class SharingUITests: UITestCase {
         app.forgetServer()
         app.goBack()
         app.show("Recordings")
-        if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
+        if !app.button(with: long).waitForExistence(timeout: 2) {
             app.syncPendant()
             app.show("Recordings")
         }
@@ -28,7 +28,7 @@ final class SharingUITests: UITestCase {
         let server = try StandInServer()
         server.answer("GET /v1/transcript", Examples.transcript)
         connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         XCTAssertEqual(try sharedFiles(), [])
         app.attachScreenshot(to: self, named: "Recording")
@@ -57,7 +57,7 @@ final class SharingUITests: UITestCase {
         app.terminate()
         XCTAssertNotEqual(try sharedFiles(), [])
         app.launch()
-        XCTAssertTrue(app.staticTexts[long].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.button(with: long).waitForExistence(timeout: 5))
         XCTAssertEqual(try sharedFiles(), [])
     }
 
@@ -67,7 +67,7 @@ final class SharingUITests: UITestCase {
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Share"].isEnabled)
         XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
-        for length in [long, short] { app.staticTexts[length].firstMatch.tap() }
+        for length in [long, short] { app.button(with: length).tap() }
         XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Selecting")
         app.buttons["Share"].tap()
@@ -81,25 +81,25 @@ final class SharingUITests: UITestCase {
         XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
     }
 
     /// A row that was opened before is picked like any other, and not opened again.
     func testPicksRecordingsAfterOneWasOpened() {
         openRecordings()
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         app.goBack()
         app.buttons["Select recordings"].tap()
         XCTAssertTrue(app.staticTexts["0 selected"].waitForExistence(timeout: 5))
         for (length, status) in [(long, "1 selected"), (short, "2 selected")] {
-            app.staticTexts[length].firstMatch.tap()
+            app.button(with: length).tap()
             XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 5), status)
         }
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 5))
-        app.staticTexts[short].firstMatch.tap()
+        app.button(with: short).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
     }
 
@@ -109,7 +109,7 @@ final class SharingUITests: UITestCase {
         let server = try StandInServer()
         connect(to: server)
         app.buttons["Select recordings"].tap()
-        for length in [long, short] { app.staticTexts[length].firstMatch.tap() }
+        for length in [long, short] { app.button(with: length).tap() }
         app.buttons["Share"].tap()
         let question = app.alerts["Something is left out"]
         XCTAssertTrue(question.waitForExistence(timeout: 20))
@@ -136,13 +136,13 @@ final class SharingUITests: UITestCase {
         let server = try StandInServer()
         let deletions = StandInDeletions(on: server)
         connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.staticTexts["Transcript not ready"].waitForExistence(timeout: 10))
         let request = try XCTUnwrap(server.requests.last { $0.contains("/v1/transcript?") })
         app.goBack()
 
         app.buttons["Select recordings"].tap()
-        for length in [long, short] { app.staticTexts[length].firstMatch.tap() }
+        for length in [long, short] { app.button(with: length).tap() }
         app.buttons["Share"].tap()
         let question = app.alerts["Something is left out"]
         XCTAssertTrue(question.waitForExistence(timeout: 20))
@@ -152,11 +152,11 @@ final class SharingUITests: UITestCase {
         XCTAssertTrue(question.waitForNonExistence(timeout: 20))
         try waitUntilNothingIsLeft()
         XCTAssertFalse(sheet.exists)
-        XCTAssertFalse(app.staticTexts[short].exists)
+        XCTAssertFalse(app.button(with: short).exists)
         app.attachScreenshot(to: self, named: "A question that was taken back")
 
         app.buttons["Cancel"].tap()
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         app.buttons["Share"].tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 20))
@@ -165,7 +165,7 @@ final class SharingUITests: UITestCase {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 20))
         try waitUntilNothingIsLeft()
         XCTAssertTrue(app.buttons["Select recordings"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts[long].exists)
+        XCTAssertFalse(app.button(with: long).exists)
         app.attachScreenshot(to: self, named: "A sheet that was taken back")
     }
 
@@ -176,7 +176,7 @@ final class SharingUITests: UITestCase {
         app.syncPendant()
         app.show("Recordings")
         app.buttons["Select recordings"].tap()
-        app.staticTexts[long].firstMatch.tap()
+        app.button(with: long).tap()
         XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
 
         let store = try XCUIApplication.temporaryPageStore(id: storeID)

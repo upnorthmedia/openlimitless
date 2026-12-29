@@ -59,8 +59,9 @@ private struct FieldOpener: ViewModifier {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(Color(.systemGray))
                         .padding(.horizontal, -6)
-                        // In the largest text a line's time stands right above the words, not beside them.
-                        .padding(.vertical, textSize.isAccessibilitySize ? -1 : -6)
+                        // Lines of one turn stand 8 pt apart. In the largest text a line's time stands right above
+                        // the words, not beside them.
+                        .padding(.vertical, textSize.isAccessibilitySize ? -1 : -3)
                 }
                 .contentShape(Rectangle().inset(by: -8))
                 .onTapGesture(perform: open)
@@ -93,7 +94,7 @@ struct RecordingTitle: View {
     var body: some View {
         if let correcting {
             VStack(alignment: .leading, spacing: 8) {
-                SectionTitle(title)
+                PageName(title)
                     .opensField(correcting.openTitle)
                     .accessibilityAddTraits([.isHeader, .isButton])
                     .accessibilityHint("Corrects the title")
@@ -106,7 +107,7 @@ struct RecordingTitle: View {
                 WhyNot(error: correcting.problem(with: .title))
             }
         } else {
-            SectionTitle(title).accessibilityAddTraits(.isHeader)
+            PageName(title)
         }
     }
 }
@@ -116,13 +117,12 @@ struct AboutLine: View {
     let segment: Transcript.Segment
     let id: Transcript.LineID
     let correcting: Correcting
-    let recording: Recording
 
     var body: some View {
         let offer = correcting.offer.flatMap { $0.line == id ? $0 : nil }
         let error = correcting.problem(with: .line(id))
         if segment.heard != nil || offer != nil || error != nil {
-            UnderTimedLine(recording: recording) {
+            UnderTimedLine {
                 VStack(alignment: .leading, spacing: 4) {
                     if let misheard = segment.misheard {
                         Note("Your server heard “\(misheard)”", verb: "Undo", spoken: "Undo “\(segment.text)”", correcting: correcting) {
@@ -156,7 +156,7 @@ struct UnplacedCorrections: View {
             DisclosureGroup(isExpanded: $isOpen) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Your server made this transcript again and hears other words here now. Correct those, or remove what you corrected before.")
-                        .font(.subheadline)
+                        .font(.detail)
                         .foregroundStyle(.secondary)
                     ForEach(corrections) { correction in
                         let text = "\(correction.kind == .title ? "The title " : "")“\(correction.heard)” was corrected to “\(correction.corrected)”"
@@ -167,11 +167,11 @@ struct UnplacedCorrections: View {
                                     .contentShape(.rect)
                                     .onTapGesture { play(correction.startMs) }
                             }
-                            UnderTimedLine(recording: recording) {
+                            UnderTimedLine {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Button("Remove") { Task { await correcting.remove(correction) } }
-                                        .accessibilityLabel("Remove “\(correction.corrected)”")
-                                        .noteButton(correcting)
+                                    NoteButton(verb: "Remove", spoken: "Remove “\(correction.corrected)”", correcting: correcting) {
+                                        await correcting.remove(correction)
+                                    }
                                     WhyNot(error: correcting.problem(with: .unplaced(correction.id)))
                                 }
                             }
@@ -181,10 +181,12 @@ struct UnplacedCorrections: View {
                 .padding(.top, 8)
             } label: {
                 Text(corrections.count == 1 ? "1 correction no longer fits" : "\(corrections.count) corrections no longer fit")
-                    .fontWeight(.semibold)
+                    .font(.rowTitle)
                     .multilineTextAlignment(.leading)
                     .frame(minHeight: 44)
             }
+            .padding(.horizontal, Grid.margin)
+            .padding(.vertical, 8)
         }
     }
 }
@@ -213,22 +215,25 @@ private struct Note<Changed>: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         layout {
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
-            Button(verb) { Task { _ = await change() } }
-                .accessibilityLabel(spoken ?? verb)
-                .noteButton(correcting)
+            Text(text).font(.detail).foregroundStyle(.secondary)
+            NoteButton(verb: verb, spoken: spoken ?? verb, correcting: correcting) { _ = await change() }
         }
     }
 }
 
-private extension View {
-    func noteButton(_ correcting: Correcting) -> some View {
-        font(.subheadline.weight(.semibold))
-            .buttonStyle(.borderless)
-            .fixedSize()
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(.rect)
-            .disabled(correcting.changing != nil)
+private struct NoteButton: View {
+    let verb: String
+    let spoken: String
+    let correcting: Correcting
+    let action: () async -> Void
+
+    var body: some View {
+        Button { Task { await action() } } label: {
+            Text(verb).font(.detailStrong).fixedSize().frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(spoken)
+        .disabled(correcting.changing != nil)
     }
 }
 

@@ -3,74 +3,46 @@ import ServerKit
 import SwiftUI
 
 extension View {
-    /// Puts a button after an action item that offers it to Reminders, and under it at the largest text sizes.
-    func offersToReminders(_ text: String, saidAt milliseconds: Int, in recording: Recording) -> some View {
-        modifier(ReminderOffer(button: AddToReminders(text: text, milliseconds: milliseconds, recording: recording)))
+    /// Offers a to-do to Apple's Reminders each time it is asked for, through the system's share sheet, where the person
+    /// can change the words and still leave without adding anything. The app needs no access to anyone's reminders this
+    /// way. iOS has no permission for only adding one: the app would have to read them all.
+    /// - Parameter milliseconds: when it was said, from the start of the recording's audio.
+    func offersToReminders(_ isAsked: Binding<Bool>, _ text: String, saidAt milliseconds: Int, in recording: Recording) -> some View {
+        modifier(ReminderOffer(isAsked: isAsked, text: text, milliseconds: milliseconds, recording: recording))
     }
 }
 
 private struct ReminderOffer: ViewModifier {
-    let button: AddToReminders
-
-    @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    func body(content: Content) -> some View {
-        // The link in the reminder would lead nowhere once the samples are deleted.
-        if model.isSample { content } else { withButton(content) }
-    }
-
-    private func withButton(_ content: Content) -> some View {
-        let layout = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-        return layout {
-            content.frame(maxWidth: .infinity, alignment: .leading)
-            // What makes it easy to press reaches into the space around the row, so the row stays as tall as it was.
-            button.padding(.vertical, textSize.isAccessibilitySize ? 0 : -11)
-        }
-    }
-}
-
-/// Offers an action item to Apple's Reminders through the system's share sheet, where the person can
-/// change the words and still leave without adding anything. The app needs no access to anyone's
-/// reminders this way. iOS has no permission for only adding one: the app would have to read them all.
-private struct AddToReminders: View {
+    @Binding var isAsked: Bool
     let text: String
-    /// When it was said, from the start of the recording's audio.
     let milliseconds: Int
     let recording: Recording
 
     /// Whether the person has read where the words can go.
     @AppStorage("KnowsWhereRemindersGo") private var knowsWhereTheyGo = false
-    @State private var asks = false
+    @State private var explains = false
     @State private var isOffered = false
 
-    var body: some View {
-        Button {
-            if knowsWhereTheyGo { isOffered = true } else { asks = true }
-        } label: {
-            Label("Add to Reminders", systemImage: "checklist")
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
-        }
-        // In a list, any other style lets the whole row press it.
-        .buttonStyle(.borderless)
-        .accessibilityLabel("Add “\(text)” to Reminders")
-        .alert("Add this to Reminders?", isPresented: $asks) {
-            Button("Cancel", role: .cancel) {}
-            Button("Continue") {
-                knowsWhereTheyGo = true
-                isOffered = true
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isAsked) {
+                guard isAsked else { return }
+                isAsked = false
+                if knowsWhereTheyGo { isOffered = true } else { explains = true }
             }
-        } message: {
-            // Where they go comes first, because the largest text leaves no room for the rest without scrolling.
-            Text("If Reminders uses iCloud, the words go to Apple. Choose Reminders next. You can change the words there before you add them.")
-        }
-        .background {
-            if isOffered { ReminderSheet(text: text, moment: moment, said: recording.date(at: milliseconds)) { isOffered = false } }
-        }
+            .alert("Add this to Reminders?", isPresented: $explains) {
+                Button("Cancel", role: .cancel) {}
+                Button("Continue") {
+                    knowsWhereTheyGo = true
+                    isOffered = true
+                }
+            } message: {
+                // Where they go comes first, because the largest text leaves no room for the rest without scrolling.
+                Text("If Reminders uses iCloud, the words go to Apple. Choose Reminders next. You can change the words there before you add them.")
+            }
+            .background {
+                if isOffered { ReminderSheet(text: text, moment: moment, said: recording.date(at: milliseconds)) { isOffered = false } }
+            }
     }
 
     private var moment: MomentLink { MomentLink(recording: recording.key, milliseconds: milliseconds) }

@@ -10,7 +10,7 @@ final class LockUITests: UITestCase {
     private let pairingLink = URL(string: "wordfob://pair?server=http%3A%2F%2Flocalhost%3A9&code=Kx7Qw9Tb")!
     /// As a reminder keeps it, for a recording that is on another iPhone.
     private let missingMoment = URL(string: "wordfob://recording/1/1/1/0/")!
-    private var recording: XCUIElement { app.staticTexts[app.length(seconds: 176)].firstMatch }
+    private var recording: XCUIElement { app.button(with: app.length(seconds: 176)) }
 
     override func start() {
         FaceID.enroll()

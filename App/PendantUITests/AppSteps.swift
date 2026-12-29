@@ -10,6 +10,41 @@ extension XCUIApplication {
         button.tap()
     }
 
+    /// The first button that says these words. A row of a list says all that stands in it as one, and a line that
+    /// begins a turn says who speaks and when ahead of its words.
+    func button(with words: String) -> XCUIElement {
+        buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    /// The first line of the open transcript with which somebody begins to speak. It says who and when ahead of the words.
+    func turn(of name: String) -> XCUIElement {
+        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), ")).firstMatch
+    }
+
+    /// Presses the name of who begins to speak with a line. The line is one element, and has the name at its top left.
+    func pressName(of turn: XCUIElement) {
+        turn.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 20, dy: 10)).tap()
+    }
+
+    /// Shows the words of the open recording, which come second once the server has summarized it.
+    func openWords() {
+        let words = buttons["Transcript"]
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        words.tap()
+    }
+
+    /// What a day says about itself, or the one line it is folded to once it is over: the newest recording is an hour
+    /// old, so shortly after midnight it's yesterday's.
+    func recap(_ start: String = "You made one short test recording", folded: String = "Recap and 3 to-dos") -> XCUIElement {
+        let isEither = NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", start, folded)
+        return descendants(matching: .any).matching(isEither).firstMatch
+    }
+
+    /// What Settings says about the backup, which is one element.
+    func backup(_ words: String) -> XCUIElement {
+        descendants(matching: .any).matching(identifier: "Backup").matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
     /// Ends on Settings, with everything the simulated pendant holds copied.
     func syncPendant() {
         show("Settings")
@@ -200,26 +235,32 @@ extension XCUIApplication {
     /// What a clock can show some seconds after a recording's title, which doesn't say its own seconds. Read
     /// and written as the app does, so it holds in every region.
     func clock(_ seconds: Double, after title: String) throws -> [String] {
-        let format = Date.FormatStyle(date: .omitted, time: .shortened)
-        let start = try Date(title, strategy: format.parseStrategy)
-        return [0, 60].map { (start + seconds + $0).formatted(format) }
+        let start = try Date(title.replacing("\u{00A0}", with: "\u{202F}"), strategy: Self.clock.parseStrategy)
+        return [0, 60].map { clock(start + seconds + $0) }
     }
 
-    /// A recording's length as the app writes it: "35 sec" in the United States, "35 secs" in the United Kingdom.
+    /// The time as the app writes it. Its font has no narrow space, so it has the usual one before "PM".
+    func clock(_ time: Date) -> String { time.formatted(Self.clock).replacing("\u{202F}", with: "\u{00A0}") }
+
+    private static let clock = Date.FormatStyle(date: .omitted, time: .shortened)
+
+    /// A recording's length as the app writes it.
     func length(seconds: Int) -> String {
-        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .condensedAbbreviated, maximumUnitCount: 2))
     }
 
     struct Line: Equatable {
         let words: String
+        let top: CGFloat
         let middle: CGFloat
     }
 
     /// Every line that is drawn, all at the same moment, so a page that moves can't mix two places.
     func linesNow() throws -> [Line] {
         func lines(in element: any XCUIElementSnapshot) -> [Line] {
-            let own = element.elementType == .button && element.label.contains(" ") ? [Line(words: element.label, middle: element.frame.midY)] : []
-            return own + element.children.flatMap(lines)
+            guard element.elementType == .button, element.label.contains(" ") else { return element.children.flatMap(lines) }
+            // The name and the time in it can be pressed by themselves. VoiceOver never stops there, but XCTest lists them.
+            return [Line(words: element.label, top: element.frame.minY, middle: element.frame.midY)]
         }
         return lines(in: try snapshot())
     }

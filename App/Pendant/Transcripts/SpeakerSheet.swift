@@ -33,7 +33,7 @@ struct SpeakerSheet: View {
         .environment(change)
         .presentationDetents([.medium, .large])
         // Names have to be easy to read, so the words behind them don't show through.
-        .presentationBackground(Color(.systemGroupedBackground))
+        .presentationBackground(Color(.page))
         .interactiveDismissDisabled(change.isRunning)
     }
 }
@@ -95,11 +95,11 @@ private struct WhoIsThis: View {
     @State private var typed = ""
 
     var body: some View {
-        List {
+        PageList {
             NameSection(typed: $typed, consequence: consequence, isFocusedAtOnce: others.isEmpty, save: save)
             if !known.isEmpty {
                 Section("People you named") {
-                    ForEach(known) { person in Button(person.name) { save(person.name) }.fontWeight(.semibold) }
+                    ForEach(known) { person in Button(person.name) { save(person.name) }.font(.rowTitle) }
                 }
                 .disabled(change.isRunning)
             }
@@ -137,7 +137,7 @@ private struct ChangeName: View {
     }
 
     var body: some View {
-        List {
+        PageList {
             NameSection(typed: $typed, consequence: "It changes in every recording.", isFocusedAtOnce: true) { name in
                 change.run(.name, name: name) { try await transcript.rename(person, name) } done: { close() }
             }
@@ -161,7 +161,7 @@ private struct NameSection: View {
     var body: some View {
         let name = Person.name(from: typed)
         Section {
-            TextField("Name", text: $typed)
+            TextField("Name", text: $typed, prompt: .prompt("Name"))
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
@@ -171,7 +171,7 @@ private struct NameSection: View {
             if let problem = change.problem(with: .name) { ProblemLabel(text: problem) }
             Button { if let name { save(name) } } label: {
                 HStack {
-                    Text("Save name").fontWeight(.semibold)
+                    Text("Save name").font(.rowTitle)
                     if change.running == .name {
                         Spacer()
                         ProgressView()
@@ -180,7 +180,7 @@ private struct NameSection: View {
             }
             .disabled(name == nil || change.isRunning)
         } footer: {
-            Text(consequence)
+            PageNote(consequence)
         }
     }
 }
@@ -195,26 +195,34 @@ private struct NamedSpeaker: View {
 
     @Environment(SpeakerChange.self) private var change
     @State private var isConfirming = false
+    @State private var opened: Page?
+
+    private enum Page { case newName, someoneElse }
 
     var body: some View {
-        List {
+        PageList {
             // Until the server has said who is marked, this could only guess.
             if people.all != nil { thisIsMe }
             Section {
-                NavigationLink("Change name") { ChangeName(person: person, transcript: transcript, close: close) }
-                NavigationLink("Someone else spoke here") {
-                    WhoIsThis(
-                        speaker: speaker, transcript: transcript, people: people,
-                        consequence: "It changes in this recording only.", close: close
-                    )
-                }
+                RowButton { opened = .newName } label: { OpensPage { Text("Change name") } }
+                RowButton { opened = .someoneElse } label: { OpensPage { Text("Someone else spoke here") } }
             }
             Section {
-                Button("Remove \(person.name)", role: .destructive) { isConfirming = true }.fontWeight(.semibold)
+                Button("Remove \(person.name)", role: .destructive) { isConfirming = true }.font(.rowTitle)
                 if let problem = change.problem(with: .remove) { ProblemLabel(text: problem) }
             }
         }
         .disabled(change.isRunning)
+        .navigationDestination(item: $opened) { page in
+            switch page {
+            case .newName: ChangeName(person: person, transcript: transcript, close: close)
+            case .someoneElse:
+                WhoIsThis(
+                    speaker: speaker, transcript: transcript, people: people,
+                    consequence: "It changes in this recording only.", close: close
+                )
+            }
+        }
         .navigationTitle(person.name)
         .navigationBarTitleDisplayMode(.inline)
         // Not a confirmation dialog, because iOS 26 leaves out its way back.
@@ -234,7 +242,7 @@ private struct NamedSpeaker: View {
         return Section {
             Button(action: toggle) {
                 Label {
-                    Text("This is me").foregroundStyle(Color(.label))
+                    Text("This is me").foregroundStyle(Color(.words))
                 } icon: {
                     Image(systemName: isMe ? "checkmark.square.fill" : "square")
                 }
@@ -245,9 +253,9 @@ private struct NamedSpeaker: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 // Only a server with a language model writes summaries, and only that answers questions.
-                if transcript.summary != nil { Text("Used for questions about what you said.") }
+                if transcript.summary != nil { PageNote("Used for questions about what you said.") }
                 if !isMe, let marked = people.all?.first(where: { $0.id == people.selfID }) {
-                    Text("You're marked as \(marked.name) now.")
+                    PageNote("You're marked as \(marked.name) now.")
                 }
             }
         }

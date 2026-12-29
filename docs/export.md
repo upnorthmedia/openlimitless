@@ -7,7 +7,7 @@ You can copy your recordings out of Wordfob at any time, in formats other progra
 ## From the iPhone
 
 - **One recording:** open it, then press the share button at the top.
-- **Several:** press Select above the newest day, pick them, then press Share.
+- **Several:** press Select beside the newest day, pick them, then press Share.
 
 The iPhone's own share sheet opens. From there you can save the files, send them with AirDrop or hand them to another app.
 

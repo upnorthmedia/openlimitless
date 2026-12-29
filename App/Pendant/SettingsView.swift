@@ -11,39 +11,32 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var navigation = navigation
         NavigationStack(path: $navigation.settingsPath) {
-            List {
-                Section {
-                    PendantCard()
-                    NavigationLink(value: SettingsPage.syncHistory) {
-                        IconColumn { Text("Sync history") } icon: { Image(systemName: "clock.arrow.circlepath") }
-                    }
-                } header: {
-                    SectionTitle("Pendant")
-                }
-                Section {
-                    if model.isSample {
-                        Text("Transcripts and search come from a server you run. The samples bring their own answers, so nothing leaves this iPhone.")
-                    } else {
-                        ServerRow()
-                        TryBackupAgain()
-                        NavigationLink(value: SettingsPage.wordList) {
-                            IconColumn { Text("Word list") } icon: { Image(systemName: "character.book.closed") }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    PendantBand()
+                    PageGroup(name: "Server") {
+                        if model.isSample {
+                            Text("Transcripts and search come from a server you run. The samples bring their own answers, so nothing leaves this iPhone.")
+                                .rowHeight()
+                        } else {
+                            BackupRow()
+                            ServerRow()
+                            PageLink(page: SettingsPage.wordList) { Text("Word list") }
                         }
                     }
-                } header: {
-                    SectionTitle("Server")
-                }
-                // Its choices are about the person's own recordings, and would outlive the samples.
-                if !model.isSample { ExtrasSection() }
-                PrivacySection()
-                if !model.isSample {
-                    Section {
-                        Button("Try sample recordings", action: samples.open).fontWeight(.semibold)
-                    } footer: {
-                        Text("Made-up conversations that show what the app does. Your own recordings stay as they are.")
+                    // Its choices are about the person's own recordings, and would outlive the samples.
+                    if !model.isSample { ExtrasSection() }
+                    PrivacySection()
+                    if !model.isSample {
+                        PageGroup(name: "Samples", footer: "Made-up conversations that show what the app does. Your own recordings stay as they are.") {
+                            Button(action: samples.open) { Text("Try sample recordings").font(.rowTitle).underline().rowHeight() }
+                                .buttonStyle(.plain)
+                        }
                     }
+                    Color.clear.frame(height: 40)
                 }
             }
+            .beginsWithABand()
             .mainScreen("Settings")
             .navigationDestination(for: SettingsPage.self) { page in
                 switch page {

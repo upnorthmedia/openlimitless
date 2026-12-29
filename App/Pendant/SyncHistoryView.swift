@@ -8,7 +8,13 @@ struct SyncHistoryView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        List {
+        PageList {
+            if model.syncs.isEmpty {
+                Notice("No syncs yet", detail: "Each sync with your pendant is listed here, including those that run in the background.")
+                    .onThePage()
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+            }
             ForEach(days, id: \.title) { day in
                 Section {
                     ForEach(day.syncs) { SyncRow(sync: $0) }
@@ -17,16 +23,7 @@ struct SyncHistoryView: View {
                 }
             }
         }
-        .overlay {
-            if model.syncs.isEmpty {
-                ContentUnavailableView(
-                    "No syncs yet", systemImage: "clock.arrow.circlepath",
-                    description: Text("Each sync with your pendant is listed here, including those that run in the background.")
-                )
-            }
-        }
-        .navigationTitle("Sync history")
-        .navigationBarTitleDisplayMode(.inline)
+        .inkBar("Sync history")
     }
 
     private var days: [(title: String, syncs: [SyncRecord])] {
@@ -59,7 +56,7 @@ private struct SyncRow: View {
                     trigger
                 }
             }
-            Text(pages).font(.subheadline).monospacedDigit()
+            Text(pages).font(.detail).monospacedDigit()
             note(ending.text, symbol: ending.symbol)
                 .foregroundStyle(ending.isProblem ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             if sync.inBackground {
@@ -77,15 +74,15 @@ private struct SyncRow: View {
             Image(systemName: symbol).imageScale(.small).accessibilityHidden(true)
             Text(text)
         }
-        .font(.subheadline)
+        .font(.detail)
     }
 
     private var time: some View {
-        Text(sync.startedAt.formatted(date: .omitted, time: .standard)).font(.headline).monospacedDigit()
+        Text(sync.startedAt.formatted(date: .omitted, time: .standard).inOneFont).font(.rowTitle).monospacedDigit()
     }
 
     private var trigger: some View {
-        Text(triggerName).font(.subheadline).foregroundStyle(.secondary)
+        Text(triggerName).font(.detail).foregroundStyle(.secondary)
     }
 
     private var triggerName: String {

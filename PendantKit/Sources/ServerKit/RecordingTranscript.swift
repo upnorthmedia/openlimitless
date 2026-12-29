@@ -71,22 +71,25 @@ public final class RecordingTranscript {
     private let lastPage: Int
     private let connection: ServerConnection
     private let cache: TranscriptCache
+    private let summaries: RecordingSummaries?
     private let hidden: @MainActor () -> DeletedPages
     private let retryDelay: Duration
     private let laterDelay: Duration
 
     /// - Parameter lastPage: the last page this iPhone has of the recording.
+    /// - Parameter summaries: what the list of recordings says, which has the same names.
     /// - Parameter hidden: what is deleted, each time it is asked.
     /// - Parameter laterDelay: for what follows the words, their speakers and summary. Longer than
     ///   `retryDelay`, because each takes minutes and every answer brings the whole transcript again.
     public init(
-        of key: RecordingKey, lastPage: Int, connection: ServerConnection, cache: TranscriptCache,
+        of key: RecordingKey, lastPage: Int, connection: ServerConnection, cache: TranscriptCache, summaries: RecordingSummaries? = nil,
         hidden: @escaping @MainActor () -> DeletedPages, retryDelay: Duration = .seconds(5), laterDelay: Duration = .seconds(30)
     ) {
         self.key = key
         self.lastPage = lastPage
         self.connection = connection
         self.cache = cache
+        self.summaries = summaries
         self.hidden = hidden
         self.retryDelay = retryDelay
         self.laterDelay = laterDelay
@@ -286,6 +289,9 @@ public final class RecordingTranscript {
             return try await $0.nameSpeaker(speaker.number, in: recording.id, name)
         } show: { answer, serverID in
             _ = await take(answer, askedAfter: changes, from: serverID)
+            // Who it was thought to be can still be another of its speakers.
+            let isStillHeard = answer.transcript.speakers?.contains { $0.person?.id == speaker.person?.id } == true
+            await summaries?.peopleChanged(without: isStillHeard ? nil : speaker.person?.name, in: key)
         }
     }
 
@@ -325,6 +331,7 @@ public final class RecordingTranscript {
     private func replace(_ person: Person, with new: Person?, from serverID: String) async {
         if case .ready(let transcript) = news { news = .ready(transcript.replacing(person.id, with: new)) }
         await cache.replace(person.id, with: new, from: serverID)
+        await summaries?.peopleChanged(without: person.name, but: new?.name)
     }
 }
 

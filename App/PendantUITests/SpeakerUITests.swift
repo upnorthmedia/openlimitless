@@ -12,7 +12,7 @@ final class SpeakerUITests: UITestCase {
         app.forgetServer()
         app.goBack()
         app.show("Recordings")
-        if !app.staticTexts[long].firstMatch.waitForExistence(timeout: 2) {
+        if !app.button(with: long).waitForExistence(timeout: 2) {
             app.syncPendant()
             app.show("Recordings")
         }
@@ -26,28 +26,35 @@ final class SpeakerUITests: UITestCase {
         let people = StandInPeople(on: server)
         open(on: server)
         XCTAssertEqual(try firstNames(4), ["Speaker 1", "Speaker 2", "Speaker 1", "Unknown speaker"])
-        XCTAssertFalse(app.buttons["Unknown speaker"].exists)
-        // DESIGN.md: "Targets are at least 44 by 44 pt."
-        XCTAssertGreaterThanOrEqual(name("Speaker 1").frame.height, 44)
         app.attachScreenshot(to: self, named: "Speakers")
+        let question = app.navigationBars["Who is this?"]
+        app.pressName(of: app.turn(of: "Unknown speaker"))
+        XCTAssertFalse(question.waitForExistence(timeout: 2))
+        // DESIGN.md: "Targets are at least 44 by 44 pt." The name itself is lower than that.
+        for edge in [-20.0, 22] {
+            app.turn(of: "Speaker 2").coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 20, dy: edge)).tap()
+            XCTAssertTrue(question.waitForExistence(timeout: 5), "\(edge)")
+            app.buttons["Cancel"].tap()
+            XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        }
 
-        name("Speaker 1").tap()
-        XCTAssertTrue(app.navigationBars["Who is this?"].waitForExistence(timeout: 5))
+        app.pressName(of: app.turn(of: "Speaker 1"))
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
         // Nobody has a name yet, so there is nothing to do but type.
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Save name"].isEnabled)
         type("Emma")
         app.attachScreenshot(to: self, named: "Who is this")
         app.buttons["Save name"].tap()
-        XCTAssertTrue(name("Emma").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.turn(of: "Emma").waitForExistence(timeout: 5))
         XCTAssertEqual(try firstNames(4), ["Emma", "Speaker 2", "Emma", "Unknown speaker"])
 
         // One person can come out as two speakers.
-        name("Speaker 2").tap()
+        app.pressName(of: app.turn(of: "Speaker 2"))
         XCTAssertTrue(app.staticTexts["People you named"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Who is this, with people")
         app.buttons["Emma"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Who is this?"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
         XCTAssertEqual(try firstNames(4), ["Emma", "Emma", "Emma", "Unknown speaker"])
         XCTAssertEqual(people.known.names, ["Emma"])
     }
@@ -60,7 +67,7 @@ final class SpeakerUITests: UITestCase {
         open(on: server)
         nameBoth()
 
-        name("Emma").tap()
+        app.pressName(of: app.turn(of: "Emma"))
         XCTAssertTrue(app.navigationBars["Emma"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "A named speaker")
         app.buttons["Change name"].tap()
@@ -70,19 +77,19 @@ final class SpeakerUITests: UITestCase {
         XCTAssertTrue(taken.waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Name is taken")
         replaceName("adam", with: "Emma B.")
-        XCTAssertTrue(name("Emma B.").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.turn(of: "Emma B.").waitForExistence(timeout: 5))
         XCTAssertEqual(people.known.names, ["Adam", "Emma B."])
 
-        name("Adam").tap()
+        app.pressName(of: app.turn(of: "Adam"))
         app.buttons["Someone else spoke here"].tap()
         XCTAssertTrue(app.navigationBars["Who is this?"].waitForExistence(timeout: 5))
         app.textFields["Name"].tap()
         type("Carl")
         app.buttons["Save name"].tap()
-        XCTAssertTrue(name("Carl").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.turn(of: "Carl").waitForExistence(timeout: 5))
         XCTAssertEqual(people.known.names, ["Adam", "Carl", "Emma B."])
 
-        name("Carl").tap()
+        app.pressName(of: app.turn(of: "Carl"))
         app.buttons["Remove Carl"].tap()
         XCTAssertTrue(app.alerts["Remove Carl?"].waitForExistence(timeout: 5))
         app.attachScreenshot(to: self, named: "Remove somebody")
@@ -91,7 +98,7 @@ final class SpeakerUITests: UITestCase {
         XCTAssertEqual(people.known.names, ["Adam", "Carl", "Emma B."])
         app.buttons["Remove Carl"].tap()
         app.alerts.buttons["Remove Carl"].tap()
-        XCTAssertTrue(name("Speaker 2").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.turn(of: "Speaker 2").waitForExistence(timeout: 5))
         XCTAssertEqual(try firstNames(2), ["Emma B.", "Speaker 2"])
         XCTAssertEqual(people.known.names, ["Adam", "Emma B."])
     }
@@ -104,7 +111,7 @@ final class SpeakerUITests: UITestCase {
         nameBoth()
 
         let mark = app.switches["This is me"]
-        name("Emma").tap()
+        app.pressName(of: app.turn(of: "Emma"))
         XCTAssertTrue(mark.waitForExistence(timeout: 5))
         XCTAssertEqual(mark.value as? String, "0")
         mark.tap()
@@ -112,7 +119,7 @@ final class SpeakerUITests: UITestCase {
         XCTAssertEqual(mark.value as? String, "1")
         app.buttons["Close"].tap()
 
-        name("Adam").tap()
+        app.pressName(of: app.turn(of: "Adam"))
         let other = app.staticTexts["You're marked as Emma now."]
         XCTAssertTrue(other.waitForExistence(timeout: 5))
         XCTAssertEqual(mark.value as? String, "0")
@@ -139,24 +146,24 @@ final class SpeakerUITests: UITestCase {
         let server = try StandInServer()
         server.answer("GET /v1/transcript") { Examples.conversation(for: $0, names: nil) }
         open(on: server)
-        XCTAssertFalse(name("Speaker 1").exists)
-        XCTAssertFalse(app.staticTexts["Unknown speaker"].exists)
+        XCTAssertFalse(app.turn(of: "Speaker 1").exists)
+        XCTAssertFalse(app.turn(of: "Unknown speaker").exists)
         app.attachScreenshot(to: self, named: "No speaker known yet")
         app.goBack()
 
         server.answer("GET /v1/transcript") { Examples.conversation(for: $0, names: [:]) }
         server.hold("GET /v1/transcript")
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
         // The names come between the lines, so only the first one on the page can stay to the point.
         _ = try app.scrollToSomeLine()
         let read = try firstLine()
         wait(for: "the request") { server.isHolding }
         server.release()
-        XCTAssertTrue(name("Speaker 1").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.turn(of: "Speaker 1").waitForExistence(timeout: 5))
         let after = try firstLine()
-        XCTAssertEqual(after.words, read.words)
-        XCTAssertEqual(after.middle, read.middle, accuracy: 1)
+        XCTAssertTrue(after.words.hasSuffix(read.words), "\(after.words) after \(read.words)")
+        XCTAssertEqual(after.top, read.top, accuracy: 1)
         app.attachScreenshot(to: self, named: "Names have arrived")
     }
 
@@ -165,20 +172,20 @@ final class SpeakerUITests: UITestCase {
     /// Ends in the long recording.
     private func open(on server: StandInServer) {
         app.connect(to: server)
-        app.staticTexts[long].firstMatch.tap()
-        XCTAssertTrue(line("Hello from the simulated pendant").waitForExistence(timeout: 5))
+        app.button(with: long).tap()
+        XCTAssertTrue(app.button(with: "Hello from the simulated pendant").waitForExistence(timeout: 5))
     }
 
     private func nameBoth() {
         for (speaker, given) in [("Speaker 1", "Emma"), ("Speaker 2", "Adam")] {
-            name(speaker).tap()
+            app.pressName(of: app.turn(of: speaker))
             let field = app.textFields["Name"]
             XCTAssertTrue(field.waitForExistence(timeout: 5))
             // Only while there are names to choose from does the field wait for a press.
             if given == "Adam" { field.tap() }
             type(given)
             app.buttons["Save name"].tap()
-            XCTAssertTrue(name(given).waitForExistence(timeout: 5))
+            XCTAssertTrue(app.turn(of: given).waitForExistence(timeout: 5))
             XCTAssertTrue(field.waitForNonExistence(timeout: 5))
         }
     }
@@ -206,29 +213,17 @@ final class SpeakerUITests: UITestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "The field says \(app.textFields["Name"].value ?? "nothing")")
     }
 
-    /// The first of these names above a line.
-    private func name(_ name: String) -> XCUIElement { app.scrollViews.buttons[name].firstMatch }
-
     /// Who speaks, from the top of the page.
     private func firstNames(_ count: Int) throws -> [String] {
         let known = ["Speaker 1", "Speaker 2", "Unknown speaker", "Emma", "Emma B.", "Adam", "Carl"]
-        func names(in element: any XCUIElementSnapshot) -> [(String, CGFloat)] {
-            // A button also holds its label's text.
-            known.contains(element.label) ? [(element.label, element.frame.minY)] : element.children.flatMap(names)
-        }
-        return names(in: try app.snapshot()).sorted { $0.1 < $1.1 }.prefix(count).map(\.0)
+        let lines = try app.linesNow().sorted { $0.top < $1.top }
+        return lines.compactMap { line in known.first { line.words.hasPrefix("\($0), ") } }.prefix(count).map(\.self)
     }
 
     /// The first line whose words start on the page.
     private func firstLine() throws -> XCUIApplication.Line {
         let top = app.navigationBars.firstMatch.frame.maxY
-        let lines = try app.linesNow().filter { !$0.words.hasPrefix("Speaker") && $0.middle > top + 40 }
-        return try XCTUnwrap(lines.min { $0.middle < $1.middle })
-    }
-
-    /// The first line that starts with these words.
-    private func line(_ start: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+        return try XCTUnwrap(try app.linesNow().filter { $0.top > top }.min { $0.top < $1.top })
     }
 
     private func wait(for what: String, until condition: @escaping () -> Bool) {

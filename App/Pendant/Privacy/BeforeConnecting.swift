@@ -22,7 +22,7 @@ private struct WhatIsRecorded: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PageList {
                 Section {
                     Fact("It records the people around you", systemImage: "waveform") {
                         Text("The pendant records all speech near it, not only yours. This app doesn't tell the people it records.")
@@ -46,16 +46,15 @@ private struct WhatIsRecorded: View {
                     model.agreeToRecord()
                     dismiss()
                 } label: {
-                    Text("Agree and connect").fontWeight(.semibold).frame(maxWidth: .infinity)
+                    Text("Agree and connect").frame(maxWidth: .infinity)
                 }
                 .filledButton()
-                .controlSize(.large)
                 .padding(.horizontal)
                 .padding(.vertical, 12)
-                .background(Color(.systemGroupedBackground))
+                .background(Color(.page))
             }
         }
-        .presentationBackground(Color(.systemGroupedBackground))
+        .presentationBackground(Color(.page))
     }
 }
 
@@ -73,8 +72,8 @@ private struct Fact<Details: View>: View {
     var body: some View {
         IconColumn {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                VStack(alignment: .leading, spacing: 8) { details }.font(.subheadline)
+                Text(title).font(.rowTitle)
+                VStack(alignment: .leading, spacing: 8) { details }.font(.detail)
             }
             .accessibilityElement(children: .combine)
         } icon: {

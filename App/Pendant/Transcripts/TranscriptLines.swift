@@ -38,8 +38,7 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
         let people: [String]
     }
 
-    /// Where a part begins. It stands inside the section, because a scroll to a row leaves room for the names that are
-    /// pinned over its section.
+    /// Where a part begins, right under the names of the two.
     private struct Beginning: Hashable {}
 
     var body: some View {
@@ -87,7 +86,8 @@ struct TranscriptScroller<Notes: View, Words: View>: View {
             }
             .onChange(of: part) {
                 // Otherwise the band is still there, and both parts begin under it.
-                if hasBandGone { scroller.scrollTo(Beginning(), anchor: .top) }
+                // A plain `.top` leaves too little room for the names, and the first line would touch them.
+                if hasBandGone { scroller.scrollTo(Beginning(), anchor: UnitPoint(x: 0.5, y: linesOnScreen.top)) }
                 guard part == .transcript else { return }
                 if isFollowing, place != nil { show(place, in: scroller, animated: false) } else { goBackToRead(in: scroller) }
             }
@@ -408,11 +408,12 @@ private struct TranscriptLine: View {
         let spoken = player.isPlaying || player.milliseconds > 0 ? segment.word(at: player.milliseconds) : nil
         var line = AttributedString()
         var end = segment.text.startIndex, wasMatch = false
+        let areMatches = segment.words.map(isMatch)
         for (index, range) in segment.wordRanges.enumerated() {
             guard let range else { continue }
-            let isMatch = isMatch(segment.words[index]), mark = AppType.saidStrong.font(weight)
+            let isMatch = areMatches[index], goesOn = isMatch && index + 1 < areMatches.count && areMatches[index + 1], mark = AppType.saidStrong.font(weight)
             var space = AttributedString(segment.text[end..<range.lowerBound])
-            if wasMatch, isMatch { space.markAsMatch(in: mark) }
+            if wasMatch, isMatch { space.markAsMatch(space.startIndex..<space.endIndex, in: mark) }
             line += space
             var word = AttributedString(segment.text[range])
             word.link = URL(string: "\(Self.scheme)\(index)")
@@ -421,7 +422,7 @@ private struct TranscriptLine: View {
                 word.backgroundColor = Color(.spoken)
                 word.underlineStyle = Text.LineStyle(pattern: .solid, color: isMatch ? Color(.onAmber) : Color(.words))
             }
-            if isMatch { word.markAsMatch(in: mark) }
+            if isMatch { word.markAsMatch(goesOn ? word.startIndex..<word.endIndex : word.withoutPunctuation, in: mark) }
             line += word
             end = range.upperBound
             wasMatch = isMatch
@@ -434,12 +435,22 @@ private struct TranscriptLine: View {
     }
 }
 
-extension AttributedStringProtocol {
+extension AttributedString {
     /// - Parameter font: the heavier one of the words around it, so that color doesn't say it alone.
-    mutating func markAsMatch(in font: Font) {
-        self.backgroundColor = Color(.amber)
-        self.foregroundColor = Color(.onAmber)
-        self.font = font
+    mutating func markAsMatch(_ range: Range<Index>, in font: Font) {
+        self[range].backgroundColor = Color(.amber)
+        self[range].foregroundColor = Color(.onAmber)
+        self[range].font = font
+    }
+
+    var withoutPunctuation: Range<Index> { withoutPunctuation(startIndex..<endIndex) }
+
+    /// A comma after a word belongs to it in a transcript, and nobody searched for that.
+    func withoutPunctuation(_ range: Range<Index>) -> Range<Index> {
+        let letters = characters[range]
+        guard let first = letters.firstIndex(where: { !$0.isPunctuation }),
+              let last = letters.lastIndex(where: { !$0.isPunctuation }) else { return range }
+        return first..<characters.index(after: last)
     }
 }
 

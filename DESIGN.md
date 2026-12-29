@@ -261,6 +261,7 @@ The menu is the system's `TabView`, never one we draw. iOS 26 floats it in glass
 - **The menu holds the search field from iOS 26 on.** iOS 26 puts it there by itself, and it waits for a tap. iOS 27 does so only if choosing Search also starts a search, which `.tabViewSearchActivation(.searchTabSelection)` asks for. Closing that search goes back to the screen before it.
 - **Nothing shows through the clock.** The ink of the bands goes on behind it on every page (`.inkBehindClock()`), so the clock is always white. iOS 26's soft edge alone leaves both the clock and the row unreadable.
 - **Pages opened from there** have an ink bar with a small title, never a large one (`.inkBar()`). A page with a band of its own lets that go on under the bar (`.inkBehindBar()`).
+- **On those pages a note is gray.** What a section means stands under its rows as a `PageNote`, and an empty field says what belongs in it in the same gray (`prompt: .prompt("Name")`). The third color of a page is for lines, and too pale for words and arrows.
 - **A recording hides the menu.** The player takes its place.
 - **Picking recordings starts at the first day.** With no bar to hold it, Select stands across from its name. While you pick, a bar takes the menu's place: Cancel, how many are picked, the trash can and the Share symbol. The arrows go, because a row then leads nowhere. It's the system's toolbar, so its glass is too. In dark mode the checks sit on the system's gray, because iOS draws them in white, which is 1.15:1 on the accent.
 - Pulling down on Recordings syncs. Settings has the same as a button, for people who can't use the gesture.
@@ -370,7 +371,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 
 - **iPhone:** SF Symbols.
 - **Web:** [Lucide](https://lucide.dev), under the ISC license. Apple's terms keep SF Symbols to apps on its own platforms. Copy the icons in, don't load them from another site, and keep the license notice with them.
-- An icon supports words. It stands alone only in the player and as the trash can, share and More buttons in a recording's bar, where Apple's apps have the same ones. There it has a spoken label.
+- An icon supports words. It stands alone only in the player and as the share, trash can and More buttons in a recording's bar, where Apple's apps have the same ones. There it has a spoken label.
 - On iPhone a row in Settings has no icon. Its words are enough, and a column of icons would take the place of the one that groups them.
 
 | Meaning | SF Symbol | Lucide |
@@ -476,7 +477,7 @@ Position, elapsed and total time, back 15 seconds, play or pause, forward 15 sec
 
 ### A recording's page and its summary
 
-**On iPhone** the band has the title, the day and time, the length and who spoke. Under it are two tabs, "Summary" and "Transcript", which stay in view while the page scrolls. Once the band has scrolled away, the title goes on in the bar.
+**On iPhone** the band has the title, the day and time, the length and who spoke. Under it are two tabs, "Summary" and "Transcript", which stay in view while the page scrolls. Once the band has scrolled away, the title goes on in the bar. Each part begins under them with the same room, wherever you were in the other.
 
 - A recording opens at its summary, and at its transcript when you come for a moment in it: from a search, an answer, a to-do or a link. It also does while there's no summary, and then there are no tabs, because nothing is missing. If your server couldn't write one, that is said above the words.
 - The page never changes tabs by itself once you scrolled, played or chose one.
@@ -503,7 +504,7 @@ Lines with the time they were said at the left. On iPhone the speaker's name lea
 - **The time is the clock's**, such as "6:15 PM", the way the iPhone writes times, because that's how people remember a conversation. Pauses the pendant skipped count. A moment has the same time everywhere: beside its line, in a summary, a recap, a search result, an answer and shared text. Only the player counts from the start, and so does everything in a recording whose date is unknown. The server says when each was said, so the two apps agree.
 - **The word being spoken** gets a pale gray background and an underline in the text color. The underline carries it without color.
 - **The time** is underlined on the web, always, because it can be pressed and its color hardly differs from the words beside it. On iPhone it stands small and gray in the time column, where nothing looks like a link, and pressing it plays the line.
-- **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type.
+- **A search match** gets an amber background, near-black words in both light and dark mode, and semibold type. On iPhone it ends with the word, before a comma.
 - **A word that is both** keeps the match and gains the underline. This is the first thing you see after opening a search result, so neither mark may hide the other.
 - The spoken mark never changes the space a word takes, so lines don't reflow during playback.
 - The page follows playback until you scroll. Then it stays where you put it until you press play or a word. It also stays while you say who somebody is or correct words, even if the audio you already asked to play starts late.
@@ -560,7 +561,7 @@ A first row above the search results that leads to a page called "Answer". On th
 - Show it whenever the server says it can answer, for a single word too. The app can't tell a question from other words in every language. With no language model on the server, show nothing about asking.
 - **Never ask before someone presses it.** An answer can take minutes, and a hosted model bills for each one. For the same reason the question goes on while another screen is open, and coming back doesn't ask it again. On the web, loading the page again shows the search for the same words, with its offer to ask.
 - The question leads the page, because it scrolled away in the search field. On a wide page the search and its results stay beside the answer.
-- Each part of the answer is followed by the moments it is based on: when it was said, the words and the recording. Moments are smaller than the answer, so the answer is read first.
+- Each part of the answer is followed by the moments it is based on: when it was said, the words and the recording. Moments are smaller than the answer, so the answer is read first. On iPhone a moment is laid out as a search result is: the day and when it was said in the time column, then the recording's title and the words.
 - What the server has to say about how it looked, such as that it searched everyone's words for yours, stands between the question and the answer. It's there without an answer too, because then it can be the reason.
 - **Pressing a moment plays it at once**, unlike a search result, which only opens there. Someone who presses it wants to hear whether the answer is right. On the web the way back from there is called "Answer". A moment that isn't on this iPhone says so and can't be pressed.
 - Under the answer, one note says that a language model wrote it and that it can be wrong.

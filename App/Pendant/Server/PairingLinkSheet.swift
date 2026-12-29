@@ -75,7 +75,7 @@ private struct PairingLinkSheet: View {
         } header: {
             Text("Address")
         } footer: {
-            Text(footer)
+            PageNote(footer)
         }
         Section {
             Button {

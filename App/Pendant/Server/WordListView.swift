@@ -80,7 +80,7 @@ private struct WordListEditor: View {
             Section {
                 if isFull { Text("The list is full. Remove a word to add another.") } else { newWord }
             } footer: {
-                if !isFull { Text("Add names and other words that transcripts get wrong.") }
+                if !isFull { PageNote("Add names and other words that transcripts get wrong.") }
             }
             if !words.isEmpty {
                 Section {
@@ -88,7 +88,7 @@ private struct WordListEditor: View {
                         .onDelete { places in places.map { words[$0] }.forEach(remove) }
                 } footer: {
                     // Above the words, it would push all of them off the first screen at the largest text.
-                    Text("Your server uses them for new transcripts. For an older recording, choose Transcribe again in its More menu.")
+                    PageNote("Your server uses them for new transcripts. For an older recording, choose Transcribe again in its More menu.")
                 }
             }
         }
@@ -109,7 +109,7 @@ private struct WordListEditor: View {
     }
 
     @ViewBuilder private var newWord: some View {
-        TextField("Name or word", text: $typed)
+        TextField("Name or word", text: $typed, prompt: .prompt("Name or word"))
             .focused($isTyping)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.words)

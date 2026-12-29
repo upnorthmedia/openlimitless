@@ -200,6 +200,34 @@ final class SummaryUITests: UITestCase {
         app.attachScreenshot(to: self, named: "The words of a chapter")
     }
 
+    /// DESIGN.md, A recording: each part begins right under the two names, with the same room. The first line touched
+    /// them when the page had been scrolled.
+    func testAPartHasTheSameRoomUnderItsNameFromAnywhere() throws {
+        let server = try StandInServer()
+        server.answer("GET /v1/transcript") { Examples.transcript(for: $0, summary: .withChapters) }
+        app.connect(to: server)
+        app.button(with: long).tap()
+        let summary = sentence("A made-up recording"), words = app.button(with: "Hello from the simulated pendant")
+        let names = app.buttons["Transcript"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        let roomAboveSummary = summary.frame.minY - names.frame.maxY
+        names.tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        let roomAboveWords = words.frame.minY - names.frame.maxY
+
+        app.buttons["Summary"].tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        app.swipeUp(velocity: .slow)
+        XCTAssertEqual(names.frame.minY, app.navigationBars.firstMatch.frame.maxY, accuracy: 1, "The band is still there.")
+        names.tap()
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertEqual(words.frame.minY - names.frame.maxY, roomAboveWords, accuracy: 1)
+        app.attachScreenshot(to: self, named: "The words, from further down the summary")
+        app.buttons["Summary"].tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertEqual(summary.frame.minY - names.frame.maxY, roomAboveSummary, accuracy: 1)
+    }
+
     /// Someone can be reading when the model is done.
     func testASummaryThatArrivesLeavesTheWordsWhereTheyAre() throws {
         let server = try StandInServer()

@@ -24,7 +24,7 @@ struct CorrectionSheet: View {
         NavigationStack {
             PageList {
                 Section {
-                    TextField(opened.fieldLabel, text: $text, selection: $selection, axis: .vertical)
+                    TextField(opened.fieldLabel, text: $text, selection: $selection, prompt: .prompt(opened.fieldLabel), axis: .vertical)
                         .focused($isTyping)
                         // It knows no names, and would put the wrong word back.
                         .autocorrectionDisabled()
@@ -56,7 +56,7 @@ struct CorrectionSheet: View {
                     }
                     .disabled(isSaving || Correcting.tidied(text).isEmpty)
                 } footer: {
-                    if let before = before { Text(before) }
+                    if let before { PageNote(before) }
                 }
             }
             .navigationTitle(opened.pageTitle)

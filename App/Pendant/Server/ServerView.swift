@@ -132,12 +132,12 @@ private struct ConnectSections<Introduction: View>: View {
                 }
         }
         Section {
-            TextField("Address", text: $address, prompt: Text("recorder.example.com"))
+            TextField("Address", text: $address, prompt: .prompt("recorder.example.com"))
                 .accessibilityLabel("Address")
                 .keyboardType(.URL)
                 .textContentType(.URL)
                 .font(.body.monospaced())
-            TextField("Code", text: $code)
+            TextField("Code", text: $code, prompt: .prompt("Code"))
                 .keyboardType(.asciiCapable)
                 .font(.body.monospaced())
             Button {
@@ -150,7 +150,7 @@ private struct ConnectSections<Introduction: View>: View {
         } header: {
             Text("Or type the address and code")
         } footer: {
-            Text("Make a code on the computer that runs your server. Each code works once.")
+            PageNote("Make a code on the computer that runs your server. Each code works once.")
         }
         .focused($isTyping)
         .autocorrectionDisabled()

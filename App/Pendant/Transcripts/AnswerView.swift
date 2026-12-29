@@ -130,14 +130,13 @@ struct AnswerView: View {
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Grid.margin)
-                .padding(.top, 20)
-                .padding(.bottom, 8)
+                .padding(.vertical, 20)
             ForEach(claims[index].citations.indices, id: \.self) { place in
                 let citation = claims[index].citations[place]
                 Hairline().padding(.leading, Grid.margin)
                 CitationRow(citation: citation, recording: recordings[citation.recording.key])
             }
-            Hairline()
+            Hairline().padding(.leading, Grid.margin)
         }
         Text("A language model wrote this, and it can be wrong. Press a moment to hear what was said.")
             .font(.small)
@@ -168,27 +167,10 @@ private struct CitationRow: View {
     }
 
     private var row: some View {
-        Ledger {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("“\(citation.match.text)”")
-                    Text(citation.recording.dayAndTime(recording)).font(.detail).foregroundStyle(.secondary)
-                    if recording == nil { Text("This recording isn't on this iPhone.").font(.detail).foregroundStyle(.secondary) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if recording != nil {
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
-                }
-            }
-        } lead: {
-            Text(time.whole).font(.detailStrong).monospacedDigit().accessibilityLabel("At \(time)")
-        }
-        .font(.detail)
-        .padding(.vertical, 12)
-        .padding(.horizontal, Grid.margin)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+        MomentRow(
+            recording: citation.recording, onThisIPhone: recording, time: time,
+            words: AttributedString("“\(citation.match.text)”"), isSmall: true
+        )
     }
 
     private var time: String {

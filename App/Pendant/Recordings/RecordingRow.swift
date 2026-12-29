@@ -25,8 +25,9 @@ struct RecordingRow: View {
                     if let status {
                         StatusLine(status.text, systemImage: status.symbolName).foregroundStyle(.secondary)
                     } else if title == nil {
-                        // Nothing says what it is about, so its length is what tells it from the others.
-                        Text(length).font(.words).monospacedDigit()
+                        // Nothing says what it is about, so its length is what tells it from the others. Gray, or it
+                        // would read as its title.
+                        Text(length).font(.words).monospacedDigit().foregroundStyle(.secondary)
                     }
                     if people.isEmpty {
                         // Alone under a title the count is a detail, or it would read as a second title.

@@ -50,7 +50,6 @@ struct RecordingView: View {
         // The player takes the menu's place.
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            if !isCorrecting { ToolbarItem(placement: .topBarTrailing) { DeleteButton(recordings: [recording]) } }
             // All of a recording that is only encrypted is left out, so it has nothing to share.
             if recording.duration > 0, !isCorrecting {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -63,6 +62,7 @@ struct RecordingView: View {
                     }
                 }
             }
+            if !isCorrecting { ToolbarItem(placement: .topBarTrailing) { DeleteButton(recordings: [recording]) } }
         }
         .presents(sharing)
         .task { await open() }

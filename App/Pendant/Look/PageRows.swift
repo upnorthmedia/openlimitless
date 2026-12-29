@@ -46,14 +46,19 @@ struct PageLink<Page: Hashable, Label: View>: View {
     @ViewBuilder let label: Label
 
     var body: some View {
-        NavigationLink(value: page) {
-            HStack(spacing: 8) {
-                label.frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
-            }
-            .rowHeight()
+        NavigationLink(value: page) { OpensPage { label }.rowHeight() }.buttonStyle(.plain)
+    }
+}
+
+/// What a row that opens a page says, and the arrow that tells so. iOS would draw it in the color of the lines.
+struct OpensPage<Label: View>: View {
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        HStack(spacing: 8) {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
     }
 }
 

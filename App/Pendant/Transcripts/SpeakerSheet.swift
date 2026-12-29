@@ -161,7 +161,7 @@ private struct NameSection: View {
     var body: some View {
         let name = Person.name(from: typed)
         Section {
-            TextField("Name", text: $typed)
+            TextField("Name", text: $typed, prompt: .prompt("Name"))
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
@@ -180,7 +180,7 @@ private struct NameSection: View {
             }
             .disabled(name == nil || change.isRunning)
         } footer: {
-            Text(consequence)
+            PageNote(consequence)
         }
     }
 }
@@ -201,14 +201,21 @@ private struct NamedSpeaker: View {
             // Until the server has said who is marked, this could only guess.
             if people.all != nil { thisIsMe }
             Section {
-                NavigationLink("Change name") { ChangeName(person: person, transcript: transcript, close: close) }
-                NavigationLink("Someone else spoke here") {
+                NavigationLink {
+                    ChangeName(person: person, transcript: transcript, close: close)
+                } label: {
+                    OpensPage { Text("Change name") }
+                }
+                NavigationLink {
                     WhoIsThis(
                         speaker: speaker, transcript: transcript, people: people,
                         consequence: "It changes in this recording only.", close: close
                     )
+                } label: {
+                    OpensPage { Text("Someone else spoke here") }
                 }
             }
+            .navigationLinkIndicatorVisibility(.hidden)
             Section {
                 Button("Remove \(person.name)", role: .destructive) { isConfirming = true }.font(.rowTitle)
                 if let problem = change.problem(with: .remove) { ProblemLabel(text: problem) }
@@ -245,9 +252,9 @@ private struct NamedSpeaker: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 // Only a server with a language model writes summaries, and only that answers questions.
-                if transcript.summary != nil { Text("Used for questions about what you said.") }
+                if transcript.summary != nil { PageNote("Used for questions about what you said.") }
                 if !isMe, let marked = people.all?.first(where: { $0.id == people.selfID }) {
-                    Text("You're marked as \(marked.name) now.")
+                    PageNote("You're marked as \(marked.name) now.")
                 }
             }
         }

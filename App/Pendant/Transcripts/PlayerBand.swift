@@ -61,6 +61,8 @@ struct PlayerBand: View {
         // Any larger, and these would outgrow the play button, which has one size.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .labelStyle(.iconOnly)
+        // Otherwise an arrow takes the band's second color, and looks like one that can't be pressed.
+        .symbolRenderingMode(.monochrome)
         .buttonStyle(.plain)
     }
 
@@ -98,6 +100,11 @@ private struct PositionLine: UIViewRepresentable {
         // The handle stays with the finger that holds it.
         if !line.isTracking { line.value = Float(time) }
         line.accessibilityValue = spoken
+    }
+
+    /// A slider is only as high as its handle by itself, and SwiftUI would put that in the middle of the room it has.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Line, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 0, height: Self.height)
     }
 
     private static let handle = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { context in

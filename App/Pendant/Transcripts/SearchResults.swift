@@ -172,16 +172,6 @@ private extension RecordingSearch {
     var results: [SearchAnswer.Result] { if case .found(let results) = state { results } else { [] } }
 }
 
-extension ServerRecording {
-    /// Such as "Yesterday, 9:04 AM".
-    /// - Parameter recording: the same one on this iPhone, if it is there.
-    func dayAndTime(_ recording: Recording?) -> String {
-        guard let start = recording?.startedAt ?? startedAt else { return "Recording \(firstPage), date unknown" }
-        return "\(start.dayTitle), \(start.clockTime)"
-    }
-}
-
-/// When it was said, and beside that in which recording and the words around it.
 private struct SearchResultRow: View {
     let result: SearchAnswer.Result
     /// Nil when only the server has it.
@@ -189,9 +179,6 @@ private struct SearchResultRow: View {
     /// Nil when the answer doesn't tell.
     let timesSaid: Int?
 
-    @Environment(AppModel.self) private var model
-    @Environment(RecordingSummaries.self) private var summaries
-    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.legibilityWeight) private var weight
 
     var body: some View {
@@ -205,41 +192,8 @@ private struct SearchResultRow: View {
     }
 
     private var row: some View {
-        Ledger {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.rowTitle)
-                    Text(snippet).font(.snippet).lineSpacing(4)
-                    ForEach(notes, id: \.self) { Text($0).font(.small).foregroundStyle(.secondary) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if recording != nil { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
-            }
-        } lead: {
-            let layout = textSize.isAccessibilitySize
-                ? AnyLayout(Flow(spacing: 12, lineSpacing: 2)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
-            layout {
-                Text(day).font(.detailStrong)
-                if let time { Text(time.whole).font(.small).monospacedDigit().foregroundStyle(.secondary) }
-            }
-        }
-        .padding(.vertical, 16)
-        .padding(.horizontal, Grid.margin)
-        .contentShape(.rect)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([title, day, time.map { "At \($0)" }, result.snippet] + notes).compactMap(\.self).joined(separator: ", "))
+        MomentRow(recording: result.recording, onThisIPhone: recording, time: time, words: snippet, notes: notes)
     }
-
-    /// Without one, when the recording began. The column has the day, and the time of what was said.
-    private var title: String {
-        if let title = summaries.title(of: result.recording.key, without: model.hidden) ?? result.recording.title { return title }
-        return start.map { "Recorded at \($0.clockTime)" } ?? "Recording \(result.recording.firstPage)"
-    }
-
-    private var start: Date? { recording?.startedAt ?? result.recording.startedAt }
-
-    private var day: String { start?.shortDayTitle ?? "Date unknown" }
 
     /// When the words were said, and not when the recording began.
     private var time: String? {
@@ -250,25 +204,16 @@ private struct SearchResultRow: View {
         [
             timesSaid.flatMap { $0 > 1 ? SearchResults.said($0) : nil },
             result.missingWord.map { "“\($0)” wasn't found here." },
-            recording == nil ? "This recording isn't on this iPhone." : nil,
         ].compactMap(\.self)
     }
 
     private var snippet: AttributedString {
         var snippet = AttributedString(result.snippet)
         for match in result.snippetMatches {
-            if let range = Range(match, in: snippet) { snippet[range].markAsMatch(in: AppType.snippetStrong.font(weight)) }
+            if let range = Range(match, in: snippet) {
+                snippet.markAsMatch(snippet.withoutPunctuation(range), in: AppType.snippetStrong.font(weight))
+            }
         }
         return snippet
-    }
-}
-
-private extension Date {
-    /// "Today", "Yesterday" or "Dec 22", for the narrow column.
-    var shortDayTitle: String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(self) || calendar.isDateInYesterday(self) { return dayTitle }
-        let date = Date.FormatStyle.dateTime.month(.abbreviated).day()
-        return formatted(calendar.isDate(self, equalTo: .now, toGranularity: .year) ? date : date.year())
     }
 }

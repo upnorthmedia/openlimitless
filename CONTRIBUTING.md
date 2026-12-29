@@ -51,7 +51,7 @@ Plain `docker compose up` runs the published image, not your code.
 | `web/scripts/test` | The web app in Chromium, Firefox and WebKit, against a real server it starts itself | uv, Docker, Node, pnpm |
 | `scripts/journey` | The app against a server built from your checkout: pair, back up, transcript, search, then every page compared | Mac, uv, Docker |
 
-The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once. `scripts/simulator-line` lets one run at a time use the simulator, and the journey goes through it by itself. The number is the most minutes the run may take, and it is stopped then. If your computer makes heavy runs wait for memory, reserve it inside the line, as `scripts/simulator-line --help` shows.
+The first run of each downloads and builds what it needs, so it takes longer. The server's tests and the journey start containers under random names and ports, so two checkouts can run them at once. `scripts/simulator-line` lets one run at a time use the simulator, with one simulator, and the journey goes through it by itself. The number is the most minutes the run may take, and it is stopped then. If your computer makes heavy runs wait for memory, reserve it inside the line, as `scripts/simulator-line --help` shows.
 
 The app's tests and the journey set the simulator's volume to 0 while they run, and put it back afterwards, so nobody hears the recordings they play.
 

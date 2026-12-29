@@ -79,7 +79,8 @@ extension XCUIApplication {
 
     /// A look counts only while iOS is asking, and nothing says when it starts to.
     private func ownerLooks(until isDone: () -> Bool) -> Bool {
-        let deadline = Date.now + 20
+        // A slow Mac can stand still for a minute in the middle of this.
+        let deadline = Date.now + 90
         while !isDone() {
             guard .now < deadline else { return false }
             FaceID.sees(owner: true)

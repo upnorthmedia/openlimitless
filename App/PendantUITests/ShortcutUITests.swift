@@ -1,3 +1,4 @@
+import notify
 import XCTest
 
 /// The intent is the approved plan's "Siri shortcuts through App Intents (sync now, search recordings, play the
@@ -97,16 +98,24 @@ final class ShortcutUITests: UITestCase {
     func testARecordingStartsOnlyOnceTheAppIsUnlocked() throws {
         FaceID.enroll()
         app.turnOnLock()
+        // The audio is ready when this test says so, however long the steps before take on a slow Mac.
+        var sound: Int32 = 0
+        notify_register_check("com.upnorthmedia.wordfob.soundReady", &sound)
+        notify_set_state(sound, 0)
+        defer { notify_cancel(sound) }
         app.terminate()
-        app.launchArguments += ["-AudioTakes", "8"]
+        app.launchArguments += ["-AudioWaits", "YES"]
         app.launch()
         app.unlock()
         run("Play the latest recording")
         app.unlock()
         XCTAssertTrue(app.descendants(matching: .any)["Opening recording"].waitForExistence(timeout: 15))
         XCUIDevice.shared.press(.home)
+        // A slow Mac can carry out the press half a minute late, which would send the reopened app away again.
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 60) || app.state == .runningBackgroundSuspended)
         app.activate()
         try app.assertOnlyTheCoverShows()
+        notify_set_state(sound, 1)
         // Audio that started behind the cover would be far along by the end of this.
         _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 20)
         try app.assertOnlyTheCoverShows()
@@ -138,21 +147,45 @@ final class ShortcutUITests: UITestCase {
     // MARK: Steps
 
     private func run(_ action: String, line: UInt = #line) {
+        if !Self.hasListedActions { listActions(line: line) }
+        openNewShortcut(line: line)
+        XCTAssertTrue(shortcuts.cells.firstMatch.waitForExistence(timeout: 180), "Shortcuts lists no actions", line: line)
+        let field = shortcuts.searchFields["Search Actions"]
+        field.tap()
+        let typing = shortcuts.searchFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        XCTAssertTrue(typing.waitForExistence(timeout: 180), line: line)
+        field.typeText("Wordfob")
+        let found = shortcuts.cells[action]
+        XCTAssertTrue(found.waitForExistence(timeout: 180), "Shortcuts has no \(action)", line: line)
+        found.tap()
+        let play = shortcuts.buttons["play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 60), line: line)
+        play.tap()
+    }
+
+    private static var hasListedActions = false
+
+    /// On its first use, Shortcuts builds its list of actions, which takes minutes on a slow Mac. Meanwhile it
+    /// can leave a question about its screen unanswered, which fails the test, so the list is read off the
+    /// screen. It can also ignore a tap just after, so the steps after this one open it afresh.
+    private func listActions(line: UInt) {
+        openNewShortcut(line: line)
+        let deadline = Date.now + 600
+        var screen = ""
+        repeat {
+            _ = XCTWaiter.wait(for: [XCTestExpectation()], timeout: 5)
+            screen = (try? system.writtenOnScreen().map(\.string).joined()) ?? ""
+        } while !screen.contains("Send Message") && .now < deadline
+        XCTAssertTrue(screen.contains("Send Message"), "Shortcuts lists no actions", line: line)
+        Self.hasListedActions = true
+    }
+
+    private func openNewShortcut(line: UInt) {
         shortcuts.terminate()
         shortcuts.launch()
         let create = shortcuts.buttons["Create Shortcut"].firstMatch
-        XCTAssertTrue(create.waitForExistence(timeout: 15), line: line)
+        XCTAssertTrue(create.waitForExistence(timeout: 60), line: line)
         create.tap()
-        let field = shortcuts.searchFields["Search Actions"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10), line: line)
-        field.tap()
-        field.typeText("Wordfob")
-        let found = shortcuts.cells[action]
-        XCTAssertTrue(found.waitForExistence(timeout: 10), "Shortcuts has no \(action)", line: line)
-        found.tap()
-        let play = shortcuts.buttons["play"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 15), line: line)
-        play.tap()
     }
 
     private func search(for words: String, line: UInt = #line) {

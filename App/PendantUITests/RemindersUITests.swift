@@ -38,8 +38,14 @@ final class RemindersUITests: UITestCase {
         let form = app.navigationBars["Reminders"]
         choice.tap()
         XCTAssertTrue(form.waitForExistence(timeout: 10))
-        // Leaving the form goes back to the sheet, which goes on from there.
         form.buttons["Cancel"].tap()
+        // Reminders can ask before discarding the draft. While it asks, XCTest already sees the
+        // share sheet behind it and no longer sees the form's navigation bar.
+        let discard = app.buttons["Discard Changes"]
+        if discard.waitForExistence(timeout: 5) {
+            discard.tap()
+            XCTAssertTrue(discard.waitForNonExistence(timeout: 5))
+        }
         XCTAssertTrue(form.waitForNonExistence(timeout: 5))
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
 
@@ -53,8 +59,11 @@ final class RemindersUITests: UITestCase {
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
         XCTAssertFalse(question.exists)
         choice.tap()
-        XCTAssertTrue(form.waitForExistence(timeout: 10))
+        // After relaunch, Reminders can show a blank form for over 20 seconds on a busy simulator.
+        // Wait for the field we need, not just the buttons that appear before it.
         let words = app.textFields["Title"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 45))
+        XCTAssertTrue(form.exists)
         XCTAssertTrue(try XCTUnwrap(words.value as? String).hasPrefix("Call the dentist"))
         // Reminders puts the cursor right behind the link, where what is typed may not break it. The words
         // are some that no earlier run has left in this simulator.

@@ -2070,7 +2070,7 @@ Sent as `application/json`.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `restore_id` | [Id](#id) | yes |  |
-| `recordings` | array of [Recording](#recording) | yes |  |
+| `recordings` | array of [ListedRecording](#listedrecording) | yes |  |
 | `next_before` | string or null | yes | Pass it as `before` for older recordings. Null at the end. |
 
 <details>
@@ -2091,7 +2091,8 @@ Sent as `application/json`.
       "has_encrypted_audio": false,
       "transcript_status": "ready",
       "has_words": true,
-      "title": "Test recording and three reminders"
+      "title": "Test recording and three reminders",
+      "people": ["Ben", "Priya"]
     },
     {
       "id": "019b56b2-10e1-7d3e-9d3e-0f7c2c1b9a77",
@@ -2104,7 +2105,8 @@ Sent as `application/json`.
       "has_encrypted_audio": true,
       "transcript_status": "queued",
       "has_words": null,
-      "title": null
+      "title": null,
+      "people": []
     }
   ],
   "next_before": null
@@ -9362,6 +9364,25 @@ What was deleted, by its pages. It holds no title and no words. New kinds may be
 | `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
 | `has_words` | boolean or null | yes | Whether any words were heard in it. Null until its transcript is ready. The apps leave recordings without words out of their list, until somebody asks for them. |
 | `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its first summary is ready. |
+
+### ListedRecording
+
+A recording in the list, with who speaks in it.
+
+| Field | Type | Always there | Meaning |
+| --- | --- | --- | --- |
+| `id` | [Id](#id) | yes |  |
+| `pendant_id` | [UInt64](#uint64) | yes |  |
+| `storage_instance` | [UInt64](#uint64) | yes |  |
+| `first_page` | integer | yes | At least 0. |
+| `last_page` | integer | yes | At least 0. |
+| `started_at` | [Time](#time) or null | yes | When its first sound was recorded. Null when the pendant did not know the time. |
+| `duration_ms` | integer | yes | At least 0. |
+| `has_encrypted_audio` | boolean | yes | Some of it was encrypted for another app and cannot be played or transcribed. |
+| `transcript_status` | one of `none`, `queued`, `running`, `ready`, `failed` | yes | `none` when all of it is encrypted. It then has no audio or transcript either. |
+| `has_words` | boolean or null | yes | Whether any words were heard in it. Null until its transcript is ready. The apps leave recordings without words out of their list, until somebody asks for them. |
+| `title` | string or null | yes | What it is about, in a few words: the owner's title, or else the model's. Null until its first summary is ready. |
+| `people` | array of string | yes | The names the owner gave to the people who speak in it, the one with the most words first. Leaves out the person the owner marked as themselves, and voices without a name. Empty when nobody is left, and until its speakers are known. Older servers do not send it. |
 
 ### SaidAt
 

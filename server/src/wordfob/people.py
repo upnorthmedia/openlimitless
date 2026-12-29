@@ -4,6 +4,7 @@ Every change locks the owner first. Naming someone looks for their voice in othe
 a worker may be adding a recording with that voice in it, and one of the two has to see the other.
 """
 
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -31,6 +32,27 @@ def named_people(conn: Connection, owner_id: str) -> tuple[dict[str, str], str |
     ).fetchall()
     self_id = next((row["id"] for row in rows if row["is_self"]), None)
     return {row["id"]: row["name"] for row in rows}, self_id
+
+
+def names_heard(conn: Connection, owner_id: str, transcript_ids: Sequence[UUID]) -> dict[UUID, list[str]]:
+    """Who else speaks in each transcript, by the names the owner gave them: most words first.
+
+    Leaves out the person the owner marked as themselves. A transcript without such names is not in it.
+    """
+    rows = conn.execute(
+        """
+        SELECT transcript_id, array_agg(name ORDER BY words DESC, first_line) AS names
+        FROM (
+            SELECT transcript_id, name, sum(jsonb_array_length(words)) AS words, min(idx) AS first_line
+            FROM segment JOIN person ON person.owner_id = segment.owner_id AND person.id = person_id
+            WHERE segment.owner_id = %s AND transcript_id = ANY(%s) AND name IS NOT NULL AND NOT is_self
+            GROUP BY transcript_id, person.id, name
+        ) AS heard
+        GROUP BY transcript_id
+        """,
+        [owner_id, transcript_ids],
+    )
+    return {row["transcript_id"]: row["names"] for row in rows}
 
 
 def recognize(conn: Connection, owner_id: str, voice: np.ndarray, model: str) -> str | None:

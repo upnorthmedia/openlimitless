@@ -168,6 +168,29 @@ def test_a_name_follows_the_voice_into_another_recording(
     assert [names(transcript_at(api, page)) for page in (100, 200)] == [[None, "Adam B."], ["Adam B.", None]]
 
 
+def test_the_list_says_who_else_speaks_in_each_recording(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None
+) -> None:
+    """For the rows of the iPhone's list, which tell recordings with similar titles apart by their people."""
+
+    def listed() -> dict[int, list[str]]:
+        recordings = ask(api, "GET", "recordings")["recordings"]
+        return {recording["first_page"]: recording["people"] for recording in recordings}
+
+    store_kitchen(conn, owner)
+    store_garage(conn, owner)
+    work()
+    # Four voices were heard, and nobody has named one.
+    assert listed() == {200: [], 100: []}
+    adam = name(api, 200, 1, "Adam")["speakers"][0]["person"]["id"]
+    name(api, 200, 2, "Bella")
+    # In the garage Adam speaks first and Bella says more: 38 words to his 34. In the kitchen he is
+    # known by his voice, and the other one has no name.
+    assert listed() == {200: ["Bella", "Adam"], 100: ["Adam"]}
+    assert api.put("/v1/people/self", json={"person_id": adam}).status_code == 204
+    assert listed() == {200: ["Bella"], 100: []}
+
+
 def test_removing_a_person_removes_their_voice_and_leaves_their_words(
     api: TestClient, conn: Connection, owner: str, work: Work, script: None
 ) -> None:

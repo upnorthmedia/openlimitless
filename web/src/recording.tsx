@@ -244,7 +244,10 @@ function Playable({
     useCallback(() => isWaiting && askAgain(), [isWaiting, askAgain]),
   );
   // Only a server with a language model writes summaries.
-  const has = { hasSpeakers: Boolean(transcript?.speakers.length), canAsk: summary !== null };
+  const has = {
+    hasSpeakers: Boolean(transcript?.speakers.length || transcript?.lines_named),
+    canAsk: summary !== null,
+  };
   const inTurn = useInTurn();
   const naming = useNaming(
     id,

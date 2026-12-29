@@ -2205,7 +2205,7 @@ components:
 
     Transcript:
       type: object
-      required: [status, language, engine, model, text, segments, error, again, speakers_status, speakers]
+      required: [status, language, engine, model, text, segments, error, again, speakers_status, speakers, lines_named]
       properties:
         status: { enum: [queued, running, ready, failed] }
         language:
@@ -2246,6 +2246,11 @@ components:
             In the order they first speak. Empty until the first labels are ready. When the owner has put
             single lines right, a number can be missing.
           items: { $ref: "#/components/schemas/Speaker" }
+        lines_named:
+          type: boolean
+          description: |
+            Whether the owner has said of single lines who said them. When they took every name off,
+            `speakers` is empty and this is still true.
     Vocabulary:
       type: array
       maxItems: 40

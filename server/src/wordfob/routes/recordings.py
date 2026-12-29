@@ -177,10 +177,13 @@ def transcript_answer(conn: Connection, owner_id: str, recording: dict[str, Any]
                         AND person.id = person_id
                     WHERE segment.owner_id = transcript.owner_id AND transcript_id = transcript.id
                         AND speaker IS NOT NULL
-                ) AS heard) AS speakers
+                ) AS heard) AS speakers,
+            EXISTS (
+                SELECT FROM line_said_by WHERE owner_id = transcript.owner_id AND recording_id = %s
+            ) AS lines_named
         FROM transcript WHERE owner_id = %s AND id = %s
         """,
-        [owner_id, recording["transcript_id"]],
+        [recording["id"], owner_id, recording["transcript_id"]],
     ).fetchone()
     summary = conn.execute(
         "SELECT * FROM summary WHERE owner_id = %s AND transcript_id = %s",

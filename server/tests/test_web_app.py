@@ -1788,6 +1788,22 @@ def test_a_line_someone_else_said_loses_the_name_or_gets_another(
     expect(lines(app).nth(1).get_by_role("button")).to_be_focused()
 
 
+def test_a_recording_whose_every_name_was_taken_off_can_be_named_again(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """docs/api, `lines_named`. Without names nothing would be left to press."""
+    talk(0, 0, 0, 0, 0, 0)
+    work()
+    refresh(app)
+    named(app, "Speaker 1").click()
+    app.get_by_role("button", name="Someone else spoke here").click()
+    app.get_by_role("button", name="Leave without a name").click()
+    named(app, "Unknown speaker").click()
+    app.get_by_label("Who is this?").fill("Emma")
+    app.keyboard.press("Enter")
+    expect(named(app, "Emma")).to_be_focused()
+
+
 def test_a_line_that_changed_meanwhile_is_not_given_a_name(
     app: Page, conn: Connection, work: Work, talk: Callable[..., None]
 ) -> None:

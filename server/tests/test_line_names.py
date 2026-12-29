@@ -250,6 +250,20 @@ def test_corrected_lines_stay_with_their_words_when_pages_go_or_come(
     assert right() == {"Good": "Ben", "Ask": None}
 
 
+def test_a_recording_without_any_name_left_says_that_the_owner_took_them_off(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None
+) -> None:
+    """docs/api, `lines_named`. Without it an app could not offer to name the lines again."""
+    store_kitchen(conn, owner)
+    work()
+    assert transcript_at(api, 100)["lines_named"] is False
+    put(api, [0, 1, 2, 3, 4, 5], None)
+    after = transcript_at(api, 100)
+    assert (after["speakers"], after["lines_named"]) == ([], True)
+    put(api, [0], "Ben")
+    assert whose(api) == ["Ben"] + [None] * 5
+
+
 def test_nothing_changes_when_one_line_is_not_as_the_owner_saw_it(
     api: TestClient, conn: Connection, owner: str, work: Work, script: None
 ) -> None:

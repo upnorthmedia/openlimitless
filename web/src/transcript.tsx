@@ -67,7 +67,7 @@ function Line({ place, speaker, turn, lengthMs, language, matches, spoken }: Lin
 }
 
 export function Lines({
-  transcript: { segments, speakers, language },
+  transcript: { segments, speakers, lines_named, language },
   matches,
   lengthMs,
   player,
@@ -107,7 +107,7 @@ export function Lines({
     const beginning = (index: number) => {
       const number = segments[index]?.speaker ?? null;
       const goesOn = index > 0 && number === segments[index - 1]?.speaker;
-      if (speakers.length === 0 || goesOn) return undefined;
+      if ((speakers.length === 0 && !lines_named) || goesOn) return undefined;
       return number === null ? null : byNumber.get(number);
     };
     const places = placesOf(segments);
@@ -129,7 +129,7 @@ export function Lines({
         spoken={null}
       />
     ));
-  }, [segments, speakers, lengthMs, language, matches]);
+  }, [segments, speakers, lines_named, lengthMs, language, matches]);
 
   useEffect(() => onScroll(() => (isFollowing.current = false)), []);
   useLayoutEffect(() => {

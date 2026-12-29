@@ -2665,7 +2665,8 @@ Sent as `application/json`.
         "number": 1,
         "person": null
       }
-    ]
+    ],
+    "lines_named": false
   },
   "summary": {
     "status": "ready",
@@ -2737,7 +2738,8 @@ Sent as `application/json`.
     "again": null,
     "segments": [],
     "speakers_status": "none",
-    "speakers": []
+    "speakers": [],
+    "lines_named": false
   },
   "summary": null,
   "corrections": {
@@ -2778,7 +2780,8 @@ Sent as `application/json`.
     "again": null,
     "segments": [],
     "speakers_status": "none",
-    "speakers": []
+    "speakers": [],
+    "lines_named": false
   },
   "summary": null,
   "corrections": {
@@ -3221,7 +3224,8 @@ Sent as `application/json`.
         "number": 1,
         "person": null
       }
-    ]
+    ],
+    "lines_named": false
   },
   "summary": {
     "status": "ready",
@@ -3293,7 +3297,8 @@ Sent as `application/json`.
     "again": null,
     "segments": [],
     "speakers_status": "none",
-    "speakers": []
+    "speakers": [],
+    "lines_named": false
   },
   "summary": null,
   "corrections": {
@@ -3334,7 +3339,8 @@ Sent as `application/json`.
     "again": null,
     "segments": [],
     "speakers_status": "none",
-    "speakers": []
+    "speakers": [],
+    "lines_named": false
   },
   "summary": null,
   "corrections": {
@@ -3775,7 +3781,8 @@ Sent as `application/json`.
         "number": 1,
         "person": null
       }
-    ]
+    ],
+    "lines_named": false
   },
   "summary": {
     "status": "ready",
@@ -4260,7 +4267,8 @@ Sent as `application/json`.
         "number": 1,
         "person": null
       }
-    ]
+    ],
+    "lines_named": false
   },
   "summary": {
     "status": "queued",
@@ -6041,7 +6049,8 @@ Sent as `application/json`.
           "name": "Anna"
         }
       }
-    ]
+    ],
+    "lines_named": false
   },
   "summary": null,
   "corrections": {
@@ -9720,6 +9729,7 @@ Written by the model the server's owner chose. It can be wrong.
 | `segments` | array of [Segment](#segment) | yes |  |
 | `speakers_status` | one of `none`, `queued`, `ready`, `failed` | yes | - `none`: the words are not ready, so nobody has looked for speakers.<br>- `queued`: the words are ready and the speakers follow. Words that had speakers before keep them until then.<br>- `ready`: every segment has its speaker, as far as the server can tell.<br>- `failed`: the server tried and gave up. The words are unaffected. |
 | `speakers` | array of [Speaker](#speaker) | yes | In the order they first speak. Empty until the first labels are ready. When the owner has put single lines right, a number can be missing. |
+| `lines_named` | boolean | yes | Whether the owner has said of single lines who said them. When they took every name off, `speakers` is empty and this is still true. |
 
 ### Vocabulary
 

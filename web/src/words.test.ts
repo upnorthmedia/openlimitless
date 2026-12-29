@@ -109,6 +109,7 @@ test("a line that somebody corrects stays until the field closes, beside what th
     language: "en",
     speakers_status: "none",
     speakers: [],
+    lines_named: false,
     segments: lines.map(([start_ms, text]) => ({ ...segment(text, ...text.split(" ")), start_ms })),
   });
   const said = ({ segments }: Transcript) => segments.map(({ start_ms, text }) => [start_ms, text]);

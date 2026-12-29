@@ -15,6 +15,7 @@ from description import SPEC, check, follow
 from fastapi.testclient import TestClient
 from pendant import STARTED, audio_pages, conversation, page, speech, store
 
+from wordfob import people
 from wordfob.auth import token_hash
 from wordfob.commands import retry_transcripts
 from wordfob.db import Connection, connect
@@ -570,13 +571,64 @@ def heard(start_ms: int, *said: tuple[int, int, list[float]]) -> HeardPart:
 
 
 def test_two_people_who_were_told_apart_stay_apart_whatever_is_heard_later() -> None:
-    first = heard(0, (0, 25_000, [1, 0]), (30_000, 55_000, [0, 1]))
+    first = heard(0, (0, 25_000, [1, 0]), (30_000, 55_000, [1, 3]))
     # Between the two, so that it makes one voice of all three.
-    later = heard(60_000, (0, 50_000, [1, 1]))
+    later = heard(60_000, (0, 50_000, [3, 2]))
     assert len(join([first, later], {}).voices) == 1
     found = join([first, later], {"Emma": [(0, 25_000)], "Adam": [(30_000, 55_000)]})
     assert sorted(found.people.values()) == ["Adam", "Emma"]
     assert [found.people[turn.voice] for turn in found.turns[:2]] == ["Emma", "Adam"]
+
+
+def test_many_people_heard_through_the_same_noise_stay_as_many_people() -> None:
+    """Found on 4 hours of public speech with a TV: 68 people came out as one voice.
+
+    Noise makes everyone more alike. Here two people are 0.45 alike, and what one says in two parts 0.75.
+    """
+    count = 40
+    shared, own, passing = np.sqrt([0.45, 0.30, 0.25])
+    parts = []
+    for number in range(2 * count):
+        vector = np.zeros(1 + 3 * count)
+        vector[[0, 1 + number % count, 1 + count + number]] = shared, own, passing
+        parts.append(heard(number * 60_000, (0, 50_000, vector.tolist())))
+    found = join(parts, {})
+    said = [turn.voice for turn in found.turns]
+    assert len(found.voices) == count
+    assert said[:count] == said[count:]
+
+
+def test_a_voice_mixed_from_several_people_gets_no_name(
+    api: TestClient, conn: Connection, owner: str, work: Work, script: None
+) -> None:
+    """Each of the three is only 0.45 like Adam, but the angle of their average to him says 0.66."""
+    three = np.array([[0.45, *side] for side in np.eye(3) * np.sqrt(1 - 0.45**2)])
+    parts = [heard(number * 60_000, (0, 50_000, voice.tolist())) for number, voice in enumerate(three)]
+    # Somebody said that one person says all of it, so it is one voice whatever it sounds like.
+    [mixed] = join(parts, {"Emma": [(0, 180_000)]}).voices.values()
+    one = mixed / np.linalg.norm(mixed)
+    assert one[0] == pytest.approx(0.66, abs=0.01)
+
+    store_kitchen(conn, owner)
+    work()
+    adam = conn.execute(
+        "INSERT INTO person (owner_id, name, voice, voice_model) VALUES (%s, 'Adam', '[2,0,0,0]', 'stand-in')"
+        " RETURNING id::text",
+        [owner],
+    ).fetchone()["id"]
+    assert people.recognize(conn, owner, one, "stand-in") == adam
+    assert people.recognize(conn, owner, mixed, "stand-in") is None
+    # The same when the voices were there before the name.
+    for speaker, voice in enumerate((one, mixed), 1):
+        conn.execute(
+            """
+            UPDATE person SET voice = %s::vector, voice_model = 'stand-in'
+            WHERE id = (SELECT person_id FROM segment WHERE speaker = %s LIMIT 1)
+            """,
+            [str(voice.tolist()), speaker],
+        )
+    people.spread(conn, owner, adam)
+    assert names(transcript_at(api, 100)) == ["Adam", None]
 
 
 def test_two_people_who_sound_alike_stay_apart_once_somebody_said_who_is_who() -> None:

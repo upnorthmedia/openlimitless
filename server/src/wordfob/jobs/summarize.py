@@ -15,7 +15,7 @@ from wordfob.recordings.corrections import keep_written_title
 from wordfob.recordings.shown import SHOWN_RECORDING
 from wordfob.summaries import store
 from wordfob.summaries.voices import summarize_day
-from wordfob.summaries.writing import Gone, WhileThere
+from wordfob.summaries.writing import TOO_LITTLE, Gone, WhileThere, is_too_little
 
 slow = 2
 LABELING = timedelta(minutes=1)
@@ -141,10 +141,15 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict], is_owner_know
         conn.execute(f"DELETE FROM summary {here} AND summary IS NULL", mine)
         conn.execute(f"UPDATE summary SET status = 'ready', is_outdated = true {here}", mine)
         return
-    written, in_day = None, True
-    if any(segment["text"].strip() for segment in segments):
-        there = WhileThere(model, lambda: _is_there(conn, mine))
-        written, in_day = summarize_day(there, segments, is_owner_known)
+    written, in_day, writer = None, True, None
+    if text := " ".join(segment["text"] for segment in segments).strip():
+        if is_too_little(text):
+            # Nothing to tell of the owner's day either.
+            written, in_day = TOO_LITTLE, False
+        else:
+            there = WhileThere(model, lambda: _is_there(conn, mine))
+            written, in_day = summarize_day(there, segments, is_owner_known)
+            writer = model
         # The last answer can take minutes. If the recording was deleted meanwhile, the owner can have given
         # the rest of it a title since, and that one is not for this summary.
         hold(conn, mine["owner_id"])
@@ -165,8 +170,8 @@ def _summarize(conn: Connection, mine: dict, segments: list[dict], is_owner_know
             "summary": written and written.summary,
             "action_items": Jsonb(written.action_items if written else []),
             "chapters": Jsonb(written.chapters if written else []),
-            "provider": model.provider if written else None,
-            "model": model.name if written else None,
+            "provider": writer and writer.provider,
+            "model": writer and writer.name,
             "in_day": in_day,
         },
     )

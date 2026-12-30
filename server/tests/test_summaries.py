@@ -189,7 +189,7 @@ def test_a_transcript_that_changes_gets_a_new_summary(
 ) -> None:
     model.reply = lambda text: DENTIST | {"title": "Later" if "goodbye" in text else "Earlier"}
     pages = audio_pages(speech())
-    hears("hello")
+    hears("hello to you")
     store(conn, owner, {index: body for index, body in pages.items() if index < 105})
     work("derive_recordings", "transcribe", "summarize")
     assert only_recording(api)["title"] == "Earlier"
@@ -269,15 +269,21 @@ def test_the_last_summary_does_not_wait_once_another_recording_has_begun(
     assert {one["first_page"]: one["title"] for one in recordings} == {100: "9 words", 200: "1 words"}
 
 
+SAID = ("one", "more", "word")
+
+
 class Hearing:
-    """An engine that hears one word in each page of audio."""
+    """An engine that hears "one more word" in each page of audio."""
 
     name, model = "stand-in", "none"
 
     def transcribe(self, sound: np.ndarray, vocabulary: list[str]) -> Transcription:
         starts = range(0, int(len(sound) / RATE * 1000), 1440)
-        words = [Word("word", start, start + 400, 0.9) for start in starts]
-        return Transcription("en", [Segment("word", word.start_ms, word.end_ms, [word]) for word in words])
+        said = [
+            [Word(word, start + at * 100, start + at * 100 + 100, 0.9) for at, word in enumerate(SAID)]
+            for start in starts
+        ]
+        return Transcription("en", [Segment(" ".join(SAID), w[0].start_ms, w[-1].end_ms, w) for w in said])
 
 
 def test_a_summary_of_words_that_changed_meanwhile_gives_way_to_another(
@@ -288,13 +294,13 @@ def test_a_summary_of_words_that_changed_meanwhile_gives_way_to_another(
 
     def reply(text: str) -> Reply:
         if late:
-            hears("goodbye")
+            hears("goodbye to you")
             store(conn, owner, {108: late.pop(108)})
             work("derive_recordings", "transcribe")
         return DENTIST | {"title": "Later" if "goodbye" in text else "Earlier"}
 
     model.reply = reply
-    hears("hello")
+    hears("hello to you")
     store(conn, owner, pages)
     work("derive_recordings", "transcribe", "summarize")
     # OPEN-239: the recording has grown, and a new summary comes every GROWING at most.
@@ -463,13 +469,13 @@ def test_a_summary_that_never_stops_writing_blanks_lets_the_next_recording_throu
 ) -> None:  # fmt: skip
     def reply(body: dict[str, Any]) -> Reply:
         text = body["messages"][-1]["content"]
-        if "buy coffee" in text:
+        if "buy more coffee" in text:
             return blank_tail(body, DENTIST | {"talks": [], "title": "Do not save this"})
         return DENTIST | {"talks": []}
 
     normal_reply = model.reply_to
     monkeypatch.setattr(model, "reply_to", reply)
-    hears("buy coffee")
+    hears("buy more coffee")
     store(conn, owner, audio_pages(speech(), 100, STARTED))
     work("derive_recordings", "transcribe")
     hears("call the dentist")
@@ -740,6 +746,33 @@ def test_a_recording_nobody_spoke_in_is_not_sent_to_the_model(
     work()
     summary = opened(api)["summary"]
     assert (summary["status"], summary["title"], summary["action_items"]) == ("ready", None, [])
+    assert ask(api, "/v1/recaps")["recaps"] == []
+    assert model.requests == []
+
+
+@pytest.mark.parametrize("heard", ["Okay.", "Thank you.", "\u597d\u7684\u3002", "..."])
+def test_a_word_or_two_gets_a_note_without_the_model(
+    api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
+    heard: str,
+) -> None:  # fmt: skip
+    """OPEN-288: a model left the title of one-word recordings empty, and they failed after 5 tries."""
+    model.reply = lambda _: DENTIST | {"talks": [], "title": " "}
+    hears(heard)
+    store(conn, owner, audio_pages(speech()))
+    fail_for_good(conn, work)
+    summary = opened(api)["summary"]
+    assert summary == {
+        "status": "ready",
+        "title": "Too little said",
+        "summary": "Only a word or two was heard, too little to write about.",
+        "action_items": [],
+        "chapters": [],
+        "provider": None,
+        "model": None,
+        "error": None,
+    }
+    assert only_recording(api)["title"] == "Too little said"
+    # It says nothing about the day.
     assert ask(api, "/v1/recaps")["recaps"] == []
     assert model.requests == []
 

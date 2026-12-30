@@ -22,6 +22,9 @@ class StandInModel:
         """The voices it says are from a TV, when it is asked whose they are. Such as "speaker_2"."""
         self.is_program = False
         """What it says when it is asked whether all of a recording is a TV."""
+        self.was_on = ""
+        """What it says the show was about that was on before the owner spoke, when it is asked about that
+        opening. Without it, people were there."""
         self.stretches: list[tuple[int, str]] = []
         """Where people and something played take over from each other: the first line, and which of the two,
         "people" or "played". Without any, there are only people."""
@@ -94,6 +97,8 @@ class StandInModel:
             return {"all_of_it": "", "kind": kind, "stretches": stretches}
         if asked == {"things", "source"}:
             return {"things": [], "source": "pieces" if self.is_pieces else "talk"}
+        if asked == {"about", "source"}:
+            return {"about": self.was_on, "source": "a program" if self.was_on else "real people"}
         if asked == {"source"}:
             return {"source": "a program" if self.is_program else "real people"}
         if all(name.startswith("line_") for name in asked):
@@ -149,7 +154,7 @@ class StandInModel:
 def asks_for_voices(body: dict[str, Any]) -> bool:
     """Whether it is to tell a TV from people, which comes before a summary."""
     names = _properties(body)
-    return bool(names & {"stretches", "things"}) or (
+    return bool(names & {"stretches", "things"} or names == {"about", "source"}) or (
         bool(names) and all(name == "source" or name.startswith(("speaker_", "line_")) for name in names)
     )
 

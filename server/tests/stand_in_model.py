@@ -22,6 +22,13 @@ class StandInModel:
         """The voices it says are from a TV, when it is asked whose they are. Such as "speaker_2"."""
         self.is_program = False
         """What it says when it is asked whether all of a recording is a TV."""
+        self.stretches: list[tuple[int, str]] = []
+        """Where people and something played take over from each other: the first line, and which of the two,
+        "people" or "played". Without any, there are only people."""
+        self.is_pieces = False
+        """What it says when it is asked whether what little is left beside something played is no talk."""
+        self.really_there: set[int] = set()
+        """The lines that people said, when it is asked about single ones beside something played."""
         self.to_dos: Callable[[str], list[dict[str, Any]]] = lambda _: []
         """The tasks it finds in the lines it is sent, when it is asked for them. See `to_do`."""
         self._listed: list[dict[str, Any]] = []
@@ -66,14 +73,35 @@ class StandInModel:
 
     def reply_to(self, body: dict[str, Any]) -> Reply:
         if asks_for_voices(body):
-            if _properties(body) == {"source"}:
-                return {"source": "a program" if self.is_program else "real people"}
-            return {
-                voice: {"says": "", "source": "broadcast" if voice in self.played else "there"}
-                for voice in _properties(body)
-            }
+            return self.reply_about_voices(_properties(body))
         text = body["messages"][-1]["content"]
-        return self.reply_about_to_dos(body, text) if asks_for_to_dos(body) else self.reply(text)
+        if asks_for_to_dos(body):
+            return self.reply_about_to_dos(body, text)
+        reply = self.reply(text)
+        if "sentences" in _properties(body) and isinstance(reply, dict) and "text" in reply:
+            # A recap is asked for sentence by sentence, and most tests write one.
+            return {"others": "nobody", "sentences": [reply["text"]]}
+        if "talks" in _properties(body) and isinstance(reply, dict) and "summary" in reply:
+            return {"talks": [], **reply}
+        return reply
+
+    def reply_about_voices(self, asked: set[str]) -> Reply:
+        """First where something played, then single lines, each voice or all, and what is left."""
+        if "stretches" in asked:
+            sources = {source for _, source in self.stretches}
+            kind = "both" if len(sources) > 1 else "only played" if sources == {"played"} else "only people"
+            stretches = [{"first": first, "about": "", "source": source} for first, source in self.stretches]
+            return {"all_of_it": "", "kind": kind, "stretches": stretches}
+        if asked == {"things", "source"}:
+            return {"things": [], "source": "pieces" if self.is_pieces else "talk"}
+        if asked == {"source"}:
+            return {"source": "a program" if self.is_program else "real people"}
+        if all(name.startswith("line_") for name in asked):
+            there = {f"line_{number}" for number in self.really_there}
+            return {line: {"fits": "", "source": "there" if line in there else "played"} for line in asked}
+        return {
+            voice: {"says": "", "source": "broadcast" if voice in self.played else "there"} for voice in asked
+        }
 
     def reply_about_to_dos(self, body: dict[str, Any], text: str) -> Reply:
         """First it lists where they were said, then it is asked about each line by itself, three times."""
@@ -121,14 +149,16 @@ class StandInModel:
 def asks_for_voices(body: dict[str, Any]) -> bool:
     """Whether it is to tell a TV from people, which comes before a summary."""
     names = _properties(body)
-    return bool(names) and all(name == "source" or name.startswith("speaker_") for name in names)
+    return bool(names & {"stretches", "things"}) or (
+        bool(names) and all(name == "source" or name.startswith(("speaker_", "line_")) for name in names)
+    )
 
 
 def asks_for_to_dos(body: dict[str, Any]) -> bool:
     """Whether it is to list what may be a to-do, or to judge one line of those."""
     return _properties(body) in (
         {"tasks"},
-        {"about", "who", "when", "how_sure", "task"},
+        {"about", "says", "who", "when", "how_sure", "task"},
         {"promise", "status", "is_clear"},
         {"scene", "source"},
     )
@@ -144,12 +174,14 @@ def to_do(
     status: str = "still to do",
     is_clear: str = "yes",
     source: str = "real talk",
+    says: str = "own plan",
 ) -> dict[str, Any]:
     """A task as the model is asked to describe it, in all its answers."""
     return {
         "line": line,
         "quote": quote,
         "about": "",
+        "says": says,
         "who": who,
         "when": when,
         "how_sure": how_sure,

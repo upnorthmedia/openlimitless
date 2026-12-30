@@ -113,7 +113,7 @@ def test_every_answer_gives_the_time_something_was_said(
     def notes(text: str) -> dict[str, Any]:
         if "[1] " not in text:
             return {"text": "A day."}
-        return {"title": "Reminders", "summary": "Reminders."}
+        return {"title": "Reminders", "summary": "Three reminders."}
 
     model.reply, model.to_dos = notes, calls_the_dentist
     # 4.08 seconds of speech, 4 minutes of quiet, and other speech. Whisper writes words that are said twice

@@ -18,15 +18,26 @@ A model can be wrong. Use the link on an action item or an answer to hear what w
 
 The server talks to any program that answers like OpenAI's Chat Completions. With [Ollama](https://ollama.com) on the computer the server runs on:
 
-1. Get a model, such as `ollama pull gemma4`. Larger ones write better and need more memory.
-2. Put these lines in `.env`:
+1. Get Gemma 4 12B, with `ollama pull gemma4:12b-it-qat`. It is 7 GB to download and takes about 10 GB of memory while it writes. This is the model we measure with.
+2. Ollama reads only 4,096 tokens at once on many computers, too few to follow a longer talk. Save these lines as `Modelfile`, and run `ollama create wordfob-notes --file Modelfile`:
+
+    ```
+    FROM gemma4:12b-it-qat
+    PARAMETER num_ctx 16384
+    PARAMETER temperature 0.2
+    ```
+
+3. Put these lines in `.env`:
 
     ```sh
     WORDFOB_AI_PROVIDER=local
-    WORDFOB_AI_MODEL=gemma4
+    WORDFOB_AI_MODEL=wordfob-notes
+    WORDFOB_AI_CONTEXT_TOKENS=16384
     ```
 
-3. Start the server again, so that it reads them: `docker compose up --detach --wait`
+4. Start the server again, so that it reads them: `docker compose up --detach --wait`
+
+On a computer without that much memory to spare, the smaller `gemma4:e4b-it-qat` works too. It leaves out more, and understands less of who has to do what.
 
 It looks for Ollama at `http://host.docker.internal:11434/v1`. That name is the computer Docker runs on. For another program or another computer of yours, set `WORDFOB_AI_URL`. LM Studio, for example, is at `http://host.docker.internal:1234/v1`.
 
@@ -34,13 +45,9 @@ With `local`, the server connects only to addresses that are private: this compu
 
 **On Linux**, which has not been tried yet, Ollama listens where containers cannot reach it. Set `OLLAMA_HOST` to the address `ip -4 addr show docker0` prints, such as `172.17.0.1`, in [Ollama's service](https://docs.ollama.com/faq#setting-environment-variables-on-linux). A firewall on that computer has to let Docker's networks reach port 11434. Don't use `0.0.0.0`, which opens Ollama to your whole network.
 
-**Context length.** Ollama reads 4,096 tokens at once on a computer with less than 24 GB of graphics memory, and drops what does not fit without saying so. The server therefore sends a long transcript in parts that fit in 4,096. If you [give Ollama more](https://docs.ollama.com/context-length), say so here too, and it reads more at once and writes better summaries of long recordings:
+**Context length.** Ollama reads 4,096 tokens at once on a computer with less than 24 GB of graphics memory, and drops what does not fit without saying so. The server therefore sends a long transcript in parts that fit in 4,096, unless `WORDFOB_AI_CONTEXT_TOKENS` says that the model reads more. Both numbers have to agree: `num_ctx` in the `Modelfile`, or [Ollama's own setting](https://docs.ollama.com/context-length), and the one in `.env`. With 16,384, half an hour of talk fits at once.
 
-```sh
-WORDFOB_AI_CONTEXT_TOKENS=32768
-```
-
-**Reply length.** Each local reply has a 600-token limit, so a model that keeps writing blank lines does not hold up other recordings. So that a long answer still fits, the server also tells the model how long each title, summary and chapter may be, and asks about 12 voices at a time when it [tells a TV from people](#your-day-and-a-tv). If the model reaches the limit, the server asks once more for a short reply. Both attempts share a two-minute wait budget, or less if someone is waiting for an answer. If a summary or recap still cannot be written, the worker moves on and retries the job later.
+**Reply length.** Each local reply has a limit, so a model that keeps writing blank lines does not hold up other recordings: an eighth of what the model reads at once, but at least 600 tokens and at most 2,000. So that a long answer still fits, the server also tells the model how long each title, summary and chapter may be, and asks about 12 voices at a time when it [tells a TV from people](#your-day-and-a-tv). If the model reaches the limit, the server asks once more for a short reply. Both attempts share a wait budget of five minutes, or less if someone is waiting for an answer. If a summary or recap still cannot be written, the worker moves on and retries the job later.
 
 ## A hosted model, with your own key
 
@@ -53,7 +60,7 @@ WORDFOB_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. Before each summary it gets the same words once or twice more, to [tell a TV from people](#your-day-and-a-tv), with a number for each voice and which one is yours, but no names. If you speak in it, it gets your lines and what was said around them again to find your action items, and the lines around each possible one up to three times. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `WORDFOB_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It gets a number for each voice and which one is yours, but no names. Before each summary it gets the same words two or three times more, to [tell a TV from people](#your-day-and-a-tv), and lines of it once or twice again if something played beside a talk. If you speak in it, it gets your lines and what was said around them again to find your action items, and the lines around each possible one up to three times. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `WORDFOB_AI_CONTEXT_TOKENS` changes that.
 
 ## Your action items
 
@@ -61,31 +68,35 @@ The company that runs the model gets the words of every transcript, including th
 
 After that, the model gets your own lines and what was said within 20 seconds of them. It lists what you said you will do, or were asked to do, if it is clear what that is. Wishes, ideas, advice, things done right there and what somebody else will do are left out. So is what sounds like a show, even if the server took an actor's voice for yours, which can happen in a recording of several hours. Whatever is in doubt is left out too, so expect it to miss one now and then.
 
-On 40 short made-up conversations, `gemma4:e4b-it-qat` listed 24 of the 30 tasks in them, and 2 that were none, such as putting on shoes before leaving. A real day has more jokes, half sentences and shows in it, so expect more wrong ones there. Those were written in English. In other languages it may list more that nobody can use later, such as "Talk to him".
+On 17 short made-up conversations, `gemma4:12b-it-qat` listed 14 or 15 of the 19 tasks in them, and 2 or 3 that were none, in three tries. A real day has more jokes, half sentences and shows in it, so expect more wrong ones there. Those were written in English. In other languages it may list more that nobody can use later, such as "Talk to him".
 
 **If something on the list is what somebody else said,** your name is on their line. [Take it off that line](speakers.md#lines-someone-else-said), and the list is written again without it.
 
 ## Your day, and a TV
 
-A pendant also hears the TV. Before the server has a summary written, it asks the model which [voices](speakers.md) are people who are there and which come from a TV, a video, a radio or a podcast. What those say stays in the transcript, and is left out of the title, the summary, the action items, the chapters and the recap.
+A pendant also hears the TV, a stream and the clips on a phone. Before the server has a summary written, it asks the model what was people and what was played:
+
+1. Where in the recording something played, and where people talked. A few lines of talk among clips are looked at a second time, and so are a short talk without you and lines of yours in the middle of a video.
+2. Which of the [voices](speakers.md) in the rest are people who are there, and which come from a TV, a video, a radio or a podcast.
+
+What was played stays in the transcript, and is left out of the title, the summary, the action items, the chapters and the recap. If only a little talk is left beside it, the model says whether that is one talk or pieces of several clips, and pieces are left out as well. A recording that is too broken to tell what anybody talked about counts as played too.
 
 **Say which voice is yours.** [Name it and check "This is me"](speakers.md#which-speaker-is-you). It tells the model who you are, and the server who only listened:
 
 | Recording | Title and summary | Action items and the day's recap |
 | --- | --- | --- |
-| You speak in it | About what people said there | Yes |
+| You speak in it | About what you and the others said there, and whose plans are whose | Yes |
 | You never speak in it, such as a meeting you listen to | Yes | No |
 | Only a TV or a video, and the model notices | Yes, and the title starts with "TV or video:" | No |
 
 Until you say which voice is yours, a recording without you counts for the recap like any other. If the server could not tell any voices apart in a recording, it counts too.
 
-What to expect was measured on 39 short made-up recordings, with `gemma4:e4b-it-qat` and the owner's voice known. Real recordings are harder, because the server also mixes up voices.
+What to expect was measured with `gemma4:12b-it-qat` and the owner's voice known, on 20 short made-up recordings of talk, of shows and of both, and on 9 longer ones. In most of those a video's lines had the owner's number, as happens in real recordings.
 
-- **Real conversations:** none of the 15 lost a line, a meeting and a lesson the owner only heard among them.
-- **People and a TV together:** 9 of 11 were sorted without a mistake, and the other two had one line on the wrong side.
-- **Only a TV, a video or a podcast:** all 13 stayed out of the day. The model itself noticed 7, those with a host, a commentator, news or advertisements. Acted scenes pass for people and get an ordinary title. They stay out because the owner is not heard in them.
+- **The short ones:** 19 of 20 were sorted without a mistake. In the other one, a line of a talk beside a cartoon was lost.
+- **The longer ones:** a video before a call, a stream during dinner and a video beside somebody at work were left out, and the talk stayed. A minute of broken clips and a recording of only a video stayed out of the day.
 
-So an acted show can still get into the summary of a recording you speak in at another time.
+An acted scene and a told joke are the hardest: without a host or an audience they can pass for people. They still stay out of the day if nothing in them is taken for your voice.
 
 Summaries that are already written stay as they are. To have them written again, after you said which voice is yours or chose another model:
 
@@ -104,7 +115,7 @@ A recap covers the recordings that started on one day and are [part of yours](#y
 WORDFOB_TIME_ZONE=America/Chicago
 ```
 
-Without it, days are in UTC. A recap is written again when another recording of that day gets a summary.
+Without it, days are in UTC. A recap is two to five sentences that tell you your day, and what others will do is told as theirs. It is written again when another recording of that day gets a summary.
 
 ## Questions
 

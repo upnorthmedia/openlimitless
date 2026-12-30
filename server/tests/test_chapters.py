@@ -132,7 +132,7 @@ def test_a_day_of_talk_gets_a_short_list(model: StandInModel, choose: Callable) 
     def reply(text: str) -> Reply:
         line = int(text[1 : text.index("]")]) if text.startswith("[") else 0
         chapters = [{"title": f"Place {line - 1}", "line": line, "quote": f"place {line - 1}"}]
-        filled = DENTIST | {"summary": "They talked about places. " * 10, "chapters": chapters}
+        filled = DENTIST | {"talks": [], "summary": "They talked about places. " * 10, "chapters": chapters}
         return {name: filled.get(name, "They talked about places.") for name in asked_for(model)[-1]}
 
     model.reply = reply

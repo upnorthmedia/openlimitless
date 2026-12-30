@@ -26,8 +26,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 _CONNECT_SECONDS = 10
 _ANSWER_SECONDS = 15 * 60
-_LOCAL_SECONDS = 120
+_LOCAL_SECONDS = 300
 _LOCAL_TOKENS = 600
+_MOST_LOCAL_TOKENS = 2000
 _LONGEST_ANSWER = 4 * 1024 * 1024
 _LIMITS = ("maxLength", "maxItems")
 # The only words of a service's that are passed on. What it says beside them can quote what it was sent, and
@@ -240,6 +241,8 @@ class LocalModel(_ChatModel):
                 f"{self.name} runs on Ollama's own servers. Name a model that is on your computer, or set"
                 " WORDFOB_AI_PROVIDER to hosted."
             )
+        # An eighth of what it reads at once, which the text it is sent leaves free.
+        self._reply_tokens = min(max(self.context_tokens // 8, _LOCAL_TOKENS), _MOST_LOCAL_TOKENS)
 
     def _connection(self) -> http.client.HTTPConnection:
         kind = _PrivateTlsConnection if self._url.scheme == "https" else _PrivateConnection
@@ -252,7 +255,7 @@ class LocalModel(_ChatModel):
         deadline = time.monotonic() + within
         # The cap still works when a model has finished its JSON but keeps generating blank lines.
         # A model that thinks first can take ten times as long, and its thoughts use up the context.
-        body = body | {"max_tokens": _LOCAL_TOKENS, "reasoning_effort": "none"}
+        body = body | {"max_tokens": self._reply_tokens, "reasoning_effort": "none"}
         choice = super()._choice(body, within, before_each)
         if choice.get("finish_reason") != "length":
             return choice
@@ -267,7 +270,9 @@ class LocalModel(_ChatModel):
             choice = super()._choice(retry, left, before_each)
             if choice.get("finish_reason") != "length":
                 return choice
-        raise ModelError(f"{self.name} hit the {_LOCAL_TOKENS}-token local reply limit before it finished.")
+        raise ModelError(
+            f"{self.name} hit the {self._reply_tokens}-token local reply limit before it finished."
+        )
 
 
 class HostedModel(_ChatModel):

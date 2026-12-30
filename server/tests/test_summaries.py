@@ -94,7 +94,7 @@ def assert_asked_for_a_title_only_with_room_for_one(model: StandInModel) -> None
     """A small local model runs past its reply limit when a part, which has no title, is asked for one."""
     for request in model.requests:
         fields = request["body"]["response_format"]["json_schema"]["schema"]["properties"]
-        assert ("The title has" in request["body"]["messages"][0]["content"]) == ("title" in fields)
+        assert ("- title:" in request["body"]["messages"][0]["content"]) == ("title" in fields)
 
 
 def fail_for_good(conn: Connection, work: Work) -> None:
@@ -434,7 +434,7 @@ def test_nothing_is_written_until_a_model_is_chosen_and_then_older_recordings_ge
     [
         (said("I'd be happy to help."), "did not answer in the form", 5),
         (said('{"title": "Remind', "length"), "local reply limit", 10),
-        (said(DENTIST | {"title": " "}), "left out part of its answer", 5),
+        (said(DENTIST | {"talks": [], "title": " "}), "left out part of its answer", 5),
         ({"choices": []}, "did not answer like a language model", 5),
     ],
 )
@@ -464,8 +464,8 @@ def test_a_summary_that_never_stops_writing_blanks_lets_the_next_recording_throu
     def reply(body: dict[str, Any]) -> Reply:
         text = body["messages"][-1]["content"]
         if "buy coffee" in text:
-            return blank_tail(body, DENTIST | {"title": "Do not save this"})
-        return reminders(text)
+            return blank_tail(body, DENTIST | {"talks": [], "title": "Do not save this"})
+        return DENTIST | {"talks": []}
 
     normal_reply = model.reply_to
     monkeypatch.setattr(model, "reply_to", reply)
@@ -502,10 +502,12 @@ def test_a_local_model_that_runs_on_still_finishes_its_title_summary_and_recap(
     def reply(body: dict[str, Any]) -> Reply:
         properties = body["response_format"]["json_schema"]["schema"]["properties"]
         # The text of a recap, and of what a very long recording is shortened to before it gets its title.
+        if "sentences" in properties:
+            return {"others": "nobody", "sentences": ["A quiet day."]}
         long = "text" if "text" in properties else "summary"
         if properties[long].get("maxLength", 10_000) > 1_500:
             return 200, said(f'{{"{long}": "' + "and then " * 300, "length")
-        return {"text": "A quiet day."} if long == "text" else dict(DENTIST)
+        return {"text": "A quiet day."} if long == "text" else DENTIST | {"talks": []}
 
     monkeypatch.setattr(model, "reply_to", reply)
     line = {"start_ms": 0, "end_ms": 1_000, "text": "call the dentist", "words": []}
@@ -514,15 +516,104 @@ def test_a_local_model_that_runs_on_still_finishes_its_title_summary_and_recap(
     assert recap(llm.load_model(), ["call the dentist"]) == "A quiet day."
 
 
+@pytest.mark.parametrize(("context", "reply"), [("4096", 600), ("16384", 2000)])
+def test_a_local_model_that_reads_more_may_write_more(
+    model: StandInModel, choose: Callable, context: str, reply: int
+) -> None:
+    """The owner's ask was a larger model, whose summary of a long talk is cut off after 600 tokens."""
+    choose(context_tokens=context)
+    summarize(llm.load_model(), [talk("Me", "call the dentist")])
+    assert model.requests[0]["body"]["max_tokens"] == reply
+
+
+def talk(who: str | int | None, text: str) -> dict[str, Any]:
+    """A line of a transcript: "Me" is the owner, and a number any other speaker."""
+    line = {"start_ms": 0, "end_ms": 1_000, "text": text, "words": []}
+    return line | {"speaker": 1 if who == "Me" else who, "is_self": who == "Me"}
+
+
+ASKED, PLUMBER = talk("Me", "Can you fix the tap on Thursday?"), talk(2, "I have to order the part first")
+CAR = talk(3, "And I will bring the car back")
+
+
+@pytest.mark.parametrize(
+    ("lines", "told"),
+    [
+        ([ASKED, PLUMBER, CAR], ["Me", "Speaker 2", "Speaker 3"]),
+        # A model writes down whatever number it is told, and here nobody needs one.
+        ([ASKED, PLUMBER], ["Me", "The other person"]),
+        ([talk(None, "Turn left"), CAR], ["Someone", "Speaker 3"]),
+    ],
+)
+def test_the_writer_is_told_who_said_each_line(
+    model: StandInModel, lines: list[dict[str, Any]], told: list[str]
+) -> None:
+    """The owner's ask: a summary and a recap of what they did and said, never of what others will do."""
+    summarize(llm.load_model(), lines)
+    [asked] = model.texts
+    assert asked.splitlines() == [
+        f"[{number}] {who}: {line['text']}"
+        for number, (who, line) in enumerate(zip(told, lines, strict=True), 1)
+    ]
+    instructions = model.requests[0]["body"]["messages"][0]["content"]
+    assert ('write to them as "you"' in instructions) == ("Me" in told)
+
+
+@pytest.mark.parametrize("context", ["4096", "16384"])
+def test_a_summary_that_only_repeats_the_title_is_asked_for_again(
+    model: StandInModel, choose: Callable, context: str
+) -> None:
+    """Gemma 4 12B wrote "Bathroom ceiling leak and Marek's visit" as both, and what was decided was lost."""
+
+    def reply(_: str) -> Reply:
+        asked = model.requests[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]
+        twice = {"title": "Leaking ceiling", "summary": "Leaking ceiling."}
+        return twice if "title" in asked else {"summary": "Marek comes tomorrow at nine."}
+
+    model.reply = reply
+    choose(context_tokens=context)
+    # Two parts for the smaller one, whose summaries are put together.
+    lines = [talk("Me", "The ceiling is leaking " + "again " * 200) for _ in range(10)]
+    made = summarize(llm.load_model(), lines)
+    assert (made.title, made.summary) == ("Leaking ceiling", "Marek comes tomorrow at nine.")
+
+
+def test_a_transcript_without_speakers_has_no_made_up_ones(model: StandInModel) -> None:
+    summarize(llm.load_model(), [talk(None, "call the dentist")])
+    assert model.texts == ["[1] call the dentist"]
+
+
+@pytest.mark.parametrize(("written", "requests"), [(5, 1), (6, 2)])
+def test_a_recap_of_more_than_five_sentences_is_written_again_shorter(
+    model: StandInModel, written: int, requests: int
+) -> None:
+    """The owner's ask, after one that copied the day's notes as a list: a few plain sentences."""
+    long = " ".join(f"You did {number}." for number in range(1, written + 1))
+    model.reply = lambda text: {"text": "You did it all." if text == long else long}
+    assert recap(llm.load_model(), ["09:04, Reminders: Three."]) == (
+        "You did it all." if requests == 2 else long
+    )
+    assert len(model.requests) == requests
+
+
+def test_a_recap_is_not_told_a_speakers_number(model: StandInModel) -> None:
+    """Beside a transcript it says who that is, and in a recap nothing."""
+    model.reply = lambda text: {"text": text}
+    told = recap(llm.load_model(), ["09:04, Flyers: Speaker 12 orders the flyers, and Speaker 2 is away."])
+    assert told == "09:04, Flyers: someone orders the flyers, and someone is away."
+
+
 def test_a_recap_is_asked_again_when_its_reply_keeps_writing_blanks(
     api: TestClient, conn: Connection, owner: str, work: Work, hears: Callable, model: StandInModel,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
+    normal_reply = model.reply_to
+
     def reply(body: dict[str, Any]) -> Reply:
         text = body["messages"][-1]["content"]
         if "[1] " not in text and not body.get("frequency_penalty"):
-            return blank_tail(body, {"text": "Do not save this"})
-        return reminders(text)
+            return blank_tail(body, {"others": "nobody", "sentences": ["Do not save this"]})
+        return normal_reply(body)
 
     monkeypatch.setattr(model, "reply_to", reply)
     hears("call the dentist")
@@ -543,7 +634,7 @@ def test_a_long_recording_is_read_in_parts_that_fit(model: StandInModel, choose:
 
     def reply(text: str) -> Reply:
         asked = model.requests[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]
-        filled = {"title": "Reminders", "chapters": []}
+        filled = {"title": "Reminders", "chapters": [], "talks": ["Coffee"] * 8}
         return {name: filled.get(name, "Coffee and notes. " * 20) for name in asked}
 
     model.reply = reply

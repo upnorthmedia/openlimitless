@@ -16,13 +16,12 @@ from wordfob.db import Connection
 from wordfob.jobs.embed_segments import queue_embedding
 from wordfob.queue import Job, is_queued_again
 from wordfob.recordings.grouping import PACKET_MS, Recording
-from wordfob.recordings.line_names import Said, cut_lines, said_in_lines, save_lines
+from wordfob.recordings.line_names import Said, cut_lines, save_lines
 from wordfob.recordings.parts import done_until, fingerprint, read_part
 from wordfob.recordings.speakers import (
     Heard,
     HeardPart,
     Lines,
-    Span,
     Speakers,
     Turn,
     hear,
@@ -203,13 +202,7 @@ def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | 
 
 def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -> None:
     owner_id, transcript_id = str(row["owner_id"]), row["transcript_id"]
-    in_lines = said_in_lines(conn, owner_id, row["id"])
-
-    def who(spans: list[Span]) -> list[int | Said | None]:
-        voices = voices_of(spans, heard.turns)
-        return [in_lines.at(*span) or voice for span, voice in zip(spans, voices, strict=True)]
-
-    parts = cut_lines(conn, owner_id, transcript_id, who)
+    parts = cut_lines(conn, owner_id, row["id"], transcript_id, lambda spans: voices_of(spans, heard.turns))
     # Voices kept by an earlier run, or they would stay behind with no lines.
     conn.execute(
         "DELETE FROM person WHERE owner_id = %s AND heard_in = %s AND name IS NULL", [owner_id, transcript_id]

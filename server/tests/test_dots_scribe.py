@@ -10,6 +10,7 @@ else is real: the voices, the model that times the words, and the one that finds
 
 import json
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 
 import huggingface_hub
@@ -20,19 +21,29 @@ from faster_whisper.vad import get_speech_timestamps
 from pendant import FIXTURES, audio_pages, conversation, party, store
 from test_corrections import correct, later
 from test_line_names import put, whose
-from test_speakers import ask, name, recording_at, short_parts, store_garage, store_kitchen, transcript_at
+from test_speakers import (
+    ScriptEngine,
+    ask,
+    name,
+    recording_at,
+    short_parts,
+    store_garage,
+    store_kitchen,
+    transcript_at,
+)
 
 from wordfob.db import Connection
 from wordfob.jobs import transcribe
 from wordfob.recordings import dots_model, dots_scribe
 from wordfob.recordings.dots_scribe import DotsScribe
-from wordfob.recordings.engine import EngineUnavailable, Transcription, load_engine
+from wordfob.recordings.engine import EngineUnavailable, Segment, Transcription, Word, load_engine
 from wordfob.recordings.loudness import Evened
 from wordfob.recordings.samples import RATE, stretch
 from wordfob.recordings.speech_cpp import Heard, Turn, check_processor
 from wordfob.recordings.word_times import WordTimes
 
 type Work = Callable[..., None]
+type Command = Callable[..., str]
 
 WROTE = json.loads((FIXTURES / "dots-scribe.json").read_text())
 EMMA, ADAM, BELLA = "Emma", "Adam", "Bella"
@@ -272,11 +283,107 @@ def test_what_the_owner_said_stays(
 
     if again == "grows":
         store(conn, owner, pages)
+        # The end of Adam's line, which was not there yet, goes by his voice. Bella talks before it.
+        right.insert(6, ADAM)
     else:
         ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
     later(conn, work)
     assert whose(api) == right
     assert "call the electrician today" in transcript_at(api, 100)["segments"][4]["text"]
+
+
+class Sentences(ScriptEngine):
+    """Writes each sentence as a line, and cannot tell voices apart, as the other engines."""
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        lines = []
+        for line in super().transcribe(samples, vocabulary).segments:
+            ends = [number for number, word in enumerate(line.words, 1) if word.text[-1] in ".?"]
+            for start, end in pairwise([0, *ends]):
+                words = line.words[start:end]
+                text = "".join(f" {word.text}" for word in words)
+                lines.append(Segment(text, words[0].start_ms, words[-1].end_ms, words))
+        return Transcription("en", lines)
+
+
+def test_a_name_stays_on_its_words_when_another_engine_makes_one_line_of_more(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    engine: DotsScribe,
+    monkeypatch: pytest.MonkeyPatch,
+    command: Command,
+) -> None:
+    """The plan the owner approved: names set by hand and corrections stay."""
+    monkeypatch.setattr(transcribe, "load_engine", Sentences)
+    store_kitchen(conn, owner)
+    work()
+    name(api, 100, 1, EMMA)
+    name(api, 100, 2, ADAM)
+    before = [line["text"] for line in transcript_at(api, 100)["segments"]]
+    put(api, [before.index("That is good to hear.")], "Ben")
+    put(api, [before.index("Coffee sounds great.")], None)
+    correct(api, "bread", "cake")
+
+    def said() -> list[tuple[str, str | None]]:
+        texts = [line["text"].strip() for line in transcript_at(api, 100)["segments"]]
+        return list(zip(texts, whose(api), strict=True))
+
+    by_dots = [turn.text.strip() for turn in turns("kitchen")]
+    right = [
+        (by_dots[0], EMMA),
+        (by_dots[1], ADAM),
+        ("That is good to hear.", "Ben"),
+        ("I am making coffee now, and there is cake on the table.", EMMA),
+        ("Coffee sounds great.", None),
+        ("I have to call the plumber today because the kitchen sink is leaking again.", ADAM),
+        (by_dots[4], EMMA),
+        (by_dots[5], ADAM),
+    ]
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Evened(engine))
+    ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
+    work("transcribe")
+    # Nobody has listened to the voices yet.
+    assert said() == right
+    work()
+    assert said() == right
+    command("label-again", recording_at(api, 100))
+    work()
+    assert said() == right
+
+
+class AtOnce:
+    """Hears two people begin and end at the same moments."""
+
+    name, model = "at-once", "none"
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        lines = []
+        for voice, text in enumerate(("Did you sleep?", "Good morning, Emma.")):
+            words = [Word(word, at * 500, at * 500 + 500, 1.0) for at, word in enumerate(text.split())]
+            lines.append(Segment(f" {text}", 0, 1500, words, voice=voice))
+        return Transcription("en", lines)
+
+
+def test_each_of_two_lines_with_the_same_times_keeps_its_own_name(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    monkeypatch: pytest.MonkeyPatch,
+    command: Command,
+) -> None:
+    """The plan the owner approved: names set by hand stay."""
+    monkeypatch.setattr(transcribe, "load_engine", AtOnce)
+    store_kitchen(conn, owner)
+    work()
+    put(api, [0], "Ben", number=1, count=2)
+    put(api, [1], "Carl", number=2, count=2)
+    assert whose(api) == ["Ben", "Carl"]
+    command("label-again", recording_at(api, 100))
+    work()
+    assert whose(api) == ["Ben", "Carl"]
 
 
 def test_a_voice_that_was_named_is_known_in_the_next_recording(

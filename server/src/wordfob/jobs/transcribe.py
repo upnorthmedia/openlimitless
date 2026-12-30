@@ -275,7 +275,7 @@ def _finish(
             ],
         )  # fmt: skip
     put_back(conn, row, recording, transcript_id)
-    keep_names(conn, mine["owner_id"], transcript_id, names)
+    keep_names(conn, mine["owner_id"], row["id"], transcript_id, names)
     # A job of its own, so the words can be read before anyone knows who said them.
     enqueue(
         conn, mine["owner_id"], "label_speakers", {"transcript_id": transcript_id}, dedup_key=transcript_id

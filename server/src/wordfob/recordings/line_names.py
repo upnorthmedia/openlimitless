@@ -8,6 +8,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import groupby, pairwise
+from operator import itemgetter
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -49,11 +50,16 @@ class SaidInLines:
 
     def at(self, start_ms: int, end_ms: int) -> Said | None:
         """Goes by the middle, because no transcript has a word at exactly the times of the one before."""
-        middle = (start_ms + end_ms) // 2
-        number = bisect_right(self._starts, middle) - 1
-        if number < 0 or middle >= self._spans[number][1]:
+        found = self.span_at((start_ms + end_ms) // 2)
+        return found and found[1]
+
+    def span_at(self, ms: int) -> tuple[Span, Said] | None:
+        """All of what they said it of, without a break, that has this moment in it."""
+        number = bisect_right(self._starts, ms) - 1
+        if number < 0 or ms >= self._spans[number][1]:
             return None
-        return Said(self._spans[number][2])
+        start_ms, end_ms, person = self._spans[number]
+        return (start_ms, end_ms), Said(person)
 
 
 def said_in_lines(conn: Connection, owner_id: str, recording_id: str) -> SaidInLines:
@@ -128,10 +134,13 @@ type Who = Callable[[list[Span]], Sequence[Hashable | None]]
 """Says of each of these times who speaks then."""
 
 
-def cut_lines(conn: Connection, owner_id: str, transcript_id: str, who: Who) -> list[dict[str, Any]]:
-    """The transcript's lines, cut between words where somebody else speaks by `who`, for save_lines.
+def cut_lines(
+    conn: Connection, owner_id: str, recording_id: str, transcript_id: str, who: Who
+) -> list[dict[str, Any]]:
+    """The transcript's lines, cut between words where somebody else speaks, for save_lines.
 
-    An engine that tells voices apart gives each line one voice, so those lines stay whole.
+    That is a Said where the owner said so of a line, and otherwise by `who`. An engine that tells voices
+    apart gives each line one voice, so only what the owner said cuts those.
     """
     rows = conn.execute(
         """
@@ -140,13 +149,71 @@ def cut_lines(conn: Connection, owner_id: str, transcript_id: str, who: Who) -> 
         """,
         [owner_id, transcript_id],
     ).fetchall()
-    if any(row["voice"] is not None for row in rows):
-        own = own_times([(row["start_ms"], row["end_ms"]) for row in rows])
+    said = said_in_lines(conn, owner_id, recording_id)
+    lines = _together(rows)
+    if all(line["voice"] is None for line in lines):
         return [
-            row | {"replaces": [], "who": mostly(times, who(times))}
-            for row, times in zip(rows, own, strict=True)
+            part for line in lines for part in _parts(line, lambda spans: _named(spans, said, who(spans)))
         ]
-    return [part for line in _together(rows) for part in _parts(line, who)]
+    times = [(line["start_ms"], line["end_ms"]) for line in lines]
+    own = own_times(times)
+    parts = [
+        part
+        for line, mine, others in zip(lines, own, _at_once(times, own), strict=True)
+        for part in _parts(line, _who_in(mine, others, said, mostly(mine, who(mine))))
+    ]
+    # Somebody else's line can begin before the second part of one does.
+    return sorted(parts, key=itemgetter("start_ms"))
+
+
+def _named(spans: list[Span], said: SaidInLines, heard: Sequence[Hashable | None]) -> list[Hashable | None]:
+    return [said.at(*span) or one for span, one in zip(spans, heard, strict=True)]
+
+
+def _at_once(times: list[Span], own: list[list[Span]]) -> list[list[tuple[Span, list[Span]]]]:
+    """For each of these lines, which come in order, the others that run at some moment of it, each with its
+    own times."""
+    found: list[list[tuple[Span, list[Span]]]] = [[] for _ in times]
+    for number, (_, end_ms) in enumerate(times):
+        for other in range(number + 1, len(times)):
+            if times[other][0] >= end_ms:
+                break
+            found[number].append((times[other], own[other]))
+            found[other].append((times[number], own[number]))
+    return found
+
+
+def _who_in(
+    own: list[Span], others: list[tuple[Span, list[Span]]], said: SaidInLines, heard: Hashable | None
+) -> Who:
+    """Who says each word of a line that one voice says, beside others that run at some moment of it.
+
+    What the owner said is kept for one line at each moment, and a line can be shorter or longer than it was
+    then. So while others run, it is about the line whose own times have most of what they said it of, and
+    that they said nothing says nothing. Such a word goes with the nearest one that is known.
+    """
+
+    def known(span: Span) -> tuple[Hashable | None] | None:
+        middle = sum(span) // 2
+        beside = [theirs for (start, end), theirs in others if start <= middle < end]
+        if not (found := said.span_at(middle)):
+            return None if beside else (heard,)
+        about, name = found
+        mine, most = _shared(about, own), max((_shared(about, theirs) for theirs in beside), default=0)
+        is_own = any(start <= middle < end for start, end in own)
+        return (name,) if mine > most or (mine == most and is_own) else None
+
+    def who(spans: list[Span]) -> list[Hashable | None]:
+        found = [(at, name) for at, one in enumerate(map(known, spans)) if one for name in one]
+        if not found:
+            return [mostly(own, _named(own, said, [heard] * len(own)))] * len(spans)
+        return [min(found, key=lambda word: abs(word[0] - at))[1] for at in range(len(spans))]
+
+    return who
+
+
+def _shared(span: Span, times: list[Span]) -> int:
+    return sum(max(min(span[1], end) - max(span[0], start), 0) for start, end in times)
 
 
 def mostly[T](times: list[Span], whose: Sequence[T]) -> T:
@@ -188,9 +255,9 @@ _UPDATE = """
 """
 _ADD = """
     INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words, heard_text,
-        heard_words, speaker, person_id, gap)
+        heard_words, speaker, person_id, gap, voice)
     VALUES (%(owner_id)s, %(transcript_id)s, %(idx)s, %(start_ms)s, %(end_ms)s, %(text)s, %(words)s,
-        %(heard_text)s, %(heard_words)s, %(speaker)s, %(person)s, %(gap)s)
+        %(heard_text)s, %(heard_words)s, %(speaker)s, %(person)s, %(gap)s, %(voice)s)
 """
 
 
@@ -198,14 +265,16 @@ def read_names(conn: Connection, owner_id: str, transcript_id: str) -> list[dict
     """Who says what in a transcript, for keep_names once its words are replaced."""
     return conn.execute(
         """
-        SELECT start_ms, end_ms, speaker, person_id FROM segment
+        SELECT start_ms, end_ms, speaker, person_id::text FROM segment
         WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
         """,
         [owner_id, transcript_id],
     ).fetchall()
 
 
-def keep_names(conn: Connection, owner_id: str, transcript_id: str, before: list[dict[str, Any]]) -> None:
+def keep_names(
+    conn: Connection, owner_id: str, recording_id: str, transcript_id: str, before: list[dict[str, Any]]
+) -> None:
     """Gives new words the speakers that the ones before them had at the same times.
 
     That is only until the worker has listened. What was said after the last of those words has nobody yet.
@@ -222,21 +291,24 @@ def keep_names(conn: Connection, owner_id: str, transcript_id: str, before: list
             for span, speaker in zip(spans, voices_of(spans, turns), strict=True)
         ]
 
-    parts = cut_lines(conn, owner_id, transcript_id, who)
-    save_lines(
-        conn, owner_id, transcript_id,
-        [part | {"speaker": part["who"], "person": persons.get(part["who"])} for part in parts],
-    )  # fmt: skip
+    numbers = {person: speaker for speaker, person in persons.items() if person}
+    parts = cut_lines(conn, owner_id, recording_id, transcript_id, who)
+    for part in parts:
+        one = part["who"]
+        part["speaker"] = numbers.get(one.person) if isinstance(one, Said) else one
+        part["person"] = persons.get(part["speaker"])
+    save_lines(conn, owner_id, transcript_id, parts)
 
 
 def _together(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The lines as they were before keep_names cut them. `ids` are of the rows that each is made of."""
     lines: list[dict[str, Any]] = []
     for row in rows:
-        if row["gap"] is None or not lines:
+        # Somebody else's line can stand between two parts of one.
+        same = (line for line in reversed(lines) if line["voice"] == row["voice"])
+        if row["gap"] is None or not (line := next(same, None)):
             lines.append(row | {"ids": [row["id"]]})
             continue
-        line = lines[-1]
         was, more = _heard(line), _heard(row)
         is_corrected = line["heard_text"] is not None or row["heard_text"] is not None
         line |= {
@@ -297,6 +369,7 @@ def _parts(line: dict[str, Any], who: Who) -> Iterator[dict[str, Any]]:
         is_corrected = was is not None and was.strip() != text.strip()
         yield {
             "id": None, "replaces": [] if number else line["ids"], "who": speaking[run[0]],
+            "voice": line["voice"],
             "text": text.strip(), "words": said, "gap": gaps[number],
             "start_ms": said[0]["s"], "end_ms": said[-1]["e"],
             "heard_text": was.strip() if is_corrected else None,

@@ -31,18 +31,23 @@
     [" Ask him about the garden tap as well. It has been dripping since last week.", 5380, 9420, 1],
     [" Good idea. I will write both of them down so that I do not forget.", 9800, 13380, 0]
   ]},
-  "first part of party": {"seconds": 8.28, "turns": [
-    ["Good morning. Did you sleep well after the long drive back from the lake?", 250, 4110, 0],
-    [" I did, thank you. The new bed is much better than the old one we had.", 4490, 8150, 1]
+  "first part of party": {"seconds": 8.52, "turns": [
+    ["Good morning. Did you sleep well after the long drive back from the lake?", 250, 4150, 0],
+    [" I did, thank you. The new bed is much better than the old one we had.", 4620, 8280, 1]
   ]},
-  "second part of party": {"seconds": 9.56, "turns": [
+  "second part of party": {"seconds": 11.52, "turns": [
     ["That is good to hear. I am making coffee now, and there is bread on the table.", 250, 4050, 0],
-    [" Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it then.", 1780, 5850, 1],
-    [" Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.", 4450, 9350, 2]
+    [" Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it.", 3050, 7050, 1],
+    [" Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.", 6350, 11250, 2]
   ]},
-  "third part of party": {"seconds": 8.66, "turns": [
-    ["Ask him about the garden tap as well. It has been dripping since last week.", 250, 4250, 0],
-    [" It depends on what. Only if we have it here. You can pick the car up after lunch.", 1220, 5750, 1],
-    [" Good idea. I will write both of them down so that I do not forget.", 4680, 8250, 2]
+  "third part of party": {"seconds": 10.96, "turns": [
+    ["Ask him about the garden tap as well. It has been dripping since last week.", 250, 4350, 0],
+    [" It depends on the part, honestly. If we have it here, you can pick the car up after lunch.", 3350, 7850, 1],
+    [" Good idea. I will write both of them down so that I do not forget.", 6950, 10450, 2]
+  ]},
+  "second part of party, which stops after 13 pages": {"seconds": 10.20, "turns": [
+    ["That is good to hear. I am making coffee now, and there is bread on the table.", 250, 4050, 0],
+    [" Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it.", 3050, 7050, 1],
+    [" Coffee sounds great. I have to call the plumber today because the kitchen sink...", 6350, 10150, 2]
   ]}
 }

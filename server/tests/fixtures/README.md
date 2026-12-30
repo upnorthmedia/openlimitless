@@ -4,7 +4,7 @@ Computer-generated voices, for the tests of speaker labels, of the vocabulary an
 - `garage`: Adam and Bella, 19 seconds, four turns. Adam is the same voice saying other words.
 - `invoice`: Bella, 4 seconds: "Please ask Tavrin about the invoice. Tavrin will be at the office on Monday." Tavrin is a made-up name, spoken as /ˈtævrɪn/.
 - `moving`: Heart and Adam, 7 seconds: "Anjali is moving to Oskeva Lane in March. Then we need Kowalczyk's ladder back." Oskeva is a made-up name, spoken as /ɑˈskeɪvə/.
-- `party`: `kitchen` with Bella's two lines from `garage` over it, from 10.1 to 14.2 and from 19.1 to 23.6 seconds. She talks while Emma does and then while Adam does.
+- `party`: the lines of `kitchen` and Bella's two from `garage`, 31 seconds. She begins a second before Emma is done, from 11.6 to 15.8 and from 23.4 to 27.9 seconds, and Adam begins a second before she is.
 - `page`: Adam, 42 seconds: the page that `wordfob read-aloud` shows, with faint noise under it.
 
 The voices are `bf_emma`, `am_adam`, `af_bella` and `af_heart` of [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0). In the conversations each line was spoken by itself and set 0.45 seconds after the one before with faint noise under it all. Everything was encoded with libopus as the pendant does: 16 kHz mono, 16 kbit/s, 20 ms packets, low delay.

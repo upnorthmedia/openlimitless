@@ -21,6 +21,7 @@ from wordfob.recordings.parts import done_until, fingerprint, read_part
 from wordfob.recordings.speakers import (
     Heard,
     HeardPart,
+    Lines,
     Span,
     Speakers,
     Turn,
@@ -46,17 +47,17 @@ def run(conn: Connection, job: Job) -> bool:
         if not found:
             raise RuntimeError("The recording's pages do not match it")
         source, recording = found
-        turns = _turns_in_lines(conn, row)
-        model = listener.voice_model if turns is None else f"{listener.voice_model}, {row['engine_model']}"
-        start = _done_until(conn, row, recording, model, turns)
+        lines = _lines_with_voices(conn, row)
+        model = listener.voice_model if lines is None else f"{listener.voice_model}, {row['engine_model']}"
+        start = _done_until(conn, row, recording, model, lines)
         part = read_part(conn, source, recording, start)
     heard = Heard([], {})
     if part.packets:
         samples, stop = part.sound()
-        heard = hear(listener, samples, _within(turns, start * PACKET_MS, stop * PACKET_MS))
+        heard = hear(listener, samples, _within(lines, start * PACKET_MS, stop * PACKET_MS))
 
     people.lock(conn, job.owner_id)
-    if _done_until(conn, row, recording, model, turns) != start:
+    if _done_until(conn, row, recording, model, lines) != start:
         # Another worker kept this part meanwhile, or somebody was removed and the parts before it went.
         return True
     if not part.is_last:
@@ -64,7 +65,7 @@ def run(conn: Connection, job: Job) -> bool:
         return True
     # Asked again, because there can be new words meanwhile, for more pages than were heard here.
     now = _transcript(conn, job, "FOR UPDATE OF transcript")
-    if now and now["words_from"] == row["words_from"] and _turns_in_lines(conn, row) == turns:
+    if now and now["words_from"] == row["words_from"] and _lines_with_voices(conn, row) == lines:
         end = HeardPart(start * PACKET_MS, row["duration_ms"], heard)
         said = people.said_by(conn, job.owner_id, row["id"])
         heard_all = join([*_read_parts(conn, row, end.start_ms), end], said)
@@ -72,32 +73,32 @@ def run(conn: Connection, job: Job) -> bool:
     return False
 
 
-def _turns_in_lines(conn: Connection, row: dict[str, Any]) -> list[Turn] | None:
-    """Who speaks when, by the lines of an engine that tells voices apart. None from another engine."""
+def _lines_with_voices(conn: Connection, row: dict[str, Any]) -> Lines | None:
+    """The lines of an engine that tells voices apart, and whose each is. None from another engine."""
     lines = conn.execute(
         """
         SELECT start_ms, end_ms, voice FROM segment
-        WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
+        WHERE owner_id = %s AND transcript_id = %s AND end_ms > start_ms ORDER BY idx
         """,
         [row["owner_id"], row["transcript_id"]],
     ).fetchall()
     if all(line["voice"] is None for line in lines):
         return None
-    return turns_of([((line["start_ms"], line["end_ms"]), line["voice"]) for line in lines])
+    return [((line["start_ms"], line["end_ms"]), line["voice"]) for line in lines]
 
 
-def _within(turns: list[Turn] | None, start_ms: int, end_ms: int) -> list[Turn] | None:
-    """The turns that begin in a part, with times from its start and voices from 0. The engine heard the
+def _within(lines: Lines | None, start_ms: int, end_ms: int) -> Lines | None:
+    """The lines that begin in a part, with times from its start and voices from 0. The engine heard the
     same parts, so none goes on into the next one."""
-    if turns is None:
+    if lines is None:
         return None
-    here = [turn for turn in turns if start_ms <= turn.start_ms < end_ms]
-    numbers = {voice: number for number, voice in enumerate(dict.fromkeys(turn.voice for turn in here))}
-    return [Turn(turn.start_ms - start_ms, turn.end_ms - start_ms, numbers[turn.voice]) for turn in here]
+    here = [(span, voice) for span, voice in lines if start_ms <= span[0] < end_ms]
+    numbers = {voice: number for number, voice in enumerate(dict.fromkeys(voice for _, voice in here))}
+    return [((start - start_ms, end - start_ms), numbers[voice]) for (start, end), voice in here]
 
 
 def _done_until(
-    conn: Connection, row: dict[str, Any], recording: Recording, model: str, turns: list[Turn] | None
+    conn: Connection, row: dict[str, Any], recording: Recording, model: str, lines: Lines | None
 ) -> int:
     """How many packets the parts cover that were heard in the pages the recording had when it was read."""
     parts = conn.execute(
@@ -113,8 +114,9 @@ def _done_until(
         (
             part
             for part in parts
-            if turns is None
-            or [Turn(*turn) for turn in part["turns"]] == _within(turns, part["start_ms"], part["end_ms"])
+            if lines is None
+            or [Turn(*turn) for turn in part["turns"]]
+            == turns_of(_within(lines, part["start_ms"], part["end_ms"]))
         ),
     )
 

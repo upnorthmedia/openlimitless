@@ -39,7 +39,7 @@ def page_read_aloud() -> list[bytes]:
 
 
 def party() -> list[bytes]:
-    """The kitchen conversation with the garage's Bella talking over it. fixtures/README.md has when."""
+    """Emma, Adam and Bella, who talk over each other. fixtures/README.md has when."""
     return _packets(FIXTURES / "party.opuspackets")
 
 

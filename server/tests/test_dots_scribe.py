@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pendant import FIXTURES, audio_pages, conversation, party, store
 from test_corrections import correct, later
-from test_line_names import put, said, whose
+from test_line_names import put, whose
 from test_speakers import ask, name, recording_at, short_parts, store_garage, store_kitchen, transcript_at
 
 from wordfob.db import Connection
@@ -158,13 +158,13 @@ PARTY = [
     ("Good morning. Did you sleep well after the long drive back from the lake?", EMMA),
     ("I did, thank you. The new bed is much better than the old one we had.", ADAM),
     ("That is good to hear. I am making coffee now, and there is bread on the table.", EMMA),
-    ("Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it then.", BELLA),
+    ("Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it.", BELLA),
     (
         "Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.",
         ADAM,
     ),
     ("Ask him about the garden tap as well. It has been dripping since last week.", EMMA),
-    ("It depends on what. Only if we have it here. You can pick the car up after lunch.", BELLA),
+    ("It depends on the part, honestly. If we have it here, you can pick the car up after lunch.", BELLA),
     ("Good idea. I will write both of them down so that I do not forget.", ADAM),
 ]
 
@@ -175,10 +175,10 @@ def test_people_who_talk_at_once_are_the_same_ones_in_every_part(
     """The model numbers its speakers anew in every part, of which this has three."""
     store(conn, owner, audio_pages(party()))
     work()
-    called = {"Speaker 1": EMMA, "Speaker 2": ADAM, "Speaker 3": BELLA}
-    assert [(text, called[speaker]) for text, speaker in said(api)] == PARTY
+    assert whose(api) == [f"Speaker {[EMMA, ADAM, BELLA].index(called) + 1}" for _, called in PARTY]
     lines = transcript_at(api, 100)["segments"]
-    # She begins before Emma is done, and Adam before she is.
+    assert [line["text"].strip() for line in lines] == [text for text, _ in PARTY]
+    # Bella begins before Emma is done, and Adam before she is.
     assert lines[3]["start_ms"] < lines[2]["end_ms"] < lines[4]["start_ms"] < lines[3]["end_ms"]
 
 
@@ -187,16 +187,16 @@ def test_what_the_owner_said_stays(
     api: TestClient, conn: Connection, owner: str, work: Work, heard_by_dots: None, again: str
 ) -> None:
     pages = audio_pages(party())
-    # Until Emma's last line has begun.
+    # In the middle of Adam's line about the plumber.
     stops = 113 if again == "grows" else 200
     store(conn, owner, {number: page for number, page in pages.items() if number < stops})
     work()
     for number, called in enumerate((EMMA, ADAM, BELLA), 1):
         name(api, 100, number, called)
+    put(api, [1], "Ben")
     put(api, [3], None)
-    put(api, [4], "Ben")
     correct(api, "plumber", "electrician")
-    right = [EMMA, ADAM, EMMA, None, "Ben", EMMA, BELLA, ADAM]
+    right = [EMMA, "Ben", EMMA, None, ADAM, EMMA, BELLA, ADAM]
     assert whose(api)[:5] == right[:5]
 
     if again == "grows":
@@ -242,11 +242,10 @@ def test_a_model_file_other_than_the_one_that_was_tried_is_not_used(
 
 
 def test_a_processor_that_would_end_the_worker_is_named_as_the_reason() -> None:
-    """With the lines of /proc/cpuinfo on a Raspberry Pi 4, in Docker on a Mac, and on an old and a newer PC."""
-    mac = (
-        "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma "
-        "lrcpc dcpop sha3 asimddp sha512 asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg dcpodp flagm2 frint"
-    )
+    """By /proc/cpuinfo on a Raspberry Pi 4, in Docker on a Mac, and on an old and a newer PC."""
+    mac = """Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm \
+jscvt fcma lrcpc dcpop sha3 asimddp sha512 asimdfhm dit uscat ilrcpc flagm sb paca pacg dcpodp flagm2 frint \
+bf16 afp"""
     pc = "flags\t\t: fpu sse sse2 ssse3 cx16 sse4_1 sse4_2 popcnt aes xsave avx f16c rdrand"
     for machine, too_old, lacks in (
         ("aarch64", "Features\t: fp asimd evtstrm crc32 cpuid", "asimddp, asimdhp"),

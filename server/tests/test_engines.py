@@ -252,7 +252,10 @@ def test_another_engine_replaces_a_transcript_only_once_it_is_done(
 @pytest.mark.parametrize(
     ("setting", "reason"),
     [
-        (("whispr", "tiny"), "'whispr', and this server has cohere, dots-scribe, faster-whisper and parakeet"),
+        (
+            ("whispr", "tiny"),
+            "'whispr', and this server has cohere, dots-scribe, faster-whisper and parakeet",
+        ),
         (("faster-whisper", "/no/such/model"), "The faster-whisper engine did not load."),
     ],
 )

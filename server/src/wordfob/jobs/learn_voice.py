@@ -9,7 +9,7 @@ from wordfob import people
 from wordfob.db import Connection
 from wordfob.queue import Job
 from wordfob.recordings.line_names import mostly, said_in_lines
-from wordfob.recordings.speakers import Span, load_listener, own_times, voice_at
+from wordfob.recordings.speakers import Span, best_heard, load_listener, own_times, voice_at
 from wordfob.recordings.store import find_recording, read_packets
 
 
@@ -45,18 +45,20 @@ def _lines(conn: Connection, asked: dict[str, Any]) -> list[Span]:
     """
     lines = conn.execute(
         """
-        SELECT start_ms, end_ms, speaker = %(speaker)s AND person_id = %(person_id)s AS is_theirs
+        SELECT start_ms, end_ms, speaker, speaker = %(speaker)s AND person_id = %(person_id)s AS is_theirs
         FROM segment JOIN transcript ON transcript.owner_id = segment.owner_id
             AND transcript.id = transcript_id
-        WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s ORDER BY idx
+        WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s AND end_ms > start_ms
+        ORDER BY idx
         """,
         asked,
     ).fetchall()
-    own = own_times([(line["start_ms"], line["end_ms"]) for line in lines])
+    spans = [(line["start_ms"], line["end_ms"]) for line in lines]
+    heard = best_heard([(span, line["speaker"]) for span, line in zip(spans, lines, strict=True)])
     said = said_in_lines(conn, asked["owner"], asked["recording_id"])
     return [
         span
-        for line, times in zip(lines, own, strict=True)
-        if line["is_theirs"] and not mostly(times, [said.at(*span) for span in times])
-        for span in times
+        for line, own, best in zip(lines, own_times(spans), heard, strict=True)
+        if line["is_theirs"] and not mostly(own, [said.at(*span) for span in own])
+        for span in best
     ]

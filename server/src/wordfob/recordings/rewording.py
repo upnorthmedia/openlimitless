@@ -290,8 +290,9 @@ def stream(lines: Iterable[Words]) -> list[Heard]:
 def streams(lines: Iterable[Words]) -> list[list[Heard]]:
     """The same in more than one stream when people talk at once.
 
-    A line that begins while another goes on is not in the stream of that one, so each has the words before
-    and after it that belong there. There is always a first stream.
+    In each stream every word begins at the same time as the one before it or later. A line that begins
+    before the last word of another does is not in the stream of that one, so each has the words before and
+    after it that belong there. There is always a first stream.
     """
     found: list[list[Heard]] = [[]]
     for _, words in groupby(stream(lines), key=lambda word: word.line):
@@ -329,9 +330,22 @@ def find_among(
     after: str,
 ) -> Sequence[Heard] | None:
     """Does find_moment for every stream. When several people said the words then, they are the ones that
-    are between the same words as then, or else the nearest. None if that leaves more than one."""
+    are between the same words as then, or else the nearest. None if that leaves more than one.
+
+    Other words count only if nobody said these, and if they are one person's. What somebody else says
+    meanwhile can be between the same words as then too, and having none beside it, as then, says nothing.
+    """
     asked = start_ms, end_ms, heard, corrected, before, after
     found = [(words, moment) for words in said if (moment := find_moment(words, *asked))]
+    known = {letters(heard), letters(corrected)}
+    same = [one for one in found if "".join(word.letters for word in one[1]) in known]
+    if found and not same:
+        talking = sum(
+            any(shared_ms(start_ms, end_ms, word.start_ms, word.end_ms) > 0 for word in words)
+            for words in said
+        )
+        if len(found) > 1 or (talking > 1 and not letters(before + after)):
+            return None
 
     def fits(one: tuple[Sequence[Heard], Sequence[Heard]]) -> tuple[int, int]:
         words, moment = one
@@ -345,7 +359,7 @@ def find_among(
         off_by = abs(moment[0].start_ms - start_ms) + abs(max(word.end_ms for word in moment) - end_ms)
         return -same, off_by
 
-    ranked = sorted(found, key=fits)
+    ranked = sorted(same or found, key=fits)
     if len(ranked) > 1 and fits(ranked[0]) == fits(ranked[1]):
         return None
     return ranked[0][1] if ranked else None

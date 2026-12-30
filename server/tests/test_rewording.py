@@ -8,11 +8,13 @@ import pytest
 from wordfob.recordings.rewording import (
     Words,
     compare,
+    find_among,
     find_moment,
     heard_as,
     replace_words,
     reword,
     stream,
+    streams,
     with_ends_of,
 )
 
@@ -293,6 +295,17 @@ def test_what_two_people_said_at_once_is_not_one_moment() -> None:
         words(("I", 1200, 1300), ("know", 1300, 1700), ("about", 1700, 2000)),
     ]
     assert find_moment(stream(lines), 1300, 1700, "Onna", "Anna", "Call", "about") is None
+
+
+@pytest.mark.parametrize(("then", "found"), [("red", ["red"]), ("rod", None)])
+def test_a_correction_is_never_for_what_somebody_else_says_meanwhile(
+    then: str, found: list[str] | None
+) -> None:
+    """The word was a line of its own, as the other person's is by now. When neither is what was heard,
+    nothing says which of them it was for."""
+    lines = [words(("the", 600, 1000), (then, 1000, 1400), ("car", 1400, 1800)), words(("yes", 1000, 1400))]
+    moment = find_among(streams(lines), 1000, 1400, "red", "blue", "", "")
+    assert (moment and [word.text for word in moment]) == found
 
 
 def test_a_short_wrong_word_is_not_taken_for_the_same_word_beside_it() -> None:

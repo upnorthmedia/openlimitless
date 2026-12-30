@@ -30,7 +30,7 @@ from wordfob.summaries import store
 from wordfob.worker import Worker, load_handlers
 
 ROOT = Path(__file__).parents[2]
-PROJECTS = ("wordfob", "openlimitless")
+PROJECTS = ("wordfob", old_names.PROJECT)
 """What Compose calls a server, unless its owner chose a name. The second is from before the name Wordfob."""
 # The sound, what connects to the server and what waits to be done stay where they are.
 _LEFT_OUT = ("page", "segment_embedding", "transcribed_part", "labeled_part", "job", "pairing_code",

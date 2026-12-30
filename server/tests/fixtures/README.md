@@ -9,3 +9,5 @@ Computer-generated voices, for the tests of speaker labels, of the vocabulary an
 The voices are `bf_emma`, `am_adam`, `af_bella` and `af_heart` of [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0). In the conversations each line was spoken by itself and set 0.45 seconds after the one before with faint noise under it all. Everything was encoded with libopus as the pendant does: 16 kHz mono, 16 kbit/s, 20 ms packets, low delay.
 
 `.opuspackets` holds the packets, each after its length as two bytes, little-endian. `.json` says who speaks when.
+
+`long_show.txt` is made up and written only, without sound: 343 lines from a long video of a visit to a homestead, with a call from somebody at home in the middle of it and talk at home after it. Only its first lines say that it is a video. Each line has who really spoke (`played` or `here`) and the voice the server made of it.

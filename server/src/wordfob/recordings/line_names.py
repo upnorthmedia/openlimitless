@@ -225,7 +225,8 @@ def mostly[T](times: list[Span], whose: Sequence[T]) -> T:
 
 
 def save_lines(conn: Connection, owner_id: str, transcript_id: str, parts: list[dict[str, Any]]) -> bool:
-    """Writes what cut_lines gave, each with a speaker and a person. Returns whether any line was replaced."""
+    """Writes what cut_lines gave, each with a speaker and a person, and the whole text in the order of the
+    lines. Returns whether any line was replaced."""
     mine = {"owner_id": owner_id, "transcript_id": transcript_id}
     # Out of the way of the numbers below, because no two lines may have the same one.
     conn.execute(
@@ -246,6 +247,17 @@ def save_lines(conn: Connection, owner_id: str, transcript_id: str, parts: list[
             "idx": idx, "words": Jsonb(part["words"]),
             "heard_words": None if part["heard_words"] is None else Jsonb(part["heard_words"]),
         })  # fmt: skip
+    if any(part["voice"] is not None for part in parts):
+        # Only when people talk at once can the parts of a line get somebody else's between them, or lose it.
+        conn.execute(
+            """
+            UPDATE transcript SET text = (
+                SELECT string_agg(text, ' ' ORDER BY idx) FROM segment
+                WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s)
+            WHERE owner_id = %(owner_id)s AND id = %(transcript_id)s
+            """,
+            mine,
+        )
     return bool(replaced)
 
 

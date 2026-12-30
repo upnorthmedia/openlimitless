@@ -291,6 +291,17 @@ def test_what_the_owner_said_stays(
     assert whose(api) == right
     assert "call the electrician today" in transcript_at(api, 100)["segments"][4]["text"]
 
+    # Corrected where the owner sees it, it is corrected in the whole text too, and once more after this.
+    correct(api, "leaking", "dripping")
+    before = transcript_at(api, 100)
+    assert before["text"] == " ".join(line["text"] for line in before["segments"])
+    ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
+    later(conn, work)
+    after = transcript_at(api, 100)
+    assert after["text"] == before["text"]
+    assert [line["text"] for line in after["segments"]] == [line["text"] for line in before["segments"]]
+    assert whose(api) == right
+
 
 class Sentences(ScriptEngine):
     """Writes each sentence as a line, and cannot tell voices apart, as the other engines."""

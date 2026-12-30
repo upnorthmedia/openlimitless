@@ -178,7 +178,6 @@ def _note(conn: Connection, here: dict[str, Any], recording_id: str, person_id: 
         for line, times in zip(lines, own, strict=True)
         if line["speaker"] == here["speaker"]
         for span in times
-        if span[0] < span[1]
     )
     row = conn.execute(
         """
@@ -203,14 +202,8 @@ def note_lines(
 
     Each has a row, because the times of two would become one where the second begins as the first ends.
     """
-    # A line can have no length, and has to be found again too: after the one that also has its moment.
-    for is_long in (True, False):
-        spans = [
-            Multirange(Int8Range(start, max(end, start + 1)) for start, end in times)
-            for times in lines
-            if any(start < end for start, end in times) == is_long
-        ]
-        _say(conn, "line_said_by", owner_id, recording_id, person_id, spans)
+    spans = [Multirange(Int8Range(*span) for span in times) for times in lines]
+    _say(conn, "line_said_by", owner_id, recording_id, person_id, spans)
 
 
 # What to do when the person has a row in the table already. In line_said_by they can have several.

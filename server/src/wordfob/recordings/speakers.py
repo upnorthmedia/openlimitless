@@ -165,12 +165,13 @@ def own_times(spans: Sequence[Span]) -> list[list[Span]]:
     That is the shortest of those running then: "Yeah" while somebody else goes on talking, and that
     person's line just before and after it. What is known of a moment is then known of one line. A line
     that is never the shortest, such as the first of two with the same times, takes half of the longest
-    time that another has of it. Only one that hardly has a length can share a moment.
+    time that another has of it. One without length has its millisecond, and only such lines can share one.
     """
+    spans = [(start, max(end, start + 1)) for start, end in spans]
     edges, whose = _shortest(spans)
     own = _in_spans(edges, whose, len(spans))
     for number, (start, end) in enumerate(spans):
-        if own[number] or start == end:
+        if own[number]:
             continue
         others = set(whose[slice(*np.searchsorted(edges, (start, end)))].tolist())
         shared, other, begin, stop = max(

@@ -104,6 +104,8 @@ What to expect was measured with `gemma4:12b-it-qat` and the owner's voice known
 
 A show that was on from the start is missed if one of its lines is taken for your voice before it has gone on for a while.
 
+`server/scripts/recaps` keeps these and more made-up recordings, and [checks every new version on them](recaps.md).
+
 An acted scene and a told joke are the hardest: without a host or an audience they can pass for people. They still stay out of the day if nothing in them is taken for your voice.
 
 Summaries that are already written stay as they are. To have them written again, after you said which voice is yours or chose another model:

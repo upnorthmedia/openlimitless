@@ -15,14 +15,13 @@ import pytest
 import transcribe_cpp
 from description import described
 from fastapi.testclient import TestClient
-from pendant import STARTED, audio_pages, invoice, speech, store
+from pendant import STARTED, audio_pages, invoice, moving, speech, store
 
 from wordfob.__main__ import main
 from wordfob.auth import token_hash
 from wordfob.db import Connection
 from wordfob.jobs import transcribe
 from wordfob.recordings import engine as engines
-from wordfob.recordings import parakeet
 from wordfob.recordings.engine import EngineUnavailable, Segment, Transcription, Word, load_engine
 from wordfob.recordings.samples import RATE, stretch
 
@@ -64,8 +63,10 @@ def work_until_it_gives_up(conn: Connection, work: Work) -> None:
 
 @pytest.mark.parametrize("engine", ["faster-whisper", "parakeet"])
 def test_a_made_up_name_is_misheard_until_it_is_in_the_vocabulary(
-    api: TestClient, conn: Connection, owner: str, work: Work, choose_engine: ChooseEngine, engine: str
-) -> None:
+    api: TestClient, conn: Connection, owner: str, work: Work, choose_engine: ChooseEngine, engine: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    monkeypatch.setattr(engines, "_NAMES_MODEL", "tiny")
     choose_engine(engine)
     store(conn, owner, audio_pages(invoice()))
     work()
@@ -74,7 +75,7 @@ def test_a_made_up_name_is_misheard_until_it_is_in_the_vocabulary(
     assert "invoice" in misheard
     assert "Tavrin" not in misheard
 
-    # Parakeet has no way to write the first three. They must not cost it the last one.
+    # Entries the engine cannot spell must not cost it the last one.
     know(api, "李明", "C#", "and/or", "Tavrin")
     again(api, recording)
     work()
@@ -105,24 +106,18 @@ def test_whisper_gets_a_list_that_ends_even_when_it_cannot_take_all_of_it(
 def test_parakeet_uses_the_vocabulary_only_where_that_loses_nothing(
     monkeypatch: pytest.MonkeyPatch, choose_engine: ChooseEngine
 ) -> None:
-    """The way it takes a vocabulary left out whole sentences of a public meeting."""
+    """Beam search missed Anjali here and dropped whole sentences in meetings. Keep the rest intact."""
     choose_engine("parakeet")
-    engine = load_engine().engine
-    plain = "Ask Tavern about it. Then call the dentist."
-
-    def hears(listing: str, vocabulary: list[str]) -> str:
-        def stand_in(recognizer: Any, stream: Any, samples: np.ndarray) -> Any:
-            text = plain if recognizer is engine._plain else listing
-            return SimpleNamespace(text=text, tokens=text.split())
-
-        monkeypatch.setattr(parakeet, "_decode", stand_in)
-        return engine._hear(np.zeros(16_000, np.float32), vocabulary).text
-
-    named = "Ask Tavrin about it. Then call the dentist."
-    assert hears(named, ["Tavrin"]) == named
-    assert hears(named, []) == plain
-    assert hears("Ask Tavrin about it.", ["Tavrin"]) == plain
-    assert hears("Ask Tavern about it. When call the dentist.", ["Tavrin"]) == plain
+    monkeypatch.setattr(engines, "_NAMES_MODEL", "tiny")
+    engine = load_engine()
+    samples = stretch(moving(), 0)
+    plain = engine.transcribe(samples)
+    listed = engine.transcribe(samples, ["Anjali"])
+    before = [word for segment in plain.segments for word in segment.words]
+    after = [word for segment in listed.segments for word in segment.words]
+    assert [word.text for word in before[:2]] == ["And", "Jolly"]
+    assert after[0].text == "Anjali"
+    assert after[1:] == before[2:]
 
 
 @pytest.mark.parametrize(

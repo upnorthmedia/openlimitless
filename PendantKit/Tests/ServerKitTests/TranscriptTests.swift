@@ -402,7 +402,7 @@ struct TranscriptWordsTests {
 
     /// Two people at once, who say a word every 100 ms: she agrees while he goes on.
     private func atOnce() throws -> Transcript {
-        let said = [(0, "I have to call the plumber"), (200, "yes yes"), (900, "Good")].map { start, text in
+        let said = [(0, "I have to call the plumber"), (200, "yes yes"), (420, "he"), (900, "Good")].map { start, text in
             let words = text.split(separator: " ").enumerated().map { place, word in
                 #"{"w":"\#(word)","s":\#(start + place * 100),"e":\#(start + place * 100 + 100),"p":1}"#
             }
@@ -413,23 +413,27 @@ struct TranscriptWordsTests {
         return try JSONDecoder.server.decode(Transcript.self, from: Data(json.utf8))
     }
 
-    @Test(arguments: [(100, 0), (200, 1), (399, 1), (400, 0), (899, 0), (900, 2), (5000, 2)])
+    @Test(arguments: [(100, 0), (200, 1), (399, 1), (400, 0), (420, 2), (520, 0), (899, 0), (900, 3), (5000, 3)])
     func followsWhoGoesOnTalkingOnceTheOtherOneIsDone(milliseconds: Int, line: Int) throws {
         #expect(try atOnce().line(at: milliseconds) == line)
     }
 
     /// DESIGN.md: a found word is marked. What somebody else says meanwhile wasn't found.
     @Test(arguments: [
-        (200, 300, "yes", 1),
-        (300, 400, "call", 0),
+        (200, 300, "yes", [1]),
+        (300, 400, "call", [0]),
+        // Another line is a part of that word.
+        (400, 500, "the", [0]),
         // Found by its meaning.
-        (0, 600, "I have to call the plumber", 0),
+        (0, 600, "I have to call the plumber", [0]),
+        // An answer can quote more than one line.
+        (500, 1000, "I have to call the plumber Good", [0, 3]),
         // Corrected since.
-        (910, 990, "Bad", 2),
+        (910, 990, "Bad", [3]),
     ])
-    func findsAMatchOnlyInTheLineThatSaysIt(start: Int, end: Int, text: String, line: Int) throws {
+    func findsAMatchOnlyInTheLineThatSaysIt(start: Int, end: Int, text: String, lines: [Int]) throws {
         let found = try atOnce().byLine([SearchAnswer.Match(startMs: start, endMs: end, saidAt: nil, text: text)])
-        #expect(found.indices.filter { !found[$0].isEmpty } == [line])
+        #expect(found.indices.filter { !found[$0].isEmpty } == lines)
     }
 
     @Test func placesEveryWordInItsLine() throws {

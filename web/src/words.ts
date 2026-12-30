@@ -89,15 +89,14 @@ export interface Spoken {
  * A pause belongs to the line that ended before it.
  */
 export function spokenAt(segments: Segment[], milliseconds: number): Spoken | null {
-  const begun = reached(segments.length, (index) => segments[index]?.start_ms ?? 0, milliseconds);
-  let line = -1;
-  let last = 0;
-  for (const [index, { start_ms, end_ms }] of segments.slice(0, begun).entries()) {
-    // A line without length still is at a moment.
-    if (milliseconds >= Math.max(end_ms, start_ms + 1) && end_ms < last) continue;
-    line = index;
-    last = end_ms;
-  }
+  const endOf = (index: number) => segments[index]?.end_ms ?? 0;
+  // A line without length still is at a moment.
+  const goesOn = (index: number) =>
+    milliseconds < Math.max(endOf(index), (segments[index]?.start_ms ?? 0) + 1);
+  let line = reached(segments.length, (index) => segments[index]?.start_ms ?? 0, milliseconds) - 1;
+  // Asked many times a second, so the lines before it are looked at only after an interruption and in a pause.
+  for (let before = line - 1; before >= 0 && !goesOn(line); before--)
+    if (goesOn(before) || endOf(before) > endOf(line)) line = before;
   const words = segments[line]?.words;
   if (!words) return null;
   const index = reached(words.length, (index) => words[index]?.s ?? 0, milliseconds) - 1;
@@ -118,24 +117,26 @@ export function isPartOf(match: Match, start: number, end: number): boolean {
 export function matchesOf(segments: Segment[], matches: Match[]): Match[][] {
   const found: Match[][] = segments.map(() => []);
   for (const match of matches) {
-    const then: number[] = [];
-    const saying: number[] = [];
-    segments.forEach((segment, line) => {
-      // A word without length can be at either end.
-      if (segment.start_ms > match.end_ms || match.start_ms > segment.end_ms) return;
-      then.push(line);
-      if (says(segment, match)) saying.push(line);
-    });
-    for (const line of saying.length ? saying : then) found[line]?.push(match);
+    // A word without length can be at either end.
+    const then = [...segments.entries()].filter(
+      ([, { start_ms, end_ms }]) => start_ms <= match.end_ms && match.start_ms <= end_ms,
+    );
+    const saying = [isSaidIn, isQuotedFrom]
+      .map((says) => then.filter(([, segment]) => says(match, segment)))
+      .find((lines) => lines.length > 0);
+    for (const [line] of saying ?? then) found[line]?.push(match);
   }
   return found;
 }
 
-/** A match has one word, or all of the lines that somebody's words are in. */
-function says({ text, words }: Segment, match: Match): boolean {
-  return (
-    match.text.includes(text.trim()) || words.some(({ w, s, e }) => w === match.text && isPartOf(match, s, e))
-  );
+/** Whether the match is one of the words, or all of the line. */
+function isSaidIn(match: Match, { text, words }: Segment): boolean {
+  return match.text === text.trim() || words.some(({ w, s, e }) => w === match.text && isPartOf(match, s, e));
+}
+
+/** What an answer quotes is all of the lines that its words are in, with a space between them. */
+function isQuotedFrom(match: Match, { text }: Segment): boolean {
+  return ` ${match.text} `.includes(` ${text.trim()} `);
 }
 
 const isSign = (character = "") => /[\p{P}\p{S}]/u.test(character);

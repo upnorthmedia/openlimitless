@@ -22,15 +22,23 @@ extension Transcript {
     /// The line being said at a time. Of people who talk at once it is who began last, for as long as that line goes
     /// on. A pause belongs to the line that ended before it.
     public func line(at milliseconds: Int) -> Int? {
-        var found: Int?, last = 0
-        for line in segments.indices {
-            let startMs = segments[line].startMs, endMs = segments[line].endMs
-            guard startMs <= milliseconds else { break }
-            // A line without length still is at a moment.
-            if milliseconds >= max(endMs, startMs + 1), endMs < last { continue }
-            (found, last) = (line, endMs)
+        /// A line without length still is at a moment.
+        func goesOn(_ line: Int) -> Bool { milliseconds < max(segments[line].endMs, segments[line].startMs + 1) }
+
+        // Every line on the screen asks this many times a second. So the last one to begin is looked for by halves,
+        // and the lines before it only after an interruption and in a pause.
+        var low = 0, high = segments.count
+        while low < high {
+            let middle = (low + high) / 2
+            if segments[middle].startMs <= milliseconds { low = middle + 1 } else { high = middle }
         }
-        return found
+        guard low > 0 else { return nil }
+        var line = low - 1
+        for before in segments[..<line].indices.reversed() {
+            if goesOn(line) { break }
+            if goesOn(before) || segments[before].endMs > segments[line].endMs { line = before }
+        }
+        return line
     }
 
     /// For each line, the matches that are in it. A match says when something was said, so of lines at the same time
@@ -40,8 +48,8 @@ extension Transcript {
         for match in matches {
             // A word without length can be at either end.
             let then = segments.indices.filter { segments[$0].startMs <= match.endMs && match.startMs <= segments[$0].endMs }
-            let saying = then.filter { segments[$0].says(match) }
-            for line in saying.isEmpty ? then : saying { found[line].append(match) }
+            let saying = [then.filter { segments[$0].says(match) }, then.filter { segments[$0].isQuoted(in: match) }]
+            for line in saying.first(where: { !$0.isEmpty }) ?? then { found[line].append(match) }
         }
         return found
     }
@@ -67,10 +75,15 @@ extension Transcript.Segment {
         }
     }
 
-    /// A match has one word, or all of the lines that somebody's words are in.
+    /// Whether the match is one of the words, or all of the line.
     fileprivate func says(_ match: SearchAnswer.Match) -> Bool {
-        match.text.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        match.text == text.trimmingCharacters(in: .whitespacesAndNewlines)
             || words.contains { $0.text == match.text && $0.isPart(of: match) }
+    }
+
+    /// What an answer quotes is all of the lines that its words are in, with a space between them.
+    fileprivate func isQuoted(in match: SearchAnswer.Match) -> Bool {
+        " \(match.text) ".contains(" \(text.trimmingCharacters(in: .whitespacesAndNewlines)) ")
     }
 
     /// A match is one word, or the whole segment when it was found by its meaning.

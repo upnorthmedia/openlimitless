@@ -135,8 +135,8 @@ def test_what_one_person_says_is_not_a_line_of_two(engine: DotsScribe, scribe: S
     again = Turn(" He did, thank you. The new bed is better than the old one we had.", *adam[1:3], 2)
     # What people do say: a few words at once, and what somebody says at another time.
     more = [
-        Turn(" Thank you.", adam.start_ms, adam.start_ms + 1500, 2),
-        Turn(" Coffee sounds great.", emma.start_ms, emma.end_ms, 2),
+        Turn(" The new bed?", 5650, 6250, 2),
+        Turn(" I did, thank you.", emma.start_ms, emma.end_ms, 2),
     ]
     scribe.answer = lambda turns: Heard("", [*turns, again, *more], True)
     heard = engine.transcribe(stretch(conversation("kitchen")[0], 0))

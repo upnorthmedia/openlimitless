@@ -22,7 +22,8 @@ from wordfob.recordings.word_times import WordTimes
 _CUTS = 3
 _SHORTEST_CUT_S = 2
 # A line says what another voice's does if so much of it, and no fewer words, are the same at the same time.
-_SAME, _SAME_WORDS = 0.75, 3
+# Three words are as often two people who do say the same.
+_SAME, _SAME_WORDS = 0.75, 4
 _SAME_TIME_MS = 500
 # With a dash or the like that stands alone after it.
 _WORD = re.compile(r"\S*\w\S*(?:\s+[^\w\s]+(?!\S))*")

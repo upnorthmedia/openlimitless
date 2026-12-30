@@ -1,0 +1,33 @@
+#!/bin/sh
+# Builds speech.cpp, which runs dots.scribe-mini, as one library in the folder it is given. The Dockerfile uses
+# it, and docs/transcription.md says how to use it without Docker. Needs git, CMake and a C++ compiler.
+#
+# No release of speech.cpp can run this model yet. A branch of a fork can, and the main project's address
+# has the same commits, should the fork go away. The commit's name is a hash of everything in it, the commit
+# of its one submodule included, so neither address can give anything else.
+set -eu
+commit=12b82bf7c4b58b5f62490d011788e8999cf45cb4
+mkdir -p "${1:?The folder for the library is missing}"
+to=$(cd "$1" && pwd)
+
+# An image runs on many processors, so Linux gets one build for all but the oldest of them.
+# recordings/speech_cpp.py checks that the processor has what this asks for.
+case $(uname -sm) in
+Darwin*) set -- -DGGML_NATIVE=ON ;;
+*aarch64) set -- -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 ;;
+*) set -- -DGGML_NATIVE=OFF ;;
+esac
+
+source=$(mktemp -d)
+trap 'rm -rf "$source"' EXIT
+git init --quiet "$source"
+cd "$source"
+git fetch --quiet --depth 1 https://github.com/nemoramo/speech.cpp "$commit" ||
+    git fetch --quiet --depth 1 https://github.com/nyosegawa/speech.cpp "$commit"
+git checkout --quiet FETCH_HEAD
+git submodule --quiet update --init --depth 1
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_OPENMP=OFF "$@" >/dev/null
+cmake --build build --target speech --parallel "$(getconf _NPROCESSORS_ONLN)" >/dev/null
+for library in build/libspeech.so build/libspeech.dylib; do
+    if [ -e "$library" ]; then cp -L "$library" "$to"; fi
+done

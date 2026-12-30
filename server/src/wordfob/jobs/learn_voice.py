@@ -8,7 +8,8 @@ from typing import Any
 from wordfob import people
 from wordfob.db import Connection
 from wordfob.queue import Job
-from wordfob.recordings.speakers import load_listener, voice_at
+from wordfob.recordings.line_names import mostly, said_in_lines
+from wordfob.recordings.speakers import Span, load_listener, own_times, voice_at
 from wordfob.recordings.store import find_recording, read_packets
 
 
@@ -25,7 +26,7 @@ def run(conn: Connection, job: Job) -> None:
             return
         packets = read_packets(conn, *found)
     listener = load_listener()
-    voice = voice_at(listener, packets, [(line["start_ms"], line["end_ms"]) for line in lines])
+    voice = voice_at(listener, packets, lines)
     if voice is None:
         return
     people.lock(conn, job.owner_id)
@@ -36,23 +37,26 @@ def run(conn: Connection, job: Job) -> None:
     people.spread(conn, job.owner_id, job.payload["person_id"])
 
 
-def _lines(conn: Connection, asked: dict[str, Any]) -> list[dict[str, Any]]:
+def _lines(conn: Connection, asked: dict[str, Any]) -> list[Span]:
     """When the speaker says something, for as long as they are this person.
 
     Not the lines that were given to them one by one, which the server heard as somebody else's. Without
     the lines' ids, which change when somebody corrects a word.
     """
-    return conn.execute(
+    lines = conn.execute(
         """
-        SELECT start_ms, end_ms FROM segment
-            JOIN transcript ON transcript.owner_id = segment.owner_id AND transcript.id = transcript_id
-        WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s
-            AND speaker = %(speaker)s AND person_id = %(person_id)s
-            AND NOT EXISTS (
-                SELECT FROM line_said_by AS said
-                WHERE said.owner_id = segment.owner_id AND said.recording_id = transcript.recording_id
-                    AND spans @> (start_ms + end_ms) / 2)
-        ORDER BY idx
+        SELECT start_ms, end_ms, speaker = %(speaker)s AND person_id = %(person_id)s AS is_theirs
+        FROM segment JOIN transcript ON transcript.owner_id = segment.owner_id
+            AND transcript.id = transcript_id
+        WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s ORDER BY idx
         """,
         asked,
     ).fetchall()
+    own = own_times([(line["start_ms"], line["end_ms"]) for line in lines])
+    said = said_in_lines(conn, asked["owner"], asked["recording_id"])
+    return [
+        span
+        for line, times in zip(lines, own, strict=True)
+        if line["is_theirs"] and not mostly(times, [said.at(*span) for span in times])
+        for span in times
+    ]

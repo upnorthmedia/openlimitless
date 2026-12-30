@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
+from itertools import groupby
 from typing import NamedTuple, Protocol
 
 import numpy as np
@@ -131,9 +132,12 @@ def load_listener() -> Listener:
     return SherpaListener()
 
 
-def hear(listener: Listener, samples: np.ndarray) -> Heard:
-    """The turns in a part of a recording. One person can come back as several voices."""
-    found = listener.turns(samples)
+def hear(listener: Listener, samples: np.ndarray, turns: list[Turn] | None = None) -> Heard:
+    """The turns in a part of a recording. One person can come back as several voices.
+
+    With turns, those are the ones, and only what each voice sounds like is worked out.
+    """
+    found = listener.turns(samples) if turns is None else turns
     spans: dict[int, list[Span]] = {}
     for turn in found:
         spans.setdefault(turn.voice, []).append((turn.start_ms, turn.end_ms))
@@ -141,6 +145,37 @@ def hear(listener: Listener, samples: np.ndarray) -> Heard:
     return Heard(
         [replace(turn, voice=numbers[turn.voice]) for turn in found],
         {numbers[voice]: listener.voice(_longest(samples, here)) for voice, here in spans.items()},
+    )
+
+
+def own_times(spans: Sequence[Span]) -> list[list[Span]]:
+    """When each of these lines is the one that is meant, if a moment may mean only one.
+
+    That is the shortest of those running then: "Yeah" while somebody else goes on talking, and that
+    person's line just before and after it. What is known of a moment is then known of one line. A line
+    that is never the shortest has its whole time.
+    """
+    if not spans:
+        return []
+    edges = np.unique(np.array(spans))
+    whose = np.full(len(edges), -1)
+    for number in sorted(range(len(spans)), key=lambda number: spans[number][0] - spans[number][1]):
+        first, last = np.searchsorted(edges, spans[number])
+        whose[first:last] = number
+    own: list[list[Span]] = [[] for _ in spans]
+    for number, run in groupby(range(len(edges)), key=whose.__getitem__):
+        if number >= 0:
+            steps = list(run)
+            own[number].append((int(edges[steps[0]]), int(edges[steps[-1] + 1])))
+    return [times or [whole] for times, whole in zip(own, spans, strict=True)]
+
+
+def turns_of(lines: Sequence[tuple[Span, int | None]]) -> list[Turn]:
+    """The turns in lines of which it is known who says them, in order. No two are at once."""
+    own = own_times([span for span, _ in lines])
+    return sorted(
+        (Turn(*span, voice) for times, (_, voice) in zip(own, lines, strict=True) for span in times),
+        key=lambda turn: (turn.start_ms, turn.end_ms),
     )
 
 

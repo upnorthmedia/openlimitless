@@ -15,7 +15,7 @@ from psycopg.types.range import Int8Range
 
 from wordfob.db import Connection
 from wordfob.queue import enqueue
-from wordfob.recordings.speakers import SAME_VOICE
+from wordfob.recordings.speakers import SAME_VOICE, own_times
 
 
 def lock(conn: Connection, owner_id: str) -> None:
@@ -165,17 +165,31 @@ def _note(conn: Connection, here: dict[str, Any], recording_id: str, person_id: 
 
     Lines of theirs that the owner had put right by hand stay apart: the voice in them is another's.
     """
+    lines = conn.execute(
+        """
+        SELECT start_ms, end_ms, speaker FROM segment
+        WHERE owner_id = %(owner)s AND transcript_id = %(transcript)s ORDER BY idx
+        """,
+        here,
+    ).fetchall()
+    own = own_times([(line["start_ms"], line["end_ms"]) for line in lines])
+    said = Multirange(
+        Int8Range(*span)
+        for line, times in zip(lines, own, strict=True)
+        if line["speaker"] == here["speaker"]
+        for span in times
+        if span[0] < span[1]
+    )
     row = conn.execute(
         """
         SELECT said - lines AS by_voice, said * lines AS in_lines FROM (
-            SELECT coalesce(range_agg(int8range(start_ms, end_ms)), '{}') AS said FROM segment
-            WHERE owner_id = %(owner)s AND transcript_id = %(transcript)s AND speaker = %(speaker)s
+            SELECT %(said)s::int8multirange AS said
         ) AS now, (
             SELECT coalesce(range_agg(spans), '{}') AS lines FROM line_said_by
             WHERE owner_id = %(owner)s AND recording_id = %(recording)s
         ) AS known
         """,
-        here | {"recording": recording_id},
+        here | {"recording": recording_id, "said": said},
     ).fetchone()
     _say(conn, "said_by", here["owner"], recording_id, person_id, row["by_voice"])
     _say(conn, "line_said_by", here["owner"], recording_id, person_id, row["in_lines"])

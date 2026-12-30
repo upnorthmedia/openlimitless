@@ -16,7 +16,7 @@ from wordfob import people
 from wordfob.db import Connection
 from wordfob.recordings.corrections import Changed
 from wordfob.recordings.rewording import compare, places
-from wordfob.recordings.speakers import Span, Turn, voices_of
+from wordfob.recordings.speakers import Span, own_times, turns_of, voices_of
 from wordfob.summaries.store import CORRECTING, queue_summary
 
 
@@ -116,9 +116,9 @@ def name_lines(
         """,
         [speaker, person, owner_id, ids],
     )
-    people.note_lines(
-        conn, owner_id, recording_id, person, [(line["start_ms"], line["end_ms"]) for line in chosen]
-    )
+    own = own_times([(line["start_ms"], line["end_ms"]) for line in lines])
+    spans = [span for line, times in zip(lines, own, strict=True) if line in chosen for span in times]
+    people.note_lines(conn, owner_id, recording_id, person, spans)
     if ids:
         # What the owner has to do is found in their own lines, and what a TV says is left out.
         queue_summary(conn, owner_id, transcript_id, CORRECTING)
@@ -129,15 +129,32 @@ type Who = Callable[[list[Span]], Sequence[Hashable | None]]
 
 
 def cut_lines(conn: Connection, owner_id: str, transcript_id: str, who: Who) -> list[dict[str, Any]]:
-    """The transcript's lines, cut between words where somebody else speaks by `who`, for save_lines."""
+    """The transcript's lines, cut between words where somebody else speaks by `who`, for save_lines.
+
+    An engine that tells voices apart gives each line one voice, so those lines stay whole.
+    """
     rows = conn.execute(
         """
-        SELECT id, start_ms, end_ms, text, words, heard_text, heard_words, gap FROM segment
+        SELECT id, start_ms, end_ms, text, words, heard_text, heard_words, gap, voice FROM segment
         WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
         """,
         [owner_id, transcript_id],
     ).fetchall()
+    if any(row["voice"] is not None for row in rows):
+        own = own_times([(row["start_ms"], row["end_ms"]) for row in rows])
+        return [
+            row | {"replaces": [], "who": mostly(times, who(times))}
+            for row, times in zip(rows, own, strict=True)
+        ]
     return [part for line in _together(rows) for part in _parts(line, who)]
+
+
+def mostly[T](times: list[Span], whose: Sequence[T]) -> T:
+    """Whose most of these times are."""
+    shares: dict[T, int] = {}
+    for (start, end), one in zip(times, whose, strict=True):
+        shares[one] = shares.get(one, 0) + end - start
+    return max(shares, key=shares.__getitem__)
 
 
 def save_lines(conn: Connection, owner_id: str, transcript_id: str, parts: list[dict[str, Any]]) -> bool:
@@ -196,7 +213,7 @@ def keep_names(conn: Connection, owner_id: str, transcript_id: str, before: list
     persons = {line["speaker"]: line["person_id"] for line in before if line["speaker"]}
     if not persons:
         return
-    turns = [Turn(line["start_ms"], line["end_ms"], line["speaker"]) for line in before]
+    turns = turns_of([((line["start_ms"], line["end_ms"]), line["speaker"]) for line in before])
     end_ms = max(turn.end_ms for turn in turns)
 
     def who(spans: list[Span]) -> list[int | None]:

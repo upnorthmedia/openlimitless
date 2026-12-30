@@ -71,3 +71,10 @@ def quietest(samples: np.ndarray) -> int:
     loudness = np.square(samples[begin:end].reshape(-1, _SAMPLES_PER_PACKET)).sum(axis=1)
     quiet = np.convolve(loudness, np.ones(25), "valid").argmin() + 12
     return begin + int(quiet) * _SAMPLES_PER_PACKET
+
+
+def quietest_middle(samples: np.ndarray) -> int:
+    """The quietest tenth of a second in the middle half."""
+    quarter, tenth = len(samples) // 4, RATE // 10
+    loudness = np.convolve(np.square(samples[quarter : 3 * quarter]), np.ones(tenth), "valid")
+    return quarter + int(loudness.argmin()) + tenth // 2

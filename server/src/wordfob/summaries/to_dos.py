@@ -7,7 +7,6 @@ can pass for the owner. So the words themselves have to sound like people and no
 
 import logging
 import re
-from collections.abc import Iterable
 from typing import Any, Literal
 
 from wordfob.llm import Model, ModelAway, ModelError, Shape
@@ -159,28 +158,23 @@ def find_to_dos(model: Model, segments: list[dict[str, Any]]) -> list[dict[str, 
             tasks = model.write(_FIND, "\n".join(part), _AllFound).tasks
             for task in tasks:
                 # What nobody said was made up. Said twice, it is one task.
-                time = moments.find_quote(segments, task.line, task.quote)
-                line = _line(places, segments, time[0]) if time else None
-                if time and line and time not in found:
+                said = moments.find_quote(segments, task.line, task.quote)
+                if said and said not in found and (at := places.get(said.lines[0])) is not None:
                     # With the words beside every line, a small model forgets what the lines before it say.
                     is_alone = [other.line for other in tasks].count(task.line) == 1
-                    found[time] = _checked(model, part, places[line], "" if is_alone else task.quote)
+                    found[said] = _checked(model, part, at, "" if is_alone else task.quote)
         except ModelAway:
             raise
         except ModelError as error:
             # A title and a summary without to-dos are better than none.
             log.warning("Could not look for to-dos in a part of a recording: %s", error)
     to_dos = {}
-    for (start_ms, end_ms), text in sorted(found.items()):
+    for said, text in sorted(found.items(), key=lambda one: one[0][:2]):
         if text:
-            to_dos.setdefault(text.casefold(), {"text": text, "start_ms": start_ms, "end_ms": end_ms})
+            to_dos.setdefault(
+                text.casefold(), {"text": text, "start_ms": said.start_ms, "end_ms": said.end_ms}
+            )
     return list(to_dos.values())
-
-
-def _line(numbers: Iterable[int], segments: list[dict[str, Any]], start_ms: int) -> int | None:
-    """The line that was being said then. One cut off by the end of a recording can take no time at all."""
-    said = (n for n in numbers if segments[n - 1]["start_ms"] <= start_ms <= segments[n - 1]["end_ms"])
-    return max(said, default=None)
 
 
 def _checked(model: Model, part: list[str], at: int, quote: str) -> str:

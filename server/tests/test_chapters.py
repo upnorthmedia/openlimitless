@@ -126,6 +126,23 @@ def test_a_short_recording_is_never_asked_for_chapters(
     assert [("chapters" in names) for names in asked_for(model)] == [has_chapters]
 
 
+def test_the_last_chapter_goes_on_until_everybody_has_said_theirs(
+    model: StandInModel, choose: Callable
+) -> None:
+    """Of people who talk at once, the last to begin can be done first. A recording of 15 minutes gets 3."""
+    starts = [0, 5 * MINUTE, 10 * MINUTE, 10 * MINUTE + 30_000, 10 * MINUTE + 31_000]
+    ends = [*starts[1:4], 15 * MINUTE, 10 * MINUTE + 32_000]
+    lines = [
+        {"start_ms": start, "end_ms": end, "text": f"about place {number}", "words": []}
+        for number, (start, end) in enumerate(zip(starts, ends, strict=True))
+    ]
+    chapters = [{"title": f"Place {at}", "line": at + 1, "quote": f"about place {at}"} for at in range(4)]
+    model.reply = lambda _: DENTIST | {"chapters": chapters}
+    choose(context_tokens="64000")
+    written = summarize(llm.load_model(), lines).chapters
+    assert [chapter["title"] for chapter in written] == ["Place 0", "Place 1", "Place 3"]
+
+
 def test_a_day_of_talk_gets_a_short_list(model: StandInModel, choose: Callable) -> None:
     """5:35:21, read in dozens of parts that each start a chapter of their own."""
 

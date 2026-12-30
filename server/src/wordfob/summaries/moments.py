@@ -1,20 +1,30 @@
 """Finds when something was said."""
 
 from bisect import bisect_right
-from typing import Any
+from typing import Any, NamedTuple
+
+
+class Quote(NamedTuple):
+    """Where somebody said the words that a model quotes."""
+
+    start_ms: int
+    end_ms: int
+    lines: range
+    """The lines they are in, from 1. Usually one. The time alone would not tell, when people talk at once."""
 
 
 def find(segments: list[dict[str, Any]], line: int, quote: str) -> tuple[int, int] | None:
     """When the quoted words were said. If nobody said them, it is the whole line, or None without one."""
-    if time := find_quote(segments, line, quote):
-        return time
+    if found := find_quote(segments, line, quote):
+        return found.start_ms, found.end_ms
     if 1 <= line <= len(segments):
         return segments[line - 1]["start_ms"], segments[line - 1]["end_ms"]
     return None
 
 
-def find_quote(segments: list[dict[str, Any]], line: int, quote: str) -> tuple[int, int] | None:
-    """The start and end of the quoted words, in milliseconds into the recording, or None if nobody said them.
+def find_quote(segments: list[dict[str, Any]], line: int, quote: str) -> Quote | None:
+    """When the quoted words were said, in milliseconds into the recording, and in which lines, or None if
+    nobody said them.
 
     A model can miscount lines. So the words are looked for everywhere and the place nearest to the
     line wins.
@@ -33,10 +43,13 @@ def find_quote(segments: list[dict[str, Any]], line: int, quote: str) -> tuple[i
         for first, start in enumerate(starts):
             if said.startswith(wanted, start):
                 last = bisect_right(starts, start + len(wanted) - 1) - 1
-                places.append((abs(times[first][0] - line), times[first][1], times[last][2]))
+                number, start_ms, _ = times[first]
+                # When people talk at once, the next line can be over before the first one is.
+                end_ms = max(end for _, _, end in times[first : last + 1])
+                found = Quote(start_ms, end_ms, range(number, times[last][0] + 1))
+                places.append((abs(number - line), found))
     if places:
-        _, start_ms, end_ms = min(places)
-        return start_ms, end_ms
+        return min(places, key=lambda place: (place[0], place[1][:2]))[1]
     return None
 
 

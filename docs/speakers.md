@@ -66,7 +66,7 @@ Without the noise, none of these names was on more than a minute of others.
 
 Two people's lines can be at the same time. A voice is learned from the moments when nobody else talks, and only if there are fewer than 1.5 seconds of those, from the others too. A name you give to a line counts for the time at which that line is the shortest one, so a "yeah" in the middle of someone's long sentence has a name of its own.
 
-@SPEAKERS@
+On 12 pairs of stretches from the same public dinners and meetings, each pair heard as two parts of one recording, 63% of the speech got the right speaker in both parts. With the turns the server finds itself it was 52%. Many of those people talk at once, so both are far below the meetings above.
 
 ## Names and voices
 

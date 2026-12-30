@@ -11,9 +11,9 @@ The server turns speech into text itself, with one of four engines. You choose w
 | Languages | [14](#languages) | About 100 | [25 European ones](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | English |
 | Runs on | The CPU, or [an NVIDIA GPU through Vulkan](gpu.md#cohere-transcribe) | The CPU, or [an NVIDIA GPU through CUDA](gpu.md#whisper) | The CPU, also on a server with a GPU | The CPU, also on a server with a GPU |
 | Download | About 530 MB | About 500 MB for `small` | About 670 MB | 4.8 GB, of which it keeps 2.6 GB |
-| Words wrong in 100, on speech that is hard on purpose | 22 to 24 | 31 with `small` | 25 to 28 | @WRONG@ |
-| Processor time for a minute of speech | 6 s, and 12 s with a [vocabulary](#tell-it-names) | 15 s with `small` | 3 s, and 8 s with a vocabulary | @SPEED@ |
-| Most memory for 5 minutes of speech | 1.3 GB, and 2.3 GB with a vocabulary | 1.8 GB with `small` | 2.5 GB, and 3.6 GB with a vocabulary | @MEMORY@ |
+| Words wrong in 100, on speech that is hard on purpose | 22 to 24 | 31 with `small` | 25 to 28 | About as many as Cohere, and [fewer counted by voice](accuracy.md#dotsscribe-mini-and-people-who-talk-at-once) |
+| Processor time for a minute of speech | 6 s, and 12 s with a [vocabulary](#tell-it-names) | 15 s with `small` | 3 s, and 8 s with a vocabulary | 75 s, and 12 to 20 s more with a vocabulary |
+| Most memory for 5 minutes of speech | 1.3 GB, and 2.3 GB with a vocabulary | 1.8 GB with `small` | 2.5 GB, and 3.6 GB with a vocabulary | 5.3 GB, without a vocabulary |
 | Reads your [list of names](#tell-it-names) | No, a step after it does | Yes | No, the same step does | No, the same step does |
 | Tells speakers apart | No, [the server does](speakers.md) | No, the server does | No, the server does | [Yes](#conversations), also while they talk at once |
 | Says which language it heard | No. `language` in the API is the one [you named](#languages), or null | Yes, or the one you named | No. `language` is null | Always English |
@@ -41,12 +41,12 @@ If an engine cannot start, recordings still appear and play, and everything else
 
 **dots.scribe-mini was made for several people talking.** It writes what each of them says on lines of their own, also while they talk at once, so two lines can overlap. The other engines write one line of words, whoever says them, and what one person says under another's voice is lost or lands in the middle of the other's sentence.
 
-@COMPARE@
+On public recordings of people talking, more of its words stand under the person who said them: 38.6 words in 100 were wrong or under another person's name where people wore a microphone, against 63.3 with Cohere's large model and the server's own speakers. It leaves out far fewer words, and gets more of those it writes wrong. [Counted in one row, whoever says them](accuracy.md#dotsscribe-mini-and-people-who-talk-at-once), it is no better than Cohere.
 
 Choose it if you record conversations in English and your server has the time and the memory for it. Two things to know:
 
 - **It writes English only.** The model also knows Chinese, and over a noise it can write a word of it that nobody said. So the server drops every word in another script, and accents stay. `WORDFOB_TRANSCRIBE_LANGUAGE` can be `en` or left out.
-- **Give it more than one processor thread.** @THREADS@ `OMP_NUM_THREADS=4` in `.env` sets that.
+- **Give it more than one processor thread.** With one, it takes longer to write a conversation down than the conversation took. In Docker on a Mac Studio, four threads wrote 10 minutes of a meeting in under 5. `OMP_NUM_THREADS=4` in `.env` sets that.
 
 The first time, the worker downloads 4.7 GB and makes a file of 2.5 GB from it, which needs 7.2 GB of room on the disk. Until that is done, recordings wait.
 
@@ -174,9 +174,9 @@ A cloud engine fits the same way, but there is none. It would send your recordin
 
 - **The runner is built from one commit.** That is in a branch of [a fork](https://github.com/nemoramo/speech.cpp), which adds the model. The image has it. `server/scripts/speech-runner` names the commit and builds it, so nothing else can come in its place.
 - **The copy is made on your server** from the four files its maker publishes, each checked by its SHA-256 hash. A file with another hash is refused, and the transcript says so.
-- **It hears a part of up to 5 minutes at once**, without its silences. In long silences it wrote words that nobody said, so nothing is played to it where nobody speaks. If its answer breaks off or makes no sense as lines, the server cuts the sound where it is quietest near the middle and lets it hear both halves, up to three times over.
-- **What it writes for two voices at once is kept once.** Over a TV it now and then wrote what one person said a second time for another voice, in nearly the same words. Where at least 4 words, and three in four of a line, are the same at the same time, the longer line stays. @REPEATS@
-- **It gives a time for each line, not for each word.** [wav2vec2-base-960h](https://huggingface.co/facebook/wav2vec2-base-960h) (Apache 2.0, in [an int8 copy](https://huggingface.co/Xenova/wav2vec2-base-960h) of 95 MB) hears which letter sounds when, and the server lays the words along that. @TIMES@
+- **It hears a part of up to 5 minutes at once**, without its silences. In long silences it wrote words that nobody said, so nothing is played to it where nobody speaks, and nothing at all of a part in which no letter can be made out, such as a tune. That costs about 1 word in 100 in conversations. If its answer breaks off or makes no sense as lines, the server cuts the sound where it is quietest near the middle and lets it hear both halves, up to three times over.
+- **What it writes for two voices at once is kept once.** Over a TV it now and then wrote what one person said a second time for another voice, in nearly the same words. Where at least 4 words, and three in four of a line, are the same at the same time, the longer line stays. That took out 4 of 2,923 lines of public speech.
+- **It gives a time for each line, not for each word.** [wav2vec2-base-960h](https://huggingface.co/facebook/wav2vec2-base-960h) (Apache 2.0, in [an int8 copy](https://huggingface.co/Xenova/wav2vec2-base-960h) of 95 MB) hears which letter sounds when, and the server lays the words along that. In public meetings, half of the words began within 0.04 seconds of where they were said, and 87 to 90 in 100 within 0.2.
 - **It says who speaks**, and [the server joins that](speakers.md#with-dotsscribe-mini) from part to part.
 
 To run the server without Docker, build the runner and say where it is:

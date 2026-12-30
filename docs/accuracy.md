@@ -64,11 +64,21 @@ Speed and memory are from one thread of a Mac Studio. The times with a word list
 
 ### dots.scribe-mini, and people who talk at once
 
-[dots.scribe-mini](transcription.md#conversations) has no saved result yet. It writes everybody's words on lines of their own, and the check does not do that justice: it lays all words along one row, in the order in which the lines begin. Where two people talk at once, their words are then in another order than in the transcript it compares with, and count as wrong. An engine that writes one line of words has them in the order in which they were said.
+**By this check, [dots.scribe-mini](transcription.md#conversations) is no better than Cohere Transcribe**, so Cohere stays the default. Counted voice by voice, it gets clearly fewer words wrong. The difference is in what happens to words that two people say at once.
 
-So these scores are counted in two ways. The second, [meeteval](https://github.com/fgnt/meeteval)'s `greedy_orc_word_error_rate`, leaves each voice a row of its own. For Cohere Transcribe those are the voices the server hears. The third counts a word as right only if the right person says it.
+The check lays all words along one row, in the order in which their lines begin, for every engine alike. dots.scribe-mini writes each person's words on lines of their own, so where two people talk at once its words are in another order than in the transcript it is compared with, and count as wrong. Cohere writes one line of words, and leaves many of the second person's out.
 
-@TABLE@
+Counted voice by voice, a word is right if it is in the lines of one voice, in that voice's order. [meeteval](https://github.com/fgnt/meeteval)'s `greedy_orc_word_error_rate` does this. The strictest count, its `cp_word_error_rate`, takes a word as right only if the right person says it. For Cohere, both go by the speakers the server finds. Words wrong in 100, on stretches of up to 5 minutes:
+
+| | dots.scribe-mini | Cohere large |
+| --- | --- | --- |
+| **As the check counts**: `worn`, `table`, `room` | 41.9, 19.8, 28.9 | 39.8, 18.3, 27.7 |
+| **Voice by voice** | 32.9, 17.3, 21.2 | 40.8, 19.3, 29.6 |
+| **And said by the right person** | 38.6, 20.5, 26.5 | 63.3, 24.6, 69.9 |
+
+They go wrong in different ways. Voice by voice on `worn`, Cohere leaves out 28.7 words in 100 and changes 9.7. dots.scribe-mini leaves out 11.0 and changes 17.1.
+
+dots.scribe-mini has no saved result, and neither do the counts by voice: the check does not make them.
 
 ### What evening out the loudness changed
 
@@ -85,7 +95,7 @@ It is not better everywhere. For Whisper, `accents` went from 19.9 to 23.6, near
 | Try a setting while you work on it | `server/scripts/accuracy --only tuning` |
 | See whether a new engine beats the default | `server/scripts/accuracy --against cohere-cohere-transcribe-2-0-nano` |
 | Read what it heard | `server/scripts/accuracy --heard heard.json`. With a file that is there, it scores that one again and hears nothing |
-| Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, or 4 GB with Parakeet |
+| Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, 4 GB with Parakeet, or 5.5 GB with dots.scribe-mini |
 | Keep a run as the baseline | `server/scripts/accuracy --save-baseline` |
 
 The settings are the server's own, such as `WORDFOB_TRANSCRIBE_SIZE`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.

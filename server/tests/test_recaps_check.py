@@ -7,6 +7,7 @@ takes too long to check here, so one stands in for it.
 
 import copy
 import json
+import logging
 import os
 import re
 import sys
@@ -33,6 +34,15 @@ TAP, FLIGHT = "You asked Noor to fix the kitchen tap.", "You recounted a dangero
 def writes(title: str, told: str) -> Callable[[str], Reply]:
     """Tells this about each recording, whose lines have numbers, and about its day."""
     return lambda text: {"title": title, "summary": told} if "[1] " in text else {"text": told}
+
+
+@pytest.fixture(autouse=True)
+def log_as_before() -> Iterator[None]:
+    """The check silences the server's log for its whole process, which is also that of the tests after it."""
+    log = logging.getLogger("wordfob")
+    level = log.level
+    yield
+    log.setLevel(level)
 
 
 @pytest.fixture

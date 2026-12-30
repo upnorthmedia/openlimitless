@@ -3,6 +3,7 @@ import Foundation
 @testable import PendantKit
 import ServerKit
 import Testing
+import TestSupport
 
 /// The approved plan's alerts: pendant storage nearly full, no sync for a day, backup failing. While the lock
 /// is on, "nothing shows before unlock, including notifications' contents".
@@ -255,7 +256,7 @@ private extension AlertPlan {
 
 /// The approved plan's four things are "each switchable", so a choice that can't be read is never taken for a yes.
 struct ExtrasSettingsTests {
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let folder = Scratch.run.folder()
     private var url: URL { folder.appending(path: "extras.json") }
 
     init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }

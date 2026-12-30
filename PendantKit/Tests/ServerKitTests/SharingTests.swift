@@ -4,6 +4,7 @@ import PendantSimulator
 import Testing
 @testable import PendantKit
 @testable import ServerKit
+import TestSupport
 
 // The intent is the roadmap's "Export from the iPhone and the server": one recording or several as
 // M4A, with the transcript as text when there is one, also without a server, and nothing left over.

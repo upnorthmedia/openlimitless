@@ -4,6 +4,7 @@ import PendantSimulator
 import Testing
 @testable import SampleRecordings
 @testable import ServerKit
+import TestSupport
 
 // The intent is the project's plan for samples: somebody without a pendant and without a server can
 // try every feature, and the samples live in a store of their own that is deleted on leaving, never
@@ -19,7 +20,7 @@ private let calendar = {
 
 @MainActor
 final class SampleRecordingsTests {
-    private let parent = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let parent = Scratch.run.folder()
 
     deinit { try? FileManager.default.removeItem(at: parent) }
 

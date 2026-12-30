@@ -2,6 +2,7 @@ import Foundation
 import PendantKit
 import Testing
 @testable import ServerKit
+import TestSupport
 
 // The intent is the first version's "Transcripts and search" on the iPhone, in the states DESIGN.md
 // names. Every answer is an example from docs/api.

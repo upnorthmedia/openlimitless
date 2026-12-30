@@ -4,17 +4,17 @@ import Foundation
 /// however it ends: a shell waits for a pipe from this process to close, which the system does after a pass,
 /// a failure, a crash or a kill. So nothing here waits for a `deinit`, which never runs for what a task
 /// still holds.
-final class Scratch: Sendable {
+public final class Scratch: Sendable {
     /// This run's.
-    static let run = try! Scratch(in: .temporaryDirectory)
+    public static let run = try! Scratch(in: .temporaryDirectory)
 
-    let root: URL
+    public let root: URL
     #if os(macOS)
     private let owner = Pipe()
     private let remover = Process()
     #endif
 
-    init(in parent: URL) throws {
+    public init(in parent: URL) throws {
         root = parent.appending(path: "wordfob-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         #if os(macOS)
@@ -29,11 +29,11 @@ final class Scratch: Sendable {
     }
 
     /// A place for one test's files. Nothing is made there yet.
-    func folder() -> URL { root.appending(path: UUID().uuidString) }
+    public func folder() -> URL { root.appending(path: UUID().uuidString) }
 
     #if os(macOS)
     /// What the end of the process does, now, and waits until the folder is gone.
-    func end() throws {
+    public func end() throws {
         try owner.fileHandleForWriting.close()
         remover.waitUntilExit()
     }

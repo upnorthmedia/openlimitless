@@ -31,7 +31,7 @@ Cohere Transcribe 2 Nano, the default, Whisper `small` and Parakeet, with the se
 
 Cohere Nano gets fewer words wrong than Whisper: 8.5 fewer in 100 on the tuning sets (range 6.1 to 12.0) and 6.9 fewer on the held-back ones (6.2 to 7.8). Against Parakeet it is 2.5 fewer (2.0 to 3.1) and 3.3 fewer (2.5 to 3.9).
 
-The large Cohere model has no saved result yet. When we chose between the two, it got 20.9 words in 100 wrong on the tuning sets where Nano got 22.1.
+The large Cohere model has no saved result yet. It gets 20.6 words in 100 wrong on the tuning sets and 23.2 on the held-back ones, 1.6 and 1.0 fewer than Nano.
 
 Whisper sometimes takes English for another language. It wrote most of the Nigerian conversation of `accents` in an Indian script. Without that one its `accents` would be 13.8.
 
@@ -64,7 +64,7 @@ Speed and memory are from one thread of a Mac Studio. The times with a word list
 
 ### dots.scribe-mini, and people who talk at once
 
-**By this check, [dots.scribe-mini](transcription.md#conversations) is no better than Cohere Transcribe**, so Cohere stays the default. Counted voice by voice, it gets clearly fewer words wrong. The difference is in what happens to words that two people say at once.
+**By this check, [dots.scribe-mini](transcription.md#conversations) is as good as Cohere Nano and a little worse than Cohere large**, so Cohere stays the default. Counted voice by voice, it gets clearly fewer words wrong. The difference is in what happens to words that two people say at once.
 
 The check lays all words along one row, in the order in which their lines begin, for every engine alike. dots.scribe-mini writes each person's words on lines of their own, so where two people talk at once its words are in another order than in the transcript it is compared with, and count as wrong. Cohere writes one line of words, and leaves many of the second person's out.
 
@@ -72,13 +72,30 @@ Counted voice by voice, a word is right if it is in the lines of one voice, in t
 
 | | dots.scribe-mini | Cohere large |
 | --- | --- | --- |
-| **As the check counts**: `worn`, `table`, `room` | 41.9, 19.8, 28.9 | 39.8, 18.3, 27.7 |
+| **As the check counts**: `worn`, `table`, `room` | 41.9, 19.8, 28.9 | 39.8, 18.2, 27.6 |
 | **Voice by voice** | 32.9, 17.3, 21.2 | 40.8, 19.3, 29.6 |
 | **And said by the right person** | 38.6, 20.5, 26.5 | 63.3, 24.6, 69.9 |
 
 They go wrong in different ways. Voice by voice on `worn`, Cohere leaves out 28.7 words in 100 and changes 9.7. dots.scribe-mini leaves out 11.0 and changes 17.1.
 
-dots.scribe-mini has no saved result, and neither do the counts by voice: the check does not make them.
+This is what the check says of every set:
+
+| Words wrong in 100 | dots.scribe-mini | Cohere large |
+| --- | --- | --- |
+| **Average, tuning** | **22.1** (20.1 to 24.4) | **20.6** (18.8 to 22.3) |
+| `worn`, `table`, `room` | 41.9, 19.8, 28.9 | 39.8, 18.2, 27.6 |
+| `accents` | 12.2 | 7.8 |
+| `terms` | 7.7 | 9.3 |
+| **Average, held back** | **23.9** (20.0 to 27.3) | **23.2** (19.2 to 26.8) |
+| `held-worn`, `held-table`, `held-room` | 43.8, 18.6, 34.3 | 43.4, 19.1, 33.3 |
+| `held-accents` | 12.7 | 9.7 |
+| `held-terms` | 10.2 | 10.5 |
+
+dots.scribe-mini gets 1.6 more words wrong in 100 than Cohere large on the tuning sets (range 0.7 to 2.4). On the held-back ones the 0.7 more may be chance (0.3 fewer to 1.8 more).
+
+**People with an accent are understood better by Cohere large.** Names come out about as well with either. dots.scribe-mini gets 67% of `terms` right, and 89% with the word list. On `held-terms` it is 63% and 91%, on `people` 71% and 96%, and on `held-people` 80% and 99%. In 4.8 hours of conversation it wrote one name from the list that nobody said, and Cohere large wrote two.
+
+Neither has a saved result, and nor do the counts by voice: the check does not make them.
 
 ### What evening out the loudness changed
 
@@ -95,7 +112,7 @@ It is not better everywhere. For Whisper, `accents` went from 19.9 to 23.6, near
 | Try a setting while you work on it | `server/scripts/accuracy --only tuning` |
 | See whether a new engine beats the default | `server/scripts/accuracy --against cohere-cohere-transcribe-2-0-nano` |
 | Read what it heard | `server/scripts/accuracy --heard heard.json`. With a file that is there, it scores that one again and hears nothing |
-| Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, 4 GB with Parakeet, or 5.5 GB with dots.scribe-mini |
+| Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, 4 GB with Parakeet, or 6.5 GB with dots.scribe-mini |
 | Keep a run as the baseline | `server/scripts/accuracy --save-baseline` |
 
 The settings are the server's own, such as `WORDFOB_TRANSCRIBE_SIZE`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.

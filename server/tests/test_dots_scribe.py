@@ -12,6 +12,7 @@ import json
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import deleting
 import huggingface_hub
@@ -391,6 +392,8 @@ BEGINS, ENDS = "I have to call the plumber today", "because the kitchen sink is 
 LONG = (0, 8400, f"{BEGINS} {ENDS}")
 INTERRUPTS = (3000, 4000, "Really?")
 AT_ONE_MOMENT = (3000, 3000, "Really?")
+AROUND, BETWEEN = (0, 1200, "Absolutely."), (500, 700, "Yes.")
+ASKS, ANSWERS, AGREES = (0, 2400, "Did you sleep?"), (2400, 3200, "Absolutely."), (2700, 2900, "Yes.")
 
 
 @pytest.mark.parametrize(
@@ -400,6 +403,15 @@ AT_ONE_MOMENT = (3000, 3000, "Really?")
         ([LONG, AT_ONE_MOMENT], ["Ann", "Ben"], [LONG, AT_ONE_MOMENT], ["Ann", "Ben"], ["Ann", "Ben"]),
         ([LONG, INTERRUPTS], ["Ben", "Ben"], [LONG, INTERRUPTS], ["Ben", "Ben"], ["Ben", "Ben"]),
         ([LONG, AT_ONE_MOMENT], ["Ben", "Ben"], [LONG, AT_ONE_MOMENT], ["Ben", "Ben"], ["Ben", "Ben"]),
+        ([LONG, AT_ONE_MOMENT], ["Ben", "Ann"], [LONG, AT_ONE_MOMENT], ["Ben", "Ann"], ["Ben", "Ann"]),
+        ([AROUND, BETWEEN], ["Ann", "Ben"], [AROUND, BETWEEN], ["Ann", "Ben"], ["Ann", "Ben"]),
+        (
+            [ASKS, ANSWERS, AGREES],
+            ["Ann", "Ben", "Carl"],
+            [(0, 3200, "Did you sleep? Absolutely."), AGREES],
+            ["Ann", "Ben", "Carl"],
+            ["Ann", "Ben", "Carl"],
+        ),
         ([LONG], ["Ben"], [LONG, INTERRUPTS], ["Ben", None], ["Ben", "Speaker 2"]),
         ([LONG], ["Ben"], [(0, 5000, BEGINS), (4800, 8400, ENDS)], ["Ben", "Ben"], ["Ben", "Ben"]),
     ],
@@ -408,6 +420,9 @@ AT_ONE_MOMENT = (3000, 3000, "Really?")
         "no length",
         "one name",
         "one name, no length",
+        "no length, named first",
+        "one word around another",
+        "one line of two around another",
         "not heard before",
         "two in place of one",
     ],
@@ -467,7 +482,33 @@ def test_a_name_that_two_have_at_once_stays_on_both_when_it_or_their_times_chang
     assert whose(api, 107) == ["Carl", "Carl"]
 
 
-def test_each_of_two_lines_with_the_same_times_keeps_its_own_name(
+def test_what_the_owner_puts_right_after_two_lines_became_one_stays(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    monkeypatch: pytest.MonkeyPatch,
+    command: Command,
+) -> None:
+    """The plan the owner approved: names set by hand stay. "Thanks." is as long as the line it is said over,
+    and shorter than the one that this is a part of later."""
+    thanks = (0, 1200, "Thanks.")
+    first = [thanks, (600, 1800, "Did you sleep?"), (1800, 3000, "Good morning, Emma.")]
+    engine = Hears(first, [thanks, (600, 3000, "Did you sleep? Good morning, Emma.")])
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    store_kitchen(conn, owner)
+    work()
+    for number, called in enumerate(["Carl", "Ann", "Ben"]):
+        put(api, [number], called)
+    ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
+    work()
+    put(api, [0], "Carl")
+    command("label-again", recording_at(api, 100))
+    work()
+    assert whose(api) == ["Carl", "Ann", "Ben"]
+
+
+def test_a_name_for_a_speaker_is_not_for_a_line_without_length_that_has_its_own(
     api: TestClient,
     conn: Connection,
     owner: str,
@@ -476,7 +517,55 @@ def test_each_of_two_lines_with_the_same_times_keeps_its_own_name(
     command: Command,
 ) -> None:
     """The plan the owner approved: names set by hand stay."""
-    engine = Hears([(0, 1500, "Did you sleep?"), (0, 1500, "Good morning, Emma.")])
+    engine = Hears([LONG, AT_ONE_MOMENT])
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    store_kitchen(conn, owner)
+    work()
+    put(api, [1], "Ann")
+    name(api, 100, 1, "Ben")
+    command("label-again", recording_at(api, 100))
+    work()
+    assert whose(api) == ["Ben", "Ann"]
+
+
+@pytest.mark.parametrize("voice", [None, 0], ids=["an engine without voices", "one with voices"])
+def test_the_last_word_of_a_line_keeps_the_name_when_it_has_no_length(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    monkeypatch: pytest.MonkeyPatch,
+    command: Command,
+    voice: int | None,
+) -> None:
+    """The plan the owner approved: names set by hand stay. A number has no letters to find its time by, so at
+    the end of a line there can be none left for it."""
+    words = [Word("I'll", 0, 400, 1.0), Word("take", 400, 1200, 1.0), Word("2", 1200, 1200, 1.0)]
+    heard = Transcription("en", [Segment(" I'll take 2", 0, 1200, words, voice=voice)])
+    engine = SimpleNamespace(name="hears", model="none", transcribe=lambda samples, vocabulary: heard)
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    store_kitchen(conn, owner)
+    work()
+    put(api, [0], "Ben")
+    command("label-again", recording_at(api, 100))
+    work()
+    assert whose(api) == ["Ben"]
+
+
+@pytest.mark.parametrize(
+    "texts", [("Did you sleep?", "Good morning, Emma."), ("Absolutely.", "Yes.")], ids=["words", "one word"]
+)
+def test_each_of_two_lines_with_the_same_times_keeps_its_own_name(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    monkeypatch: pytest.MonkeyPatch,
+    command: Command,
+    texts: tuple[str, str],
+) -> None:
+    """The plan the owner approved: names set by hand stay."""
+    engine = Hears([(0, 1500, text) for text in texts])
     monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
     store_kitchen(conn, owner)
     work()

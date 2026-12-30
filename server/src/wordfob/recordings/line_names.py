@@ -50,16 +50,17 @@ class SaidInLines:
 
     def at(self, start_ms: int, end_ms: int) -> Said | None:
         """Goes by the middle, because no transcript has a word at exactly the times of the one before."""
-        found = self.span_at((start_ms + end_ms) // 2)
-        return found and found[1]
+        middle = (start_ms + end_ms) // 2
+        return next((said for _, said in self.within(middle, middle + 1)), None)
 
-    def span_at(self, ms: int) -> tuple[Span, Said] | None:
-        """What they said it of, without a break, that has this moment in it."""
-        number = bisect_right(self._starts, ms) - 1
-        if number < 0 or ms >= self._spans[number][1]:
-            return None
-        start_ms, end_ms, person = self._spans[number]
-        return (start_ms, end_ms), Said(person)
+    def within(self, start_ms: int, end_ms: int) -> Iterator[tuple[Span, Said]]:
+        """Each time without a break that they said it of and that is at least in part in this one."""
+        first = max(bisect_right(self._starts, start_ms) - 1, 0)
+        for start, end, person in self._spans[first:]:
+            if start >= end_ms:
+                break
+            if end > start_ms:
+                yield (start, end), Said(person)
 
 
 def said_in_lines(conn: Connection, owner_id: str, recording_id: str) -> SaidInLines:
@@ -155,9 +156,10 @@ def cut_lines(
         return [
             part for line in lines for part in _parts(line, lambda spans: _named(spans, said, who(spans)))
         ]
-    times = [(line["start_ms"], line["end_ms"]) for line in lines]
-    # A line without length still is at a moment.
-    own = [[(start, max(end, start + 1)) for start, end in spans] for spans in own_times(times)]
+    # Of the rows, because what the owner said is kept by the times of those.
+    when = dict(zip((row["id"] for row in rows), own_times([_times(row) for row in rows]), strict=True))
+    own = [[span for id in line["ids"] for span in when[id]] for line in lines]
+    times = [_times(line) for line in lines]
     parts = [
         part
         for line, mine, others in zip(lines, own, _at_once(times, own), strict=True)
@@ -165,6 +167,11 @@ def cut_lines(
     ]
     # Somebody else's line can begin before the second part of one does.
     return sorted(parts, key=itemgetter("start_ms"))
+
+
+def _times(line: dict[str, Any]) -> Span:
+    # One without length still is at a moment.
+    return line["start_ms"], max(line["end_ms"], line["start_ms"] + 1)
 
 
 def _named(spans: list[Span], said: SaidInLines, heard: Sequence[Hashable | None]) -> list[Hashable | None]:
@@ -190,34 +197,33 @@ def _who_in(
     """Who says each word of a line that one voice says, beside others that run at some moment of it.
 
     What the owner said is kept for one line at each moment, and a line can be shorter or longer than it was
-    then. So it is about the line whose own times have most of all they said it of, also at a moment when only
-    this one runs by now. It can be more than one line now, so it is about any other too that is alone for
-    most of its own times in it. And while others run, that they said nothing says nothing. A word that this
-    leaves open goes with the nearest one that is known, and all of them go by the voice if none is.
+    then. So it is about the line whose own times have most of all they said it of. It can be more than one
+    line now, so it is about any other too that is alone for most of its own times in it. And while others
+    run, that they said nothing says nothing. Each word goes with what is known nearest to its middle, and all
+    of them go by the voice if nothing is.
     """
     length = sum(end - start for start, end in own)
 
-    def is_about(about: Span, is_own: bool) -> bool:
+    def is_about(about: Span) -> bool:
         mine = _shared(about, own)
-        for (start, end), theirs in others:
-            both = max(start, about[0]), min(end, about[1])
-            is_most = (mine, is_own) > (_shared(about, theirs), False)
-            if not is_most and (mine - _shared(both, own)) * 2 <= length:
-                return False
-        return True
+        return all(
+            mine >= _shared(about, theirs)
+            or (mine - _shared((max(start, about[0]), min(end, about[1])), own)) * 2 > length
+            for (start, end), theirs in others
+        )
 
-    def known(span: Span) -> tuple[Hashable | None] | None:
-        middle = sum(span) // 2
-        if not (found := said.span_at(middle)):
-            return None if any(start <= middle < end for (start, end), _ in others) else (heard,)
-        about, name = found
-        return (name,) if is_about(about, any(start <= middle < end for start, end in own)) else None
+    names = [(about, name) for times in own for about, name in said.within(*times) if is_about(about)]
 
     def who(spans: list[Span]) -> list[Hashable | None]:
-        found = [(at, name) for at, one in enumerate(map(known, spans)) if one for name in one]
-        if not found:
+        middles = [sum(span) // 2 for span in spans]
+        known = names + [
+            ((at, at + 1), heard)
+            for at in middles
+            if not said.at(at, at) and not any(start <= at < end for (start, end), _ in others)
+        ]
+        if not known:
             return [heard] * len(spans)
-        return [min(found, key=lambda word: abs(word[0] - at))[1] for at in range(len(spans))]
+        return [min(known, key=lambda one: max(one[0][0] - at, at + 1 - one[0][1], 0))[1] for at in middles]
 
     return who
 
@@ -376,7 +382,9 @@ def _parts(line: dict[str, Any], who: Who) -> Iterator[dict[str, Any]]:
         if not heard_words or (word["s"] in heard_at and word["s"] > last["s"])
     ]
     pieces = list(pairwise([*begins, len(words)]))
-    speaking = who([(words[first]["s"], words[stop - 1]["e"]) for first, stop in pieces])
+    # The last word can have no length, and then begins when the line is over.
+    last_ms = _times(line)[1] - 1
+    speaking = who([(min(words[first]["s"], last_ms), words[stop - 1]["e"]) for first, stop in pieces])
     runs = [list(run) for _, run in groupby(range(len(pieces)), key=speaking.__getitem__)]
     if len(runs) == 1:
         yield same | {"who": speaking[0]}

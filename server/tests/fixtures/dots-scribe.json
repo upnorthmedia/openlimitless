@@ -1,0 +1,48 @@
+{
+  "kitchen": {"seconds": 26.50, "turns": [
+    ["Good morning. Did you sleep well after the long drive back from the lake?", 250, 4110, 0],
+    [" I did, thank you. The new bed is much better than the old one we had.", 4490, 8130, 1],
+    [" That is good to hear. I am making coffee now, and there is bread on the table.", 8510, 12330, 0],
+    [" Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.", 12690, 17630, 1],
+    [" Ask him about the garden tap as well. It has been dripping since last week.", 18070, 22110, 0],
+    [" Good idea. I will write both of them down so that I do not forget.", 22510, 26070, 1]
+  ]},
+  "garage": {"seconds": 18.92, "turns": [
+    ["Hello, this is about the car. The engine light came on yesterday when I was driving home from work.", 250, 5250, 0],
+    [" Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it for you.", 5650, 9850, 1],
+    [" Nine works for me. Do you think it will take the whole day to repair?", 10250, 13550, 0],
+    [" It depends on the part, honestly. If we have it here, you can pick the car up after lunch.", 13950, 18450, 1]
+  ]},
+  "kitchen with a minute of quiet": {"seconds": 27.11, "turns": [
+    ["Good morning. Did you sleep well after the long drive back from the lake?", 250, 4150, 0],
+    [" I did, thank you. The new bed is much better than the old one we had.", 4490, 8150, 1],
+    [" That is good to hear. I am making coffee now, and there is bread on the table.", 8510, 12950, 0],
+    [" Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.", 13300, 18250, 1],
+    [" Ask him about the garden tap as well. It has been dripping since last week.", 18670, 22750, 0],
+    [" Good idea. I will write both of them down so that I do not forget.", 23100, 26650, 1]
+  ]},
+  "first half of kitchen": {"seconds": 12.69, "turns": [
+    ["Good morning. Did you sleep well after the long drive back from the lake?", 250, 4110, 0],
+    [" I did, thank you. The new bed is much better than the old one we had.", 4490, 8110, 1],
+    [" That is good to hear. I am making coffee now, and there is bread on the table.", 8510, 12350, 0]
+  ]},
+  "second half of kitchen": {"seconds": 13.81, "turns": [
+    ["Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.", 0, 4960, 0],
+    [" Ask him about the garden tap as well. It has been dripping since last week.", 5380, 9420, 1],
+    [" Good idea. I will write both of them down so that I do not forget.", 9800, 13380, 0]
+  ]},
+  "first part of party": {"seconds": 8.28, "turns": [
+    ["Good morning. Did you sleep well after the long drive back from the lake?", 250, 4110, 0],
+    [" I did, thank you. The new bed is much better than the old one we had.", 4490, 8150, 1]
+  ]},
+  "second part of party": {"seconds": 9.56, "turns": [
+    ["That is good to hear. I am making coffee now, and there is bread on the table.", 250, 4050, 0],
+    [" Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it then.", 1780, 5850, 1],
+    [" Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.", 4450, 9350, 2]
+  ]},
+  "third part of party": {"seconds": 8.66, "turns": [
+    ["Ask him about the garden tap as well. It has been dripping since last week.", 250, 4250, 0],
+    [" It depends on what. Only if we have it here. You can pick the car up after lunch.", 1220, 5750, 1],
+    [" Good idea. I will write both of them down so that I do not forget.", 4680, 8250, 2]
+  ]}
+}

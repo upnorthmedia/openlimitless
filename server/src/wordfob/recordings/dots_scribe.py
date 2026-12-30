@@ -39,7 +39,7 @@ class DotsScribe:
         found = [
             segment
             for turn in self._hear(speech.samples, _CUTS)
-            if (words := _WORD.findall(_in_english(turn.text)))
+            if (words := _english_words(turn.text))
             for segment in self._timed(turn, words, speech)
         ]
         return Transcription("en", sorted(found, key=lambda segment: segment.start_ms))
@@ -103,8 +103,10 @@ class _Speech:
         return self._starts[piece] + min(max(ms - self._begins[piece], 0), self._lengths[piece])
 
 
-def _in_english(text: str) -> str:
-    """The text without letters of other scripts."""
-    return "".join(
-        letter for letter in text if not letter.isalpha() or "LATIN" in unicodedata.name(letter, "")
+def _english_words(text: str) -> list[str]:
+    """The words, without letters of other scripts."""
+    words = (
+        "".join(letter for letter in word if not letter.isalpha() or "LATIN" in unicodedata.name(letter, ""))
+        for word in _WORD.findall(text)
     )
+    return [word for word in words if _WORD.search(word)]

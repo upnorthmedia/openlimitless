@@ -1,0 +1,274 @@
+"""Transcripts by dots.scribe-mini, which writes a conversation down as turns and tells its speakers apart.
+
+The plan the owner approved: a fourth engine. It hears no silence and writes English only, its speakers become
+the ones the server knows, also from one part of a recording to the next, and pressing a word plays it. What
+the owner has said about names and words stays.
+
+The model is 2.5 GB, so what it wrote for the conversations is kept in fixtures/dots-scribe.json. Everything
+else is real: the voices, the model that times the words, and the one that finds silence.
+"""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import huggingface_hub
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from pendant import FIXTURES, audio_pages, conversation, party, store
+from test_corrections import correct, later
+from test_line_names import put, said, whose
+from test_speakers import ask, name, recording_at, short_parts, store_garage, store_kitchen, transcript_at
+
+from wordfob.db import Connection
+from wordfob.jobs import transcribe
+from wordfob.recordings import dots_model, dots_scribe
+from wordfob.recordings.dots_scribe import DotsScribe
+from wordfob.recordings.engine import EngineUnavailable, Transcription, load_engine
+from wordfob.recordings.loudness import Evened
+from wordfob.recordings.samples import RATE, stretch
+from wordfob.recordings.speech_cpp import Heard, Turn, check_processor
+
+type Work = Callable[..., None]
+
+WROTE = json.loads((FIXTURES / "dots-scribe.json").read_text())
+EMMA, ADAM, BELLA = "Emma", "Adam", "Bella"
+
+
+def turns(sound: str) -> list[Turn]:
+    return [Turn(*turn) for turn in WROTE[sound]["turns"]]
+
+
+class Scribe:
+    """Answers as the model did to a sound of the same length, and notes what it is given."""
+
+    def __init__(self) -> None:
+        self.given: list[np.ndarray] = []
+
+    def transcribe(self, samples: np.ndarray) -> Heard:
+        self.given.append(samples)
+        [sound] = [
+            name
+            for name, one in WROTE.items()
+            if one["seconds"] == pytest.approx(len(samples) / RATE, abs=0.1)
+        ]
+        return self.answer(turns(sound))
+
+    def answer(self, turns: list[Turn]) -> Heard:
+        return Heard("".join(turn.text for turn in turns), turns, True)
+
+
+@pytest.fixture
+def scribe(monkeypatch: pytest.MonkeyPatch) -> Scribe:
+    scribe = Scribe()
+    monkeypatch.setattr(dots_scribe, "SpeechCpp", lambda *_: scribe)
+    monkeypatch.setattr(dots_scribe, "dots_model", lambda: None)
+    return scribe
+
+
+@pytest.fixture
+def engine(scribe: Scribe) -> DotsScribe:
+    return DotsScribe(Path("the library"), "cpu", 4)
+
+
+def starts(heard: Transcription, *wanted: str) -> list[int]:
+    found = {word.text.strip(".,"): word.start_ms for line in heard.segments for word in line.words}
+    return [found[word] for word in wanted]
+
+
+def test_every_word_has_the_time_at_which_it_is_said(engine: DotsScribe) -> None:
+    """The model gives times for whole lines. Spread evenly over its line, "plumber" would be at 15.3 s.
+
+    The times are those at which Cohere Transcribe hears these words.
+    """
+    heard = engine.transcribe(stretch(conversation("kitchen")[0], 0))
+    assert [line.voice for line in heard.segments] == [0, 1, 0, 1, 0, 1]
+    words = ("sleep", "coffee", "plumber", "leaking", "dripping", "forget")
+    assert starts(heard, *words) == pytest.approx([1_440, 10_320, 14_660, 16_870, 20_670, 25_570], abs=150)
+    for line in heard.segments:
+        times = [time for word in line.words for time in (word.start_ms, word.end_ms)]
+        assert times == sorted(times)
+
+
+def test_silence_is_not_heard_and_ends_a_line(engine: DotsScribe, scribe: Scribe) -> None:
+    """In long silences the model wrote words that nobody said."""
+    samples = stretch(conversation("kitchen")[0], 0)
+    # Between two sentences of Emma's third line, which the model writes as one.
+    cut = int(9.63 * RATE)
+    quiet = np.random.default_rng(1).normal(0, 1e-4, 60 * RATE).astype(np.float32)
+    heard = engine.transcribe(np.concatenate([samples[:cut], quiet, samples[cut:]]))
+    assert [len(given) / RATE for given in scribe.given] == [pytest.approx(27.1, abs=0.1)]
+    lines = [line.text.strip() for line in heard.segments]
+    assert lines[2:4] == ["That is good to hear.", "I am making coffee now, and there is bread on the table."]
+    assert heard.segments[2].end_ms == pytest.approx(9_470, abs=200)
+    assert starts(heard, "making", "plumber") == pytest.approx([70_030, 74_680], abs=150)
+
+    assert engine.transcribe(quiet).segments == []
+    assert len(scribe.given) == 1
+
+
+@pytest.mark.parametrize(
+    ("wrote", "kept"),
+    [
+        # What it writes over a hum: a Chinese "mm".
+        ("\u55ef\u3002", []),
+        (
+            " Meet me at the caf\u00e9 at 7, \u597d\u7684, Jos\u00e9?",
+            ["Meet me at the caf\u00e9 at 7, Jos\u00e9?"],
+        ),
+        (" \u0414\u0430, \u0434\u0430.", []),
+    ],
+)
+def test_words_in_another_script_are_dropped(
+    engine: DotsScribe, scribe: Scribe, wrote: str, kept: list[str]
+) -> None:
+    scribe.answer = lambda _: Heard(wrote, [Turn(wrote, 250, 4000, 0)], True)
+    heard = engine.transcribe(stretch(conversation("kitchen")[0], 0))
+    assert [line.text.strip() for line in heard.segments] == kept
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda turns: Heard("".join(turn.text for turn in turns[:3]), turns[:3], False),
+        lambda turns: Heard("[00:00.25] Good morning.", [], True),
+    ],
+    ids=["it breaks off", "it makes no sense as lines"],
+)
+def test_a_sound_the_model_does_not_get_through_is_heard_again_in_halves(
+    engine: DotsScribe, scribe: Scribe, monkeypatch: pytest.MonkeyPatch, answer: Callable[[list[Turn]], Heard]
+) -> None:
+    whole, right = turns("kitchen"), scribe.answer
+    monkeypatch.setattr(scribe, "answer", lambda turns: answer(turns) if turns == whole else right(turns))
+    heard = engine.transcribe(stretch(conversation("kitchen")[0], 0))
+    assert [line.text.strip() for line in heard.segments] == [turn.text.strip() for turn in whole]
+    assert starts(heard, "sleep", "plumber", "forget") == pytest.approx([1_440, 14_660, 25_570], abs=150)
+    # It numbers the speakers from 0 in each half, so nothing says yet who of one is who of the other.
+    assert [line.voice for line in heard.segments] == [0, 1, 0, 2, 3, 2]
+
+
+@pytest.fixture
+def heard_by_dots(engine: DotsScribe, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Evened(engine))
+    short_parts(monkeypatch)
+
+
+PARTY = [
+    ("Good morning. Did you sleep well after the long drive back from the lake?", EMMA),
+    ("I did, thank you. The new bed is much better than the old one we had.", ADAM),
+    ("That is good to hear. I am making coffee now, and there is bread on the table.", EMMA),
+    ("Okay, no problem. Bring it in tomorrow at nine, and we will take a look at it then.", BELLA),
+    (
+        "Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.",
+        ADAM,
+    ),
+    ("Ask him about the garden tap as well. It has been dripping since last week.", EMMA),
+    ("It depends on what. Only if we have it here. You can pick the car up after lunch.", BELLA),
+    ("Good idea. I will write both of them down so that I do not forget.", ADAM),
+]
+
+
+def test_people_who_talk_at_once_are_the_same_ones_in_every_part(
+    api: TestClient, conn: Connection, owner: str, work: Work, heard_by_dots: None
+) -> None:
+    """The model numbers its speakers anew in every part, of which this has three."""
+    store(conn, owner, audio_pages(party()))
+    work()
+    called = {"Speaker 1": EMMA, "Speaker 2": ADAM, "Speaker 3": BELLA}
+    assert [(text, called[speaker]) for text, speaker in said(api)] == PARTY
+    lines = transcript_at(api, 100)["segments"]
+    # She begins before Emma is done, and Adam before she is.
+    assert lines[3]["start_ms"] < lines[2]["end_ms"] < lines[4]["start_ms"] < lines[3]["end_ms"]
+
+
+@pytest.mark.parametrize("again", ["is transcribed again", "grows"])
+def test_what_the_owner_said_stays(
+    api: TestClient, conn: Connection, owner: str, work: Work, heard_by_dots: None, again: str
+) -> None:
+    pages = audio_pages(party())
+    # Until Emma's last line has begun.
+    stops = 113 if again == "grows" else 200
+    store(conn, owner, {number: page for number, page in pages.items() if number < stops})
+    work()
+    for number, called in enumerate((EMMA, ADAM, BELLA), 1):
+        name(api, 100, number, called)
+    put(api, [3], None)
+    put(api, [4], "Ben")
+    correct(api, "plumber", "electrician")
+    right = [EMMA, ADAM, EMMA, None, "Ben", EMMA, BELLA, ADAM]
+    assert whose(api)[:5] == right[:5]
+
+    if again == "grows":
+        store(conn, owner, pages)
+    else:
+        ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
+    later(conn, work)
+    assert whose(api) == right
+    assert "call the electrician today" in transcript_at(api, 100)["segments"][4]["text"]
+
+
+def test_a_voice_that_was_named_is_known_in_the_next_recording(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    engine: DotsScribe,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Evened(engine))
+    store_kitchen(conn, owner)
+    work()
+    name(api, 100, 2, ADAM)
+    store_garage(conn, owner)
+    work()
+    assert whose(api, 200) == [ADAM, "Speaker 2"] * 2
+
+
+def test_a_model_file_other_than_the_one_that_was_tried_is_not_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def download(_: str, name: str, *, revision: str, local_dir: Path) -> str:
+        local_dir.mkdir(exist_ok=True)
+        (local_dir / name).write_bytes(b"something else")
+        return str(local_dir / name)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    monkeypatch.setattr(huggingface_hub.constants, "HF_HOME", str(tmp_path))
+    with pytest.raises(ValueError, match="is not the file it should be"):
+        dots_model.dots_model()
+    left = [file.name for file in tmp_path.rglob("*") if file.is_file()]
+    assert left == ["dots.scribe-mini.lock"]
+
+
+def test_a_processor_that_would_end_the_worker_is_named_as_the_reason() -> None:
+    """With the lines of /proc/cpuinfo on a Raspberry Pi 4, in Docker on a Mac, and on an old and a newer PC."""
+    mac = (
+        "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma "
+        "lrcpc dcpop sha3 asimddp sha512 asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg dcpodp flagm2 frint"
+    )
+    pc = "flags\t\t: fpu sse sse2 ssse3 cx16 sse4_1 sse4_2 popcnt aes xsave avx f16c rdrand"
+    for machine, too_old, lacks in (
+        ("aarch64", "Features\t: fp asimd evtstrm crc32 cpuid", "asimddp, asimdhp"),
+        ("x86_64", pc, "avx2, bmi2, fma"),
+    ):
+        with pytest.raises(EngineUnavailable, match=f"too old for it: it has no {lacks}\\."):
+            check_processor(machine, too_old)
+    check_processor("aarch64", mac)
+    check_processor("x86_64", f"{pc} fma bmi1 avx2 smep bmi2 erms")
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "reason"),
+    [
+        ("WORDFOB_TRANSCRIBE_LANGUAGE", "de", ".*LANGUAGE is 'de', and dots.scribe-mini writes only en here"),
+        ("WORDFOB_SPEECH_LIBRARY", "/nowhere/libspeech.so", "It needs speech.cpp, .* scripts/speech-runner"),
+    ],
+)
+def test_what_it_lacks_is_named_as_the_reason(
+    monkeypatch: pytest.MonkeyPatch, choose_engine: Callable[..., None], setting: str, value: str, reason: str
+) -> None:
+    choose_engine("dots-scribe")
+    monkeypatch.setenv(setting, value)
+    with pytest.raises(EngineUnavailable, match=f"^The dots-scribe engine did not load. {reason}"):
+        load_engine()

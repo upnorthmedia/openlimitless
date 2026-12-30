@@ -97,6 +97,17 @@ jobs:
           node-version: 24
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: corepack enable
+      # Ubuntu's package server can be very slow, so what apt downloads here is kept until the runner's image
+      # or Playwright changes. The cache step runs as the runner's user, which has to own the folder to fill it.
+      - id: apt
+        run: |
+          sudo chown "$USER" /var/cache/apt/archives
+          playwright=$(uv run --directory server playwright --version | cut -d' ' -f2)
+          echo "key=apt-${{ matrix.browser }}-$ImageOS-$ImageVersion-playwright-$playwright" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: ${{ steps.apt.outputs.key }}
       # Linux keeps the libraries a browser needs apart from the browser.
       - run: uv run --directory server playwright install-deps ${{ matrix.browser }}
       # Firefox doesn't play at all on a computer without a sound output. This gives it one that nobody hears.

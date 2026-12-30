@@ -54,7 +54,7 @@ class SaidInLines:
         return found and found[1]
 
     def span_at(self, ms: int) -> tuple[Span, Said] | None:
-        """All of what they said it of, without a break, that has this moment in it."""
+        """What they said it of, without a break, that has this moment in it."""
         number = bisect_right(self._starts, ms) - 1
         if number < 0 or ms >= self._spans[number][1]:
             return None
@@ -123,8 +123,8 @@ def name_lines(
         [speaker, person, owner_id, ids],
     )
     own = own_times([(line["start_ms"], line["end_ms"]) for line in lines])
-    spans = [span for line, times in zip(lines, own, strict=True) if line in chosen for span in times]
-    people.note_lines(conn, owner_id, recording_id, person, spans)
+    said = [times for line, times in zip(lines, own, strict=True) if line in chosen]
+    people.note_lines(conn, owner_id, recording_id, person, said)
     if ids:
         # What the owner has to do is found in their own lines, and what a TV says is left out.
         queue_summary(conn, owner_id, transcript_id, CORRECTING)
@@ -156,7 +156,8 @@ def cut_lines(
             part for line in lines for part in _parts(line, lambda spans: _named(spans, said, who(spans)))
         ]
     times = [(line["start_ms"], line["end_ms"]) for line in lines]
-    own = own_times(times)
+    # A line without length still is at a moment.
+    own = [[(start, max(end, start + 1)) for start, end in spans] for spans in own_times(times)]
     parts = [
         part
         for line, mine, others in zip(lines, own, _at_once(times, own), strict=True)
@@ -190,23 +191,32 @@ def _who_in(
 
     What the owner said is kept for one line at each moment, and a line can be shorter or longer than it was
     then. So it is about the line whose own times have most of all they said it of, also at a moment when only
-    this one runs by now. And while others run, that they said nothing says nothing. A word that this leaves
-    open goes with the nearest one that is known.
+    this one runs by now. It can be more than one line now, so it is about any other too that is alone for
+    most of its own times in it. And while others run, that they said nothing says nothing. A word that this
+    leaves open goes with the nearest one that is known, and all of them go by the voice if none is.
     """
+    length = sum(end - start for start, end in own)
+
+    def is_about(about: Span, is_own: bool) -> bool:
+        mine = _shared(about, own)
+        for (start, end), theirs in others:
+            both = max(start, about[0]), min(end, about[1])
+            is_most = (mine, is_own) > (_shared(about, theirs), False)
+            if not is_most and (mine - _shared(both, own)) * 2 <= length:
+                return False
+        return True
 
     def known(span: Span) -> tuple[Hashable | None] | None:
         middle = sum(span) // 2
         if not (found := said.span_at(middle)):
             return None if any(start <= middle < end for (start, end), _ in others) else (heard,)
         about, name = found
-        mine, most = _shared(about, own), max((_shared(about, theirs) for _, theirs in others), default=0)
-        is_own = any(start <= middle < end for start, end in own)
-        return (name,) if mine > most or (mine == most and is_own) else None
+        return (name,) if is_about(about, any(start <= middle < end for start, end in own)) else None
 
     def who(spans: list[Span]) -> list[Hashable | None]:
         found = [(at, name) for at, one in enumerate(map(known, spans)) if one for name in one]
         if not found:
-            return [mostly(own, _named(own, said, [heard] * len(own)))] * len(spans)
+            return [heard] * len(spans)
         return [min(found, key=lambda word: abs(word[0] - at))[1] for at in range(len(spans))]
 
     return who
@@ -296,10 +306,12 @@ def keep_names(
         return
     turns = turns_of([((line["start_ms"], line["end_ms"]), line["speaker"]) for line in before])
     end_ms = max(turn.end_ms for turn in turns)
+    said = said_in_lines(conn, owner_id, recording_id)
 
     def who(spans: list[Span]) -> list[int | None]:
+        # Where the owner said it of a line, the speaker then says nothing about any other line.
         return [
-            speaker if sum(span) < 2 * end_ms else None
+            speaker if sum(span) < 2 * end_ms and not said.at(*span) else None
             for span, speaker in zip(spans, voices_of(spans, turns), strict=True)
         ]
 

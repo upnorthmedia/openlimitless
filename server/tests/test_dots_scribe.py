@@ -13,6 +13,7 @@ from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 
+import deleting
 import huggingface_hub
 import numpy as np
 import pytest
@@ -364,55 +365,106 @@ def test_a_name_stays_on_its_words_when_another_engine_makes_one_line_of_more(
     assert said() == right
 
 
-class AtOnce:
-    """Hears two people begin and end at the same moments."""
+type Said = tuple[int, int, str]
+"""When it begins and ends, and the words."""
 
-    name, model = "at-once", "none"
+
+class Hears:
+    """Hears these lines, the next ones each time it is asked, each of them in another voice."""
+
+    name, model = "hears", "none"
+
+    def __init__(self, *answers: list[Said]) -> None:
+        self.answers = iter(answers)
 
     def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         lines = []
-        for voice, text in enumerate(("Did you sleep?", "Good morning, Emma.")):
-            words = [Word(word, at * 500, at * 500 + 500, 1.0) for at, word in enumerate(text.split())]
-            lines.append(Segment(f" {text}", 0, 1500, words, voice=voice))
+        for voice, (start, end, text) in enumerate(next(self.answers)):
+            said = text.split()
+            times = pairwise(start + (end - start) * number // len(said) for number in range(len(said) + 1))
+            words = [Word(word, *time, 1.0) for word, time in zip(said, times, strict=True)]
+            lines.append(Segment(f" {text}", start, end, words, voice=voice))
         return Transcription("en", lines)
 
 
-class Interrupted:
-    """Hears somebody interrupt a long sentence, and for less time once it is asked again."""
-
-    name, model = "interrupted", "none"
-    times = 3000, 4000
-
-    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
-        sentence = "I have to call the plumber today because the kitchen sink is leaking again."
-        words = [Word(word, at * 600, at * 600 + 600, 1.0) for at, word in enumerate(sentence.split())]
-        lines = [Segment(f" {sentence}", 0, words[-1].end_ms, words, voice=0)]
-        start, end = self.times
-        lines.append(Segment(" Really?", start, end, [Word("Really?", start, end, 1.0)], voice=1))
-        self.times = 3200, 3800
-        return Transcription("en", lines)
+BEGINS, ENDS = "I have to call the plumber today", "because the kitchen sink is leaking again."
+LONG = (0, 8400, f"{BEGINS} {ENDS}")
+INTERRUPTS = (3000, 4000, "Really?")
+AT_ONE_MOMENT = (3000, 3000, "Really?")
 
 
-def test_the_name_of_who_interrupts_is_on_none_of_the_words_around_it(
+@pytest.mark.parametrize(
+    ("first", "named", "then", "until_heard", "right"),
+    [
+        ([LONG, INTERRUPTS], ["Ann", "Ben"], [LONG, (3200, 3800, "Really?")], ["Ann", "Ben"], ["Ann", "Ben"]),
+        ([LONG, AT_ONE_MOMENT], ["Ann", "Ben"], [LONG, AT_ONE_MOMENT], ["Ann", "Ben"], ["Ann", "Ben"]),
+        ([LONG, INTERRUPTS], ["Ben", "Ben"], [LONG, INTERRUPTS], ["Ben", "Ben"], ["Ben", "Ben"]),
+        ([LONG, AT_ONE_MOMENT], ["Ben", "Ben"], [LONG, AT_ONE_MOMENT], ["Ben", "Ben"], ["Ben", "Ben"]),
+        ([LONG], ["Ben"], [LONG, INTERRUPTS], ["Ben", None], ["Ben", "Speaker 2"]),
+        ([LONG], ["Ben"], [(0, 5000, BEGINS), (4800, 8400, ENDS)], ["Ben", "Ben"], ["Ben", "Ben"]),
+    ],
+    ids=[
+        "shorter",
+        "no length",
+        "one name",
+        "one name, no length",
+        "not heard before",
+        "two in place of one",
+    ],
+)
+def test_a_name_is_on_the_line_it_was_given_to_and_on_no_other(
     api: TestClient,
     conn: Connection,
     owner: str,
     work: Work,
     monkeypatch: pytest.MonkeyPatch,
+    first: list[Said],
+    named: list[str],
+    then: list[Said],
+    until_heard: list[str | None],
+    right: list[str],
 ) -> None:
     """The plan the owner approved: names set by hand stay, each on the line it was set on."""
-    engine = Interrupted()
+    engine = Hears(first, then)
     monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
     store_kitchen(conn, owner)
     work()
-    name(api, 100, 1, ADAM)
-    put(api, [1], "Ben")
+    for called in sorted(set(named)):
+        put(api, [number for number, one in enumerate(named) if one == called], called)
     ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
     work("transcribe")
     # Nobody has listened to the voices yet.
-    assert whose(api) == [ADAM, "Ben"]
+    assert whose(api) == until_heard
     work()
-    assert whose(api) == [ADAM, "Ben"]
+    assert whose(api) == right
+
+
+def test_a_name_that_two_have_at_once_stays_on_both_when_it_or_their_times_change(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan the owner approved: names set by hand stay."""
+
+    def at(milliseconds: int) -> list[Said]:
+        return [(milliseconds + start, milliseconds + end, text) for start, end, text in (LONG, INTERRUPTS)]
+
+    engine = Hears(at(8000), at(10880), at(800), at(800))
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    pages = audio_pages(conversation("kitchen")[0])
+    store(conn, owner, {number: page for number, page in pages.items() if number not in (105, 106)})
+    work()
+    put(api, [0, 1], "Ben")
+    # Two pages between come, of 1.44 seconds each.
+    store(conn, owner, {number: pages[number] for number in (105, 106)})
+    later(conn, work)
+    assert whose(api) == ["Ben", "Ben"]
+    # The beginning goes.
+    deleting.delete(api, 100, 106)
+    later(conn, work)
+    assert whose(api, 107) == ["Ben", "Ben"]
+    name(api, 107, 1, "Carl")
+    ask(api, "POST", f"recordings/{recording_at(api, 107)}/transcript", 202)
+    work()
+    assert whose(api, 107) == ["Carl", "Carl"]
 
 
 def test_each_of_two_lines_with_the_same_times_keeps_its_own_name(
@@ -424,7 +476,8 @@ def test_each_of_two_lines_with_the_same_times_keeps_its_own_name(
     command: Command,
 ) -> None:
     """The plan the owner approved: names set by hand stay."""
-    monkeypatch.setattr(transcribe, "load_engine", AtOnce)
+    engine = Hears([(0, 1500, "Did you sleep?"), (0, 1500, "Good morning, Emma.")])
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
     store_kitchen(conn, owner)
     work()
     put(api, [0], "Ben", number=1, count=2)

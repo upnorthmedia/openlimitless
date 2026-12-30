@@ -69,6 +69,9 @@ def test_only_what_is_said_around_the_owners_own_words_is_looked_at(model: Stand
     [
         to_do("Call the dentist", 2, "call the dentist", who="Other"),
         to_do("Call the dentist", 2, "call the dentist", who="nobody"),
+        # On a call of the owner's their advice became two to-dos, since the other side was not heard.
+        to_do("Call the dentist", 2, "call the dentist", says="instruction or advice"),
+        to_do("Call the dentist", 2, "call the dentist", says="doing it now"),
         to_do("Call the dentist", 2, "call the dentist", when="right away"),
         to_do("Call the dentist", 2, "call the dentist", how_sure="only an idea"),
         to_do("Call the dentist", 2, "call the dentist", how_sure="unclear"),

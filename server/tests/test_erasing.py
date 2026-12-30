@@ -403,7 +403,8 @@ def test_nothing_more_of_a_recording_goes_to_the_model_once_it_is_deleted(
         # The notes for a recap hold these. Two of them fit in one request, and three do not.
         written = {
             "title": f"About a {last}", "summary": f"Someone spoke of a {last} " * 32,
-            "text": f"A day with a {last}",
+            "text": f"A day with a {last}", "others": "nobody", "sentences": [f"A day with a {last}"],
+            "talks": [],
         }  # fmt: skip
         asked = model.requests[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]
         return {name: written[name] for name in asked}

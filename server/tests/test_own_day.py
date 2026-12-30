@@ -23,7 +23,7 @@ from wordfob.commands import summarize_again
 from wordfob.db import Connection
 from wordfob.jobs import summarize as summarize_job
 from wordfob.queue import claim
-from wordfob.summaries.voices import said_there
+from wordfob.summaries.voices import said_there, summarize_day
 
 __all__ = ["model", "script"]
 
@@ -50,7 +50,11 @@ def write_again(conn: Connection, work: Work) -> None:
     work()
 
 
-def said(speaker: int | None, text: str = "hello", is_self: bool = False) -> dict[str, Any]:
+# As long as something has to be to be written about.
+LIBRARY = "Could you take the green bag back to the library before it closes on Saturday?"
+
+
+def said(speaker: int | None, text: str = LIBRARY, is_self: bool = False) -> dict[str, Any]:
     return {"start_ms": 0, "end_ms": 1, "text": text, "words": [], "speaker": speaker, "is_self": is_self}
 
 
@@ -137,8 +141,9 @@ def test_the_model_is_told_which_voice_is_the_owners(
     store_kitchen(conn, owner)
     work()
     asked = [request["body"]["messages"] for request in model.requests if asks_for_voices(request["body"])]
-    # The second question, whether all of it is a TV, comes only without the owner.
-    [[instructions, lines], _] = asked
+    # First where something played, then whose voice is a TV's. The third question, whether all of it is a TV,
+    # comes only without the owner.
+    [_, [instructions, lines], _] = asked
     assert '"Me"' not in instructions["content"]
     assert set(re.findall(r"^[^:]+", lines["content"], re.MULTILINE)) == {"Speaker 1", "Speaker 2"}
 
@@ -149,7 +154,7 @@ def test_the_model_is_told_which_voice_is_the_owners(
     # Even a model that takes the owner for a TV cannot leave them out.
     model.played = {"speaker_1", "speaker_2"}
     write_again(conn, work)
-    instructions, lines = model.requests[0]["body"]["messages"]
+    instructions, lines = model.requests[1]["body"]["messages"]
     assert '"Me"' in instructions["content"]
     assert "Emma" not in instructions["content"] + lines["content"]
     assert set(re.findall(r"^[^:]+", lines["content"], re.MULTILINE)) == {"Me", "Speaker 2"}
@@ -175,8 +180,8 @@ def test_a_voice_is_described_briefly_so_that_the_answer_is_not_cut_off(
     answer = model.reply_to
 
     def reply(body: dict[str, Any]) -> Reply:
-        [voice] = body["response_format"]["json_schema"]["schema"]["$defs"].values()
-        if voice["properties"]["says"].get("maxLength", 1000) > 100:
+        voice = body["response_format"]["json_schema"]["schema"].get("$defs", {}).get("_Voice")
+        if voice and voice["properties"]["says"].get("maxLength", 1000) > 100:
             return 200, model_said('{"speaker_1": {"says": "' + "hello " * 400, "length")
         return answer(body)
 
@@ -195,6 +200,8 @@ def test_a_hosted_model_is_asked_about_all_voices_at_once() -> None:
 
         def write(self, instructions: str, text: str, answer: type[llm.Shape]) -> llm.Shape:
             names = answer.model_json_schema()["properties"]
+            if "stretches" in names:
+                return answer.model_validate({"all_of_it": "", "kind": "only people", "stretches": []})
             asked.append(len(names))
             if "source" in names:
                 return answer.model_validate({"source": "real people"})
@@ -220,14 +227,17 @@ def test_many_voices_are_asked_about_a_few_at_a_time(
     lines = [said(number) for number in range(1, 31)]
     assert said_there(llm.load_model(), lines) == [line for line in lines if line["speaker"] not in (2, 30)]
     # Each time with the whole text, so that voices which answer each other are still seen together.
-    assert len(set(model.texts)) == 1
+    [_, *about_voices] = model.texts
+    assert len(about_voices) == 3
+    assert len(set(about_voices)) == 1
 
 
-def test_the_owner_is_never_taken_for_a_tv(model: StandInModel) -> None:
+def test_the_owners_voice_as_a_whole_is_never_taken_for_a_tv(model: StandInModel) -> None:
+    """Single lines of it can be a video's, which the tests further down are about."""
     model.is_program, model.played = True, {"speaker_1"}
     alone = [said(1, is_self=True), said(None)]
     assert said_there(llm.load_model(), alone) == alone
-    assert model.requests == []
+    assert len(model.requests) == 1, "only where something played"
     beside = [said(1), said(2, is_self=True), said(None)]
     assert said_there(llm.load_model(), beside) == beside[1:]
 
@@ -247,8 +257,129 @@ def test_a_long_recording_is_sorted_part_by_part(model: StandInModel) -> None:
     model.played = {"speaker_2"}
     assert said_there(llm.load_model(), lines) == lines[::2]
     assert len(model.requests) > 1
-    # Every line is asked about once.
-    assert "\n".join(model.texts).count("line ") == 100
+    # Every line is asked about once for the stretches and once for the voices.
+    assert "\n".join(model.texts).count("line ") == 200
+
+
+# The owner's ask, after a recap that told a game stream and short clips as their own day: only what they did
+# and said, also when a video shares the recording with real talk. Lines of the video had their number.
+VIDEO = [
+    said(2, "Welcome back to the channel, today we carve a spoon out of one piece of birch"),
+    said(1, "And you always want to cut away from your thumb, trust me on that one", is_self=True),
+    said(2, "If you like this, leave a comment and tell me what we should make next"),
+]
+CALL = [
+    said(1, "Hi Dana, it's me, I am calling about the leaking tap in our kitchen again", is_self=True),
+    said(2, "I can come by on Thursday at nine and bring a new washer with me"),
+    said(1, "Thursday at nine is fine, I will leave the side door open for you then", is_self=True),
+]
+
+
+def test_a_video_before_a_call_is_left_out_although_its_lines_have_the_same_voices(
+    model: StandInModel,
+) -> None:
+    model.stretches = [(1, "played"), (4, "people")]
+    assert said_there(llm.load_model(), VIDEO + CALL) == CALL
+
+
+def test_what_the_owner_says_while_a_video_plays_stays(model: StandInModel) -> None:
+    remark = said(
+        1, "I have to buy birch wood and a carving knife at the hardware store tomorrow", is_self=True
+    )
+    model.stretches = [(1, "played"), (5, "people")]
+    model.really_there = {3}
+    lines = [*VIDEO[:2], remark, VIDEO[2], *CALL]
+    assert said_there(llm.load_model(), lines) == [remark, *CALL]
+
+
+def test_a_few_words_between_two_videos_count_only_if_a_second_look_agrees(model: StandInModel) -> None:
+    """A clip in which somebody chats passes for people at first."""
+    chat = said(3, "My sister called and said that she sold the old boat to her neighbor yesterday")
+    model.stretches = [(1, "played"), (4, "people"), (5, "played")]
+    lines = [*VIDEO, chat, VIDEO[0]]
+    assert said_there(llm.load_model(), lines) == []
+    model.really_there = {4}
+    assert said_there(llm.load_model(), lines) == [chat]
+
+
+def test_a_scene_without_the_owner_beside_a_video_is_looked_at_again(model: StandInModel) -> None:
+    """The owner's day began with one from a crime show, which passed for people and got into the summary."""
+    scene = [
+        said(3, "Sheriff, we found the lantern under the bridge, and the rope was still tied to it"),
+        said(4, "Then somebody lowered it down there after the flood, and they knew the river well"),
+        said(3, "The ferryman says that he saw nobody, but his boots were wet all the way up"),
+        said(4, "Bring him in, and do not tell him what we found until the judge gets here"),
+    ]
+    model.stretches = [(1, "people"), (5, "played"), (8, "people")]
+    lines = scene + VIDEO + CALL
+    assert said_there(llm.load_model(), lines) == CALL
+    model.really_there = {1, 2, 3, 4}
+    assert said_there(llm.load_model(), lines) == scene + CALL
+
+
+def test_lines_of_several_clips_that_pass_for_talk_are_left_out_together(model: StandInModel) -> None:
+    """The owner's day had a minute of clips in which each line passed for somebody there."""
+    chat = [
+        said(3, "Sir, this is a library, and you cannot bring that goat in here with you"),
+        said(1, "So I tell him, coach, there are nine of us and only four seats in the van", is_self=True),
+    ]
+    model.stretches = [(1, "played"), (4, "people")]
+    model.really_there, model.is_pieces = {4, 5}, True
+    assert said_there(llm.load_model(), [*VIDEO, *chat]) == []
+
+
+def test_a_talk_stays_when_the_model_cannot_say_whether_it_is_one(
+    model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = model.reply_to
+    model.stretches = [(1, "played"), (4, "people")]
+
+    def reply(body: dict[str, Any]) -> Reply:
+        asked = body["response_format"]["json_schema"]["schema"]["properties"]
+        return {"wrong": True} if "things" in asked else answer(body)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    assert said_there(llm.load_model(), VIDEO + CALL) == CALL
+
+
+def test_a_long_talk_beside_a_video_is_not_asked_about_again(model: StandInModel) -> None:
+    model.stretches = [(1, "played"), (4, "people")]
+    model.is_pieces = True
+    assert said_there(llm.load_model(), VIDEO + CALL * 3) == CALL * 3
+
+
+def test_nothing_is_written_about_a_word_or_two_beside_a_video(model: StandInModel) -> None:
+    model.stretches = [(1, "played"), (4, "people")]
+    model.really_there = {4}
+    assert said_there(llm.load_model(), [*VIDEO, said(1, "Oh well, almost over", is_self=True)]) == []
+
+
+def test_clips_are_not_part_of_the_day_although_the_owner_seems_to_speak_in_them(model: StandInModel) -> None:
+    model.stretches = [(1, "played")]
+    model.reply = lambda text: {
+        "title": "Spoons" if "Me" not in text else "Your spoons",
+        "summary": "One is made.",
+    }
+    model.to_dos = lambda _: [to_do("Leave a comment", 3, "leave a comment")]
+    summary, is_of_the_day = summarize_day(llm.load_model(), VIDEO, is_owner_known=True)
+    assert (summary.title, summary.action_items, is_of_the_day) == ("TV or video: Spoons", [], False)
+
+
+def test_many_lines_beside_a_video_are_asked_about_a_few_at_a_time(
+    model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local model's reply has room for about 20 lines."""
+    answer = model.reply_to
+
+    def reply(body: dict[str, Any]) -> Reply:
+        asked = body["response_format"]["json_schema"]["schema"]["properties"]
+        return (200, model_said('{"line_1": {', "length")) if len(asked) > 20 else answer(body)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    model.stretches = [(1, "played"), (31, "people")]
+    model.really_there = {2, 30}
+    lines = [said(1, is_self=True) for _ in range(30)] + CALL
+    assert len(said_there(llm.load_model(), lines)) == 2 + len(CALL)
 
 
 def test_a_summary_waits_while_another_worker_tells_the_voices_apart(

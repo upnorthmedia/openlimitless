@@ -62,9 +62,9 @@ Without the noise, none of these names was on more than a minute of others.
 
 ### With dots.scribe-mini
 
-[This engine](transcription.md#conversations) writes who says each line, so the server does not look for the turns itself and cuts no line. What the engine cannot do is recognize somebody: it hears up to 5 minutes at a time and numbers its speakers from the start in each. So the server still listens to what each voice sounds like, and joins the ones that sound alike across the parts, with the people you named. Everything below holds for these lines too.
+[This engine](transcription.md#conversations) writes who says each line, so the server does not look for the turns itself. It cuts a line only where you said who spoke, and that was about a part of what is one line now. What the engine cannot do is recognize somebody: it hears 5 minutes at a time, up to 6 at the end of a recording, and numbers its speakers from the start in each. So the server still listens to what each voice sounds like, and joins the ones that sound alike across the parts, with the people you named. Everything below holds for these lines too.
 
-Two people's lines can be at the same time. A voice is learned from the moments when nobody else talks, and only if there are fewer than 1.5 seconds of those, from the others too. A name you give to a line counts for the time at which that line is the shortest one, so a "yeah" in the middle of someone's long sentence has a name of its own.
+Two people's lines can be at the same time. A voice is learned from the moments when nobody else talks, and only if there are fewer than 1.5 seconds of those, from the others too. A name you give to a line counts for the time at which that line is the shortest one, so a "yeah" in the middle of someone's long sentence has a name of its own. So does each of two lines at the very same time.
 
 On 12 pairs of stretches from the same public dinners and meetings, each pair heard as two parts of one recording, 63% of the speech got the right speaker in both parts. With the turns the server finds itself it was 52%. Many of those people talk at once, so both are far below the meetings above.
 

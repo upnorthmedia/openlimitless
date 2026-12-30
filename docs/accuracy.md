@@ -110,7 +110,7 @@ The settings are the server's own, such as `WORDFOB_TRANSCRIBE_SIZE`, taken from
 
 Word times, speed and memory are shown beside those of the baseline and stop nothing. Speed is processor time, so it says little when it was measured on another computer.
 
-The baselines are in `server/accuracy/baselines`, one for each engine. **Save a new one only in the change that explains it**, and say in the pull request what moved. They hold counts, not words.
+The baselines are in `server/accuracy/baselines`, one for each engine except dots.scribe-mini, whose results are [below](#dotsscribe-mini-and-people-who-talk-at-once). **Save a new one only in the change that explains it**, and say in the pull request what moved. They hold counts, not words.
 
 ## What it plays
 
@@ -163,7 +163,7 @@ parakeet parakeet-tdt-0.6b-v3               2.2        3        0      0       4
 
 **It opens only the recording you name, shows only its start, its length and counts, saves nothing and sends nothing.** It finds the page in that recording's transcript, and the engines hear those minutes and 10 seconds on either side.
 
-- **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 6.5 GB for all four, most of it for dots.scribe-mini. Whisper `small` also spells the names for Cohere Transcribe and Parakeet, so without it their results with a word list can be missing.
+- **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 6.5 GB for all four, most of it for dots.scribe-mini. Whisper `small` also spells the names for Cohere Transcribe, Parakeet and dots.scribe-mini, so without it their results with a word list can be missing.
 - **It is one short page.** One word more or less is 0.7 in 100, so a small difference between two engines says nothing.
 - **A word you misread counts as wrong**, for every engine alike. So does what the TV says in the middle of the page, which is in the column `added`.
 - "9:45", "9.45" and "nine forty-five" are the same here, and so are "March 3" and "March 3rd".

@@ -10,7 +10,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from itertools import pairwise
+from itertools import groupby, pairwise
 from typing import Any
 
 type Words = Sequence[dict[str, Any]]
@@ -287,10 +287,96 @@ def stream(lines: Iterable[Words]) -> list[Heard]:
     ]
 
 
+def streams(lines: Sequence[Words], voices: Sequence[int | None]) -> list[list[Heard]]:
+    """The same in more than one stream when people talk at once.
+
+    In each stream every word begins at the same time as the one before it or later. A line that begins
+    before the last word of another does is not in the stream of that one, and neither is what a voice says
+    for the most part during that word. So each has the words before and after it that belong there. There
+    is always a first stream. An engine that tells no voices apart means one line after the other, also
+    where it gives them the same times.
+    """
+    found: list[list[Heard]] = [[]]
+    for number, words in groupby(stream(lines), key=lambda word: word.line):
+        line = list(words)
+        fits = _begins_later if voices[number] is None else _comes_after
+        into = next((one for one in found if not one or fits(line[0], one[-1])), None)
+        if into is None:
+            found.append(into := [])
+        into += line
+    return found
+
+
+def _begins_later(word: Heard, last: Heard) -> bool:
+    return word.start_ms >= last.start_ms
+
+
+def _comes_after(word: Heard, last: Heard) -> bool:
+    # One voice's word can begin a little before the last one is over.
+    new, old = (word.start_ms, word.end_ms), (last.start_ms, last.end_ms)
+    shorter = min(shared_ms(*new, *new), shared_ms(*old, *old))
+    return _begins_later(word, last) and shared_ms(*new, *old) * 2 <= shorter
+
+
+def stream_of(said: Sequence[Sequence[Heard]], line: int) -> Sequence[Heard]:
+    """The stream that has the words of a line. The first one if the line has no letters."""
+
+    def has_it(words: Sequence[Heard]) -> bool:
+        at = bisect_left(words, line, key=lambda word: word.line)
+        return at < len(words) and words[at].line == line
+
+    return next(filter(has_it, said), said[0])
+
+
 def shared_ms(start_ms: int, end_ms: int, other_start_ms: int, other_end_ms: int) -> int:
     """How long two times have in common. Words that took no time still are at a moment."""
     ends = max(end_ms, start_ms + 1), max(other_end_ms, other_start_ms + 1)
     return min(ends) - max(start_ms, other_start_ms)
+
+
+def find_among(
+    said: Sequence[Sequence[Heard]],
+    start_ms: int,
+    end_ms: int,
+    heard: str,
+    corrected: str,
+    before: str,
+    after: str,
+) -> Sequence[Heard] | None:
+    """Does find_moment for every stream. When several people said the words then, they are the ones that
+    are between the same words as then, or else the nearest. None if that leaves more than one.
+
+    Other words count only if nobody said these, and if they are one person's. What somebody else says
+    meanwhile can be between the same words as then too, and having none beside it, as then, says nothing.
+    """
+    asked = start_ms, end_ms, heard, corrected, before, after
+    found = [(words, moment) for words in said if (moment := find_moment(words, *asked))]
+    known = {letters(heard), letters(corrected)}
+    same = [one for one in found if "".join(word.letters for word in one[1]) in known]
+    if found and not same:
+        talking = sum(
+            any(shared_ms(start_ms, end_ms, word.start_ms, word.end_ms) > 0 for word in words)
+            for words in said
+        )
+        if len(found) > 1 or (talking > 1 and not letters(before + after)):
+            return None
+
+    def fits(one: tuple[Sequence[Heard], Sequence[Heard]]) -> tuple[int, int]:
+        words, moment = one
+        first = bisect_left(
+            words, (moment[0].line, moment[0].number), key=lambda word: (word.line, word.number)
+        )
+        beside = (
+            words[at].letters if 0 <= at < len(words) else "" for at in (first - 1, first + len(moment))
+        )
+        same = sum(map(str.__eq__, beside, (letters(before), letters(after))))
+        off_by = abs(moment[0].start_ms - start_ms) + abs(max(word.end_ms for word in moment) - end_ms)
+        return -same, off_by
+
+    ranked = sorted(same or found, key=fits)
+    if len(ranked) > 1 and fits(ranked[0]) == fits(ranked[1]):
+        return None
+    return ranked[0][1] if ranked else None
 
 
 def find_moment(

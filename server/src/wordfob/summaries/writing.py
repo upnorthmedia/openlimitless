@@ -299,8 +299,13 @@ def _instructions(parts: list[str], most_chapters: int) -> str:
 
 def _most_chapters(segments: list[dict[str, Any]]) -> int:
     """One for every 8 minutes, so that the list stays short. None for a recording that is short itself."""
-    end_ms = segments[-1]["end_ms"]
+    end_ms = _end_ms(segments)
     return min(max(end_ms // (8 * 60_000), 3), _MOST_CHAPTERS) if end_ms >= LONG_MS else 0
+
+
+def _end_ms(segments: list[dict[str, Any]]) -> int:
+    """When people talk at once, the last line to begin can be over before another is."""
+    return max(segment["end_ms"] for segment in segments)
 
 
 def _chapters(
@@ -318,7 +323,7 @@ def _chapters(
         for before, chapter in zip([None, *chapters], chapters, strict=False)
         if before is None or before["title"].casefold() != chapter["title"].casefold()
     ]
-    chapters = _without_shortest(chapters, segments[-1]["end_ms"], most)
+    chapters = _without_shortest(chapters, _end_ms(segments), most)
     # One alone would only repeat the recording's title.
     return chapters if len(chapters) > 1 else []
 

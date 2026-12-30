@@ -311,12 +311,12 @@ These are lines in `.env`. After changing any, run `docker compose up --detach -
 | `WORDFOB_PORT` | The port on the server's computer | 8080 |
 | `WORDFOB_SERVER_NAME` | What phones call this server | Wordfob |
 | `WORDFOB_TIME_ZONE` | Where one day ends, for the daily recap | UTC |
-| `WORDFOB_TRANSCRIBE_ENGINE` | `cohere`, `faster-whisper` for about 100 languages, or `parakeet`: [transcription.md](transcription.md) | `cohere` |
+| `WORDFOB_TRANSCRIBE_ENGINE` | `cohere`, `dots-scribe` for conversations in English, `faster-whisper` for about 100 languages, or `parakeet`: [transcription.md](transcription.md) | `cohere` |
 | `WORDFOB_TRANSCRIBE_SIZE` | Which Cohere model: `large` makes a few fewer mistakes than `nano`, takes over three times as long and needs more memory | `nano` |
 | `WORDFOB_TRANSCRIBE_LANGUAGE` | The language everyone speaks, such as `en`. Cohere and Whisper then no longer guess it | The engine works it out |
 | `WORDFOB_TRANSCRIBE_MODEL` | Which Whisper model: `tiny` and `base` are faster, `large-v3-turbo` hears better. Naming one also chooses Whisper, if no engine is named | `small` |
 | `WORDFOB_TRANSCRIBE_COMPUTE_TYPE` | `float16`, or `float32` where a GPU has no `float16` | `int8` on the CPU |
-| `OMP_NUM_THREADS` | CPU threads for speech recognition. More can be faster on a computer with cores to spare. On a busy one they wait for each other, and transcription can nearly stop | 1 |
+| `OMP_NUM_THREADS` | CPU threads for speech recognition. More can be faster on a computer with cores to spare. On a busy one they wait for each other, and transcription can nearly stop. [dots.scribe-mini](transcription.md#conversations) needs about 4 | 1 |
 
 `docker compose up` also reads `WORDFOB_IMAGE`, to keep to one version of the image, and `COMPOSE_PROJECT_NAME`, which is how Docker finds this server's storage. `server/scripts/setup` writes that one, and [with another name the server is empty](#the-server-is-empty). The backup settings are in [backups.md](backups.md#settings).
 

@@ -66,13 +66,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The tests use Cohere Transcribe 2 Nano, Whisper's smallest model, Parakeet, the one for search by
-      # meaning and two for voices, 1.5 GB together.
+      # meaning, two for voices and the one for word times, 1.6 GB together.
       # Only the speech suite loads all the models, so only it can fill a cold cache.
       - if: matrix.suite == 'speech'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
-          key: &models cohere-2-nano-whisper-tiny-parakeet-v3-bekko-a8m-voices
+          key: &models cohere-2-nano-whisper-tiny-parakeet-v3-bekko-a8m-voices-wav2vec2
       - if: matrix.suite == 'general'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

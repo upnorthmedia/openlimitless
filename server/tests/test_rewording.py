@@ -8,11 +8,13 @@ import pytest
 from wordfob.recordings.rewording import (
     Words,
     compare,
+    find_among,
     find_moment,
     heard_as,
     replace_words,
     reword,
     stream,
+    streams,
     with_ends_of,
 )
 
@@ -293,6 +295,29 @@ def test_what_two_people_said_at_once_is_not_one_moment() -> None:
         words(("I", 1200, 1300), ("know", 1300, 1700), ("about", 1700, 2000)),
     ]
     assert find_moment(stream(lines), 1300, 1700, "Onna", "Anna", "Call", "about") is None
+
+
+@pytest.mark.parametrize(("then", "found"), [("red", ["red"]), ("rod", None)])
+def test_a_correction_is_never_for_what_somebody_else_says_meanwhile(
+    then: str, found: list[str] | None
+) -> None:
+    """The word was a line of its own, as the other person's is by now. When neither is what was heard,
+    nothing says which of them it was for."""
+    lines = [words(("the", 600, 1000), (then, 1000, 1400), ("car", 1400, 1800)), words(("yes", 1000, 1400))]
+    moment = find_among(streams(lines, [0, 1]), 1000, 1400, "red", "blue", "", "")
+    assert (moment and [word.text for word in moment]) == found
+
+
+@pytest.mark.parametrize(
+    ("before", "end_ms"), [("Call", 1120), ("2", 1020)], ids=["a word", "a word without length"]
+)
+def test_the_words_beside_a_correction_are_not_those_of_somebody_who_talks_during_it(
+    before: str, end_ms: int
+) -> None:
+    """The other line begins after the last word of this one does, and is said during it."""
+    lines = [words(("Ann", 1000, 1400)), words((before, 1020, end_ms), ("Bob", end_ms, 1400))]
+    [word] = find_among(streams(lines, [0, 1]), 1000, 1400, "Ann", "Anne", before, "")
+    assert word.text == "Ann"
 
 
 def test_a_short_wrong_word_is_not_taken_for_the_same_word_beside_it() -> None:

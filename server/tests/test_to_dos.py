@@ -114,6 +114,16 @@ def test_a_task_in_a_line_cut_off_by_the_end_of_a_recording_is_kept(model: Stand
     assert "\n\nThe line: [2] Me: call the dentist" in model.texts[1]
 
 
+def test_a_task_is_checked_in_the_line_that_has_it_while_somebody_else_talks(model: StandInModel) -> None:
+    """Only what the owner has to do counts, and that is judged by the line it was said in."""
+    promise = "tomorrow after work I will call the dentist"
+    # "call" is said at 1.5 seconds, when the other person has begun and the owner goes on.
+    lines = talk((0, "Me", promise), (1, "Other", "okay"))
+    model.to_dos = lambda _: [to_do("Call the dentist", 1, "call the dentist")]
+    assert [item["text"] for item in find_to_dos(llm.load_model(), lines)] == ["Call the dentist"]
+    assert f"\n\nThe line: [1] Me: {promise}" in model.texts[1]
+
+
 def test_an_answer_that_cannot_be_used_leaves_out_the_to_dos_and_not_the_summary(
     model: StandInModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:

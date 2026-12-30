@@ -9,6 +9,7 @@ import os
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -32,6 +33,9 @@ class Segment:
     start_ms: int
     end_ms: int
     words: list[Word]
+    voice: int | None = None
+    """Who says it, as a number, from an engine that tells the voices in what it hears apart. Lines of
+    two voices can overlap."""
 
 
 @dataclass(frozen=True)
@@ -206,8 +210,26 @@ def _cohere() -> Engine:
     return Cohere(size, language or None, _setting("DEVICE") == "vulkan", _threads())
 
 
+def _dots_scribe() -> Engine:
+    from wordfob.recordings.dots_scribe import DotsScribe
+
+    if (language := _setting("LANGUAGE")) not in ("", "en"):
+        raise EngineUnavailable(
+            f"WORDFOB_TRANSCRIBE_LANGUAGE is {language!r}, and dots.scribe-mini writes only en here. "
+            "docs/transcription.md has engines for other languages"
+        )
+    library = os.environ.get("WORDFOB_SPEECH_LIBRARY", "")
+    if not Path(library).is_file():
+        raise EngineUnavailable(
+            "It needs speech.cpp, which the server's image has. Without the image, scripts/speech-runner "
+            "builds it, and WORDFOB_SPEECH_LIBRARY says where the file is"
+        )
+    return DotsScribe(Path(library), "cpu", _threads())
+
+
 ENGINES: dict[str, Callable[[], Engine]] = {
     "cohere": _cohere,
+    "dots-scribe": _dots_scribe,
     "faster-whisper": _faster_whisper,
     "parakeet": _parakeet,
 }

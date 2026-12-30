@@ -97,6 +97,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 - [x] Encrypted storage. *Data rules plan*
 - [x] Safe upgrades. *Data rules plan*
 - [x] A third local engine, the default because it makes fewer mistakes. *Better transcripts*
+- [x] A fourth, which hears people who talk at once and tells them apart. *Conversation model*
 - [ ] Say when the pendant never delivers a page, and let you skip it. *Stuck page plan*
 
 ### To the App Store

@@ -9,6 +9,12 @@ COPY --from=design . /build/design
 COPY --from=web . .
 RUN pnpm build
 
+# What runs dots.scribe-mini. No package can yet, so it is built from its source.
+FROM python:3.13-slim-trixie AS speech-runner
+RUN apt-get update && apt-get install --yes --no-install-recommends cmake g++ git make
+COPY scripts/speech-runner /
+RUN /speech-runner /built
+
 FROM python:3.13-slim-trixie
 
 # pg_dump has to be at least as new as the Postgres in compose.yaml, and Debian's is older.
@@ -22,6 +28,10 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends libvulkan1 libxext6 libglvnd0 \
     && apt-get download libegl1 && dpkg-deb --extract libegl1_*.deb / && rm libegl1_*.deb \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=speech-runner /built/libspeech.so /usr/local/lib/wordfob/
+ENV WORDFOB_SPEECH_LIBRARY=/usr/local/lib/wordfob/libspeech.so
+RUN python -c 'import ctypes, os; ctypes.CDLL(os.environ["WORDFOB_SPEECH_LIBRARY"])'
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1

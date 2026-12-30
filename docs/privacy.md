@@ -48,6 +48,7 @@ A server you connect gets every recording, always over https. It turns them into
 
 - the audio as the pendant recorded it, and a playable copy
 - transcripts with the time of every word
+- with [dots.scribe-mini](speakers.md#with-dotsscribe-mini), which of the voices it heard says each line: a number such as 0 or 1 that starts again every few minutes. It says nothing about how anyone sounds, and it stays when the line gets another name
 - what you corrected in transcripts and titles, beside the words it had heard or written, also when a correction no longer fits
 - numbers that stand for the meaning of each line, for search
 - speakers' [voices, as 256 numbers each](speakers.md#names-and-voices), the names you give them, which one is you, and which lines you said were someone else's

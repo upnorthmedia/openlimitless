@@ -172,8 +172,12 @@ def test_only_the_recording_that_is_named_is_opened(
     capsys: pytest.CaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     asked_for: list[str],
+    tmp_path: Path,
 ) -> None:
     """Without a model on disk, each engine says so, and nothing is asked of anyone."""
+    runner = tmp_path / "libspeech.so"
+    runner.touch()
+    monkeypatch.setenv("WORDFOB_SPEECH_LIBRARY", str(runner))
     lengths = []
 
     def listen(engine: str, sounds: list[np.ndarray], download: bool) -> Heard:
@@ -197,9 +201,9 @@ def test_only_the_recording_that_is_named_is_opened(
         hour = 9 if name == AT else 10
         assert f"started 2026-12-24 {hour:02}:04, time zone America/Chicago, 0:03:27 long." in shown
         assert "The page was read once." in shown
-        assert shown.count("was not compared: a model it needs is not on this server.") == 3
+        assert shown.count("was not compared: a model it needs is not on this server.") == 4
     # The reading, at half a second a word, and 10 seconds on either side of it.
-    assert lengths == pytest.approx([len(PAGE.split()) / 2 + 20] * 6, abs=0.2)
+    assert lengths == pytest.approx([len(PAGE.split()) / 2 + 20] * 8, abs=0.2)
     assert asked_for == []
 
     with pytest.raises(SystemExit, match="There is no recording 2026-12-24 09:05"):

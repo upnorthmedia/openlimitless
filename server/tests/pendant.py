@@ -38,6 +38,11 @@ def page_read_aloud() -> list[bytes]:
     return _packets(FIXTURES / "page.opuspackets")
 
 
+def party() -> list[bytes]:
+    """Emma, Adam and Bella, who talk over each other. fixtures/README.md has when."""
+    return _packets(FIXTURES / "party.opuspackets")
+
+
 def conversation(name: str) -> tuple[list[bytes], list[dict[str, Any]]]:
     """Two computer-generated voices taking turns, and who says what when. fixtures/README.md has more."""
     turns = json.loads((FIXTURES / f"{name}.json").read_text())

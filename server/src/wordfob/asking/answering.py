@@ -140,13 +140,7 @@ def _cite(passages: list[Passage], source: _Source) -> Citation | None:
             segment if segment["meant"] else segment | {"text": "", "words": []}
             for segment in passage.segments
         ]
-        if time := find_quote(meant, source.line - before, source.quote):
-            start_ms, end_ms = time
-            around = [
-                segment["text"].strip()
-                for segment in meant
-                if segment["start_ms"] <= start_ms < segment["end_ms"]
-                or start_ms < segment["start_ms"] < end_ms
-            ]
-            return Citation(passage.recording_id, start_ms, end_ms, " ".join(around))
+        if said := find_quote(meant, source.line - before, source.quote):
+            around = " ".join(meant[number - 1]["text"].strip() for number in said.lines)
+            return Citation(passage.recording_id, said.start_ms, said.end_ms, around)
     return None

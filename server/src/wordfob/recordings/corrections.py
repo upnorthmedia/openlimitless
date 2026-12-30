@@ -24,14 +24,15 @@ from wordfob.recordings.rewording import (
     Heard,
     Words,
     compare,
-    find_moment,
+    find_among,
     heard_as,
     is_written,
     letters,
     replace_words,
     reword,
     shared_ms,
-    stream,
+    stream_of,
+    streams,
     time_of,
     timed,
     with_ends_of,
@@ -76,6 +77,7 @@ class _Line:
     heard_words: Words
     is_timed: bool
     """Whether the engine gave times for its words. If not, words has guesses from the line's own time."""
+    voice: int | None
 
 
 class _Pages:
@@ -135,7 +137,7 @@ def correct_lines(
     ):
         raise Changed
     pages = _Pages(found[1])
-    said = stream(line.heard_words for line in lines)
+    said = streams([line.heard_words for line in lines], [line.voice for line in lines])
     known = _by_line(lines, pages, said, _corrected_words(conn, row, pages))
 
     wrong: dict[tuple[str, str], None] = {}
@@ -199,7 +201,7 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     pages = _Pages(recording)
     corrections = _corrected_words(conn, row, pages)
     lines = _lines(conn, str(row["owner_id"]), transcript_id)
-    said = stream(line.heard_words for line in lines)
+    said = streams([line.heard_words for line in lines], [line.voice for line in lines])
     made: defaultdict[int, list[Change]] = defaultdict(list)
     taken: set[tuple[int, int]] = set()
     placed: dict[UUID, set[tuple[int, int]]] = {}
@@ -343,7 +345,7 @@ def _covers(one: dict[str, Any], times: Sequence[tuple[int, int]]) -> bool:
 
 
 def _by_line(
-    lines: list[_Line], pages: _Pages, said: Sequence[Heard], corrections: list[dict[str, Any]]
+    lines: list[_Line], pages: _Pages, said: Sequence[Sequence[Heard]], corrections: list[dict[str, Any]]
 ) -> dict[int, list[dict[str, Any]]]:
     """The corrections by the number of the line they are in.
 
@@ -386,8 +388,8 @@ def _by_line(
     return found
 
 
-def _find(said: Sequence[Heard], one: dict[str, Any]) -> Sequence[Heard] | None:
-    return find_moment(
+def _find(said: Sequence[Sequence[Heard]], one: dict[str, Any]) -> Sequence[Heard] | None:
+    return find_among(
         said, one["start_ms"], one["end_ms"],
         one["heard"], one["corrected"], one["heard_before"], one["heard_after"],
     )  # fmt: skip
@@ -417,7 +419,7 @@ def _lines(conn: Connection, owner_id: str, transcript_id: str) -> list[_Line]:
     rows = conn.execute(
         """
         SELECT id::text, start_ms, end_ms, text, words, coalesce(heard_text, text) AS heard_text,
-            coalesce(heard_words, words) AS heard_words
+            coalesce(heard_words, words) AS heard_words, voice
         FROM segment WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
         """,
         [owner_id, transcript_id],
@@ -445,7 +447,7 @@ _KEPT = ("page_index", "page_ms", "duration_ms", "heard", "corrected", "heard_be
 
 
 def _kept_of(
-    pages: _Pages, said: Sequence[Heard], number: int, line: _Line, changes: Sequence[Change]
+    pages: _Pages, said: Sequence[Sequence[Heard]], number: int, line: _Line, changes: Sequence[Change]
 ) -> list[dict[str, Any]]:
     """What is kept of the changes to what was heard in the line with this number."""
     kept = []
@@ -459,7 +461,7 @@ def _kept_of(
 
 def _place(
     pages: _Pages,
-    said: Sequence[Heard],
+    said: Sequence[Sequence[Heard]],
     first: tuple[int, int],
     last: tuple[int, int],
     start_ms: int,
@@ -474,11 +476,12 @@ def _place(
         "duration_ms": end_ms - start_ms,
         "last_page": last_page,
     }
-    before = bisect_left(said, first, key=_position) - 1
-    after = bisect_right(said, last, key=_position)
+    stream = stream_of(said, first[0])
+    before = bisect_left(stream, first, key=_position) - 1
+    after = bisect_right(stream, last, key=_position)
     for side, at in (("before", before), ("after", after)):
-        page = _farthest_page(pages, said[at], page_index, last_page) if 0 <= at < len(said) else None
-        place |= {f"heard_{side}": "" if page is None else said[at].text, f"{side}_page": page}
+        page = _farthest_page(pages, stream[at], page_index, last_page) if 0 <= at < len(stream) else None
+        place |= {f"heard_{side}": "" if page is None else stream[at].text, f"{side}_page": page}
     return place
 
 

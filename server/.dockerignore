@@ -1,5 +1,6 @@
 *
 !pyproject.toml
 !uv.lock
+!scripts/speech-runner
 !src
 **/__pycache__

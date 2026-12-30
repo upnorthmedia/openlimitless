@@ -16,17 +16,18 @@ from wordfob.db import Connection
 from wordfob.jobs.embed_segments import queue_embedding
 from wordfob.queue import Job, is_queued_again
 from wordfob.recordings.grouping import PACKET_MS, Recording
-from wordfob.recordings.line_names import Said, cut_lines, said_in_lines, save_lines
+from wordfob.recordings.line_names import Said, cut_lines, save_lines
 from wordfob.recordings.parts import done_until, fingerprint, read_part
 from wordfob.recordings.speakers import (
     Heard,
     HeardPart,
-    Span,
+    Lines,
     Speakers,
     Turn,
     hear,
     join,
     load_listener,
+    turns_of,
     voices_of,
 )
 from wordfob.recordings.store import find_recording
@@ -37,7 +38,6 @@ slow = 2
 
 def run(conn: Connection, job: Job) -> bool:
     listener = load_listener()
-    model = listener.voice_model
     with conn.transaction():
         row = _transcript(conn, job)
         if not row:
@@ -46,15 +46,17 @@ def run(conn: Connection, job: Job) -> bool:
         if not found:
             raise RuntimeError("The recording's pages do not match it")
         source, recording = found
-        start = _done_until(conn, row, recording, model)
+        lines = _lines_with_voices(conn, row)
+        model = listener.voice_model if lines is None else f"{listener.voice_model}, {row['engine_model']}"
+        start = _done_until(conn, row, recording, model, lines)
         part = read_part(conn, source, recording, start)
     heard = Heard([], {})
     if part.packets:
         samples, stop = part.sound()
-        heard = hear(listener, samples)
+        heard = hear(listener, samples, _within(lines, start * PACKET_MS, stop * PACKET_MS))
 
     people.lock(conn, job.owner_id)
-    if _done_until(conn, row, recording, model) != start:
+    if _done_until(conn, row, recording, model, lines) != start:
         # Another worker kept this part meanwhile, or somebody was removed and the parts before it went.
         return True
     if not part.is_last:
@@ -62,23 +64,60 @@ def run(conn: Connection, job: Job) -> bool:
         return True
     # Asked again, because there can be new words meanwhile, for more pages than were heard here.
     now = _transcript(conn, job, "FOR UPDATE OF transcript")
-    if now and now["words_from"] == row["words_from"]:
+    if now and now["words_from"] == row["words_from"] and _lines_with_voices(conn, row) == lines:
         end = HeardPart(start * PACKET_MS, row["duration_ms"], heard)
         said = people.said_by(conn, job.owner_id, row["id"])
-        _label(conn, row, join([*_read_parts(conn, row, end.start_ms), end], said), model)
+        heard_all = join([*_read_parts(conn, row, end.start_ms), end], said)
+        _label(conn, row, heard_all, listener.voice_model)
     return False
 
 
-def _done_until(conn: Connection, row: dict[str, Any], recording: Recording, model: str) -> int:
+def _lines_with_voices(conn: Connection, row: dict[str, Any]) -> Lines | None:
+    """The lines of an engine that tells voices apart, and whose each is. None from another engine."""
+    lines = conn.execute(
+        """
+        SELECT start_ms, end_ms, voice FROM segment
+        WHERE owner_id = %s AND transcript_id = %s AND end_ms > start_ms ORDER BY idx
+        """,
+        [row["owner_id"], row["transcript_id"]],
+    ).fetchall()
+    if all(line["voice"] is None for line in lines):
+        return None
+    return [((line["start_ms"], line["end_ms"]), line["voice"]) for line in lines]
+
+
+def _within(lines: Lines | None, start_ms: int, end_ms: int) -> Lines | None:
+    """The lines that begin in a part, with times from its start and voices from 0. The engine heard the
+    same parts, so none goes on into the next one."""
+    if lines is None:
+        return None
+    here = [(span, voice) for span, voice in lines if start_ms <= span[0] < end_ms]
+    numbers = {voice: number for number, voice in enumerate(dict.fromkeys(voice for _, voice in here))}
+    return [((start - start_ms, end - start_ms), numbers[voice]) for (start, end), voice in here]
+
+
+def _done_until(
+    conn: Connection, row: dict[str, Any], recording: Recording, model: str, lines: Lines | None
+) -> int:
     """How many packets the parts cover that were heard in the pages the recording had when it was read."""
     parts = conn.execute(
         """
-        SELECT start_ms, end_ms, content_sha256 FROM labeled_part
+        SELECT start_ms, end_ms, content_sha256, turns FROM labeled_part
         WHERE owner_id = %s AND recording_id = %s AND voice_model = %s ORDER BY start_ms
         """,
         [row["owner_id"], row["id"], model],
     )
-    return done_until(recording, parts)
+    # One that was heard for other lines says nothing about the voices in these.
+    return done_until(
+        recording,
+        (
+            part
+            for part in parts
+            if lines is None
+            or [Turn(*turn) for turn in part["turns"]]
+            == turns_of(_within(lines, part["start_ms"], part["end_ms"]))
+        ),
+    )
 
 
 def _keep(conn: Connection, row: dict[str, Any], recording: Recording, part: HeardPart, model: str) -> None:
@@ -150,7 +189,8 @@ def retried(conn: Connection, job: Job) -> None:
 def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | None:
     return conn.execute(
         f"""
-        SELECT transcript.id::text AS transcript_id, transcript.content_sha256 AS words_from, recording.*
+        SELECT transcript.id::text AS transcript_id, transcript.content_sha256 AS words_from,
+            transcript.model AS engine_model, recording.*
         FROM recording JOIN transcript ON transcript.owner_id = recording.owner_id
             AND transcript.recording_id = recording.id
         WHERE transcript.owner_id = %s AND transcript.id = %s
@@ -162,13 +202,7 @@ def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | 
 
 def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -> None:
     owner_id, transcript_id = str(row["owner_id"]), row["transcript_id"]
-    in_lines = said_in_lines(conn, owner_id, row["id"])
-
-    def who(spans: list[Span]) -> list[int | Said | None]:
-        voices = voices_of(spans, heard.turns)
-        return [in_lines.at(*span) or voice for span, voice in zip(spans, voices, strict=True)]
-
-    parts = cut_lines(conn, owner_id, transcript_id, who)
+    parts = cut_lines(conn, owner_id, row["id"], transcript_id, lambda spans: voices_of(spans, heard.turns))
     # Voices kept by an earlier run, or they would stay behind with no lines.
     conn.execute(
         "DELETE FROM person WHERE owner_id = %s AND heard_in = %s AND name IS NULL", [owner_id, transcript_id]

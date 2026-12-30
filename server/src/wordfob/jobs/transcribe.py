@@ -209,12 +209,13 @@ def _written(segment: Segment) -> dict[str, Any]:
         {"w": word.text, "s": word.start_ms, "e": word.end_ms, "p": word.probability}
         for word in segment.words
     ]
-    return {"text": segment.text, "start_ms": segment.start_ms, "end_ms": segment.end_ms, "words": words}
+    written = {"text": segment.text, "start_ms": segment.start_ms, "end_ms": segment.end_ms, "words": words}
+    return written if segment.voice is None else written | {"voice": segment.voice}
 
 
 def _read(segment: dict[str, Any]) -> Segment:
     words = [Word(word["w"], word["s"], word["e"], word["p"]) for word in segment["words"]]
-    return Segment(segment["text"], segment["start_ms"], segment["end_ms"], words)
+    return Segment(segment["text"], segment["start_ms"], segment["end_ms"], words, segment.get("voice"))
 
 
 def _finish(
@@ -262,19 +263,19 @@ def _finish(
     with conn.cursor() as cursor:
         cursor.executemany(
             """
-            INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words, voice)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             [
                 [
                     mine["owner_id"], mine["id"], idx, segment.start_ms, segment.end_ms, segment.text.strip(),
-                    Jsonb(_written(segment)["words"]),
+                    Jsonb(_written(segment)["words"]), segment.voice,
                 ]
                 for idx, segment in enumerate(segments)
             ],
         )  # fmt: skip
     put_back(conn, row, recording, transcript_id)
-    keep_names(conn, mine["owner_id"], transcript_id, names)
+    keep_names(conn, mine["owner_id"], row["id"], transcript_id, names)
     # A job of its own, so the words can be read before anyone knows who said them.
     enqueue(
         conn, mine["owner_id"], "label_speakers", {"transcript_id": transcript_id}, dedup_key=transcript_id
@@ -315,16 +316,21 @@ def _together(
 
 def _in_order(found: list[tuple[int, Segment]], duration_ms: int) -> Iterator[Segment]:
     """An engine can start a word before the last one, or end it after the audio does."""
-    earliest = 0
+    # What one voice says can begin before another has finished.
+    earliest: Counter[int | None] = Counter()
 
-    def fit(item: Any, offset: int) -> dict[str, int]:
-        start = min(max(item.start_ms + offset, earliest), duration_ms)
+    def fit(item: Any, offset: int, voice: int | None) -> dict[str, int]:
+        start = min(max(item.start_ms + offset, earliest[voice]), duration_ms)
         return {"start_ms": start, "end_ms": min(max(item.end_ms + offset, start), duration_ms)}
 
     for offset, segment in found:
         words = []
         for word in segment.words:
-            words.append(replace(word, **fit(word, offset)))
-            earliest = words[-1].start_ms
-        times = {"start_ms": words[0].start_ms, "end_ms": words[-1].end_ms} if words else fit(segment, offset)
+            words.append(replace(word, **fit(word, offset, segment.voice)))
+            earliest[segment.voice] = words[-1].start_ms
+        times = (
+            {"start_ms": words[0].start_ms, "end_ms": words[-1].end_ms}
+            if words
+            else fit(segment, offset, segment.voice)
+        )
         yield replace(segment, words=words, **times)

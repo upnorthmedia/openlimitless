@@ -1,6 +1,6 @@
 # Speakers
 
-A transcript appears first. Then the worker works out who said each line, and cuts a line where the speaker changes. Until somebody says who they are, speakers are "Speaker 1", "Speaker 2" and so on, in the order they first speak.
+A transcript appears first. Then the worker works out who said each line, and cuts a line where the speaker changes. The [engine dots.scribe-mini](#with-dotsscribe-mini) tells the speakers apart itself. Until somebody says who they are, speakers are "Speaker 1", "Speaker 2" and so on, in the order they first speak.
 
 Say once who a speaker is, and the server puts that name wherever it hears the same voice: in recordings it already has and in later ones. A question such as "What did Sam say yesterday?" is then [answered from Sam's lines](summaries.md#questions). In the iPhone app, open "Transcript" and press "Speaker 1" beside what they said. At the largest text sizes it stands above the words, as it does in the web app. Then type the name. `docs/api/openapi.yaml` describes the calls for your own tools.
 
@@ -28,7 +28,7 @@ What goes wrong:
 - One person can come out as two speakers. Give both the same name.
 - Two people who sound alike can come out as one.
 - Somebody who says only a few words is given to the speaker they resemble most, or to nobody.
-- When people talk over each other, the line goes to one of them.
+- When people talk over each other, the line goes to one of them. With dots.scribe-mini each has a line.
 - Labels differ most from the truth in short recordings with many people, as in the first two rows.
 - In a long recording with a TV, somebody's name can also be on lines of the TV or of other people. [Several hours with a TV](#several-hours-with-a-tv) shows how many. You can [put those lines right](#lines-someone-else-said).
 
@@ -59,6 +59,16 @@ Without the noise, none of these names was on more than a minute of others.
 - **Who is close to the pendant is told apart best.** Wear it where it hears you well, and not under thick clothes.
 - **Louder noise is worse.** With noise almost as loud as the wearer's own voice, one voice still held nearly 100 people of a TV in 5 hours. The wearer kept their own label, and people further away were not recognized at all or got lines of the TV.
 - **One person comes out as two more often** than in a short meeting: evening 1 had 46 people and got 26 speakers with the noise, and 72 without it.
+
+### With dots.scribe-mini
+
+[This engine](transcription.md#conversations) writes who says each line, so the server does not look for the turns itself. It cuts a line only where you said who spoke, and that was about a part of what is one line now. What the engine cannot do is recognize somebody: it hears 5 minutes at a time, up to 6 at the end of a recording, and numbers its speakers from the start in each. So the server still listens to what each voice sounds like, and joins the ones that sound alike across the parts, with the people you named. Everything below holds for these lines too, with one limit when people talk at once.
+
+Two people's lines can be at the same time. A voice is learned from the moments when nobody else talks, and only if there are fewer than 1.5 seconds of those, from the others too. A name you give to a line counts for the time at which that line is the shortest one, so a "yeah" in the middle of someone's long sentence has a name of its own. So does each of two lines at the very same time.
+
+There is one limit to that. When the recording is transcribed again, a line can begin and end a little earlier or later, and then a name goes to the line that has most of its time. If two people talk over each other for nearly all of two lines of about the same length and you named both, some of their words can get the other's name. So they can when two lines become one, or one becomes two, while somebody else talks.
+
+On 12 pairs of stretches from the same public dinners and meetings, each pair heard as two parts of one recording, 63% of the speech got the right speaker in both parts. With the turns the server finds itself it was 52%. Many of those people talk at once, so both are far below the meetings above.
 
 ## Names and voices
 

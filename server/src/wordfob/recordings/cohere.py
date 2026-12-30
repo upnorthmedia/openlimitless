@@ -13,7 +13,7 @@ import numpy as np
 
 from wordfob.recordings.engine import EngineUnavailable, Segment, Transcription, Word
 from wordfob.recordings.models import model_file
-from wordfob.recordings.samples import RATE
+from wordfob.recordings.samples import RATE, quietest_middle
 
 log = logging.getLogger("wordfob.engine")
 
@@ -107,7 +107,7 @@ class Cohere:
         """What is said in a piece, which starts at a sample of the recording."""
         text, words, whole = self._run(samples, self._language)
         if cuts and len(samples) > _SHORTEST_CUT_S * RATE and (not whole or _circles(text)):
-            middle = _quietest_middle(samples)
+            middle = quietest_middle(samples)
             return [
                 *self._hear(samples[:middle], start, cuts - 1),
                 *self._hear(samples[middle:], start + middle, cuts - 1),
@@ -155,13 +155,6 @@ def _circles(text: str) -> bool:
         for length in range(1, len(words) // _COPIES + 1)
         for first in range(len(words) - length * _COPIES + 1)
     )
-
-
-def _quietest_middle(samples: np.ndarray) -> int:
-    """The quietest tenth of a second in the middle half."""
-    quarter, tenth = len(samples) // 4, RATE // 10
-    loudness = np.convolve(np.square(samples[quarter : 3 * quarter]), np.ones(tenth), "valid")
-    return quarter + int(loudness.argmin()) + tenth // 2
 
 
 def _sentences(text: str, heard: list[Word], start_ms: int, length_ms: int) -> Iterator[Segment]:

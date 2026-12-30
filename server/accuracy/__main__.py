@@ -36,7 +36,7 @@ def main() -> None:
         type=int,
         default=4,
         metavar="N",
-        help="stretches at a time, each on one thread and with up to 4 GB of memory (4)",
+        help="stretches at a time, each on one thread and with up to 6.5 GB of memory (4)",
     )
     parser.add_argument("--save-baseline", action="store_true", help="keep this run as the engine's baseline")
     parser.add_argument(

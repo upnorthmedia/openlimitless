@@ -208,6 +208,18 @@ def test_a_sentence_the_model_repeats_is_given_once_with_all_its_links(
     assert [citation["match"]["text"] for citation in claim["citations"]] == CAR[:2]
 
 
+def test_an_answer_quotes_only_the_line_it_is_from_while_somebody_else_talks(
+    api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel
+) -> None:
+    remember(conn, owner, work, CAR)
+    # Whoever says the first line goes on until the others are done.
+    conn.execute("UPDATE segment SET end_ms = (SELECT max(end_ms) FROM segment) WHERE idx = 0")
+    model.reply = says("The brake pads are worn.", "the brake pads are worn")
+    [claim] = answer(api, "What did the mechanic say about my brake pads?")
+    [line] = [line for line in CAR if "the brake pads are worn" in line]
+    assert [citation["match"]["text"] for citation in claim["citations"]] == [line]
+
+
 @pytest.mark.parametrize("day", [None, 24])
 def test_a_question_never_reaches_what_another_owner_said(
     api: TestClient, conn: Connection, owner: str, work: Work, model: AskedModel, day: int | None

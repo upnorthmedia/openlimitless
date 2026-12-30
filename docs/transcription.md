@@ -11,7 +11,7 @@ The server turns speech into text itself, with one of four engines. You choose w
 | Languages | [14](#languages) | About 100 | [25 European ones](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | English |
 | Runs on | The CPU, or [an NVIDIA GPU through Vulkan](gpu.md#cohere-transcribe) | The CPU, or [an NVIDIA GPU through CUDA](gpu.md#whisper) | The CPU, also on a server with a GPU | The CPU, also on a server with a GPU |
 | Download | About 530 MB | About 500 MB for `small` | About 670 MB | 4.8 GB, of which it keeps 2.6 GB |
-| Words wrong in 100, on speech that is hard on purpose | 22 to 24 | 31 with `small` | 25 to 28 | About as many as Cohere, and [fewer counted by voice](accuracy.md#dotsscribe-mini-and-people-who-talk-at-once) |
+| Words wrong in 100, on speech that is hard on purpose | 22 to 24 | 31 with `small` | 25 to 28 | In conversations about as many as Cohere, and [fewer counted by voice](accuracy.md#dotsscribe-mini-and-people-who-talk-at-once) |
 | Processor time for a minute of speech | 6 s, and 12 s with a [vocabulary](#tell-it-names) | 15 s with `small` | 3 s, and 8 s with a vocabulary | 75 s, and 12 to 20 s more with a vocabulary |
 | Most memory for 5 minutes of speech | 1.3 GB, and 2.3 GB with a vocabulary | 1.8 GB with `small` | 2.5 GB, and 3.6 GB with a vocabulary | 5.3 GB, without a vocabulary |
 | Reads your [list of names](#tell-it-names) | No, a step after it does | Yes | No, the same step does | No, the same step does |

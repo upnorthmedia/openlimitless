@@ -9690,7 +9690,7 @@ Written by the model the server's owner chose. It can be wrong.
 | Field | Type | Always there | Meaning |
 | --- | --- | --- | --- |
 | `status` | one of `queued`, `running`, `ready`, `failed` | yes |  |
-| `title` | string or null | yes | As in the recording. Null until ready, and when nothing was said. After the transcript changed, the title and summary from before stay until the new ones are ready. While a recording grows they are written again every 15 minutes at most, and `status` stays `ready` in between. Without a model it stays `ready` too, and they are written again once one is on. |
+| `title` | string or null | yes | As in the recording. Null until ready, and when nothing was said. After the transcript changed, the title and summary from before stay until the new ones are ready. While a recording grows they are written again every 15 minutes at most, and `status` stays `ready` in between. Without a model it stays `ready` too, and they are written again once one is on. When only a word or two was heard, no model is asked: `title` and `summary` say that too little was said, and `provider` and `model` are null. |
 | `summary` | string or null | yes |  |
 | `action_items` | array of [ActionItem](#actionitem) | yes | In the order they were said. |
 | `chapters` | array of [Chapter](#chapter) | yes | Where the talk turns to something else, in order and 12 at most. Empty for a recording under about 15 minutes, for one that stays with one thing, and until a long recording summarized by an older version of the server has got its chapters. |

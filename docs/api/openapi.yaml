@@ -2152,7 +2152,8 @@ components:
             changed, the title and summary from before stay until the new ones are ready. While a
             recording grows they are written again every 15 minutes at most, and `status` stays
             `ready` in between. Without a model it stays `ready` too, and they are written again once
-            one is on.
+            one is on. When only a word or two was heard, no model is asked: `title` and `summary`
+            say that too little was said, and `provider` and `model` are null.
         summary: { type: [string, "null"] }
         action_items:
           type: array

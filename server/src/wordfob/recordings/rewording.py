@@ -39,6 +39,11 @@ class Change:
     """Whether words were heard wrong. Otherwise one was missing or too many, and a neighbor stands in."""
 
 
+def count_words(text: str) -> int:
+    """Where no space stands between words, each letter counts as one. Punctuation alone is no word."""
+    return sum(any(map(str.isalnum, token)) for token in _TOKEN.findall(text))
+
+
 def places(text: str, words: Words) -> list[int]:
     """Where in the text each word begins."""
     found, at = [], 0

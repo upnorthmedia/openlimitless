@@ -9,6 +9,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from wordfob.llm import Model, ModelError, Shape, at_most
+from wordfob.recordings.rewording import count_words
 from wordfob.summaries import moments
 
 ME = "Me"
@@ -170,6 +171,15 @@ class Summary:
     """[{"title", "start_ms"}], in order. None for a short recording."""
     action_items: list[dict[str, Any]] = field(default_factory=list)
     """[{"text", "start_ms", "end_ms"}], in the order they were said. to_dos.py finds them."""
+
+
+TOO_LITTLE = Summary("Too little said", "Only a word or two was heard, too little to write about.")
+"""What a recording of at most two words gets. No model is asked: with so little, one can leave its answer
+empty."""
+
+
+def is_too_little(text: str) -> bool:
+    return count_words(text) <= 2
 
 
 def summarize(model: Model, segments: list[dict[str, Any]]) -> Summary:

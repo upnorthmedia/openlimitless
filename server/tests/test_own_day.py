@@ -8,11 +8,12 @@ import argparse
 import re
 from collections.abc import Callable
 from datetime import date
+from itertools import pairwise
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pendant import conversation
+from pendant import FIXTURES, conversation
 from stand_in_model import Reply, StandInModel, asks_for_voices, to_do
 from stand_in_model import said as model_said
 from test_speakers import ask, name, recording_at, script, store_garage, store_kitchen
@@ -280,6 +281,61 @@ def test_a_video_before_a_call_is_left_out_although_its_lines_have_the_same_voic
 ) -> None:
     model.stretches = [(1, "played"), (4, "people")]
     assert said_there(llm.load_model(), VIDEO + CALL) == CALL
+
+
+def long_show() -> list[tuple[str, dict[str, Any]]]:
+    """Who really spoke each line of the made-up video and the talk around it, and its segment."""
+    lines = []
+    for line in (FIXTURES / "long_show.txt").read_text().splitlines():
+        if line and not line.startswith("#"):
+            head, text = line.split(": ", 1)
+            truth, voice = head.split("/")
+            lines.append((truth, said(1 if voice == "me" else int(voice), text, is_self=voice == "me")))
+    return lines
+
+
+def test_a_long_show_stays_one_show_after_the_part_that_introduces_it(
+    model: StandInModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner's ask, after the middle of a long video was summed up as their own day. A recording is read a
+    part at a time, and only the first part has the host's greeting. A line of the video with the owner's
+    number must not end it either. Real talk in and after it stays."""
+    show = long_show()
+    truth = {segment["text"]: who for who, segment in show}
+    answer = model.reply_to
+
+    def reply(body: dict[str, Any]) -> Reply:
+        """Like the model that was found out: it knows a video only by its greeting, or by being told.
+        Not told, it takes a line with the owner's number for them cutting in, and all after it for people."""
+        asked = body["response_format"]["json_schema"]["schema"]["properties"]
+        text = body["messages"][-1]["content"]
+        told = "A visit to a homestead" in text
+        knows = told or "Welcome back" in text
+        if "stretches" in asked:
+            if not knows:
+                return {"all_of_it": "", "kind": "only people", "stretches": []}
+            sources, cut_in = [], False
+            for number, voice, words in re.findall(r"^\[(\d+)\] ([^:]+): (.*)$", text, re.MULTILINE):
+                cut_in = cut_in or (not told and voice == "Me")
+                played = truth[words] == "played" and not cut_in
+                sources.append((int(number), "played" if played else "people"))
+            turns = [now for before, now in pairwise([(0, ""), *sources]) if before[1] != now[1]]
+            return {
+                "all_of_it": "A visit to a homestead",
+                "kind": "only played" if [source for _, source in turns] == ["played"] else "both",
+                "stretches": [
+                    {"first": first, "about": "A visit to a homestead", "source": source}
+                    for first, source in turns
+                ],
+            }
+        if all(name.startswith("line_") for name in asked):
+            return {line: {"fits": "", "source": "played" if knows else "there"} for line in asked}
+        return answer(body)
+
+    monkeypatch.setattr(model, "reply_to", reply)
+    lines = [segment for _, segment in show]
+    assert len(lines) > 300
+    assert said_there(llm.load_model(), lines) == [segment for who, segment in show if who == "here"]
 
 
 def test_what_the_owner_says_while_a_video_plays_stays(model: StandInModel) -> None:

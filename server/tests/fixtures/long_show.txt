@@ -1,0 +1,346 @@
+# A made-up video of a visit to a homestead, then talk at home. Nobody ever said any of it.
+# Each line: who really spoke (played or here), the voice the server made of it (me is the owner's), the words.
+# A guessed voice is often wrong, so some lines of the video have the owner's.
+played/1: Welcome back to Gravel Road Living, everybody, I am so glad you clicked on this one.
+played/1: Today we are three hours north of anywhere, visiting a man who spent thirty years fighting wildfires.
+played/1: His name is Walt, and he built this whole place to get through a bad winter without any help.
+played/1: Before we start, do me a favor and hit subscribe, it really does help the channel.
+played/1: All right, Walt, thank you for having us out here.
+played/2: You bet. You picked a muddy week for it.
+played/1: So when people hear the word homestead, they picture a cabin and a goat. What is this place?
+played/2: It is forty acres, a house, a barn, and a lot of things that broke the first time.
+played/1: And you did most of it yourself?
+played/2: Me and my wife Junie. She will tell you she did the hard parts, and she is right.
+played/1: Let's start at the gate, because I noticed you have two of them.
+played/2: The first one is for show. The second one is the one that actually stops a truck.
+played/1: Why would somebody need to stop a truck out here?
+played/2: Mostly it is delivery drivers who get lost and try to turn around in the pasture.
+played/1: Okay, that is less dramatic than I was hoping for.
+played/2: If you want dramatic, ask me about the culvert.
+played/1: Tell us about the culvert.
+played/2: Spring of the second year it plugged up, and the road went down the hill in one afternoon.
+played/1: Just gone?
+played/2: Gone. We walked groceries in for nine days.
+played/me: And that is when you decided you needed a plan for being cut off.
+played/2: That is when Junie decided. I decided I needed a bigger culvert.
+played/1: Show me the water, because everybody in the comments is going to ask about water.
+played/2: Water comes off a spring up on the ridge and runs down to that green tank.
+played/1: How big is the tank?
+played/2: Twenty five hundred gallons. It sounds like a lot until a pipe splits at night.
+played/1: Has that happened?
+played/2: Twice. You learn to check the level every morning with your coffee.
+played/1: Do you filter it before you drink it?
+played/2: Sediment filter first, then carbon, then an ultraviolet light under the sink.
+played/1: And if the power is out, the light is out.
+played/2: Then we boil, or we use the little gravity filter Junie's sister gave us.
+played/1: What did that run you?
+played/2: The whole water setup was maybe four thousand dollars, spread over three years.
+played/1: That is less than I would have guessed.
+played/2: I dug the trench by hand, so you can add my back to the bill.
+played/1: Fair enough. What is this up here on the roof?
+played/2: Sixteen solar panels, and they feed a bank of batteries in the shed.
+played/1: Are you completely off the grid?
+played/2: No, we still have the line from the road. I just do not trust it in January.
+played/1: How long can you run on the batteries alone?
+played/2: Three days if we behave. One day if somebody runs the hair dryer.
+played/1: I am guessing there is a story about the hair dryer.
+played/2: There is a marriage about the hair dryer.
+played/1: Walk me into the shed.
+played/2: Watch your head, the door was built for a shorter man.
+played/1: This is very tidy. Every cable has a label.
+played/2: Junie labels everything. If you stand still long enough she will label you.
+played/1: And what is the red one?
+played/2: That one switches the house over to the generator.
+played/1: What does the generator burn?
+played/2: Propane. Gasoline goes bad sitting around, and propane does not care.
+played/1: How often do you test it?
+played/2: First Saturday of the month, fifteen minutes under load.
+played/1: Every single month?
+played/2: An engine you never start is a very heavy decoration.
+played/1: Let's head over to the barn.
+played/2: Stay on the planks, the ground here will take your boot and keep it.
+played/1: Oh wow, the chickens came right up to us.
+played/2: They think you brought scraps. You are a disappointment to them already.
+played/1: How many birds do you keep?
+played/2: Eighteen hens and one rooster who believes he is in charge of the county.
+played/1: Is that enough eggs for the two of you?
+played/2: In June we are giving them to anybody who slows down. In December we buy them like everybody else.
+played/1: I did not know they stopped laying.
+played/2: They slow way down when the days get short. Some people put a light in the coop.
+played/1: Do you?
+played/2: No. Junie says they are allowed a vacation.
+played/1: What is the worst part of keeping chickens out here?
+played/2: Coyotes first, then a hawk, then my own forgetting to latch the door.
+played/1: And how do you handle the coyotes?
+played/2: A hot wire around the run, and the dog does the rest of it.
+played/1: Who is this, by the way?
+played/2: That is Biscuit. She is nine and she has never once come when called.
+played/1: She seems very happy about us.
+played/2: She is happy about your shoelaces.
+played/1: Tell me about the garden.
+played/2: That is Junie's kingdom, I am only allowed to carry things.
+played/3: He is allowed to weed, he just does not do it.
+played/1: Junie, hi, thank you for joining us.
+played/3: I heard somebody say chickens and I knew he would tell it wrong.
+played/1: What grows well up here?
+played/3: Potatoes, onions, garlic, kale, and squash if we get the frost covers on in time.
+played/1: What about tomatoes?
+played/3: Tomatoes are a heartbreak. We grow six in the hoop house and we pray.
+played/1: How much of your food comes from this garden?
+played/3: Over a year, maybe a third. People say all of it on the internet, and I do not believe them.
+played/2: She does not believe anybody on the internet.
+played/3: I believe the ones who show their failures.
+played/1: What was your biggest failure?
+played/3: The year we planted thirty zucchini plants.
+played/1: Thirty?
+played/3: I did not know. Nobody warns you.
+played/2: We were leaving them on neighbors' porches at night.
+played/1: Did the neighbors ever figure it out?
+played/2: We have one neighbor, so it did not take much detective work.
+played/me: How far away is that neighbor?
+played/2: Two miles. Her name is Ruthie and she has a tractor, which makes her the most important person we know.
+played/1: So you trade with her?
+played/3: She plows us out, we give her eggs and I hem her trousers.
+played/1: That sounds like a very good deal for everybody.
+played/3: It is the whole plan, really. The gear is nice, the neighbor is the plan.
+played/1: I want to come back to that, but first I hear there is a root cellar.
+played/2: There is. It is the best thing I ever built and it took me two tries.
+played/1: What happened to the first one?
+played/2: It filled with water the first April, and we had potatoes floating.
+played/1: And the second one?
+played/2: I put a drain under it and moved it up the slope.
+played/1: Lead the way.
+played/2: Give the door a good pull, it sticks when it is damp.
+played/1: Oh, it is so much colder in here.
+played/2: Thirty eight to forty two degrees all winter without a watt of power.
+played/1: What do you keep down here?
+played/3: Potatoes in the crates, carrots in the sand, apples as far from the potatoes as I can get them.
+played/1: Why away from the potatoes?
+played/3: The apples make them sprout early.
+played/1: And these jars?
+played/3: Tomatoes from the good year, green beans, venison, and applesauce.
+played/1: Do you pressure can the venison?
+played/3: Always pressure for meat. A water bath is not hot enough and I am not gambling on it.
+played/1: How long did it take you to learn that?
+played/3: I took a class at the county extension, and I still keep the book open while I do it.
+played/1: That is good advice for anybody watching.
+played/2: The other advice is write the date on the lid.
+played/1: What is the oldest thing on these shelves?
+played/2: There is a jar of pickled beets that nobody is brave enough to open.
+played/3: Those are from your mother, and we are keeping them.
+played/1: I am going to leave that one alone.
+played/2: Smart man.
+played/1: How much money is sitting in this room, would you say?
+played/3: Not much in money. It is mostly August, all of it standing in a row.
+played/1: That is a lovely way to put it.
+played/3: Well, ask me in August and I will say something else.
+played/1: What do you wish somebody had told you before you dug it?
+played/2: That air has to move. One pipe low and one pipe high.
+played/1: And without that?
+played/2: You grow a very impressive mold collection.
+played/1: Let's go back up and see the house.
+played/2: Mind the third step, it is on my list.
+played/3: It has been on his list since the spring.
+played/1: We have all got a step like that.
+played/2: Mine has a birthday coming.
+played/1: So we are inside now, and the first thing I notice is how warm it is.
+played/2: That is the stove. It heats the whole downstairs if you feed it right.
+played/1: How much wood do you go through?
+played/2: Around four cords, more if we get a long cold snap.
+played/1: And you split that yourself?
+played/2: I used to. Now I have a splitter and a bad shoulder, in that order.
+played/1: When do you cut it?
+played/2: A year ahead. Green wood hisses at you and gums up the chimney.
+played/1: Do you clean the chimney yourself?
+played/2: Every September. I spent too long around fires to skip it.
+played/1: Is that what kept you careful, the job?
+played/2: You see what a cheap extension cord can do, you stop buying cheap extension cords.
+played/3: He checks the smoke alarms like other people check the weather.
+played/1: How many are there?
+played/2: Eight, and two carbon monoxide ones.
+played/1: Show me this famous pantry.
+played/2: Through here. It used to be a mud room.
+played/1: Okay, this is a serious pantry.
+played/3: Everything we eat, we buy twice, and the older one moves to the front.
+played/1: So nothing just sits for ten years.
+played/3: No. If we do not eat it on a normal week, it does not come in the house.
+played/1: How long could you two last on what is here?
+played/2: Comfortably, three months. Uncomfortably, maybe five.
+played/1: What makes it uncomfortable?
+played/2: Running out of coffee.
+played/3: He is not joking, so we keep a lot of coffee.
+played/1: What is in the big buckets?
+played/3: Rice, oats, beans, flour, and the lids screw off so the mice cannot get in.
+played/1: Did the mice ever get in?
+played/3: Once, into the oats, and Walt took it personally.
+played/2: I set nineteen traps.
+played/1: Did you keep a count?
+played/2: I put it on the calendar.
+played/1: What is this binder?
+played/3: That is the list of what we have, and what day it came in.
+played/1: Do you really keep it up?
+played/3: Every Sunday night with a cup of tea. It takes ten minutes.
+played/1: And what about medicine?
+played/2: Top shelf. Junie was a nurse for twenty two years, so that is her department.
+played/3: A good first aid kit, a month of anything we take every day, and a thermometer that works.
+played/1: How do you get a month ahead on prescriptions?
+played/3: You ask your doctor, and you explain that the road closes. Most of them understand.
+played/1: And if somebody gets hurt badly?
+played/3: We call for the helicopter, and we know where it can land.
+played/1: You have a landing spot picked out?
+played/2: The south field. The fire district has the coordinates.
+played/1: That would not have occurred to me.
+played/2: It occurred to me the day I cut my leg with the saw.
+played/1: Oh no.
+played/3: I drove him myself, forty minutes, with a towel and a lot of opinions.
+played/2: She still has the opinions.
+played/1: Do you practice any of this, or is it all on paper?
+played/2: We turn the power off one weekend every fall and live on what we have.
+played/1: What did you learn the last time?
+played/3: That both our headlamps were dead and the manual can opener was missing.
+played/2: It was in the camper.
+played/3: It was in the camper because somebody put it there.
+played/1: So what changed after that?
+played/3: Every bag has its own can opener now, and batteries get checked with the smoke alarms.
+played/1: You said bags. What bags?
+played/2: We each keep one by the door in fire season.
+played/1: Can we look in yours?
+played/2: Sure. Boots, a change of clothes, copies of our papers, cash, and a radio.
+played/1: Why cash?
+played/2: When the power is out at the gas station, your card is a piece of plastic.
+played/1: And the radio, is that for the weather?
+played/2: Weather and the county channel. Cell service up here is a rumor.
+played/1: Do you have a way to talk to Ruthie?
+played/3: Handheld radios. We check in at seven every night when it is storming.
+played/1: And if she does not answer?
+played/2: Then I put on the chains and go see.
+played/1: That gets me a little, honestly.
+played/2: She did it for us the night the furnace died.
+played/3: She showed up in her bathrobe with a kerosene heater.
+played/1: I love Ruthie.
+played/3: Everybody does. Do not tell her, she will be unbearable.
+played/1: Where do you keep the important papers?
+played/2: In the fire safe, and a second copy with our daughter in the city.
+played/1: Does your daughter think you are a little much?
+played/3: She used to. Then her apartment lost water for four days.
+played/2: Now she has six jugs under the bed and sends us pictures of them.
+here/4: Mom, have you seen my other soccer shoe?
+here/me: Did you look by the back door, under the bench?
+here/4: I looked. It's not there.
+here/me: Then check the car, you took them off on the way home.
+here/4: Oh. Yeah, it's in the car.
+here/me: And did you put your inhaler back in your bag?
+here/4: It's almost empty, though.
+here/me: Okay, I'll call the pharmacy first thing tomorrow and get it refilled.
+here/4: Can Theo come over after practice on Friday?
+here/me: If his mom says it's fine. Have her text me.
+here/4: Okay.
+played/1: Walt, I want to ask about fire season, since that was your job.
+played/2: Ask away.
+played/1: What does a house like this do when smoke shows up on the ridge?
+played/2: We leave. People do not like that answer, but we leave early.
+played/1: Even with all of this work?
+played/2: A house is wood and nails. I have watched a lot of good ones go.
+played/3: We decided that a long time ago, at the kitchen table, when nothing was on fire.
+played/1: Why does it matter to decide ahead?
+played/3: Because with smoke in the air you will want to save the photo albums, and then the piano.
+played/2: We do not own a piano.
+played/3: You know what I mean.
+played/1: What is the trigger for you to go?
+played/2: A fire inside ten miles with wind toward us, or the county says so, whichever comes first.
+played/1: And what do you take?
+played/2: The bags, the dog, the safe box, and Junie's sewing machine because I am not a fool.
+played/1: What about the chickens?
+played/3: There are crates in the barn. We have practiced it, and it is ridiculous.
+played/2: You have never seen a man chase a rooster until you have seen me.
+played/1: I would pay to see that.
+played/2: Come in August.
+played/1: Around the house, I notice there is a lot of gravel.
+played/2: Five feet of rock all the way around, nothing that burns up against the walls.
+played/1: No bushes?
+played/3: I wanted a rose. I lost that argument.
+played/2: She has a rose in a pot, and the pot moves.
+played/1: And the gutters?
+played/2: Cleaned out twice a summer. Needles in a gutter are a wick.
+played/1: What is that sprinkler on the roof for?
+played/2: That was an experiment. It mostly waters my neighbor.
+played/1: Show me the workshop before we lose the light.
+played/2: This is where things go to wait for me to fix them.
+played/1: There is a lot waiting.
+played/2: Some of it has been very patient.
+played/1: If somebody is starting from an apartment, what should they buy first?
+played/2: Nothing. First write down what goes wrong where you live.
+played/1: Say more about that.
+played/2: Here it is ice and fire. Somewhere else it is a flood or a week without heat.
+played/3: Then water, a way to stay warm, a light, and two weeks of food you already like.
+played/1: Two weeks, not a year?
+played/3: Two weeks gets you through almost anything that actually happens.
+played/1: What do people waste money on?
+played/2: Forty dollar knives and a crossbow.
+played/1: You have no crossbow?
+played/2: I have a snow shovel, which has saved my life more often.
+played/3: And people forget the boring things, like glasses, pet food and phone chargers.
+played/1: What is the one thing you would not give up?
+played/2: The stove.
+played/3: Ruthie.
+played/2: All right, Ruthie, then the stove.
+played/1: Do your kids want this place someday?
+played/3: Our son says he does in the summer. In February he has other plans.
+played/1: What do you hope they take from it, even if they do not live here?
+played/2: That you take care of things before they break, and people before you need them.
+played/me: That is a good line to end on, but I have one more.
+played/2: Go ahead.
+played/1: Would you do it all again?
+played/3: I would do the second root cellar first.
+played/2: I would buy the splitter before the shoulder.
+played/1: Is there anything you still cannot do out here?
+played/2: Cheese. We have tried. It was a sad week.
+played/3: And I still cannot keep basil alive, which is embarrassing.
+played/1: What is next on the list, besides the step?
+played/2: A wood shed with a real roof, and a second tank.
+played/3: And a chair that is only for sitting.
+played/1: Do you ever sit?
+played/3: In January. Come in January and we are very good at sitting.
+played/1: What does a January evening look like?
+played/2: Stove going, dog on my feet, she sews and I pretend to read.
+played/1: That sounds pretty wonderful.
+played/3: It is, as long as the pipes hold.
+played/1: And if they do not?
+played/2: Then it is a very long evening with a torch and some bad words.
+played/1: Walt, Junie, this has been a real treat.
+played/3: Take some eggs with you, we have too many this week.
+played/1: I thought they were on vacation.
+played/2: Somebody forgot to tell the brown one.
+played/1: Is it all right if I come back in the winter?
+played/2: Bring chains and a bag of coffee.
+played/1: Deal.
+here/me: Hey, is that the oven? Can you grab it before it burns?
+here/5: Got it. It's fine, just the edges.
+here/me: Okay, good. Turn it down to low.
+here/5: So are we still doing the church rummage sale on Saturday?
+here/me: Yeah, Pastor Ann needs the tables set up by eight.
+here/5: Eight in the morning? On a Saturday?
+here/me: You volunteered us. I'm just repeating what you said.
+here/5: I volunteered us for the afternoon.
+here/me: Well, now it's the morning. I'll drop the boxes of kids' clothes off at the church on Saturday.
+here/5: Are you taking the crib too?
+here/me: No, my cousin wants the crib. She's picking it up next weekend.
+here/5: Did your mom call back about her eye appointment?
+here/me: She did. It's moved to the sixth, at two thirty.
+here/5: Can you drive her? I've got the inspection that afternoon.
+here/me: Yeah, I can leave work early.
+here/4: What's for dinner?
+here/me: Baked ziti. Wash your hands.
+here/4: I already did.
+here/me: With soap?
+here/4: Ugh. Fine.
+here/5: How was the meeting with your manager, anyway?
+here/me: Better than I thought. She said the night shifts end in February.
+here/5: Oh, that's huge.
+here/me: Yeah. I need to send her my schedule request before Friday.
+here/5: Put me down for wanting you home on Tuesdays.
+here/me: I'll see what I can do.
+here/4: Can we watch something after dinner?
+here/me: After your spelling words.
+here/4: I only have ten.
+here/me: Then it'll be quick.

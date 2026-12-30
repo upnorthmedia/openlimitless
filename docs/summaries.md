@@ -60,7 +60,7 @@ WORDFOB_AI_KEY=<your key>
 
 Then start the server again. The service has to offer Chat Completions with structured outputs, as OpenAI and [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`) do. The key stays in `.env` and is sent to that address only. It is never saved in the database, shown in the app or written to the log.
 
-The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It gets a number for each voice and which one is yours, but no names. Before each summary it gets the same words two or three times more, to [tell a TV from people](#your-day-and-a-tv), and lines of it once or twice again if something played beside a talk. If you speak in it, it gets your lines and what was said around them again to find your action items, and the lines around each possible one up to three times. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `WORDFOB_AI_CONTEXT_TOKENS` changes that.
+The company that runs the model gets the words of every transcript, including those of recordings you made before you chose it, and its own rules say what it does with them. For a day's recap it gets the title and summary of each recording, also a title you wrote yourself. When you ask something, it gets the question too, with the lines that may answer it and the names you gave their speakers. It gets a number for each voice and which one is yours, but no names. Before each summary it gets the same words two or three times more, to [tell a TV from people](#your-day-and-a-tv), and lines of it again, mostly once or twice, if something played beside a talk. If you speak in it, it gets your lines and what was said around them again to find your action items, and the lines around each possible one up to three times. It bills you for each request. The server assumes the model reads 64,000 tokens at once. `WORDFOB_AI_CONTEXT_TOKENS` changes that.
 
 ## Your action items
 
@@ -76,7 +76,7 @@ On 17 short made-up conversations, `gemma4:12b-it-qat` listed 14 or 15 of the 19
 
 A pendant also hears the TV, a stream and the clips on a phone. Before the server has a summary written, it asks the model what was people and what was played:
 
-1. Where in the recording something played, and where people talked. A few lines of talk among clips are looked at a second time, and so are a short talk without you and lines of yours in the middle of a video.
+1. Where in the recording something played, and where people talked. A few lines of talk among clips are looked at a second time, and so are a short talk without you and lines of yours in the middle of a video. A long recording is read in parts, and the model is told what played in the part before, so that a long video stays one video after its greeting. It is told the same about talk that follows a video and in which you hardly speak, because one line of a video that has your number can look like you cutting in.
 2. Which of the [voices](speakers.md) in the rest are people who are there, and which come from a TV, a video, a radio or a podcast.
 
 What was played stays in the transcript, and is left out of the title, the summary, the action items, the chapters and the recap. If only a little talk is left beside it, the model says whether that is one talk or pieces of several clips, and pieces are left out as well. A recording that is too broken to tell what anybody talked about counts as played too.
@@ -95,6 +95,7 @@ What to expect was measured with `gemma4:12b-it-qat` and the owner's voice known
 
 - **The short ones:** 19 of 20 were sorted without a mistake. In the other one, a line of a talk beside a cartoon was lost.
 - **The longer ones:** a video before a call, a stream during dinner and a video beside somebody at work were left out, and the talk stayed. A minute of broken clips and a recording of only a video stayed out of the day.
+- **A long video:** 343 lines of a made-up one that says only at its start what it is, with talk at home during and after it, were sorted without a mistake.
 
 An acted scene and a told joke are the hardest: without a host or an audience they can pass for people. They still stay out of the day if nothing in them is taken for your voice.
 

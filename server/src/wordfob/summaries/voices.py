@@ -115,7 +115,14 @@ def said_there(model: Model, segments: list[dict[str, Any]]) -> list[dict[str, A
     Each has speaker and is_self, which is whether the owner said it. First whole stretches go in which
     something played, whoever their lines were put down to. Then each voice is judged by what is left of it.
     """
-    kept = _in_parts(model, segments, without_played_stretches)
+    playing = ""
+
+    def stretches(model: Model, part: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        nonlocal playing
+        kept, playing = without_played_stretches(model, part, playing)
+        return kept
+
+    kept = _in_parts(model, segments, stretches)
     kept = _in_parts(model, kept, _without_played_voices) if kept else []
     words = sum(len(segment["text"].split()) for segment in kept)
     if len(kept) == len(segments) or words >= _SURE_WORDS:

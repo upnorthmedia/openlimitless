@@ -305,17 +305,10 @@ def _together(
     """The language most of it is in, the whole text, and the segments with times that fit the recording."""
     languages: Counter[str | None] = Counter()
     found: list[tuple[int, Segment]] = []
-    voices = 0
     for start_ms, heard in parts:
         segments = [segment for segment in heard.segments if segment.text.strip()]
         languages[heard.language] += sum(len(segment.text) for segment in segments)
-        # An engine that tells voices apart begins at 0 in every part.
-        first, here = voices, [segment.voice for segment in segments if segment.voice is not None]
-        voices += 1 + max(here, default=-1)
-        found += [
-            (start_ms, segment if segment.voice is None else replace(segment, voice=first + segment.voice))
-            for segment in segments
-        ]
+        found += [(start_ms, segment) for segment in segments]
     language = languages.most_common(1)[0][0] if found else None
     text = "".join(segment.text for _, segment in found).strip()
     return language, text, list(_in_order(found, duration_ms))

@@ -128,6 +128,22 @@ def test_words_in_another_script_are_dropped(
     assert [line.text.strip() for line in heard.segments] == kept
 
 
+def test_what_one_person_says_is_not_a_line_of_two(engine: DotsScribe, scribe: Scribe) -> None:
+    """Over a TV the model wrote the same words for a second voice too, and nobody had said them."""
+    said = turns("kitchen")
+    adam, emma = said[1:3]
+    again = Turn(" He did, thank you. The new bed is better than the old one we had.", *adam[1:3], 2)
+    # What people do say: a few words at once, and what somebody says at another time.
+    more = [
+        Turn(" Thank you.", adam.start_ms, adam.start_ms + 1500, 2),
+        Turn(" Coffee sounds great.", emma.start_ms, emma.end_ms, 2),
+    ]
+    scribe.answer = lambda turns: Heard("", [*turns, again, *more], True)
+    heard = engine.transcribe(stretch(conversation("kitchen")[0], 0))
+    lines = [line.text.strip() for line in heard.segments]
+    assert sorted(lines) == sorted(turn.text.strip() for turn in (*said, *more))
+
+
 @pytest.mark.parametrize(
     "answer",
     [
@@ -163,6 +179,7 @@ PARTY = [
         "Coffee sounds great. I have to call the plumber today because the kitchen sink is leaking again.",
         ADAM,
     ),
+    ("Okay, no problem.", BELLA),
     ("Ask him about the garden tap as well. It has been dripping since last week.", EMMA),
     ("It depends on the part, honestly. If we have it here, you can pick the car up after lunch.", BELLA),
     ("Good idea. I will write both of them down so that I do not forget.", ADAM),
@@ -180,6 +197,8 @@ def test_people_who_talk_at_once_are_the_same_ones_in_every_part(
     assert [line["text"].strip() for line in lines] == [text for text, _ in PARTY]
     # Bella begins before Emma is done, and Adam before she is.
     assert lines[3]["start_ms"] < lines[2]["end_ms"] < lines[4]["start_ms"] < lines[3]["end_ms"]
+    # She agrees while he goes on.
+    assert lines[4]["start_ms"] < lines[5]["start_ms"] < lines[5]["end_ms"] < lines[4]["end_ms"]
 
 
 @pytest.mark.parametrize("again", ["is transcribed again", "grows"])
@@ -193,11 +212,12 @@ def test_what_the_owner_said_stays(
     work()
     for number, called in enumerate((EMMA, ADAM, BELLA), 1):
         name(api, 100, number, called)
-    put(api, [1], "Ben")
     put(api, [3], None)
+    # What Bella says while he goes on stays hers.
+    put(api, [4], "Ben")
     correct(api, "plumber", "electrician")
-    right = [EMMA, "Ben", EMMA, None, ADAM, EMMA, BELLA, ADAM]
-    assert whose(api)[:5] == right[:5]
+    right = [EMMA, ADAM, EMMA, None, "Ben", BELLA, EMMA, BELLA, ADAM]
+    assert whose(api)[:6] == right[:6]
 
     if again == "grows":
         store(conn, owner, pages)

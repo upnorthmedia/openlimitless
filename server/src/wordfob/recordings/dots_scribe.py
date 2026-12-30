@@ -21,8 +21,12 @@ from wordfob.recordings.word_times import WordTimes
 # A sound the model does not get through is cut in two this many times over, and never when it is this short.
 _CUTS = 3
 _SHORTEST_CUT_S = 2
+# A line says what another voice's does if so much of it, and no fewer words, are the same at the same time.
+_SAME, _SAME_WORDS = 0.75, 3
+_SAME_TIME_MS = 500
 # With a dash or the like that stands alone after it.
 _WORD = re.compile(r"\S*\w\S*(?:\s+[^\w\s]+(?!\S))*")
+_NOT_A_LETTER = re.compile(r"[^\w']+")
 
 
 class DotsScribe:
@@ -42,7 +46,7 @@ class DotsScribe:
             if (words := _english_words(turn.text))
             for segment in self._timed(turn, words, speech)
         ]
-        return Transcription("en", sorted(found, key=lambda segment: segment.start_ms))
+        return Transcription("en", _said_once(sorted(found, key=lambda segment: segment.start_ms)))
 
     def _hear(self, samples: np.ndarray, cuts: int) -> list[Turn]:
         if not len(samples):
@@ -110,3 +114,30 @@ def _english_words(text: str) -> list[str]:
         for word in _WORD.findall(text)
     )
     return [word for word in words if _WORD.search(word)]
+
+
+def _said_once(lines: list[Segment]) -> list[Segment]:
+    """The lines without those that another voice says at the same time.
+
+    Over a TV the model can write what one person says for two, in nearly the same words. Where people do
+    speak in chorus, their words are still there once.
+    """
+    said = [
+        [(_NOT_A_LETTER.sub("", word.text.lower()), word.start_ms) for word in line.words] for line in lines
+    ]
+    kept: list[int] = []
+    for one in sorted(range(len(lines)), key=lambda number: -len(said[number])):
+        if not any(
+            lines[one].voice != lines[other].voice and _is_same(said[one], said[other]) for other in kept
+        ):
+            kept.append(one)
+    return [lines[number] for number in sorted(kept)]
+
+
+def _is_same(said: list[tuple[str, int]], other: list[tuple[str, int]]) -> bool:
+    """Whether nearly all of these words are in the other line, each at about its own time."""
+    same = sum(
+        any(word == another and abs(start - then) < _SAME_TIME_MS for another, then in other)
+        for word, start in said
+    )
+    return same >= max(_SAME * len(said), _SAME_WORDS)

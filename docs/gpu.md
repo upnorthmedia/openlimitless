@@ -4,7 +4,7 @@ The server needs no GPU. With one, the [engine](transcription.md) you use decide
 
 - **Cohere Transcribe**, the default, uses it through Vulkan, with the published image: [below](#cohere-transcribe).
 - **Whisper** uses it through CUDA, with an image your computer builds: [further down](#whisper).
-- **Parakeet** does not use one.
+- **Parakeet** and **dots.scribe-mini** do not use one.
 
 Both ways need Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), on Linux x64. `docker info` lists `nvidia` under Runtimes when it is set up.
 
@@ -18,7 +18,7 @@ Use the same two files after `git pull` to update, and put `pull` before `up` on
 
 If the worker finds no GPU, transcripts fail and say `Vulkan finds no graphics card here`. Mend it, or start the server without `compose.vulkan.yaml`, and run `docker compose exec worker wordfob retry-transcripts`.
 
-Whisper still listens for the [names on your word list](transcription.md#how-cohere-transcribe-and-parakeet-get-your-names), and it does so on the CPU.
+Whisper still listens for the [names on your word list](transcription.md#how-the-other-engines-get-your-names), and it does so on the CPU.
 
 In Docker, Nano transcribed 235 seconds of the simulated pendant's speech in 4.5 seconds, from the upload to the finished transcript, and wrote the same words as on the CPU. That was on an NVIDIA GeForce GTX 1080 from 2016, with driver 580.105. The large model has not been tried in Docker with a GPU.
 
@@ -60,7 +60,7 @@ The first build takes a while. Use the same command after `git pull` to update.
 
 The first recording downloads the model. While one is being transcribed, `nvidia-smi` on the computer lists the worker's `python3` with its GPU memory.
 
-Without a line for the engine, this file chooses Whisper by itself. Only Whisper uses the GPU this way. With `cohere` or `parakeet`, the engine stays on the CPU but Whisper checks the names on the GPU.
+Without a line for the engine, this file chooses Whisper by itself. Only Whisper uses the GPU this way. With another engine, that engine stays on the CPU but Whisper checks the names on the GPU.
 
 The model runs in `float16`. GPUs from before Volta, such as the GTX 10 series, have no fast `float16`, so there it runs in `float32` and the worker's log says so. `WORDFOB_TRANSCRIBE_COMPUTE_TYPE` in `.env` chooses another type.
 

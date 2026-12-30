@@ -2232,6 +2232,8 @@ components:
           enum: [queued, running, failed, null]
         segments:
           type: array
+          description: |
+            In the order they begin. From dots.scribe-mini they can overlap, where people talk at once.
           items: { $ref: "#/components/schemas/Segment" }
         speakers_status:
           description: |
@@ -2323,8 +2325,8 @@ components:
           minimum: 0
           maximum: 1
           description: |
-            How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which
-            does not say.
+            How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe and
+            dots.scribe-mini, which do not say.
 
     SeenLine:
       type: object

@@ -14,6 +14,7 @@ GROUPS = {
         "speakers",
         "move_recordings",
         "cohere",
+        "dots_scribe",
         "engines",
         "transcripts",
         "listed_names",

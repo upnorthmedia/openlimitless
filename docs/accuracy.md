@@ -35,7 +35,7 @@ The large Cohere model has no saved result yet. When we chose between the two, i
 
 Whisper sometimes takes English for another language. It wrote most of the Nigerian conversation of `accents` in an Indian script. Without that one its `accents` would be 13.8.
 
-**Names, once they are in the word list.** Nano and Parakeet get them from [a second listen](transcription.md#how-cohere-transcribe-and-parakeet-get-your-names):
+**Names, once they are in the word list.** Nano and Parakeet get them from [a second listen](transcription.md#how-the-other-engines-get-your-names):
 
 | Names right, without the list and with it | Cohere Nano | Whisper `small` | Parakeet |
 | --- | --- | --- | --- |

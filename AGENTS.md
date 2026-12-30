@@ -90,6 +90,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `docs/scaling.md` | Running more workers, and keeping audio in a bucket | Workers and S3 |
 | `docs/transcription.md`, `server/src/wordfob/vocabulary.py` | Choosing an engine, and the words it should know | Vocabulary and engines |
 | `server/src/wordfob/recordings/cohere.py`, `loudness.py` | The default engine, and the loudness step ahead of every engine | Better transcripts |
+| `server/src/wordfob/recordings/dots_scribe.py`, `dots_model.py`, `speech_cpp.py`, `word_times.py`, `server/scripts/speech-runner` | The engine that tells the speakers apart, its model and what runs it | Conversation model |
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
 | `server/src/wordfob/commands/read_aloud.py`, `recordings/read_aloud.py`, `word_errors.py` | The engines on one page the owner reads aloud, and how wrong words are counted | Own voice check |
 | `server/src/wordfob/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |

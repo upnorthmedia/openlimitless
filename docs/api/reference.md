@@ -9726,7 +9726,7 @@ Written by the model the server's owner chose. It can be wrong.
 | `text` | string | yes |  |
 | `error` | string or null | yes | Why it failed, for people. Null unless `status` or `again` is `failed`. |
 | `again` | one of `queued`, `running`, `failed`, `null` | yes | How far the next transcript is, when there is to be one: the recording has grown, or somebody asked for its transcript once more. Null when this is the newest.<br>- `queued` or `running`: a new one is on its way, and this one stays until then. If the recording has grown, this one ends before it does.<br>- `failed`: this one stays, and `error` says why there is no new one. |
-| `segments` | array of [Segment](#segment) | yes |  |
+| `segments` | array of [Segment](#segment) | yes | In the order they begin. From dots.scribe-mini they can overlap, where people talk at once. |
 | `speakers_status` | one of `none`, `queued`, `ready`, `failed` | yes | - `none`: the words are not ready, so nobody has looked for speakers.<br>- `queued`: the words are ready and the speakers follow. Words that had speakers before keep them until then.<br>- `ready`: every segment has its speaker, as far as the server can tell.<br>- `failed`: the server tried and gave up. The words are unaffected. |
 | `speakers` | array of [Speaker](#speaker) | yes | In the order they first speak. Empty until the first labels are ready. When the owner has put single lines right, a number can be missing. |
 | `lines_named` | boolean | yes | Whether the owner has said of single lines who said them. When they took every name off, `speakers` is empty and this is still true. |
@@ -9782,7 +9782,7 @@ Times are milliseconds into the recording's audio: its Opus packets in page orde
 | `w` | string | yes | The word. |
 | `s` | integer | yes | Where it starts. At least 0. |
 | `e` | integer | yes | Where it ends. At least 0. |
-| `p` | number | yes | How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which does not say. At least 0, at most 1. |
+| `p` | number | yes | How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe and dots.scribe-mini, which do not say. At least 0, at most 1. |
 
 ### SeenLine
 

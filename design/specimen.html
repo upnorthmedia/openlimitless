@@ -138,7 +138,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   .transcript button[data-from]:hover, .items button:hover, a:hover .time, a:hover { text-decoration-thickness: 0.125rem; }
   /* Who begins to speak, over the words. The room around what can be pressed is above the name, and not between it and them. */
   .speaker { grid-column: -2 / -1; overflow-wrap: anywhere; }
-  .speaker.secondary { margin-top: var(--space-2); }
+  .unfold.unknown { font: var(--type-secondary); color: var(--color-text-secondary); }
   .unfold { margin-bottom: calc(-1 * var(--space-2)); padding: 0; border: 0; background: none; text-align: start; }
   .naming, .naming form { display: grid; grid-template-columns: minmax(0, 1fr); }
   .naming { gap: var(--space-3); margin-block: var(--space-3) var(--space-5); }
@@ -468,7 +468,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
             </div>
           </div><button type="button" data-from aria-label="Play from 0:44">0:44</button><p><span class="word">Thursday</span> <span class="word">works.</span> <span class="word">Can</span> <span class="word">we</span> <span class="word">stop</span> <span class="word">at</span> <span class="word">the</span> <span class="word spoken">library</span> <span class="word">on</span> <span class="word">the</span> <span class="word">way</span> <span class="word">home?</span> <span class="word">My</span> <span class="word">books</span> <span class="word">are</span> <span class="word">due.</span></p></li>
         <li><div class="speaker"><button class="unfold" type="button" aria-expanded="false">Emma<svg class="icon" aria-hidden="true"><use href="#down"/></svg></button></div><button type="button" data-from aria-label="Play from 0:53">0:53</button><p>Sure. Put them by the door tonight and we won't forget them.</p></li>
-        <li><span class="speaker secondary">Unknown speaker</span><button type="button" data-from aria-label="Play from 1:02">1:02</button><p>Is it raining already?</p></li>
+        <li><div class="speaker"><button class="unfold unknown" type="button" aria-expanded="false">Unknown speaker<svg class="icon" aria-hidden="true"><use href="#down"/></svg></button></div><button type="button" data-from aria-label="Play from 1:02">1:02</button><p>Is it raining already?</p></li>
       </ol>
       <ul class="legend">
         <li><span class="spoken">Being spoken</span></li>

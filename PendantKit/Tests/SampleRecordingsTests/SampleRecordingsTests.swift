@@ -199,6 +199,38 @@ final class SampleRecordingsTests {
         await #expect(throws: ServerError.notFound) { try await samples.server.perform { try await $0.nameSpeaker(3, in: garage.recording.id, "Carl") } }
     }
 
+    /// The task: "The owner can take a speaker's name off, or correct it on, only the lines someone else said".
+    @Test func singleLinesCanLoseTheirNameOrGetAnother() async throws {
+        let samples = try await open()
+        let recordings = try await sync(samples)
+        let kitchen = try await transcript(of: recordings[2], in: samples)
+        let id = kitchen.recording.id
+        /// Who says each line, from the first.
+        func said(_ answer: TranscriptAnswer) -> [String?] {
+            answer.transcript.segments.map { line in
+                answer.transcript.speakers?.first { $0.number == line.speaker }.map { $0.person?.name ?? "\($0.number)" }
+            }
+        }
+        func name(_ line: Int, _ name: String?) async throws -> TranscriptAnswer {
+            let lines = kitchen.transcript.lines(ofTurnAt: line)
+            return try await samples.server.perform { try await $0.nameLines(lines, in: id, name) }
+        }
+        #expect(said(kitchen) == ["1", "2", "1", "2", "1", "2"])
+        _ = try await samples.server.perform { try await $0.nameSpeaker(2, in: id, "Emma") }
+        #expect(try await said(name(1, nil)) == ["1", nil, "1", "Emma", "1", "Emma"])
+        #expect(try await said(name(1, "Adam")) == ["1", "Adam", "1", "Emma", "1", "Emma"])
+        #expect(try await said(name(4, "emma")) == ["1", "Adam", "1", "Emma", "Emma", "Emma"])
+        #expect(try await samples.server.perform { try await $0.recordings() }.recordings.first { $0.id == id }?.people == ["Emma", "Adam"])
+
+        // Nobody is left in lines that were given to somebody who is removed.
+        let adam = try #require(try await samples.server.perform { try await $0.people() }.people.first)
+        try await samples.server.perform { try await $0.removePerson(adam.id) }
+        #expect(try await said(transcript(of: recordings[2], in: samples)) == ["1", nil, "1", "Emma", "Emma", "Emma"])
+        for line in kitchen.transcript.segments.indices { _ = try await name(line, nil) }
+        let nobody = try await transcript(of: recordings[2], in: samples).transcript
+        #expect((nobody.speakers, nobody.namesTurns) == ([], true))
+    }
+
     @Test func aLineAndATitleCanBeCorrectedAndTakenBack() async throws {
         let samples = try await open()
         let garage = try await transcript(of: sync(samples)[1], in: samples)

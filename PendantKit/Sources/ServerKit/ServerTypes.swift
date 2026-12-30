@@ -302,6 +302,12 @@ public struct Transcript: Codable, Hashable, Sendable {
     public let speakersStatus: SpeakersStatus?
     /// In the order they first speak.
     public let speakers: [Speaker]?
+    /// Whether the owner has said of single lines who said them. When they took every name off, `speakers` is empty
+    /// again. Nil from a server, or in a saved copy, that is older than that.
+    public let linesNamed: Bool?
+
+    /// Whether it says who speaks.
+    public var namesTurns: Bool { speakers?.isEmpty == false || linesNamed == true }
 
     public var isBeingReplaced: Bool { again == .queued || again == .running }
 }

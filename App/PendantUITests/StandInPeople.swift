@@ -7,6 +7,8 @@ final class StandInPeople: Sendable {
     private struct State {
         /// Who has a name, by the speaker's number.
         var names: [Int: Examples.Person] = [:]
+        /// Who said single lines instead, by their start. Nil for nobody known.
+        var lines: [Int: Examples.Person?] = [:]
         var people: [Examples.Person] = []
         var selfID: String?
     }
@@ -19,10 +21,19 @@ final class StandInPeople: Sendable {
 
     init(on server: StandInServer) {
         self.server = server
-        server.answer("GET /v1/transcript") { [state] in Examples.conversation(for: $0, names: state.withLock { $0.names }) }
+        server.answer("GET /v1/transcript") { [state] query in
+            let (names, lines) = state.withLock { ($0.names, $0.lines) }
+            return Examples.conversation(for: query, names: names, lines: lines)
+        }
         server.answer("GET /v1/people") { [state] (_: Request) in Self.list(state.withLock { $0 }) }
         for number in [1, 2] {
-            server.answer("PUT /v1/recordings/\(Self.recordingID)/speakers/\(number)") { [weak self] in self?.name(number, $0) }
+            server.answer("PUT /v1/recordings/\(Self.recordingID)/speakers/\(number)") { [weak self] in
+                self?.name($0) { $0.names[number] = $1 }
+            }
+        }
+        server.answer("PUT /v1/recordings/\(Self.recordingID)/lines/speaker") { [weak self] request in
+            let lines = (request.json["lines"] as? [[String: Any]])?.compactMap { $0["start_ms"] as? Int } ?? []
+            return self?.name(request) { state, person in for line in lines { state.lines[line] = .some(person) } }
         }
         server.answer("PUT /v1/people/self") { [state] request in
             state.withLock { $0.selfID = request.json["person_id"] as? String }
@@ -35,21 +46,22 @@ final class StandInPeople: Sendable {
         state.withLock { state in (state.people.map(\.name).sorted(), state.people.first { $0.id == state.selfID }?.name) }
     }
 
-    private func name(_ number: Int, _ request: Request) -> StandInServer.Answer? {
-        guard let name = request.json["name"] as? String,
-              let asked = server.requests.last(where: { $0.contains("/v1/transcript?") }) else { return nil }
-        let names = state.withLock { state in
-            if let known = state.people.first(where: { $0.name.lowercased() == name.lowercased() }) {
-                state.names[number] = known
-            } else {
-                let person = Examples.Person(id: UUID().uuidString.lowercased(), name: name)
-                state.people.append(person)
-                state.names[number] = person
-                answerAbout(person.id)
+    /// - Parameter give: gives what the request is about to the person it names, or to nobody.
+    private func name(_ request: Request, _ give: @Sendable (inout State, Examples.Person?) -> Void) -> StandInServer.Answer? {
+        guard let asked = server.requests.last(where: { $0.contains("/v1/transcript?") }) else { return nil }
+        let name = request.json["name"] as? String
+        let (names, lines) = state.withLock { state in
+            var person = state.people.first { $0.name.lowercased() == name?.lowercased() }
+            if let name, person == nil {
+                let new = Examples.Person(id: UUID().uuidString.lowercased(), name: name)
+                state.people.append(new)
+                answerAbout(new.id)
+                person = new
             }
-            return state.names
+            give(&state, person)
+            return (state.names, state.lines)
         }
-        return Examples.conversation(for: Examples.query(of: asked), names: names).map { .json("200 OK", $0) }
+        return Examples.conversation(for: Examples.query(of: asked), names: names, lines: lines).map { .json("200 OK", $0) }
     }
 
     private func answerAbout(_ id: String) {
@@ -61,6 +73,7 @@ final class StandInPeople: Sendable {
                 }
                 state.people = state.people.map { $0.id == id ? .init(id: id, name: name) : $0 }
                 state.names = state.names.mapValues { $0.id == id ? .init(id: id, name: name) : $0 }
+                state.lines = state.lines.mapValues { $0?.id == id ? .init(id: id, name: name) : $0 }
                 return Self.json(["person": ["id": id, "name": name]])
             }
         }
@@ -68,6 +81,7 @@ final class StandInPeople: Sendable {
             state.withLock { state in
                 state.people.removeAll { $0.id == id }
                 state.names = state.names.filter { $0.value.id != id }
+                state.lines = state.lines.mapValues { $0?.id == id ? nil : $0 }
                 if state.selfID == id { state.selfID = nil }
             }
             return .json("204 No Content", Data())

@@ -1737,7 +1737,88 @@ def test_each_turn_says_who_spoke(app: Page, work: Work, talk: Callable[..., Non
     refresh(app)
     who = ["Speaker 1", "Speaker 2", "Unknown speaker", "Speaker 2", "", "Speaker 1"]
     expect(lines(app)).to_have_text([name + line for name, line in zip(who, KITCHEN, strict=True)])
-    expect(app.get_by_role("button", name="Unknown speaker")).to_have_count(0)
+
+
+def test_a_line_someone_else_said_loses_the_name_or_gets_another(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """The owner's ask: "take a speaker's name off, or correct it on, only the lines someone else said"."""
+    talk(0, 0, 0, 1, 1, 0)
+    work()
+    refresh(app)
+    named(app, "Speaker 1").click()
+    app.get_by_label("Who is this?").fill("Emma")
+    app.keyboard.press("Enter")
+    expect(named(app, "Emma")).to_be_focused()
+
+    def shown(*who: str) -> None:
+        expect(lines(app)).to_have_text([name + line for name, line in zip(who, KITCHEN, strict=True)])
+
+    # The second of three lines is somebody else's.
+    named(app, "Emma").click()
+    app.get_by_role("button", name="Someone else spoke here").click()
+    expect(app.get_by_label("Only these lines")).to_be_checked()
+    which = app.get_by_role("group", name="Lines").get_by_role("checkbox")
+    expect(which).to_have_count(3)
+    for at in range(3):
+        which.nth(at).uncheck()
+    app.get_by_role("button", name="Leave without a name").click()
+    expect(app.get_by_role("alert")).to_have_text("Check at least one line first.")
+    which.nth(1).check()
+    app.get_by_role("button", name="Leave without a name").click()
+    shown("Emma", "Unknown speaker", "Emma", "Speaker 2", "", "Emma")
+    expect(named(app, "Emma")).to_be_focused()
+
+    # And of speaker 2 only the last line, by a name that is new.
+    named(app, "Speaker 2").click()
+    app.get_by_role("button", name="Someone else spoke here").click()
+    which.nth(0).uncheck()
+    app.get_by_label("Who is this?").fill("Carl")
+    app.get_by_role("button", name="Save name").click()
+    corrected = ["Emma", "Unknown speaker", "Emma", "Speaker 2", "Carl", "Emma"]
+    shown(*corrected)
+    app.reload()
+    shown(*corrected)
+
+    # A line without a name can have one again. It goes on where Emma does, so its own name is gone, and the
+    # time beside it is the nearest to go on from.
+    named(app, "Unknown speaker").click()
+    app.get_by_role("group", name="People you named").get_by_role("button", name="Emma").click()
+    shown("Emma", "", "", "Speaker 2", "Carl", "Emma")
+    expect(lines(app).nth(1).get_by_role("button")).to_be_focused()
+
+
+def test_a_recording_whose_every_name_was_taken_off_can_be_named_again(
+    app: Page, work: Work, talk: Callable[..., None]
+) -> None:
+    """docs/api, `lines_named`. Without names nothing would be left to press."""
+    talk(0, 0, 0, 0, 0, 0)
+    work()
+    refresh(app)
+    named(app, "Speaker 1").click()
+    app.get_by_role("button", name="Someone else spoke here").click()
+    app.get_by_role("button", name="Leave without a name").click()
+    named(app, "Unknown speaker").click()
+    app.get_by_label("Who is this?").fill("Emma")
+    app.keyboard.press("Enter")
+    expect(named(app, "Emma")).to_be_focused()
+
+
+def test_a_line_that_changed_meanwhile_is_not_given_a_name(
+    app: Page, conn: Connection, work: Work, talk: Callable[..., None]
+) -> None:
+    """For a transcript that was made again while the form is open: another line can be there by now."""
+    talk(0, 1, 0, 1, 0, 1)
+    work()
+    refresh(app)
+    named(app, "Speaker 2").click()
+    app.get_by_role("button", name="Someone else spoke here").click()
+    conn.execute("UPDATE segment SET text = 'Something else.' WHERE idx = 1")
+    app.get_by_label("Who is this?").fill("Carl")
+    app.get_by_role("button", name="Save name").click()
+    expect(app.get_by_role("alert")).to_contain_text("Nothing was saved")
+    expect(app.get_by_text("Something else.").first).to_be_visible()
+    assert people(app) == ([], None)
 
 
 def test_names_come_after_the_words_and_leave_them_where_they_are(
@@ -1857,6 +1938,7 @@ def test_a_name_is_changed_everywhere_or_for_this_speaker_alone(
 
     named(app, "Adam").click()
     app.get_by_role("button", name="Someone else spoke here").click()
+    app.get_by_label("Everything Adam says in this recording").check()
     app.get_by_label("Who is this?").fill("Carl")
     app.get_by_role("button", name="Save name").click()
     expect(lines(app)).to_have_text(

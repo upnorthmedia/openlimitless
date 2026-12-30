@@ -638,7 +638,8 @@ paths:
             a model to write it.
 
             Who speaks is worked out after the words. While `speakers_status` is `queued`, ask
-            again: labels appear, and segments are cut where the speaker changes.
+            again: labels appear, and segments are cut where the speaker changes. When a recording has
+            grown, its earlier words keep the speakers they had until then.
           content:
             application/json:
               schema: &transcript_answer
@@ -766,6 +767,64 @@ paths:
             `transcript_changed`. The transcript has no such segment, it doesn't say `was` by now, or
             more or fewer than `count` begin then. Nothing was corrected. Read the transcript again
             first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                changed: { externalValue: examples/error-transcript-changed.json }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /v1/recordings/{id}/lines/speaker:
+    parameters:
+      - $ref: "#/components/parameters/RecordingId"
+    put:
+      operationId: nameLines
+      summary: Say who said single lines
+      description: |
+        For lines that got the wrong speaker, all of them or none. Only these change: the speaker they
+        had keeps every other line, and no voice is learned from them.
+
+        The name of someone in `/v1/people` means that person, whatever its capitals. Any other name
+        adds a person, whose voice the server doesn't know yet. Null takes the name off and gives no
+        other, so `speaker` is null in these segments.
+
+        This stays when the recording gets longer, is labeled again or its transcript is made again. The
+        last request for a line counts, whether it was this one or the name of its whole speaker. The
+        summary is written again about a minute later, because action items are found in what the owner
+        said. The old one stays until then.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines, name]
+              properties:
+                lines:
+                  type: array
+                  description: 1 to 10000 segments of the transcript, each of them once.
+                  maxItems: 10000
+                  items: { $ref: "#/components/schemas/SeenLine" }
+                name:
+                  oneOf: [{ $ref: "#/components/schemas/PersonName" }, { type: "null" }]
+            examples:
+              named: { externalValue: examples/line-speaker-request.json }
+              taken_off: { externalValue: examples/line-speaker-off-request.json }
+      responses:
+        "200":
+          description: The recording and its transcript, with these lines changed.
+          content:
+            application/json:
+              schema: *transcript_answer
+        "401": { $ref: "#/components/responses/TokenInvalid" }
+        "403": { $ref: "#/components/responses/OtherSite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            `transcript_changed`. The transcript has no such segment, it doesn't say `text` by now, or
+            more or fewer than `count` begin then. No line was changed. Read the transcript again first.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -916,6 +975,7 @@ paths:
         name adds a person. The server learns their voice, and the name appears wherever it
         hears that voice: in recordings it already has and in later ones. In this recording it
         stays on what this speaker says, also when the recording gets longer and is labeled again.
+        `PUT /v1/recordings/{id}/lines/speaker` is for only some of their lines.
 
         If the speaker had been taken for someone else, only this recording changes at once. The
         voice is learned a little later, when the worker has listened to it again.
@@ -2145,7 +2205,7 @@ components:
 
     Transcript:
       type: object
-      required: [status, language, engine, model, text, segments, error, again, speakers_status, speakers]
+      required: [status, language, engine, model, text, segments, error, again, speakers_status, speakers, lines_named]
       properties:
         status: { enum: [queued, running, ready, failed] }
         language:
@@ -2175,14 +2235,22 @@ components:
         speakers_status:
           description: |
             - `none`: the words are not ready, so nobody has looked for speakers.
-            - `queued`: the words are ready and the speakers follow.
+            - `queued`: the words are ready and the speakers follow. Words that had speakers before keep
+              them until then.
             - `ready`: every segment has its speaker, as far as the server can tell.
             - `failed`: the server tried and gave up. The words are unaffected.
           enum: [none, queued, ready, failed]
         speakers:
           type: array
-          description: In the order they first speak. Empty until `speakers_status` is `ready`.
+          description: |
+            In the order they first speak. Empty until the first labels are ready. When the owner has put
+            single lines right, a number can be missing.
           items: { $ref: "#/components/schemas/Speaker" }
+        lines_named:
+          type: boolean
+          description: |
+            Whether the owner has said of single lines who said them. When they took every name off,
+            `speakers` is empty and this is still true.
     Vocabulary:
       type: array
       maxItems: 40
@@ -2224,7 +2292,9 @@ components:
         speaker:
           type: [integer, "null"]
           minimum: 1
-          description: A `number` in `speakers`. Null before they are ready, or when too little was heard to tell.
+          description: |
+            A `number` in `speakers`. Null before they are ready, when too little was heard to tell, or
+            when the owner took the name off this line.
         start_ms: { type: integer, minimum: 0 }
         end_ms: { type: integer, minimum: 0 }
         said_at: { $ref: "#/components/schemas/SaidAt" }
@@ -2255,6 +2325,20 @@ components:
             How sure the engine is. 1 for the owner's words, and always 1 from Cohere Transcribe, which
             does not say.
 
+    SeenLine:
+      type: object
+      required: [start_ms, number, count, text]
+      properties:
+        start_ms: { type: integer, minimum: 0, description: The segment's `start_ms`. }
+        number:
+          type: integer
+          minimum: 1
+          description: Which it is of the segments that begin then, from 1.
+        count:
+          type: integer
+          minimum: 1
+          description: How many segments begin then.
+        text: { type: string, description: The segment's `text`. }
     CorrectedLine:
       type: object
       required: [start_ms, number, count, was, text]

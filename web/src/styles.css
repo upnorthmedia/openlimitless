@@ -810,8 +810,9 @@ summary .icon,
   background: none;
 }
 
-.speaker.secondary {
-  margin-top: var(--space-2);
+.unfold.unknown {
+  font: var(--type-secondary);
+  color: var(--color-text-secondary);
 }
 
 .naming,
@@ -857,6 +858,39 @@ summary .icon,
   width: fit-content;
   min-height: var(--target);
   cursor: pointer;
+}
+
+/* The lines that somebody else can have said. A long turn has more than fit on a page. */
+.which {
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.naming fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.naming legend {
+  padding: 0;
+  font: var(--type-headline);
+}
+
+.naming fieldset .check,
+.which .check {
+  font: var(--type-body);
+}
+
+/* Under the choice that they belong to, as far in as its words. */
+fieldset .which {
+  margin-inline-start: calc(1.25rem + var(--space-2));
+}
+
+.which .check {
+  align-items: start;
+  padding-block: var(--space-2);
 }
 
 .check input {

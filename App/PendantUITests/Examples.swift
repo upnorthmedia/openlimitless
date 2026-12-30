@@ -218,18 +218,29 @@ enum Examples {
     }
 
     /// The words of the speech, said by two people. Every sixth line is too short to tell whose it is.
-    /// - Parameter names: of those who have one, by the speaker's number. Nil while nobody knows who speaks.
-    static func conversation(for query: [String: String], names: [Int: Person]?) -> Data? {
+    /// - Parameters:
+    ///   - names: of those who have one, by the speaker's number. Nil while nobody knows who speaks.
+    ///   - lines: who said single ones instead of their speaker, by the start. Nil for nobody known.
+    static func conversation(for query: [String: String], names: [Int: Person]?, lines: [Int: Person?] = [:]) -> Data? {
+        var others: [Person] = []
+        func number(_ person: Person) -> Int {
+            if let known = names?.first(where: { $0.value.id == person.id })?.key { return known }
+            if !others.contains(where: { $0.id == person.id }) { others.append(person) }
+            return 3 + others.firstIndex { $0.id == person.id }!
+        }
         var answer = try! JSONSerialization.jsonObject(with: transcript(for: query)!) as! [String: Any]
         var transcript = answer["transcript"] as! [String: Any]
         let turns: [Int?] = [1, 1, 2, 1, nil, 2]
         transcript["segments"] = (transcript["segments"] as! [[String: Any]]).enumerated().map { index, segment in
-            segment.merging(["speaker": names == nil ? NSNull() : turns[index % turns.count] as Any? ?? NSNull()]) { $1 }
+            let speaker = lines[segment["start_ms"] as! Int].map { $0.map(number) } ?? turns[index % turns.count]
+            return segment.merging(["speaker": names == nil ? NSNull() : speaker as Any? ?? NSNull()]) { $1 }
         }
         transcript["speakers_status"] = names == nil ? "queued" : "ready"
         transcript["speakers"] = names.map { names in
-            [1, 2].map { ["number": $0, "person": names[$0].map { ["id": $0.id, "name": $0.name] } ?? NSNull()] as [String: Any] }
+            let speakers = [(1, names[1]), (2, names[2])] + others.enumerated().map { ($0 + 3, Optional($1)) }
+            return speakers.map { ["number": $0, "person": $1.map { ["id": $0.id, "name": $0.name] } ?? NSNull()] as [String: Any] }
         } ?? []
+        transcript["lines_named"] = !lines.isEmpty
         answer["transcript"] = transcript
         return try? JSONSerialization.data(withJSONObject: answer)
     }

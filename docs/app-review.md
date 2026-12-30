@@ -16,7 +16,7 @@ On the first screen tap "Try sample recordings" (also at the bottom of Settings)
 TRY
 - Recordings: tap one, then "Transcript" and play. Tap a word to hear it.
 - "Show recordings without words" under the first day lists the fourth.
-- Speakers: tap "Speaker 1" in a transcript to name them.
+- Speakers: tap "Speaker 1" in a transcript to name them. Tap a name, then "Someone else spoke here", to change only some lines.
 - Corrections: three dots, "Correct words", tap a word.
 - Summaries: under "Yesterday" tap "Recap and 3 to-dos", then a to-do to hear it.
 - Search: type "plumber" and tap a result.

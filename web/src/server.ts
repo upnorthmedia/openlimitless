@@ -72,6 +72,8 @@ export interface Transcript {
   speakers_status: "none" | "queued" | "ready" | "failed";
   /** In the order they first speak. */
   speakers: Speaker[];
+  /** Whether the owner has said of single lines who said them. Then `speakers` can be empty again. */
+  lines_named: boolean;
 }
 
 export interface ActionItem {

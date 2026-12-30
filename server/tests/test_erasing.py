@@ -69,8 +69,8 @@ def until_stopped_or_done(conn: Connection, job: Future) -> None:
 # What erasing does to each table that has an owner. A new table goes into one of them, and if it can
 # hold anything made from pages, into the first or the second.
 ERASED = {
-    "page", "recording", "transcript", "transcribed_part", "labeled_part", "said_by", "segment",
-    "segment_embedding", "summary", "correction",
+    "page", "recording", "transcript", "transcribed_part", "labeled_part", "said_by", "line_said_by",
+    "segment", "segment_embedding", "summary", "correction",
 }  # fmt: skip
 REMADE = {"recap", "person", "job"}
 KEPT = {"device", "pairing_code", "tool_token", "server_change", "vocabulary", "deletion", "removed_person"}
@@ -164,6 +164,9 @@ def test_erasing_leaves_nothing_of_a_recording_and_all_of_its_neighbors(
         recording = f"recordings/{recording_at(api, first_page)}"
         ask(api, "PUT", f"{recording}/lines", lines=[asked])
         ask(api, "PUT", f"{recording}/title", was=None, title=f"About {right}")
+        line = transcript_at(api, first_page)["segments"][-1]
+        seen = {"start_ms": line["start_ms"], "number": 1, "count": 1, "text": line["text"]}
+        ask(api, "PUT", f"{recording}/lines/speaker", lines=[seen], name=None)
     # The summary of a corrected recording waits a minute for more corrections.
     conn.execute("UPDATE job SET run_at = now() WHERE kind = 'summarize' AND status = 'queued'")
     # The pendant can send a page twice, unfinished the first time. Erasing takes every copy.

@@ -55,7 +55,7 @@ struct PlayerWithTranscript: View {
     @State private var correcting: Correcting?
     @State private var people: NamedPeople?
     /// Who the person is asked about.
-    @State private var asked: Transcript.Speaker?
+    @State private var asked: AskedAbout?
     /// The times in `matches` belong to the transcript of the server that was searched.
     @State private var hasLeftSearchedServer = false
 
@@ -140,8 +140,8 @@ struct PlayerWithTranscript: View {
                 isCorrecting = false
             }
         }
-        .sheet(item: $asked) { speaker in
-            if let transcript, let people { SpeakerSheet(speaker: speaker, transcript: transcript, people: people) }
+        .sheet(item: $asked) { asked in
+            if let transcript, let people { SpeakerSheet(asked: asked, recording: recording, transcript: transcript, people: people) }
         }
         .correctsWords($isCorrecting, with: correcting)
         .task(id: server.isPaired ? server.serverID : nil) {
@@ -157,8 +157,8 @@ struct PlayerWithTranscript: View {
         .task(id: transcript.map(Followed.init)) { await transcript?.follow() }
         // Before anybody presses a name, so that the sheet opens with the people in it. Then once more, because
         // another device can have changed them.
-        .task(id: NameAsked(speakers: speakers, isAsking: asked != nil)) {
-            if !speakers.isEmpty { await people?.refresh() }
+        .task(id: NameAsked(speakers: readyTranscript?.speakers, isAsking: asked != nil)) {
+            if readyTranscript?.namesTurns == true { await people?.refresh() }
         }
         .task(id: transcript?.lastChange) {
             // The list shows a title that was corrected here as soon as somebody goes back to it.
@@ -184,15 +184,13 @@ struct PlayerWithTranscript: View {
     }
 
     private struct NameAsked: Equatable {
-        let speakers: [Transcript.Speaker]
+        let speakers: [Transcript.Speaker]?
         let isAsking: Bool
     }
 
     private var readyTranscript: Transcript? {
         if case .ready(let words) = transcript?.state { words } else { nil }
     }
-
-    private var speakers: [Transcript.Speaker] { readyTranscript?.speakers ?? [] }
 
     /// Not without words, nor with a server that can't keep corrections.
     private var canCorrect: Bool { readyTranscript?.segments.isEmpty == false && transcript?.corrections != nil }

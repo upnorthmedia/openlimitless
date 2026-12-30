@@ -17,20 +17,39 @@ extension Transcript {
     /// Nil when the line goes on with what the one before it says, and when no speaker is known at all,
     /// because then nothing is missing.
     public func turn(startingAt line: Int) -> Turn? {
-        guard let speakers, !speakers.isEmpty else { return nil }
+        guard namesTurns else { return nil }
         let number = segments[line].speaker
         // By number and not by name: each of two speakers with one name can still be told who they are.
         guard line == 0 || number != segments[line - 1].speaker else { return nil }
-        return speakers.first { $0.number == number }.map(Turn.speaker) ?? .unknown
+        return speakers?.first { $0.number == number }.map(Turn.speaker) ?? .unknown
+    }
+
+    /// What somebody says from the line their turn starts with until somebody else speaks.
+    public func lines(ofTurnAt start: Int) -> [SeenLine] {
+        let ids = lineIDs
+        return segments.indices[start...].prefix { segments[$0].speaker == segments[start].speaker }.map {
+            SeenLine(startMs: ids[$0].startMs, number: ids[$0].number, count: ids[$0].count, text: segments[$0].text)
+        }
     }
 
     func replacing(_ person: Person.ID, with new: Person?) -> Transcript {
         Transcript(
             status: status, language: language, engine: engine, model: model, text: text, again: again,
             segments: segments, speakersStatus: speakersStatus,
-            speakers: speakers?.map { $0.person?.id == person ? Speaker(number: $0.number, person: new) : $0 }
+            speakers: speakers?.map { $0.person?.id == person ? Speaker(number: $0.number, person: new) : $0 },
+            linesNamed: linesNamed
         )
     }
+}
+
+/// A line as it was read. The server changes nothing about it once it is another.
+public struct SeenLine: Codable, Hashable, Sendable {
+    public let startMs: Int
+    /// Which it is of the lines that start then, from 1.
+    public let number: Int
+    /// How many lines start then.
+    public let count: Int
+    public let text: String
 }
 
 extension Person {

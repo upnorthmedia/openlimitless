@@ -16,15 +16,18 @@ from wordfob.routes.recordings import current_transcript, transcript_answer
 router = APIRouter()
 
 
+PersonName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00-\x1f\x7f-\x9f]*$"
+    ),
+]
+
+
 class Name(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00-\x1f\x7f-\x9f]*$"
-        ),
-    ]
+    name: PersonName
 
 
 Named = Annotated[Name, Depends(json_body(Name, 16 * 1024, "A name is at most 100 characters."))]

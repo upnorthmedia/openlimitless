@@ -69,6 +69,8 @@ final class SampleServer: Sendable {
             answer = correct(path, request.body)
         case ("PUT", let path) where path.hasPrefix("/v1/recordings/") && path.hasSuffix("/title"):
             answer = entitle(path, request.body)
+        case ("PUT", let path) where path.hasPrefix("/v1/recordings/") && path.hasSuffix("/lines/speaker"):
+            answer = nameLines(path, request.body)
         case ("PUT", let path) where path.hasPrefix("/v1/recordings/"):
             answer = nameSpeaker(path, request.body)
         case (_, let path) where path.hasPrefix("/v1/people"):
@@ -114,9 +116,10 @@ final class SampleServer: Sendable {
     /// As the list has it: also with the names of who else speaks in it, whoever says most first.
     private func listed(_ index: Int) -> [String: Any] {
         let people = people.withLock { $0 }
-        let words = entries[index].recording.lines.reduce(into: [String: Int]()) { words, line in
-            guard let person = people.person(.init(recording: index, number: line.speaker)), person.id != people.selfID else { return }
-            words[person.name, default: 0] += line.words.count
+        let written = entries[index].recording.lines, said = people.said(in: index, written)
+        let words = zip(written, said.lines).reduce(into: [String: Int]()) { words, line in
+            guard let person = said.speakers.first(where: { $0.number == line.1 })?.person, person.id != people.selfID else { return }
+            words[person.name, default: 0] += line.0.words.count
         }
         return recording(index).merging(["people": words.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map(\.key)]) { $1 }
     }
@@ -140,22 +143,22 @@ final class SampleServer: Sendable {
 
     private func transcript(_ index: Int) -> [String: Any] {
         let sample = entries[index].recording, lines = lines(index)
+        let said = people.withLock { $0.said(in: index, sample.lines) }
         return [
             "recording": recording(index),
             "transcript": [
                 "status": "ready", "language": "en", "engine": "samples", "model": "samples",
                 "text": lines.map(\.text).joined(separator: " "), "error": NSNull(), "again": NSNull(),
-                "segments": zip(lines, sample.lines).map { line, written in
-                    [
-                        "speaker": line.speaker, "text": line.text, "heard": line.text == written.text ? NSNull() : written.text,
+                "segments": lines.indices.map { place in
+                    let line = lines[place], heard = sample.lines[place].text
+                    return [
+                        "speaker": said.lines[place] ?? NSNull(), "text": line.text, "heard": line.text == heard ? NSNull() : heard,
                         "words": line.words.map { ["w": $0.w, "s": $0.s, "e": $0.e, "p": $0.p] as [String: Any] },
                     ].merging(times(line.startMs, line.endMs, in: index)) { $1 }
                 },
                 "speakers_status": "ready",
-                "speakers": Self.speakers(in: sample).map { number in
-                    let person = people.withLock { $0.person(.init(recording: index, number: number)) }
-                    return ["number": number, "person": person.map(Self.person) ?? NSNull()] as [String: Any]
-                },
+                "speakers": said.speakers.map { ["number": $0.number, "person": $0.person.map(Self.person) ?? NSNull()] as [String: Any] },
+                "lines_named": people.withLock { $0.hasLines(in: index) },
             ] as [String: Any],
             "summary": [
                 "status": "ready", "title": title(index) ?? NSNull(), "summary": sample.summary ?? NSNull(),
@@ -206,15 +209,38 @@ final class SampleServer: Sendable {
         ["text": item.text].merging(times(item.startMs, item.endMs, in: index)) { $1 }
     }
 
-    private static func speakers(in sample: SampleContent.Recording) -> [Int] { Set(sample.lines.map(\.speaker)).sorted() }
-
     private static func person(_ id: String, _ name: String) -> Any { ["id": id, "name": name] }
 
     /// - Parameter path: `/v1/recordings/{id}/speakers/{number}`.
     private func nameSpeaker(_ path: String, _ body: Data) -> [String: Any]? {
         guard let name = Self.name(in: body), let index = entries.indices.first(where: { path.contains("/\(Self.id($0))/") }),
-              let number = Self.speakers(in: entries[index].recording).first(where: { path.hasSuffix("/speakers/\($0)") }) else { return nil }
-        people.withLock { $0.name(.init(recording: index, number: number), name) }
+              let speaker = people.withLock({ $0.said(in: index, entries[index].recording.lines) }).speakers
+              .first(where: { path.hasSuffix("/speakers/\($0.number)") }) else { return nil }
+        people.withLock { people in
+            let written = entries[index].recording.lines
+            if written.contains(where: { $0.speaker == speaker.number }) {
+                people.name(.init(recording: index, number: speaker.number), name)
+            } else {
+                // Somebody who only has the lines that were given to them.
+                let theirs = zip(written, people.said(in: index, written).lines).filter { $0.1 == speaker.number }.map(\.0)
+                people.name(theirs.map { .init(recording: index, startMs: $0.startMs) }, name)
+            }
+        }
+        return transcript(index)
+    }
+
+    /// - Parameter path: `/v1/recordings/{id}/lines/speaker`.
+    private func nameLines(_ path: String, _ body: Data) -> [String: Any]? {
+        struct Asked: Decodable {
+            struct Line: Decodable { let start_ms: Int, text: String }
+            let lines: [Line], name: String?
+        }
+        guard let index = entries.indices.first(where: { path == "/v1/recordings/\(Self.id($0))/lines/speaker" }),
+              let asked = try? JSONDecoder().decode(Asked.self, from: body), !asked.lines.isEmpty else { return nil }
+        // No two lines of a sample start together.
+        let now = Dictionary(uniqueKeysWithValues: lines(index).map { ($0.startMs, $0.text) })
+        guard asked.lines.allSatisfy({ now[$0.start_ms] == $0.text }) else { return nil }
+        people.withLock { $0.name(asked.lines.map { .init(recording: index, startMs: $0.start_ms) }, asked.name) }
         return transcript(index)
     }
 

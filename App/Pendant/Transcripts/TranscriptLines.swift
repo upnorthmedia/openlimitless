@@ -226,7 +226,7 @@ struct TranscriptLines: View {
     let recording: Recording
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
-    let ask: (Transcript.Speaker) -> Void
+    let ask: (AskedAbout) -> Void
 
     @Environment(\.linesOnScreen) private var linesOnScreen
 
@@ -244,8 +244,10 @@ struct TranscriptLines: View {
         ForEach(lines) { line in
             TranscriptLine(
                 segment: transcript.segments[line.index], id: ids[line.index], turn: line.turn,
-                recording: recording, player: player, matches: matches, ask: ask
-            )
+                recording: recording, player: player, matches: matches
+            ) {
+                if let turn = line.turn { ask(AskedAbout(turn: turn, lines: transcript.lines(ofTurnAt: line.index))) }
+            }
             // Without a height, so the page can be put back to the point, however long the line has become. Inside the
             // room around it, which changes when names arrive.
             .overlay(alignment: .top) { Color.clear.frame(height: 0).id(Top(line: line.id)) }
@@ -279,11 +281,6 @@ struct TranscriptLines: View {
     }
 }
 
-private extension Transcript {
-    /// Whether it says who speaks.
-    var namesTurns: Bool { speakers?.isEmpty == false }
-}
-
 /// Marks what is playing, at the edge of the screen. Nothing before a recording has begun. Never alone: the words
 /// beside it are marked too, because amber on a light page can't be seen by everybody.
 struct PlayingEdge: View {
@@ -310,7 +307,7 @@ struct TimedLine<Words: View>: View {
     let player: RecordingPlayer
     /// Who begins to speak with it.
     var turn: Transcript.Turn?
-    var ask: (Transcript.Speaker) -> Void = { _ in }
+    var ask: () -> Void = {}
     var isBeingSpoken = false
     /// What pressing the line does for VoiceOver instead of playing it.
     var correct: (() -> Void)?
@@ -324,7 +321,7 @@ struct TimedLine<Words: View>: View {
         Ledger {
             words(play)
         } lead: {
-            LineLead(turn: turn, start: start, ask: ask(about:)) { play(from: startMs) }
+            LineLead(turn: turn, start: start, ask: askWho) { play(from: startMs) }
         }
         // One stop for each line: a stop on every word would make an hour of talk unreadable.
         .accessibilityElement(children: .ignore)
@@ -339,8 +336,10 @@ struct TimedLine<Words: View>: View {
         .accessibilityAction { if let correct { correct() } else { play(from: startMs) } }
         .accessibilityActions {
             if correct != nil { Button("Play from \(start)") { play(from: startMs) } }
-            if case .speaker(let speaker) = turn {
-                Button(speaker.person == nil ? "Say who this is" : "Change who this is") { ask(about: speaker) }
+            switch turn {
+            case .speaker(let speaker) where speaker.person != nil: Button("Change who this is", action: askWho)
+            case .speaker, .unknown: Button("Say who this is", action: askWho)
+            case nil: EmptyView()
             }
         }
     }
@@ -350,10 +349,10 @@ struct TimedLine<Words: View>: View {
         player.play(fromMilliseconds: milliseconds)
     }
 
-    private func ask(about speaker: Transcript.Speaker) {
+    private func askWho() {
         // The page stays while somebody says who this is, and after.
         followsPlayback.wrappedValue = false
-        ask(speaker)
+        ask()
     }
 }
 
@@ -379,7 +378,7 @@ private struct TranscriptLine: View {
     let recording: Recording
     let player: RecordingPlayer
     let matches: [SearchAnswer.Match]
-    let ask: (Transcript.Speaker) -> Void
+    let ask: () -> Void
 
     @Environment(\.correcting) private var correcting
     @Environment(\.legibilityWeight) private var weight

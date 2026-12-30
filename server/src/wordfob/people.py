@@ -10,6 +10,8 @@ from uuid import UUID
 
 import numpy as np
 from psycopg.types.json import Jsonb
+from psycopg.types.multirange import Multirange
+from psycopg.types.range import Int8Range
 
 from wordfob.db import Connection
 from wordfob.queue import enqueue
@@ -133,62 +135,121 @@ def name_speaker(
         return True
     # Taken for someone else, or for someone since removed. The voice itself was not kept, so a
     # worker listens to it again.
-    person = (
-        known
-        or conn.execute(
-            "INSERT INTO person (owner_id, name) VALUES (%(owner)s, %(name)s) RETURNING id::text", here
-        ).fetchone()
-    )
+    person_id = known["id"] if known else known_as(conn, owner_id, name)
     conn.execute(
         """
         UPDATE segment SET person_id = %(person)s
         WHERE owner_id = %(owner)s AND transcript_id = %(transcript)s AND speaker = %(speaker)s
         """,
-        here | {"person": person["id"]},
+        here | {"person": person_id},
     )
-    _note(conn, here, recording_id, person["id"])
-    payload = {"recording_id": recording_id, "speaker": speaker, "person_id": person["id"]}
+    _note(conn, here, recording_id, person_id)
+    payload = {"recording_id": recording_id, "speaker": speaker, "person_id": person_id}
     enqueue(conn, owner_id, "learn_voice", payload, dedup_key=f"{recording_id}/{speaker}")
     return True
 
 
+def known_as(conn: Connection, owner_id: str, name: str) -> str:
+    """Who has this name, whatever its capitals, or a new person whose voice nobody knows. The caller locks
+    the owner."""
+    here = {"owner": owner_id, "name": name}
+    known = conn.execute(
+        "SELECT id::text FROM person WHERE owner_id = %(owner)s AND lower(name) = lower(%(name)s)", here
+    ).fetchone()
+    add = "INSERT INTO person (owner_id, name) VALUES (%(owner)s, %(name)s) RETURNING id::text"
+    return (known or conn.execute(add, here).fetchone())["id"]
+
+
 def _note(conn: Connection, here: dict[str, Any], recording_id: str, person_id: str) -> None:
-    """Keeps when the person speaks in this recording, in place of what was said about those times."""
+    """Keeps when the person speaks in this recording, in place of what was said about those times.
+
+    Lines of theirs that the owner had put right by hand stay apart: the voice in them is another's.
+    """
     row = conn.execute(
         """
-        SELECT range_agg(int8range(start_ms, end_ms)) AS spans FROM segment
-        WHERE owner_id = %(owner)s AND transcript_id = %(transcript)s AND speaker = %(speaker)s
+        SELECT said - lines AS by_voice, said * lines AS in_lines FROM (
+            SELECT coalesce(range_agg(int8range(start_ms, end_ms)), '{}') AS said FROM segment
+            WHERE owner_id = %(owner)s AND transcript_id = %(transcript)s AND speaker = %(speaker)s
+        ) AS now, (
+            SELECT coalesce(range_agg(spans), '{}') AS lines FROM line_said_by
+            WHERE owner_id = %(owner)s AND recording_id = %(recording)s
+        ) AS known
         """,
-        here,
+        here | {"recording": recording_id},
     ).fetchone()
-    said = {"owner": here["owner"], "recording": recording_id, "person": person_id, "spans": row["spans"]}
+    _say(conn, "said_by", here["owner"], recording_id, person_id, row["by_voice"])
+    _say(conn, "line_said_by", here["owner"], recording_id, person_id, row["in_lines"])
+
+
+def note_lines(
+    conn: Connection, owner_id: str, recording_id: str, person_id: str | None, spans: list[tuple[int, int]]
+) -> None:
+    """Keeps who said single lines, or with None that it was not who the server hears. The caller locks the
+    owner."""
+    # A line can have no length, and has to be found again too.
+    times = Multirange(Int8Range(start, max(end, start + 1)) for start, end in spans)
+    _say(conn, "line_said_by", owner_id, recording_id, person_id, times)
+
+
+# What to do when the person has a row in the table already. In line_said_by they can have several.
+_AGAIN = {
+    "said_by": """
+        ON CONFLICT (owner_id, recording_id, person_id) DO UPDATE SET spans = said_by.spans + excluded.spans
+    """,
+    "line_said_by": "",
+}
+
+
+def _tables(conn: Connection) -> list[str]:
+    """Those that say who speaks when. A restored database can be an older version's, with only the first."""
+    return [
+        table
+        for table in _AGAIN
+        if conn.execute("SELECT to_regclass(%s) AS found", [table]).fetchone()["found"]
+    ]
+
+
+def _say(
+    conn: Connection, table: str, owner_id: str, recording_id: str, person_id: str | None, spans: Multirange
+) -> None:
+    """Keeps in this table who speaks at these times, in place of what either of the two said about them."""
+    said = {"owner": owner_id, "recording": recording_id, "person": person_id, "spans": spans}
+    for other in _tables(conn):
+        _clear(conn, other, owner_id, recording_id, spans)
     conn.execute(
-        """
-        DELETE FROM said_by WHERE owner_id = %(owner)s AND recording_id = %(recording)s
+        f"""
+        INSERT INTO {table} (owner_id, recording_id, person_id, spans)
+        SELECT %(owner)s, %(recording)s, %(person)s, spans
+        FROM (SELECT %(spans)s::int8multirange AS spans) AS new WHERE NOT isempty(spans)
+        {_AGAIN[table]}
+        """,
+        said,
+    )
+
+
+def _clear(conn: Connection, table: str, owner_id: str, recording_id: str, spans: Multirange) -> None:
+    said = {"owner": owner_id, "recording": recording_id, "spans": spans}
+    conn.execute(
+        f"""
+        DELETE FROM {table} WHERE owner_id = %(owner)s AND recording_id = %(recording)s
             AND spans <@ %(spans)s::int8multirange
         """,
         said,
     )
     conn.execute(
-        """
-        UPDATE said_by SET spans = spans - %(spans)s::int8multirange
+        f"""
+        UPDATE {table} SET spans = spans - %(spans)s::int8multirange
         WHERE owner_id = %(owner)s AND recording_id = %(recording)s
-        """,
-        said,
-    )
-    conn.execute(
-        """
-        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
-        SELECT %(owner)s, %(recording)s, %(person)s, spans
-        FROM (SELECT %(spans)s::int8multirange AS spans) AS new WHERE NOT isempty(spans)
-        ON CONFLICT (owner_id, recording_id, person_id) DO UPDATE SET spans = said_by.spans + excluded.spans
         """,
         said,
     )
 
 
 def said_by(conn: Connection, owner_id: str, recording_id: str) -> dict[str, list[tuple[int, int]]]:
-    """When each person speaks in a recording, in milliseconds, by what somebody said."""
+    """When each person speaks in a recording, in milliseconds, by who somebody said a speaker is.
+
+    Not what they said of single lines: the voice in those can be anybody's.
+    """
     rows = conn.execute(
         "SELECT person_id::text, spans FROM said_by WHERE owner_id = %s AND recording_id = %s",
         [owner_id, recording_id],
@@ -203,29 +264,30 @@ def move_names(
 
     Read all the old times at once: a stretch can move onto the old times of another one.
     """
-    conn.execute(
-        """
-        WITH previous AS (
-            DELETE FROM said_by WHERE owner_id = %s AND recording_id = %s
-            RETURNING owner_id, recording_id, person_id, spans
-        ), stretches AS (
-            SELECT int8range(start, start + duration) AS original, shift
-            FROM unnest(%s::bigint[], %s::bigint[], %s::bigint[]) AS shared(start, duration, shift)
+    for table in _tables(conn):
+        conn.execute(
+            f"""
+            WITH previous AS (
+                DELETE FROM {table} WHERE owner_id = %s AND recording_id = %s
+                RETURNING owner_id, recording_id, person_id, spans
+            ), stretches AS (
+                SELECT int8range(start, start + duration) AS original, shift
+                FROM unnest(%s::bigint[], %s::bigint[], %s::bigint[]) AS shared(start, duration, shift)
+            )
+            INSERT INTO {table} (owner_id, recording_id, person_id, spans)
+            SELECT owner_id, recording_id, person_id,
+                range_agg(int8range(lower(part) + shift, upper(part) + shift))
+            FROM previous, stretches, unnest(spans * int8multirange(original)) AS part
+            GROUP BY owner_id, recording_id, person_id
+            """,
+            [
+                owner_id,
+                recording_id,
+                [old for _, old, _ in shared],
+                [duration for _, _, duration in shared],
+                [new - old for new, old, _ in shared],
+            ],
         )
-        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
-        SELECT owner_id, recording_id, person_id,
-            range_agg(int8range(lower(part) + shift, upper(part) + shift))
-        FROM previous, stretches, unnest(spans * int8multirange(original)) AS part
-        GROUP BY owner_id, recording_id, person_id
-        """,
-        [
-            owner_id,
-            recording_id,
-            [old for _, old, _ in shared],
-            [duration for _, _, duration in shared],
-            [new - old for new, old, _ in shared],
-        ],
-    )
 
 
 def carry_names(
@@ -236,39 +298,39 @@ def carry_names(
     It starts at new_ms in the one and at old_ms in the other. The caller has the owner locked. Returns
     whether any name changed.
     """
-    before = said_by(conn, owner_id, new_id)
-    carried = {
-        "owner": owner_id, "new": new_id, "old": old_id, "shift": new_ms - old_ms,
-        "start": new_ms, "end": new_ms + duration_ms,
-    }  # fmt: skip
-    conn.execute(
-        """
-        DELETE FROM said_by WHERE owner_id = %(owner)s AND recording_id = %(new)s
-            AND spans <@ int8range(%(start)s, %(end)s)
+    tables = _tables(conn)
+    before = [_all_said(conn, table, owner_id, new_id) for table in tables]
+    stretch = Multirange([Int8Range(new_ms, new_ms + duration_ms)])
+    for table in tables:
+        _clear(conn, table, owner_id, new_id, stretch)
+        conn.execute(
+            f"""
+            INSERT INTO {table} (owner_id, recording_id, person_id, spans)
+            SELECT owner_id, %(new)s, person_id, range_agg(span * int8range(%(start)s, %(end)s))
+            FROM (
+                SELECT owner_id, person_id, int8range(lower(old) + %(shift)s, upper(old) + %(shift)s) AS span
+                FROM {table}, unnest(spans) AS old
+                WHERE owner_id = %(owner)s AND recording_id = %(old)s
+            ) AS moved
+            WHERE span && int8range(%(start)s, %(end)s) GROUP BY owner_id, person_id
+            {_AGAIN[table]}
+            """,
+            {
+                "owner": owner_id, "new": new_id, "old": old_id, "shift": new_ms - old_ms,
+                "start": new_ms, "end": new_ms + duration_ms,
+            },
+        )  # fmt: skip
+    return [_all_said(conn, table, owner_id, new_id) for table in tables] != before
+
+
+def _all_said(conn: Connection, table: str, owner_id: str, recording_id: str) -> list[dict[str, Any]]:
+    return conn.execute(
+        f"""
+        SELECT person_id, range_agg(spans)::text AS spans FROM {table}
+        WHERE owner_id = %s AND recording_id = %s GROUP BY person_id ORDER BY person_id
         """,
-        carried,
-    )
-    conn.execute(
-        """
-        UPDATE said_by SET spans = spans - int8multirange(int8range(%(start)s, %(end)s))
-        WHERE owner_id = %(owner)s AND recording_id = %(new)s
-        """,
-        carried,
-    )
-    conn.execute(
-        """
-        INSERT INTO said_by (owner_id, recording_id, person_id, spans)
-        SELECT owner_id, %(new)s, person_id, range_agg(span * int8range(%(start)s, %(end)s))
-        FROM (
-            SELECT owner_id, person_id, int8range(lower(old) + %(shift)s, upper(old) + %(shift)s) AS span
-            FROM said_by, unnest(spans) AS old WHERE owner_id = %(owner)s AND recording_id = %(old)s
-        ) AS moved
-        WHERE span && int8range(%(start)s, %(end)s) GROUP BY owner_id, person_id
-        ON CONFLICT (owner_id, recording_id, person_id) DO UPDATE SET spans = said_by.spans + excluded.spans
-        """,
-        carried,
-    )
-    return said_by(conn, owner_id, new_id) != before
+        [owner_id, recording_id],
+    ).fetchall()
 
 
 def label_again(conn: Connection, owner_id: str, recording_id: str) -> None:

@@ -386,7 +386,7 @@ The mark is the pendant itself: a cord, open at the bottom, and the disc hanging
 | Encrypted | `lock` | `lock` |
 | Opens a page | `chevron.right`, small and `.secondary` | `chevron-right` |
 | Asks who a speaker is, or changes it | | `chevron-down` |
-| "This is me", on and off | `checkmark.square.fill`, `square` | the browser's checkbox |
+| "This is me" and a line, on and off | `checkmark.square.fill`, `square` | the browser's checkbox |
 | Back to the list | drawn by `NavigationStack` | `chevron-left` |
 | Unfolds what's under it | `chevron.down`, `chevron.up` when open | `chevron-down`, turned over when open |
 | No recordings, no words in one | `waveform` | `audio-lines` |
@@ -517,12 +517,14 @@ Lines with the time they were said at the left. On iPhone the speaker's name lea
 
 A name at the first line of each turn: on iPhone in the time column, where the eye finds a voice without reading the words, and on the web above the words. It reads "Speaker 1", "Speaker 2" until somebody gives a name.
 
-- A line whose speaker isn't known gets "Unknown speaker", in the secondary style, so it doesn't seem to belong to the one before. It can't be pressed.
+- A line whose speaker isn't known gets "Unknown speaker", in the secondary style, so it doesn't seem to belong to the one before.
 - On iPhone a long name breaks between its words, and one word that is still too long is drawn smaller. It has no chevron, because the column has no room for one. At accessibility sizes the name and the time share a line above the words.
 - When no speaker is known, there's no name and no message. Nothing is missing, because the words can be read and played.
 - Names that arrive while you read don't move the words you're reading.
-- **Pressing "Speaker 1"** asks "Who is this?", with a name field and the people you named before. It says that the name is also used in other recordings with this voice.
-- **Pressing a name** offers "This is me", "Change name", "Someone else spoke here" and "Remove Emma". A change of name goes for every recording, and someone else for this one only. Each says so.
+- **Pressing "Speaker 1"** asks "Who is this?", with a name field and the people you named before. It says that the name is also used in other recordings with this voice. "Someone else spoke here" is there too, for lines that aren't this speaker's.
+- **Pressing "Unknown speaker"** asks the same about those lines only.
+- **Pressing a name** offers "This is me", "Change name", "Someone else spoke here" and "Remove Emma". A change of name goes for every recording, and says so.
+- **"Someone else spoke here"** asks what someone else said: "Only these lines", which is chosen, or "Everything Emma says in this recording". These lines are the ones from the name to the next, and each can be unchecked. Then it asks who it was, with "Leave without a name" for when nobody knows. The web shows the lines with their checkboxes under the choice. The iPhone has them on a page behind a row that says how many, so the name field stays in reach.
 - **Removing a person** asks once more, and says what goes and what stays. The way back is "Keep Emma".
 - "This is me" is a checkbox. One person can have it, so beside anybody else it says who has it now. When the recording has a summary, which takes a language model, it also says that it's used for questions about what you said.
 - On the web all of this unfolds under the name, and the words move down to make room. Opening another speaker closes the previous form.

@@ -20,6 +20,8 @@ interface LineProperties {
   place: Place;
   /** Who begins to speak with this line. Null when nobody can tell, and undefined when it goes on. */
   speaker: Speaker | null | undefined;
+  /** The lines around it until somebody else speaks. */
+  turn: Place[];
   lengthMs: number;
   language: string | undefined;
   matches: Match[];
@@ -27,7 +29,7 @@ interface LineProperties {
   spoken: number | null;
 }
 
-function Line({ place, speaker, lengthMs, language, matches, spoken }: LineProperties) {
+function Line({ place, speaker, turn, lengthMs, language, matches, spoken }: LineProperties) {
   const isCorrecting = useIsCorrecting();
   const { segment } = place;
   const at = momentOf(segment, lengthMs);
@@ -53,7 +55,7 @@ function Line({ place, speaker, lengthMs, language, matches, spoken }: LinePrope
   const said = isWhole ? <mark>{words}</mark> : words;
   return (
     <li>
-      {speaker !== undefined && <SpeakerName speaker={speaker} />}
+      {speaker !== undefined && <SpeakerName speaker={speaker} turn={turn} lengthMs={lengthMs} />}
       <button type="button" data-from={segment.start_ms} aria-label={`Play from ${at}`}>
         {at}
       </button>
@@ -65,7 +67,7 @@ function Line({ place, speaker, lengthMs, language, matches, spoken }: LinePrope
 }
 
 export function Lines({
-  transcript: { segments, speakers, language },
+  transcript: { segments, speakers, lines_named, language },
   matches,
   lengthMs,
   player,
@@ -105,21 +107,29 @@ export function Lines({
     const beginning = (index: number) => {
       const number = segments[index]?.speaker ?? null;
       const goesOn = index > 0 && number === segments[index - 1]?.speaker;
-      if (speakers.length === 0 || goesOn) return undefined;
+      if ((speakers.length === 0 && !lines_named) || goesOn) return undefined;
       return number === null ? null : byNumber.get(number);
     };
-    return placesOf(segments).map((place, index) => (
+    const places = placesOf(segments);
+    let turn: Place[] = [];
+    const turns = places.map((place, index) => {
+      if (beginning(index) !== undefined) turn = [];
+      turn.push(place);
+      return turn;
+    });
+    return places.map((place, index) => (
       <Line
         key={place.key}
         place={place}
         speaker={beginning(index)}
+        turn={turns[index] ?? []}
         lengthMs={lengthMs}
         language={language ?? undefined}
         matches={matches}
         spoken={null}
       />
     ));
-  }, [segments, speakers, lengthMs, language, matches]);
+  }, [segments, speakers, lines_named, lengthMs, language, matches]);
 
   useEffect(() => onScroll(() => (isFollowing.current = false)), []);
   useLayoutEffect(() => {

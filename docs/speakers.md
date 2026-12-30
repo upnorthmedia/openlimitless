@@ -30,7 +30,7 @@ What goes wrong:
 - Somebody who says only a few words is given to the speaker they resemble most, or to nobody.
 - When people talk over each other, the line goes to one of them.
 - Labels differ most from the truth in short recordings with many people, as in the first two rows.
-- In a long recording with a TV, somebody's name can also be on lines of the TV or of other people. [Several hours with a TV](#several-hours-with-a-tv) shows how many.
+- In a long recording with a TV, somebody's name can also be on lines of the TV or of other people. [Several hours with a TV](#several-hours-with-a-tv) shows how many. You can [put those lines right](#lines-someone-else-said).
 
 **This was not measured on a real pendant's recordings.** They are private, and were not used. Expect worse than the table in a car, a street or a loud room, and for somebody far from the pendant. Languages other than English were not tried either.
 
@@ -66,13 +66,23 @@ A voice is a list of 256 numbers that says what someone sounds like. It is kept 
 
 - **Voices without a name** are kept too, because naming one is what makes it a person. Each belongs to one transcript and goes when that does. Those in the finished parts go when their recording does, or when you remove any person.
 - **A name** makes the voice a person's. Naming more speakers with the same name teaches the server more about how that person sounds.
-- **A wrong name** is put right by naming that speaker again, which changes that recording only. There the last name you gave stays, even if the voice sounds more like someone else's. If a voice was given to the wrong person before, their voice is now a mix of two. Remove the person and name them again.
+- **A wrong name on everything a speaker says** is put right by naming that speaker again, which changes that recording only. In either app, press the name, "Someone else spoke here" and "Everything Emma says in this recording". There the last name you gave stays, even if the voice sounds more like someone else's. If a voice was given to the wrong person before, their voice is now a mix of two. Remove the person and name them again.
 - **Removing a person** deletes their name and voice from the database. Their words stay, as "Speaker 1" or whichever number they had. The finished parts of all your recordings go too, so one that is still growing is listened to from its start once more. Backups made before then still hold both until they expire, as `docs/backups.md` describes, but putting one back does not bring them back. The voices without a name in that backup go too, because one of them can be theirs. If a recording is labeled again, or they speak in a new one, they come back as a voice without a name.
 - **Deleting a recording** makes the server forget how its speakers sounded in it, once it is erased. It learns a named person's voice again from the recordings that are left. Without any, only the name stays.
 
-If a recording gets more pages after it was labeled, its new part is transcribed and listened to, all of it is labeled again, and the numbers can change. A name you gave in that recording stays on the voice you gave it to. Other names come back by voice.
+If a recording gets more pages after it was labeled, its new part is transcribed and listened to, all of it is labeled again, and the numbers can change. Until then the words from before keep the names they had, and the new ones have none. A name you gave in that recording stays on the voice you gave it to. Other names come back by voice.
 
 `docker compose exec worker wordfob retry-transcripts` also tries again to label transcripts where that failed.
+
+## Lines someone else said
+
+When a name is on a few lines of a TV or of another person, press it where it is wrong, and then "Someone else spoke here". "Only these lines" means what you see until the next name, and you can uncheck those that are right. Then choose who said them, or "Leave without a name". Under "Unknown speaker" you can give such lines a name again.
+
+- **Only those lines change.** The name stays on everything else that speaker says, and the server learns nothing about anyone's voice from them.
+- **It stays.** What you said of a line goes over what the server hears, also when the recording grows, is labeled again or is transcribed again. If you remove a person, the lines you gave them have no name.
+- **What is made from the lines follows.** The summary and your [action items](summaries.md#your-action-items) are written again after about a minute, so what someone else said they would do is no longer yours. Questions and search use the new names at once.
+
+If a name is on most of what it shouldn't be, give the whole speaker another name, or [have the recording labeled again](#label-older-recordings-again).
 
 ## Label older recordings again
 
@@ -84,7 +94,7 @@ docker compose exec worker wordfob label-again <id> <id>
 
 The words, the audio, what you corrected and the people you named stay, and each recording keeps its old labels and summary until the new ones are there. The server still knows what it heard in most of the recording, so it listens to the last few minutes only. It listens to all of it if you removed a person since. Names that came by voice can go from a line or come to one, which is what this is for.
 
-**A name you gave in the recording itself stays on every line that speaker had then.** If that speaker had already taken in other people, their lines keep the name too.
+**A name you gave in the recording itself stays on every line that speaker had then.** If that speaker had already taken in other people, their lines keep the name too, until you [say who said them](#lines-someone-else-said).
 
 ## Which speaker is you
 

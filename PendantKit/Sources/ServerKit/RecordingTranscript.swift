@@ -110,24 +110,25 @@ public final class RecordingTranscript {
     /// Writes other words in lines.
     /// - Returns: where else the words are wrong that were corrected in a single line.
     func correct(_ lines: [CorrectedLine]) async throws -> SameWords? {
-        try await correct { try await $0.correct(lines, in: $1) }
+        try await correct { try await $0.correct(lines, in: $1) } opened: { $0.opened }?.sameWords
     }
 
     /// - Parameter title: nil for the one the server's model wrote.
     /// - Parameter was: the title that somebody gave it before. Nil if nobody did.
     func entitle(_ title: String?, was: String?) async throws {
-        _ = try await correct { try await $0.entitle($1, title, was: was) }
+        _ = try await correct { try await $0.entitle($1, title, was: was) } opened: { $0.opened }
     }
 
     func remove(_ correction: Corrections.Unplaced) async throws {
-        _ = try await correct { try await $0.removeCorrection(correction.id, from: $1) }
+        _ = try await correct { try await $0.removeCorrection(correction.id, from: $1) } opened: { $0.opened }
     }
 
     /// Changes something about this recording on the server, and shows what it has then. What is changed was read
     /// here, so it can tell of every page the words are from, and none of it may be written to fewer.
-    private func correct(
-        _ request: @Sendable (ServerClient, ServerRecording.ID) async throws -> CorrectionAnswer
-    ) async throws -> SameWords? {
+    /// - Returns: nil when this iPhone has left that server since.
+    private func correct<Answer: Sendable>(
+        _ request: @Sendable (ServerClient, ServerRecording.ID) async throws -> Answer, opened: (Answer) -> TranscriptAnswer
+    ) async throws -> Answer? {
         guard let saidThrough else { throw ServerError.notFound }
         let key = key, serverID = connection.serverID, known = recordingID, changes = changes
         do {
@@ -142,8 +143,8 @@ public final class RecordingTranscript {
             }
             guard connection.serverID == serverID else { return nil }
             timesCorrected += 1
-            answered = Answered(nextIn: await take(answer.opened, askedAfter: changes, from: serverID))
-            return answer.sameWords
+            answered = Answered(nextIn: await take(opened(answer), askedAfter: changes, from: serverID))
+            return answer
         } catch let error as ServerError where error.saysItChanged {
             // On another device, or it was transcribed again. What is there now has to be seen before the next try.
             timesCorrected += 1
@@ -289,10 +290,24 @@ public final class RecordingTranscript {
             return try await $0.nameSpeaker(speaker.number, in: recording.id, name)
         } show: { answer, serverID in
             _ = await take(answer, askedAfter: changes, from: serverID)
-            // Who it was thought to be can still be another of its speakers.
-            let isStillHeard = answer.transcript.speakers?.contains { $0.person?.id == speaker.person?.id } == true
-            await summaries?.peopleChanged(without: isStillHeard ? nil : speaker.person?.name, in: key)
+            await left(speaker, in: answer.transcript)
         }
+    }
+
+    /// Says who said some lines of one turn. That stays when the recording is labeled again, and no other line changes.
+    /// - Parameters:
+    ///   - speaker: who was thought to say them. Nil when nobody could tell.
+    ///   - name: nil takes the name off them and gives no other.
+    public func name(_ lines: [SeenLine], of speaker: Transcript.Speaker?, _ name: String?) async throws {
+        let answer = try await correct { try await $0.nameLines(lines, in: $1, name) } opened: { $0 }
+        if let answer { await left(speaker, in: answer.transcript) }
+    }
+
+    /// Tells the list of recordings who may be gone from this one.
+    private func left(_ speaker: Transcript.Speaker?, in transcript: Transcript) async {
+        // Who it was thought to be can still be another of its speakers.
+        let isStillHeard = transcript.speakers?.contains { $0.person?.id == speaker?.person?.id } == true
+        await summaries?.peopleChanged(without: isStillHeard ? nil : speaker?.person?.name, in: key)
     }
 
     /// Changes somebody's name in every recording.
@@ -308,6 +323,8 @@ public final class RecordingTranscript {
         try await change { try await $0.removePerson(person.id) } show: {
             changes += 1
             await replace(person, with: nil, from: $1)
+            // Single lines that were given to them are nobody's now, not those of a speaker with a number.
+            if case .ready(let transcript) = news, transcript.linesNamed == true { _ = await fetch() }
         }
     }
 

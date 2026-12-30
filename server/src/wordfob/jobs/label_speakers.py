@@ -6,7 +6,6 @@ the voices of all parts. The finished parts still hold when the recording grows 
 """
 
 from collections.abc import Iterator
-from itertools import groupby, pairwise
 from typing import Any
 
 import numpy as np
@@ -17,11 +16,12 @@ from wordfob.db import Connection
 from wordfob.jobs.embed_segments import queue_embedding
 from wordfob.queue import Job, is_queued_again
 from wordfob.recordings.grouping import PACKET_MS, Recording
+from wordfob.recordings.line_names import Said, cut_lines, said_in_lines, save_lines
 from wordfob.recordings.parts import done_until, fingerprint, read_part
-from wordfob.recordings.rewording import compare, places
 from wordfob.recordings.speakers import (
     Heard,
     HeardPart,
+    Span,
     Speakers,
     Turn,
     hear,
@@ -162,14 +162,13 @@ def _transcript(conn: Connection, job: Job, lock: str = "") -> dict[str, Any] | 
 
 def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -> None:
     owner_id, transcript_id = str(row["owner_id"]), row["transcript_id"]
-    lines = conn.execute(
-        """
-        SELECT id, start_ms, end_ms, text, words, heard_text, heard_words FROM segment
-        WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
-        """,
-        [owner_id, transcript_id],
-    ).fetchall()
-    parts = [part for line in lines for part in _parts(line, heard)]
+    in_lines = said_in_lines(conn, owner_id, row["id"])
+
+    def who(spans: list[Span]) -> list[int | Said | None]:
+        voices = voices_of(spans, heard.turns)
+        return [in_lines.at(*span) or voice for span, voice in zip(spans, voices, strict=True)]
+
+    parts = cut_lines(conn, owner_id, transcript_id, who)
     # Voices kept by an earlier run, or they would stay behind with no lines.
     conn.execute(
         "DELETE FROM person WHERE owner_id = %s AND heard_in = %s AND name IS NULL", [owner_id, transcript_id]
@@ -177,99 +176,28 @@ def _label(conn: Connection, row: dict[str, Any], heard: Speakers, model: str) -
     # Before anyone is recognized below, because it can give a name to the voices kept until now.
     for voice, person in heard.people.items():
         people.learn_first(conn, owner_id, person, heard.voices[voice], model, row)
-    speakers: dict[int, tuple[int, str]] = {}
+    persons: dict[int, str] = {}
     for part in parts:
-        voice = part["voice"]
-        if voice is not None and voice not in speakers:
+        voice = part["who"]
+        if isinstance(voice, int) and voice not in persons:
             vector = heard.voices[voice]
             person = heard.people.get(voice) or people.recognize(conn, owner_id, vector, model)
-            person = person or people.keep_unnamed(conn, owner_id, transcript_id, vector, model)
-            speakers[voice] = (len(speakers) + 1, person)
-    mine = {"owner_id": owner_id, "transcript_id": transcript_id}
-    # Out of the way of the numbers below, because no two lines may have the same one.
+            persons[voice] = person or people.keep_unnamed(conn, owner_id, transcript_id, vector, model)
+    voices = {person: voice for voice, person in reversed(persons.items())}
+    numbers: dict[int | Said, int] = {}
+    for part in parts:
+        speaker = part["who"]
+        if isinstance(speaker, Said):
+            part["person"] = speaker.person
+            # Whoever is also heard here by their voice is one speaker.
+            speaker = voices.get(speaker.person, speaker) if speaker.person else None
+        else:
+            part["person"] = persons.get(speaker)
+        part["speaker"] = None if speaker is None else numbers.setdefault(speaker, len(numbers) + 1)
+    is_cut = save_lines(conn, owner_id, transcript_id, parts)
     conn.execute(
-        """
-        UPDATE segment SET idx = -1 - idx
-        WHERE owner_id = %(owner_id)s AND transcript_id = %(transcript_id)s
-        """,
-        mine,
-    )
-    # A line that is cut becomes new lines, so nothing made from its old text stays with it.
-    cut = [part["cut"] for part in parts if part["cut"]]
-    conn.execute(
-        "DELETE FROM segment WHERE owner_id = %(owner_id)s AND id = ANY(%(cut)s)", mine | {"cut": cut}
-    )
-    for idx, part in enumerate(parts):
-        speaker, person = speakers.get(part["voice"], (None, None))
-        conn.execute(_ADD if part["cut"] else _UPDATE, mine | part | {
-            "idx": idx, "speaker": speaker, "person": person, "words": Jsonb(part["words"]),
-            "heard_words": None if part["heard_words"] is None else Jsonb(part["heard_words"]),
-        })  # fmt: skip
-    conn.execute(
-        "UPDATE transcript SET speakers = 'ready' WHERE owner_id = %(owner_id)s AND id = %(transcript_id)s",
-        mine,
+        "UPDATE transcript SET speakers = 'ready' WHERE owner_id = %s AND id = %s", [owner_id, transcript_id]
     )
     # The summary stays: cutting a line changes neither the words nor when each was said.
-    if cut:
+    if is_cut:
         queue_embedding(conn, owner_id)
-
-
-_UPDATE = """
-    UPDATE segment SET idx = %(idx)s, speaker = %(speaker)s, person_id = %(person)s
-    WHERE owner_id = %(owner_id)s AND id = %(id)s
-"""
-_ADD = """
-    INSERT INTO segment (owner_id, transcript_id, idx, start_ms, end_ms, text, words, heard_text,
-        heard_words, speaker, person_id)
-    VALUES (%(owner_id)s, %(transcript_id)s, %(idx)s, %(start_ms)s, %(end_ms)s, %(text)s, %(words)s,
-        %(heard_text)s, %(heard_words)s, %(speaker)s, %(person)s)
-"""
-
-
-def _parts(line: dict[str, Any], heard: Speakers) -> Iterator[dict[str, Any]]:
-    """The line, cut between words where the voice changes. `cut` is its id if it was."""
-    words, heard_words = line["words"], line["heard_words"] or []
-    if not words:
-        [voice] = voices_of([(line["start_ms"], line["end_ms"])], heard.turns)
-        yield line | {"voice": voice, "cut": None}
-        return
-    # The owner's words stay in one line with what was heard in their place. Cut apart, neither half could
-    # go back to what it was.
-    changes = compare(line["heard_text"], heard_words, line["text"]) if heard_words else []
-    within = {number for change in changes for number in range(change.first + 1, change.last)}
-    heard_at = {
-        word["s"]: number for number, word in reversed(list(enumerate(heard_words))) if number not in within
-    }
-    begins = [0] + [
-        number
-        for number, (last, word) in enumerate(pairwise(words), 1)
-        if not heard_words or (word["s"] in heard_at and word["s"] > last["s"])
-    ]
-    pieces = list(pairwise([*begins, len(words)]))
-    voices = voices_of([(words[first]["s"], words[stop - 1]["e"]) for first, stop in pieces], heard.turns)
-    runs = [list(run) for _, run in groupby(range(len(pieces)), key=voices.__getitem__)]
-    if len(runs) == 1:
-        yield line | {"voice": voices[0], "cut": None}
-        return
-    starts = [begins[run[0]] for run in runs[1:]]
-    texts = _cut(line["text"], words, starts)
-    heard_from = [heard_at[words[start]["s"]] for start in starts] if heard_words else [0] * len(starts)
-    heard_texts = _cut(line["heard_text"], heard_words, heard_from) if heard_words else [None] * len(runs)
-    for run, text, was, start, stop in zip(
-        runs, texts, heard_texts, [0, *heard_from], [*heard_from, len(heard_words)], strict=True
-    ):
-        said = words[pieces[run[0]][0] : pieces[run[-1]][1]]
-        is_corrected = was is not None and was != text
-        yield {
-            "cut": line["id"], "voice": voices[run[0]], "text": text, "words": said,
-            "start_ms": said[0]["s"], "end_ms": said[-1]["e"],
-            "heard_text": was if is_corrected else None,
-            "heard_words": heard_words[start:stop] if is_corrected else None,
-        }  # fmt: skip
-
-
-def _cut(text: str, words: list[dict[str, Any]], before: list[int]) -> list[str]:
-    """The text in parts, each new one beginning with the word of that number."""
-    starts = [*places(text, words), len(text)]
-    ends = [starts[number] for number in before]
-    return [text[start:end].strip() for start, end in zip([0, *ends], [*ends, len(text)], strict=True)]

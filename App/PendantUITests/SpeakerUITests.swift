@@ -28,8 +28,6 @@ final class SpeakerUITests: UITestCase {
         XCTAssertEqual(try firstNames(4), ["Speaker 1", "Speaker 2", "Speaker 1", "Unknown speaker"])
         app.attachScreenshot(to: self, named: "Speakers")
         let question = app.navigationBars["Who is this?"]
-        app.pressName(of: app.turn(of: "Unknown speaker"))
-        XCTAssertFalse(question.waitForExistence(timeout: 2))
         // DESIGN.md: "Targets are at least 44 by 44 pt." The name itself is lower than that.
         for edge in [-20.0, 22] {
             app.turn(of: "Speaker 2").coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 20, dy: edge)).tap()
@@ -83,6 +81,7 @@ final class SpeakerUITests: UITestCase {
         app.pressName(of: app.turn(of: "Adam"))
         app.buttons["Someone else spoke here"].tap()
         XCTAssertTrue(app.navigationBars["Who is this?"].waitForExistence(timeout: 5))
+        app.buttons["Everything Adam says in this recording"].tap()
         app.textFields["Name"].tap()
         type("Carl")
         app.buttons["Save name"].tap()
@@ -103,6 +102,54 @@ final class SpeakerUITests: UITestCase {
         XCTAssertEqual(people.known.names, ["Adam", "Emma B."])
     }
 
+    /// The task: "The owner can take a speaker's name off, or correct it on, only the lines someone else said".
+    func testTakesANameOffOneLineAndGivesItAnother() throws {
+        let server = try StandInServer()
+        let people = StandInPeople(on: server)
+        open(on: server)
+        nameBoth()
+        XCTAssertEqual(try firstNames(4), ["Emma", "Adam", "Emma", "Unknown speaker"])
+
+        // Emma's turn has two lines, and the second is somebody else's.
+        app.pressName(of: app.turn(of: "Emma"))
+        app.buttons["Someone else spoke here"].tap()
+        let all = app.buttons["Lines, All 2"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Someone else spoke here")
+        all.tap()
+        // iOS has a second one without words inside each.
+        let lines = app.switches.matching(NSPredicate(format: "label != ''"))
+        XCTAssertTrue(lines.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(lines.count, 2)
+        lines.element(boundBy: 0).tap()
+        XCTAssertEqual(lines.element(boundBy: 0).value as? String, "0")
+        app.attachScreenshot(to: self, named: "Which lines")
+        lines.element(boundBy: 1).tap()
+        app.goBack()
+        // With no line left there is nothing to say it of.
+        XCTAssertTrue(app.staticTexts["Check at least one line first."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Leave without a name"].isEnabled)
+        app.attachScreenshot(to: self, named: "No line left")
+        app.buttons["Lines, 0 of 2"].tap()
+        lines.element(boundBy: 1).tap()
+        app.goBack()
+        XCTAssertTrue(app.buttons["Lines, 1 of 2"].waitForExistence(timeout: 5))
+        app.buttons["Leave without a name"].tap()
+        let question = app.navigationBars["Who is this?"]
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(try firstNames(4), ["Emma", "Unknown speaker", "Adam", "Emma"])
+        app.attachScreenshot(to: self, named: "One line without a name")
+
+        app.pressName(of: app.turn(of: "Unknown speaker"))
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        app.attachScreenshot(to: self, named: "Who said this line")
+        app.buttons["Adam"].firstMatch.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        // One turn now, with the line after it.
+        XCTAssertEqual(try firstNames(4), ["Emma", "Adam", "Emma", "Unknown speaker"])
+        XCTAssertEqual(people.known.names, ["Adam", "Emma"])
+    }
+
     /// "The same sheet also lets the owner mark one named person as themselves and take that back."
     func testMarksOnePersonAsYourselfAndTakesItBack() throws {
         let server = try StandInServer()
@@ -116,6 +163,7 @@ final class SpeakerUITests: UITestCase {
         XCTAssertEqual(mark.value as? String, "0")
         mark.tap()
         wait(for: "the mark") { people.known.me == "Emma" }
+        app.attachScreenshot(to: self, named: "This is me")
         XCTAssertEqual(mark.value as? String, "1")
         app.buttons["Close"].tap()
 

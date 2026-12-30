@@ -23,7 +23,8 @@
     "again": null,
     "segments": [],
     "speakers_status": "none",
-    "speakers": []
+    "speakers": [],
+    "lines_named": false
   },
   "summary": null,
   "corrections": {

@@ -39,7 +39,8 @@ def run(conn: Connection, job: Job) -> None:
 def _lines(conn: Connection, asked: dict[str, Any]) -> list[dict[str, Any]]:
     """When the speaker says something, for as long as they are this person.
 
-    Without the lines' ids, which change when somebody corrects a word.
+    Not the lines that were given to them one by one, which the server heard as somebody else's. Without
+    the lines' ids, which change when somebody corrects a word.
     """
     return conn.execute(
         """
@@ -47,6 +48,10 @@ def _lines(conn: Connection, asked: dict[str, Any]) -> list[dict[str, Any]]:
             JOIN transcript ON transcript.owner_id = segment.owner_id AND transcript.id = transcript_id
         WHERE segment.owner_id = %(owner)s AND recording_id = %(recording_id)s
             AND speaker = %(speaker)s AND person_id = %(person_id)s
+            AND NOT EXISTS (
+                SELECT FROM line_said_by AS said
+                WHERE said.owner_id = segment.owner_id AND said.recording_id = transcript.recording_id
+                    AND spans @> (start_ms + end_ms) / 2)
         ORDER BY idx
         """,
         asked,

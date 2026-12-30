@@ -308,10 +308,15 @@ def test_a_correction_is_never_for_what_somebody_else_says_meanwhile(
     assert (moment and [word.text for word in moment]) == found
 
 
-def test_the_words_beside_a_correction_are_not_those_of_somebody_who_talks_during_it() -> None:
+@pytest.mark.parametrize(
+    ("before", "end_ms"), [("Call", 1120), ("2", 1020)], ids=["a word", "a word without length"]
+)
+def test_the_words_beside_a_correction_are_not_those_of_somebody_who_talks_during_it(
+    before: str, end_ms: int
+) -> None:
     """The other line begins after the last word of this one does, and is said during it."""
-    lines = [words(("Ann", 1000, 1400)), words(("Call", 1020, 1120), ("Bob", 1120, 1400))]
-    [word] = find_among(streams(lines, [0, 1]), 1000, 1400, "Ann", "Anne", "Call", "")
+    lines = [words(("Ann", 1000, 1400)), words((before, 1020, end_ms), ("Bob", end_ms, 1400))]
+    [word] = find_among(streams(lines, [0, 1]), 1000, 1400, "Ann", "Anne", before, "")
     assert word.text == "Ann"
 
 

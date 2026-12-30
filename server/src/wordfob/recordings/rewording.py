@@ -313,9 +313,9 @@ def _begins_later(word: Heard, last: Heard) -> bool:
 
 def _comes_after(word: Heard, last: Heard) -> bool:
     # One voice's word can begin a little before the last one is over.
-    both = min(word.end_ms, last.end_ms) - word.start_ms
-    shorter = min(word.end_ms - word.start_ms, last.end_ms - last.start_ms)
-    return _begins_later(word, last) and both * 2 <= shorter
+    new, old = (word.start_ms, word.end_ms), (last.start_ms, last.end_ms)
+    shorter = min(shared_ms(*new, *new), shared_ms(*old, *old))
+    return _begins_later(word, last) and shared_ms(*new, *old) * 2 <= shorter
 
 
 def stream_of(said: Sequence[Sequence[Heard]], line: int) -> Sequence[Heard]:

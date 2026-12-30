@@ -25,6 +25,7 @@ from wordfob.db import Connection
 from wordfob.jobs import summarize as summarize_job
 from wordfob.queue import claim
 from wordfob.summaries.voices import said_there, summarize_day
+from wordfob.summaries.writing import of_the_day
 
 __all__ = ["model", "script"]
 
@@ -336,6 +337,67 @@ def test_a_long_show_stays_one_show_after_the_part_that_introduces_it(
     lines = [segment for _, segment in show]
     assert len(lines) > 300
     assert said_there(llm.load_model(), lines) == [segment for who, segment in show if who == "here"]
+
+
+# The owner's ask, after a recap that told them they had recounted a combat mission: a podcast that was on
+# when the recording began, so that it greets nobody, and in which they never speak.
+PODCAST = [
+    said(
+        1 + turn % 2,
+        f"Turn {turn}: we lifted off after one in the morning, and the dust was so thick that I lost the "
+        "other aircraft and flew the whole valley by the calls of my crew chief",
+    )
+    for turn in range(12)
+]
+
+
+def test_a_podcast_that_was_on_before_the_owner_spoke_is_left_out(model: StandInModel) -> None:
+    model.was_on = "A pilot tells of a mission"
+    assert said_there(llm.load_model(), PODCAST + CALL) == CALL
+    [opening, after, *_] = model.texts
+    assert "Turn 0" in opening and "Hi Dana" not in opening
+    # The show may run on, so what follows is told what it was.
+    assert "Turn 0" not in after
+    assert after.startswith("Played just before line 1: A pilot tells of a mission")
+
+
+def test_talk_the_owner_only_listens_to_before_they_speak_is_written_about_but_never_as_theirs(
+    model: StandInModel,
+) -> None:
+    """A meeting, say. And a show that the model takes for people is at least not told as the owner's. So
+    no model puts the two summaries into one, which turns "someone" into "you"."""
+    model.reply = lambda text: (
+        {"talks": [], "summary": "One flies." if "Turn" in text else "A tap gets fixed."}
+        if text.startswith("[")
+        else {"title": "A flight and a tap", "summary": "You flew and fixed a tap."}
+    )
+    summary, is_of_the_day = summarize_day(llm.load_model(), PODCAST + CALL, is_owner_known=True)
+    assert (summary.title, summary.summary) == ("A flight and a tap", "One flies.\n\nA tap gets fixed.")
+    assert is_of_the_day
+    # The day's recap is told only of what came with them in it, and not by a title that names the rest.
+    assert of_the_day(summary.title, summary.summary) == "A tap gets fixed."
+    opening, after, combined = model.writing
+    heard, own = (request["body"]["messages"][-1]["content"] for request in (opening, after))
+    assert "Turn 11" in heard and "Me:" not in heard
+    assert own.startswith("[13] Me: Hi Dana") and "Turn" not in own
+    assert 'never write "you"' in opening["body"]["messages"][0]["content"]
+    assert 'write to them as "you"' in after["body"]["messages"][0]["content"]
+    assert combined["body"]["messages"][-1]["content"] == "One flies.\nA tap gets fixed."
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [PODCAST, CALL + PODCAST, PODCAST[:4] + CALL],
+    ids=["the owner never speaks", "they speak first", "they speak soon"],
+)
+def test_a_recording_without_a_long_opening_before_the_owner_is_not_asked_about_one(
+    model: StandInModel, lines: list[dict[str, Any]]
+) -> None:
+    model.was_on = "A pilot tells of a mission"
+    assert said_there(llm.load_model(), lines) == lines
+    summarize_day(llm.load_model(), lines, is_owner_known=True)
+    assert not any("Played just before" in text for text in model.texts)
+    assert len(model.written_about) == 1
 
 
 def test_what_the_owner_says_while_a_video_plays_stays(model: StandInModel) -> None:

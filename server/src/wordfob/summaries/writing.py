@@ -25,6 +25,10 @@ _SHORTEST_CHAPTER_MS = 60_000
 _SENTENCE_END = re.compile("[.!?](?=\\s|$)|[\u3002\uff01\uff1f]")
 _NUMBERED = re.compile(r"\bSpeaker \d+\b")
 _MOST_SENTENCES = 5
+LONG_OPENING_WORDS = 300
+"""A shorter stretch before the owner first speaks is part of the talk that follows."""
+_HEARD_END = "\n\n"
+"""Ends what a summary says of the talk before the owner spoke. No summary has a blank line of its own."""
 
 _ABOUT = """\
 You write notes about recordings of someone's day, from a transcript made by a computer. Words in it are wrong
@@ -185,27 +189,66 @@ def is_too_little(text: str) -> bool:
 def summarize(model: Model, segments: list[dict[str, Any]]) -> Summary:
     """Takes a transcript's segments, each with start_ms, end_ms, text and words, and who said it: speaker
     and is_self."""
-    parts, most = _fit(model, _numbered(segments)), _most_chapters(segments)
-    about = _about(segments)
-    instructions = about + _instructions(parts, most)
+    lines, most = _numbered(segments), _most_chapters(segments)
+    # What was said before the owner spoke is written apart, so that it is not told to them as their own.
+    opening = opening_length(segments)
+    halves = ((segments[:opening], lines[:opening]), (segments[opening:], lines[opening:]))
+    asked = [(_about(some), part) for some, its in halves if some for part in _fit(model, its)]
+    parts = [part for _, part in asked]
+    heard = len(_fit(model, lines[:opening])) if opening else 0
+    about, instructions = asked[0][0], _instructions(parts, most)
     if len(parts) == 1:
-        whole = model.write(instructions + _TITLE, parts[0], _LongWhole if most else _Whole)
+        whole = model.write(about + instructions + _TITLE, parts[0], _LongWhole if most else _Whole)
         title, summary, written = whole.title, whole.summary, [whole]
     else:
-        written = [model.write(instructions, part, _LongPart if most else _Part) for part in parts]
-        notes = _shorten(model, _ABOUT + _COMBINE, [part.summary for part in written])
-        combined = model.write(_ABOUT + _COMBINE + _TITLE, notes, _Combined)
+        written = [model.write(a + instructions, part, _LongPart if most else _Part) for a, part in asked]
+        summaries = [part.summary for part in written]
+        notes, combined = _combine(model, summaries)
         title, summary = combined.title, combined.summary
-    if _title(summary).casefold() == _title(title).casefold():
+    if heard:
+        # Asked to put both in one text, a model tells what was only heard as the reader's own, so each
+        # keeps its own words, and only the title is for both.
+        halves = (summaries[:heard], summaries[heard:])
+        summary = _HEARD_END.join(
+            _one_line(s[0] if len(s) == 1 else _combine(model, s)[1].summary) for s in halves
+        )
+    elif _title(summary).casefold() == _title(title).casefold():
         # Now and then a small model writes the title twice. Asked for the summary alone, it writes one.
-        asked = (about + _SUMMARIZE, parts[0]) if len(parts) == 1 else (_ABOUT + _COMBINE, notes)
-        summary = model.write(*asked, _Part).summary
+        again = (about + _SUMMARIZE, parts[0]) if len(parts) == 1 else (_ABOUT + _COMBINE, notes)
+        summary = model.write(*again, _Part).summary
 
     return Summary(
         _filled(model, _title(title)),
-        _filled(model, summary),
+        _filled(model, summary if heard else _one_line(summary)),
         _chapters(segments, written, most) if most else [],
     )
+
+
+def opening_length(segments: list[dict[str, Any]]) -> int:
+    """How many lines came before the owner first spoke, if they did and a lot was said by then."""
+    first = next((place for place, segment in enumerate(segments) if segment.get("is_self")), 0)
+    return first if word_count(segments[:first]) >= LONG_OPENING_WORDS else 0
+
+
+def word_count(segments: list[dict[str, Any]]) -> int:
+    return sum(len(segment["text"].split()) for segment in segments)
+
+
+def _combine(model: Model, summaries: list[str]) -> tuple[str, _Combined]:
+    """One title and summary for the summaries of several parts, with the text they were made from."""
+    notes = _shorten(model, _ABOUT + _COMBINE, summaries)
+    return notes, model.write(_ABOUT + _COMBINE + _TITLE, notes, _Combined)
+
+
+def _one_line(summary: str) -> str:
+    return " ".join(summary.split())
+
+
+def of_the_day(title: str, summary: str) -> str:
+    """What a recap is told of a recording: not the talk from before the owner spoke. A model that reads it
+    there may tell it as theirs, and what somebody only listened to is not part of their day."""
+    _, end, own = summary.partition(_HEARD_END)
+    return own if end else f"{title}: {summary}"
 
 
 def add_chapters(model: Model, segments: list[dict[str, Any]]) -> list[dict[str, Any]]:

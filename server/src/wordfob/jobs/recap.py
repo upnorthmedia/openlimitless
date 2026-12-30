@@ -11,7 +11,7 @@ from wordfob.queue import Job
 from wordfob.recordings.shown import SHOWN_RECORDING
 from wordfob.recordings.wire import TITLE
 from wordfob.summaries import store
-from wordfob.summaries.writing import Gone, WhileThere, recap
+from wordfob.summaries.writing import Gone, WhileThere, of_the_day, recap
 
 slow = 3
 
@@ -77,7 +77,7 @@ def _told(conn: Connection, mine: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _note(row: dict[str, Any]) -> str:
     to_do = " ".join(f"To do: {item['text']}." for item in row["action_items"])
-    return f"{row['started']:%H:%M}, {row['called']}: {row['summary']} {to_do}".strip()
+    return f"{row['started']:%H:%M}, {of_the_day(row['called'], row['summary'])} {to_do}".strip()
 
 
 def _save(conn: Connection, mine: dict[str, Any], told: list[dict[str, Any]], **values: str) -> None:

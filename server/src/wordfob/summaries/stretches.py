@@ -5,7 +5,9 @@ this goes by what the lines are about, before `voices.py` judges each voice as a
 how far to trust it.
 """
 
+from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from itertools import batched
 from typing import Any, Literal
 
@@ -20,6 +22,8 @@ _FEW_WORDS = 40
 """A stretch of talk shorter than this may be one more clip, so its lines are asked about again."""
 _FEW_WITHOUT_OWNER = 150
 """The same for a stretch in which the owner says nothing. An acted scene among clips passes for talk."""
+_VIDEO_VOICE_WORDS = 100
+"""A voice that said this much of what played is the video's. This much more of it, unanswered, is too."""
 
 _SPLIT = f"""\
 A small recorder on somebody's chest heard this, and a computer wrote it down, so words are wrong or missing.
@@ -77,49 +81,75 @@ class _Line(Shape):
     source: Literal["there", "played", "unclear"]
 
 
-def without_played_stretches(
-    model: Model, segments: list[dict[str, Any]], before: str = ""
-) -> tuple[list[dict[str, Any]], str]:
-    """The segments of the people who are there, and what the owner said while something played.
+@dataclass(frozen=True)
+class Played:
+    """What played up to the end of some lines, for the lines after them."""
 
-    `before` is what played in the lines ahead of these, or nothing. The second value says the same about
-    these lines, for the next ones.
+    about: str = ""
+    words: Counter[int] = field(default_factory=Counter)
+    """How many words of it each voice said."""
+
+
+def without_played_stretches(
+    model: Model, segments: list[dict[str, Any]], before: Played | None = None
+) -> tuple[list[dict[str, Any]], Played]:
+    """The segments of the people who are there, and what played in these lines or went on into them.
+
+    `before` is the same about the lines ahead of these.
     """
+    before = before or Played()
     lines = [f"[{number}] {who(segment)}: {segment['text']}" for number, segment in enumerate(segments, 1)]
-    note = [_PLAYED_BEFORE + before, ""] if before else []
-    split = model.write(_SPLIT + (_GOES_ON if before else ""), "\n".join(note + lines), _Split)
-    if split.kind == "only people":
-        return segments, ""
-    playing = _last_played(split.stretches, len(segments))
+    note = [_PLAYED_BEFORE + before.about, ""] if before.about else []
+    split = model.write(_SPLIT + (_GOES_ON if note else ""), "\n".join(note + lines), _Split)
+    everything = list(range(len(segments)))
     if split.kind == "only played":
-        return [], playing or split.all_of_it
+        about = _last_played(split.stretches) or split.all_of_it
+        return [], Played(about, before.words + _said_by(segments, everything))
+    runs = _runs(split.stretches, len(segments)) if split.kind == "both" else [("people", everything)]
+    words = before.words + _said_by(
+        segments, [place for source, places in runs if source == "played" for place in places]
+    )
+    video = {voice for voice, said in words.items() if said >= _VIDEO_VOICE_WORDS}
     kept: set[int] = set()
     doubtful: list[int] = []
-    for source, places in _runs(split.stretches, len(segments)):
-        if source == "played":
-            doubtful += [place for place in places if segments[place]["is_self"]]
-        elif _words(segments, places) < (
-            _FEW_WORDS if any(segments[place]["is_self"] for place in places) else _FEW_WITHOUT_OWNER
+    played: list[int] = []
+    for source, places in runs:
+        owner = [place for place in places if segments[place]["is_self"]]
+        # A video that goes on sounds like people. It is told by its voices still talking and the owner
+        # staying out. A guest may have a number of their own, so the video's voices need not say the most.
+        of_video = [place for place in places if segments[place]["speaker"] in video]
+        if source == "played" or (
+            _words(segments, owner) < _FEW_WORDS and _words(segments, of_video) >= _VIDEO_VOICE_WORDS
         ):
+            played += places
+            doubtful += owner
+        elif split.kind == "only people":
+            kept |= set(places)
+        elif _words(segments, places) < (_FEW_WORDS if owner else _FEW_WITHOUT_OWNER):
             doubtful += places
-        elif (shown := _last_played(split.stretches, places[0])) and _words(
-            segments, [place for place in places if segments[place]["is_self"]]
-        ) < _FEW_WORDS:
-            # A line of the video with the owner's number looks like the owner cutting in, and what follows
-            # it like talk with them. So this is asked about by itself, told what had been playing.
-            there, _ = without_played_stretches(model, [segments[place] for place in places], shown)
-            stays = {id(segment) for segment in there}
-            kept |= {place for place in places if id(segments[place]) in stays}
         else:
             kept |= set(places)
     kept |= _really_there(model, note, lines, sorted(doubtful))
-    return [segment for place, segment in enumerate(segments) if place in kept], playing
+    now = Played()
+    if played:
+        about = _last_played(split.stretches) or before.about
+        now = Played(about, before.words + _said_by(segments, played))
+    return [segment for place, segment in enumerate(segments) if place in kept], now
 
 
-def _last_played(stretches: list[_Stretch], line: int) -> str:
-    """What the last video or show that began by this line is about, or nothing."""
-    played = [stretch for stretch in stretches if stretch.source == "played" and stretch.first <= line]
+def _last_played(stretches: list[_Stretch]) -> str:
+    """What the last video or show in these stretches is about, or nothing."""
+    played = [stretch for stretch in stretches if stretch.source == "played"]
     return max(played, key=lambda stretch: stretch.first).about if played else ""
+
+
+def _said_by(segments: list[dict[str, Any]], places: list[int]) -> Counter[int]:
+    """How many words of these lines each voice said, without the owner's."""
+    words: Counter[int] = Counter()
+    for place in places:
+        if segments[place]["speaker"] and not segments[place]["is_self"]:
+            words[segments[place]["speaker"]] += _words(segments, [place])
+    return words
 
 
 def _words(segments: list[dict[str, Any]], places: list[int]) -> int:

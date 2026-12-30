@@ -8,11 +8,11 @@ It runs on your own computer and never in GitHub Actions. No recording of yours 
 server/scripts/accuracy
 ```
 
-It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/wordfob/accuracy`, in `~/.cache/openlimitless/accuracy` if it is there from before, or in the folder `WORDFOB_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, everything takes about 30 minutes with Cohere Transcribe 2 Nano, 50 with Whisper `small` and 20 with Parakeet, 4 stretches at a time.
+It needs [uv](https://docs.astral.sh/uv/). The first run downloads about 15 GB, mostly one archive of dinner parties that is read as it arrives and not kept. What stays is about 60 MB, in `~/.cache/wordfob/accuracy`, in `~/.cache/openlimitless/accuracy` if it is there from before, or in the folder `WORDFOB_ACCURACY_DIR` names. Later runs download nothing but the engine's own model. On a Mac Studio, 4 stretches at a time, everything takes about 30 minutes with Cohere Transcribe 2 Nano and 50 with Whisper `small`. With 2 at a time, Parakeet took 49 minutes.
 
 ## What it found
 
-Cohere Transcribe 2 Nano, the default, Whisper `small` and Parakeet, as they were on December 26, 2026. Words wrong for every 100 said, so lower is better:
+Cohere Transcribe 2 Nano, the default, Whisper `small` and Parakeet, with the settings in [Engines and vocabulary](transcription.md). Words wrong for every 100 said, so lower is better:
 
 | | Cohere Nano | Whisper `small` | Parakeet |
 | --- | --- | --- | --- |
@@ -35,38 +35,38 @@ The large Cohere model has no saved result yet. When we chose between the two, i
 
 Whisper sometimes takes English for another language. It wrote most of the Nigerian conversation of `accents` in an Indian script. Without that one its `accents` would be 13.8.
 
-**Names, once they are in the word list.** Nano gets them from [a step of its own](transcription.md#how-cohere-transcribe-gets-your-names):
+**Names, once they are in the word list.** Nano and Parakeet get them from [a second listen](transcription.md#how-cohere-transcribe-and-parakeet-get-your-names):
 
 | Names right, without the list and with it | Cohere Nano | Whisper `small` | Parakeet |
 | --- | --- | --- | --- |
-| `people` | 70%, 96% | 61%, 100% | 64%, 82% |
-| `held-people` | 82%, 98% | 76%, 98% | 72%, 84% |
-| `terms` | 57%, 84% | 47%, 90% | 51%, 59% |
-| `held-terms` | 54%, 88% | 48%, 86% | 47%, 59% |
+| `people` | 70%, 96% | 61%, 100% | 64%, 95% |
+| `held-people` | 82%, 98% | 76%, 98% | 72%, 94% |
+| `terms` | 57%, 84% | 47%, 90% | 51%, 81% |
+| `held-terms` | 54%, 88% | 48%, 86% | 47%, 84% |
 
 **A list also puts names where nobody said them.** These are the names from a list of 40 that were written in an hour of conversation in which none of them came up:
 
 | Wrong names an hour | Cohere Nano | Whisper `small` | Parakeet |
 | --- | --- | --- | --- |
-| Tuning, 3.1 hours | 0.3 | 1.9 | 10.0 |
-| Held back, 1.7 hours | 0.6 | 4.2 | 58.3 |
+| Tuning, 3.1 hours | 0.3 | 1.9 | 0.3 |
+| Held back, 1.7 hours | 0.6 | 4.2 | 0.0 |
 
-The two groups have other names on the list as well as other speech. One name can do most of the harm: Ulrich is 61 of Parakeet's 97 held-back ones.
+The two groups have different names as well as different speech. Parakeet used to take names from its own beam search. It wrote 31 unspoken names on the tuning sets and 97 on the held-back ones, 61 of them Ulrich. With Whisper checking names instead, it wrote one on the tuning sets (Brayden for "bride") and none on the held-back ones.
 
 | | Cohere Nano | Whisper `small` | Parakeet |
 | --- | --- | --- | --- |
 | Words written in 80 minutes without speech | 0 | 0 | 3 |
 | Word starts within 0.2 seconds, in the four sets with times | 96% to 99% | 77% to 81% | 88% to 92% |
-| Processor time for a minute of speech | 6 s, and 12 s with a word list | 15 s | 3 s, and 7 s with a word list |
-| Most memory for a stretch of up to 5 minutes | 1.3 GB, and 2.3 GB with a word list | 1.8 GB | 2.5 GB, and 4.1 GB with a word list |
+| Processor time for a minute of speech | 6 s, and 12 s with a word list | 15 s | 3 s, and 8 s with a word list |
+| Most memory for a stretch of up to 5 minutes | 1.3 GB, and 2.3 GB with a word list | 1.8 GB | 2.5 GB, and 3.6 GB with a word list |
 
-Speed and memory are from one thread of a Mac Studio.
+Speed and memory are from one thread of a Mac Studio. The times with a word list are for conversations. On speech full of names, Parakeet with the list took 14 to 28 seconds per minute.
 
 ### What evening out the loudness changed
 
 Since [the server makes quiet voices louder](transcription.md#quiet-voices-are-made-louder-first), Whisper `small` gets 3.9 fewer words wrong in 100 on the tuning sets (range 0.5 to 8.3). On the held-back sets the 0.7 fewer may be chance (2.0 fewer to 0.4 more). Parakeet gets 1.6 fewer wrong on the tuning sets (0.8 to 2.4), and no clear change on the held-back ones.
 
-It is not better everywhere. For Whisper, `accents` went from 19.9 to 23.6, nearly all of it in the Nigerian conversation, which it had begun in that script before too. `held-terms` with the word list went from 8.2 to 10.6, because it skipped words in a few short clips. Parakeet writes more listed names that nobody said, 10.0 an hour instead of 7.1 on the tuning sets, and three words instead of one in 80 minutes without speech.
+It is not better everywhere. For Whisper, `accents` went from 19.9 to 23.6, nearly all of it in the Nigerian conversation, which it had begun in that script before too. `held-terms` with the word list went from 8.2 to 10.6, because it skipped words in a few short clips. With its old beam search, Parakeet wrote more listed names that nobody said, 10.0 an hour instead of 7.1 on the tuning sets, and three words instead of one in 80 minutes without speech.
 
 ## Use it
 
@@ -77,7 +77,7 @@ It is not better everywhere. For Whisper, `accents` went from 19.9 to 23.6, near
 | Try a setting while you work on it | `server/scripts/accuracy --only tuning` |
 | See whether a new engine beats the default | `server/scripts/accuracy --against cohere-cohere-transcribe-2-0-nano` |
 | Read what it heard | `server/scripts/accuracy --heard heard.json`. With a file that is there, it scores that one again and hears nothing |
-| Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, or 4.5 GB with Parakeet |
+| Go faster | `--workers 8`. Each uses one thread, and up to 2.5 GB of memory with Cohere Nano, 2 GB with Whisper `small`, or 4 GB with Parakeet |
 | Keep a run as the baseline | `server/scripts/accuracy --save-baseline` |
 
 The settings are the server's own, such as `WORDFOB_TRANSCRIBE_SIZE`, taken from the environment and not from `.env`. Do not edit the server's code during a run: every stretch starts a new process, which would load the edited code.
@@ -131,7 +131,7 @@ One more check goes by a page that you read aloud, because no public recording h
 
    It first says which recording it opened: when it started, in which time zone, and how long it is. That zone is `WORDFOB_TIME_ZONE` in `.env`. Without it, the command warns you and takes times in UTC, while the apps show local time, so the same time can name another recording. [The day](summaries.md#the-day) shows how to set it.
 
-For each reading and each engine, it shows how many of every 100 words came out wrong, and how many of the page's 6 names were right. It then does the same with those names on a word list. Your own list is neither used nor changed. This is a computer voice reading the page into the pendant's format, with Whisper's smallest model:
+For each reading and each engine, it shows how many of every 100 words came out wrong, and how many of the page's 6 names were right. It then does the same with those names on a word list. Your own list is neither used nor changed. This example used a computer voice, the pendant's format and Whisper's smallest model, before Parakeet switched to the second listen:
 
 ```
 Reading 1, from 0:00:16            wrong in 100  changed  missing  added  names right
@@ -145,7 +145,7 @@ parakeet parakeet-tdt-0.6b-v3               2.2        3        0      0       4
 
 **It opens only the recording you name, shows only its start, its length and counts, saves nothing and sends nothing.** It finds the page in that recording's transcript, and the engines hear those minutes and 10 seconds on either side.
 
-- **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 1.7 GB for all three. Whisper `small` also spells the names for Cohere Transcribe, so without it that line is missing.
+- **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 1.7 GB for all three. Whisper `small` also spells the names for Cohere Transcribe and Parakeet, so without it their results with a word list can be missing.
 - **It is one short page.** One word more or less is 0.7 in 100, so a small difference between two engines says nothing.
 - **A word you misread counts as wrong**, for every engine alike. So does what the TV says in the middle of the page, which is in the column `added`.
 - "9:45", "9.45" and "nine forty-five" are the same here, and so are "March 3" and "March 3rd".

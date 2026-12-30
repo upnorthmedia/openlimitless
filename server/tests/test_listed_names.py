@@ -1,9 +1,8 @@
 """Names from the word list, after an engine that cannot read it.
 
 The plan the owner approved: a second listen spells them, only where Whisper wrote the entry at that
-moment, and it adds, removes and moves nothing. The engine here is Parakeet without the part of it that
-takes a list, and Whisper is its smallest model. How often the server's own is right on public speech
-is in docs/transcription.md.
+moment, and it adds, removes and moves nothing. The engine here is Parakeet, and Whisper is its smallest
+model. How often the server's own is right on public speech is in docs/transcription.md.
 """
 
 from collections.abc import Callable, Iterator, Sequence
@@ -212,8 +211,8 @@ def test_a_whisper_that_does_not_load_is_named_as_the_reason(monkeypatch: pytest
         load_engine().transcribe(stretch(invoice(), 0), ["Tavrin"])
 
 
-@pytest.mark.parametrize(("name", "kind"), [("faster-whisper", FasterWhisper), ("parakeet", Parakeet)])
-def test_an_engine_that_reads_the_list_itself_has_no_second_listen(
+@pytest.mark.parametrize(("name", "kind"), [("faster-whisper", FasterWhisper), ("parakeet", ListedNames)])
+def test_only_an_engine_that_needs_help_with_the_list_gets_a_second_listen(
     choose_engine: Callable[..., None], name: str, kind: type
 ) -> None:
     choose_engine(name)

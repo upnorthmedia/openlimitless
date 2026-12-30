@@ -17,7 +17,16 @@ import pytest
 from pendant import captured_page, invoice
 
 from accuracy.__main__ import BASELINES, main
-from accuracy.score import align, compare, count_names, count_words, count_wrong_names, word_starts, wrong
+from accuracy.score import (
+    align,
+    compare,
+    count_names,
+    count_words,
+    count_wrong_names,
+    word_starts,
+    wrong,
+    wrong_names,
+)
 from accuracy.sets import GROUPS, pendant_packets
 from wordfob.recordings.flash_page import read_page
 from wordfob.recordings.samples import stretch
@@ -157,6 +166,19 @@ def test_one_more_name_an_hour_that_nobody_said_stops_the_change(whisper: Scores
     assert f"more names an hour that nobody said in {group}, and 1 is allowed" in reason
 
 
+@pytest.mark.parametrize(
+    ("group", "people", "before"), [("tuning", "people", 66), ("held-back", "held-people", 67)]
+)
+def test_parakeet_spells_as_many_names_without_inventing_them(
+    parakeet: Scores, group: str, people: str, before: int
+) -> None:
+    """With 40 names: at most two unspoken names an hour, without losing ground to beam search."""
+    extra, hours = wrong_names(parakeet, group)
+    assert extra <= 2 * hours
+    right, said = parakeet["sets"][f"{people}+list"]["names"]
+    assert right >= before and said == 80
+
+
 def test_one_more_word_where_nobody_spoke_stops_the_change(whisper: Scores) -> None:
     worse = copy.deepcopy(whisper)
     next(iter(worse["sets"]["silence"]["words"].values()))[3] += 1
@@ -170,10 +192,10 @@ def test_the_two_real_runs_are_told_apart_by_what_each_does_worse(whisper: Score
     assert "The tuning average is 5.9 points worse" in reasons
     assert "The held-back average is 3.6 points worse" in reasons
     # Parakeet hears more words, which must not hide that it gets fewer names from the word list:
-    # 66 of 80, where Whisper gets all of them.
+    # 76 of 80, where Whisper gets all of them.
     reasons = "\n".join(compare(parakeet, whisper)[1])
     assert "average" not in reasons
-    assert "people+list has 17.5 points fewer names right" in reasons
+    assert "people+list has 5.0 points fewer names right" in reasons
 
 
 def test_other_speech_than_the_baseline_heard_is_not_compared(whisper: Scores) -> None:

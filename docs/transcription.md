@@ -12,9 +12,9 @@ The server turns speech into text itself, with one of three engines. You choose 
 | Runs on | The CPU, or [an NVIDIA GPU through Vulkan](gpu.md#cohere-transcribe) | The CPU, or [an NVIDIA GPU through CUDA](gpu.md#whisper) | The CPU, also on a server with a GPU |
 | Download | About 530 MB | About 500 MB for `small` | About 670 MB |
 | Words wrong in 100, on speech that is hard on purpose | 22 to 24 | 31 with `small` | 25 to 28 |
-| Processor time for a minute of speech | 6 s, and 12 s with a [vocabulary](#tell-it-names) | 15 s with `small` | 3 s, and 7 s with a vocabulary |
-| Most memory for 5 minutes of speech | 1.3 GB, and 2.3 GB with a vocabulary | 1.8 GB with `small` | 2.5 GB, and 4.1 GB with a vocabulary |
-| Reads your [list of names](#tell-it-names) | No, a step after it does | Yes | Yes |
+| Processor time for a minute of speech | 6 s, and 12 s with a [vocabulary](#tell-it-names) | 15 s with `small` | 3 s, and 8 s with a vocabulary |
+| Most memory for 5 minutes of speech | 1.3 GB, and 2.3 GB with a vocabulary | 1.8 GB with `small` | 2.5 GB, and 3.6 GB with a vocabulary |
+| Reads your [list of names](#tell-it-names) | No, a step after it does | Yes | No, the same step does |
 | Says which language it heard | No. `language` in the API is the one [you named](#languages), or null | Yes, or the one you named | No. `language` is null |
 | Says how sure it is of a word | No. `p` is always 1 in the API | Yes | Yes |
 
@@ -46,7 +46,7 @@ It works out the language of each piece of speech, up to 30 seconds, by itself. 
 WORDFOB_TRANSCRIBE_LANGUAGE=en
 ```
 
-The codes are `ar`, `de`, `el`, `en`, `es`, `fr`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `vi` and `zh`. What anybody says in another language then comes out wrong. Whisper follows the same line and has more codes, and Parakeet ignores it.
+The codes are `ar`, `de`, `el`, `en`, `es`, `fr`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `vi` and `zh`. What anybody says in another language then comes out wrong. Whisper follows the same line and has more codes. Parakeet ignores it, but Whisper uses it when checking names after Parakeet.
 
 ## Tell it names
 
@@ -65,7 +65,7 @@ It is one list, also at `/v1/vocabulary` in [the API](api/README.md). It counts 
 - **Put in what comes out wrong**, spelled as you want to read it. Words that already come out right do not need it.
 - **At most 40 entries**, of up to 50 characters. Whisper reads only about 220 tokens of the list, which is 40 short names. If yours are long, it leaves out the last ones, so put the important ones first.
 - **A name that sounds like an everyday word can take its place.** With Kofi in the list, Whisper wrote "remember to buy Kofi" for coffee. If a name turns up where nobody said it, take it off the list.
-- **A long list also puts names where nobody said them.** With 40 names, Whisper `small` wrote 2 to 4 of them an hour in conversations in which none came up, and Parakeet 10 to 58. Cohere Transcribe wrote less than one. [The accuracy page](accuracy.md#what-it-found) has the figures. Leave out names you can do without.
+- **A long list also puts names where nobody said them.** With 40 names, Whisper `small` wrote 2 to 4 of them an hour in conversations in which none came up, while Parakeet and Cohere Transcribe each wrote less than one an hour. [The accuracy page](accuracy.md#what-it-found) has the figures. Leave out names you can do without.
 
 How much it helps, with 40 names of people, each said twice by computer voices:
 
@@ -73,18 +73,16 @@ How much it helps, with 40 names of people, each said twice by computer voices:
 | --- | --- | --- |
 | Cohere Transcribe 2 Nano | 82% | 98% |
 | Whisper `small` | 76% | 98% |
-| Parakeet | 72% | 84% |
+| Parakeet | 72% | 94% |
 
-Parakeet takes a name from the list only when it nearly heard it. It skips an entry with a letter or sign it cannot write, such as `C#` or a name in Chinese. With a list it listens to everything twice, so it takes about two and a half times as long.
+### How Cohere Transcribe and Parakeet get your names
 
-### How Cohere Transcribe gets your names
+Whisper reads the list itself. For Cohere Transcribe and Parakeet the server adds a step: it looks for words that sound like an entry, lets Whisper `small` hear only those moments again with the list, and takes the entry only where Whisper wrote it at that moment. No other word changes, none is added or left out, and word times stay.
 
-Whisper and Parakeet read the list themselves. Cohere Transcribe cannot, so the server adds a step of its own: it looks for words that sound like an entry, lets Whisper `small` hear only those moments again with the list, and takes the entry only where Whisper wrote it at that moment. No other word changes, none is added or left out, and word times stay.
-
-- **It adds nothing without a list.** Whisper is downloaded and loaded only once something sounds like an entry. That is another 500 MB to download and about 1 GB more memory. In conversation, with 40 names on the list, the step took 5 seconds of processor time for each minute, on top of the 6 the engine needs.
+- **It adds nothing without a list.** Whisper is downloaded and loaded only once something sounds like an entry. That is another 500 MB to download and about 1 GB more memory. With Cohere Nano and 40 names on the list, the step took 5 seconds of processor time for each minute of conversation, on top of the 6 the engine needs.
 - **It goes by English.** How a name sounds and which words are everyday ones are both judged by English, and it has been tried on nothing else.
 - **It skips an entry with fewer than 3 letters from A to Z**, such as `C#` or a name in Chinese. Accents do not count: "Jose" can become "José".
-- **It is weaker with names of companies and products** than Whisper is by itself: with the list it got 84% to 88% of them right, and Whisper `small` 86% to 90%.
+- **It is weaker with names of companies and products** than Whisper is by itself: it got 81% to 84% right with Parakeet, 84% to 88% with Cohere Nano and 86% to 90% with Whisper `small` alone.
 - **It is careful with everyday words.** With Kofi on the list, "coffee" stays, and so does "garden" with Gard. In return, a name that the engine wrote as an everyday word may stay wrong.
 
 ## Correct what was heard
@@ -140,7 +138,7 @@ A recording of only quiet is the worst case without skipping, because Whisper tr
 
 ## Add another engine
 
-An engine is a class with a `name`, a `model`, a `reads_vocabulary` and a `transcribe` that takes samples and the vocabulary and returns segments with word times. With `reads_vocabulary = False` it is never given the list, and [the step above](#how-cohere-transcribe-gets-your-names) sees to the names. `server/src/wordfob/recordings/engine.py` has the few lines it has to fit and the list of engines, and nothing else in the server changes. `parakeet.py` beside it is an example.
+An engine is a class with a `name`, a `model`, a `reads_vocabulary` and a `transcribe` that takes samples and the vocabulary and returns segments with word times. With `reads_vocabulary = False` it is never given the list, and [the step above](#how-cohere-transcribe-and-parakeet-get-your-names) sees to the names. `server/src/wordfob/recordings/engine.py` has the few lines it has to fit and the list of engines, and nothing else in the server changes. `parakeet.py` beside it is an example.
 
 A cloud engine fits the same way, but there is none. It would send your recordings' audio to a company, so it has to stay off until somebody chooses it, and say so.
 
@@ -158,7 +156,7 @@ A cloud engine fits the same way, but there is none. It would send your recordin
 
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0) runs [an int8 copy](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8) of NVIDIA's model ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), fixed to one version.
 
-sherpa-onnx takes a vocabulary only with its beam search, and in the meeting that search left out whole sentences, once 17 seconds of speech, with a vocabulary or without. It got 24% and 25% of the words wrong where plain decoding got 15% and 19%. So the server always listens with plain decoding. It takes the beam search's version of a stretch only if that adds an entry from the list and leaves nothing out.
+sherpa-onnx takes a vocabulary only with its beam search. That search left out whole sentences in a meeting, once 17 seconds of speech. Even taking its version only where it added a listed name and kept nearly as many tokens, it wrote 97 names nobody said in 1.7 hours of conversation. The server now uses plain decoding throughout and checks names afterwards.
 
 ### Whisper
 

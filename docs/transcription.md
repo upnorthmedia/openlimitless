@@ -175,7 +175,7 @@ A cloud engine fits the same way, but there is none. It would send your recordin
 - **The runner is built from one commit.** That is in a branch of [a fork](https://github.com/nemoramo/speech.cpp), which adds the model. The image has it. `server/scripts/speech-runner` names the commit and builds it, so nothing else can come in its place.
 - **The copy is made on your server** from the four files its maker publishes, each checked by its SHA-256 hash. A file with another hash is refused, and the transcript says so.
 - **It hears a part of up to 5 minutes at once**, without its silences. In long silences it wrote words that nobody said, so nothing is played to it where nobody speaks. If its answer breaks off or makes no sense as lines, the server cuts the sound where it is quietest near the middle and lets it hear both halves, up to three times over.
-@REPEATS@
+- **What it writes for two voices at once is kept once.** Over a TV it now and then wrote what one person said a second time for another voice, in nearly the same words. Where at least 4 words, and three in four of a line, are the same at the same time, the longer line stays. @REPEATS@
 - **It gives a time for each line, not for each word.** [wav2vec2-base-960h](https://huggingface.co/facebook/wav2vec2-base-960h) (Apache 2.0, in [an int8 copy](https://huggingface.co/Xenova/wav2vec2-base-960h) of 95 MB) hears which letter sounds when, and the server lays the words along that. @TIMES@
 - **It says who speaks**, and [the server joins that](speakers.md#with-dotsscribe-mini) from part to part.
 

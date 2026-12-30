@@ -62,6 +62,14 @@ The two groups have different names as well as different speech. Parakeet used t
 
 Speed and memory are from one thread of a Mac Studio. The times with a word list are for conversations. On speech full of names, Parakeet with the list took 14 to 28 seconds per minute.
 
+### dots.scribe-mini, and people who talk at once
+
+[dots.scribe-mini](transcription.md#conversations) has no saved result yet. It writes everybody's words on lines of their own, and the check does not do that justice: it lays all words along one row, in the order in which the lines begin. Where two people talk at once, their words are then in another order than in the transcript it compares with, and count as wrong. An engine that writes one line of words has them in the order in which they were said.
+
+So these scores are counted in two ways. The second, [meeteval](https://github.com/fgnt/meeteval)'s `greedy_orc_word_error_rate`, leaves each voice a row of its own. For Cohere Transcribe those are the voices the server hears. The third counts a word as right only if the right person says it.
+
+@TABLE@
+
 ### What evening out the loudness changed
 
 Since [the server makes quiet voices louder](transcription.md#quiet-voices-are-made-louder-first), Whisper `small` gets 3.9 fewer words wrong in 100 on the tuning sets (range 0.5 to 8.3). On the held-back sets the 0.7 fewer may be chance (2.0 fewer to 0.4 more). Parakeet gets 1.6 fewer wrong on the tuning sets (0.8 to 2.4), and no clear change on the held-back ones.
@@ -145,7 +153,7 @@ parakeet parakeet-tdt-0.6b-v3               2.2        3        0      0       4
 
 **It opens only the recording you name, shows only its start, its length and counts, saves nothing and sends nothing.** It finds the page in that recording's transcript, and the engines hear those minutes and 10 seconds on either side.
 
-- **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 1.7 GB for all three. Whisper `small` also spells the names for Cohere Transcribe and Parakeet, so without it their results with a word list can be missing.
+- **An engine whose model is not on the server is left out**, and the check says so. With `--download` it gets the models first, up to 6.5 GB for all four, most of it for dots.scribe-mini. Whisper `small` also spells the names for Cohere Transcribe and Parakeet, so without it their results with a word list can be missing.
 - **It is one short page.** One word more or less is 0.7 in 100, so a small difference between two engines says nothing.
 - **A word you misread counts as wrong**, for every engine alike. So does what the TV says in the middle of the page, which is in the column `added`.
 - "9:45", "9.45" and "nine forty-five" are the same here, and so are "March 3" and "March 3rd".

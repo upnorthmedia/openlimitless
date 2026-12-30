@@ -5,6 +5,7 @@ import SQLite3
 import Synchronization
 import Testing
 @testable import PendantKit
+import TestSupport
 
 let start = Date(timeIntervalSince1970: 1_798_000_000)
 let source = PageStore.Source(deviceID: 0x51, storageInstance: 7)
@@ -51,7 +52,7 @@ final class Database {
 
 /// The folder saved pages live in, removed when the last app using it goes away.
 final class Folder {
-    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let url = Scratch.run.folder()
     var database: URL { url.appending(path: "pages.sqlite") }
     deinit { try? FileManager.default.removeItem(at: url) }
 }
@@ -340,7 +341,7 @@ struct StorageTests {
     }
 
     @Test func survivesReopening() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let folder = Scratch.run.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appending(path: "pages.sqlite")
         try await PageStore(url: url).save(twoConversations().map(stored), from: source)
@@ -442,7 +443,7 @@ struct StorageTests {
     }
 
     @Test func exportedAudioIsPlayable() throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+        let url = Scratch.run.root.appending(path: "\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: url) }
         try OpusFile.write(SimulatedPendant.speech, to: url)
         let file = try AVAudioFile(forReading: url)

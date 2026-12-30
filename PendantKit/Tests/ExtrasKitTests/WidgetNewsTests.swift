@@ -3,11 +3,12 @@ import Foundation
 @testable import PendantKit
 import ServerKit
 import Testing
+import TestSupport
 import WidgetSupport
 
 /// The approved plan's widget: "pendant battery, last sync and backup state", and nothing of it before unlock.
 struct WidgetNewsTests {
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let folder = Scratch.run.folder()
     private let nine = Date(timeIntervalSince1970: 1_790_000_000)
 
     init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }

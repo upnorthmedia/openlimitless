@@ -2,10 +2,11 @@ import AVFoundation
 import PendantSimulator
 import Testing
 @testable import PendantKit
+import TestSupport
 
 /// The intent is the roadmap's "Export from the iPhone": sound as M4A, which other programs open.
 struct M4AFileTests {
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let folder = Scratch.run.folder()
     private var url: URL { folder.appending(path: "sound.m4a") }
 
     init() throws {

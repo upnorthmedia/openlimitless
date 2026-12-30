@@ -2,6 +2,7 @@ import Foundation
 import PendantKit
 import Testing
 @testable import ServerKit
+import TestSupport
 
 // A correction is kept until its owner takes it back, and none is lost or written over unseen. The answers are the
 // API's examples. What the server does with a correction is tested in server/tests/test_corrections.py.

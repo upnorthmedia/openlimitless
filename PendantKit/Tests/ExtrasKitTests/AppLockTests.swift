@@ -1,6 +1,7 @@
 @testable import ExtrasKit
 import Foundation
 import Testing
+import TestSupport
 
 /// The approved plan's lock: "it must fail closed: the app switcher snapshot is covered, and nothing shows
 /// before unlock".
@@ -34,7 +35,7 @@ import Testing
         }
     }
 
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let folder = Scratch.run.folder()
     private let person = Person()
 
     private func lockedApp() throws -> AppLock {

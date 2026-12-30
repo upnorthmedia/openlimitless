@@ -2,6 +2,7 @@ import Foundation
 import PendantKit
 import Testing
 @testable import ServerKit
+import TestSupport
 
 // The intent is the brief of speakers on the iPhone: read who speaks, "copes with older caches and servers
 // without them", and name, rename, remove and mark people. Every answer is an example from docs/api.

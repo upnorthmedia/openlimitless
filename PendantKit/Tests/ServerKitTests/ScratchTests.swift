@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 
 @MainActor @Suite(.timeLimit(.minutes(1)), LeavesNothingRunning())
 struct ScratchTests {
@@ -26,10 +27,10 @@ struct ScratchTests {
     }
 
     /// A folder taken straight from the system's temporary one stays there when its run is stopped.
-    @Test func isWhereEveryTestHereKeepsItsFiles() throws {
-        let tests = URL(filePath: #filePath).deletingLastPathComponent()
-        let others = try FileManager.default.contentsOfDirectory(atPath: tests.path)
-            .filter { !$0.hasPrefix("Scratch") }
+    @Test func isWhereEveryPackageTestKeepsItsFiles() throws {
+        let tests = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let others = try FileManager.default.subpathsOfDirectory(atPath: tests.path)
+            .filter { $0.hasSuffix(".swift") && !URL(filePath: $0).lastPathComponent.hasPrefix("Scratch") }
         #expect(!others.isEmpty)
         for name in others {
             let source = try String(contentsOf: tests.appending(path: name), encoding: .utf8)

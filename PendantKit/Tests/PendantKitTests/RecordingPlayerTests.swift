@@ -2,13 +2,14 @@ import Foundation
 import PendantSimulator
 import Testing
 @testable import PendantKit
+import TestSupport
 
 /// The intent is the first version's word timestamps: "so you can tap a word to hear it". The words
 /// and times are those the server's speech recognizer gave the simulated pendant's own speech.
 @MainActor
 struct RecordingPlayerTests {
     @Test func goesToEachWordWithinOnePacket() throws {
-        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+        let url = Scratch.run.root.appending(path: "\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: url) }
         try OpusFile.write(SimulatedPendant.speech, to: url)
         let player = try RecordingPlayer(contentsOf: url)
@@ -21,7 +22,7 @@ struct RecordingPlayerTests {
     }
 
     @Test func staysInsideTheRecording() throws {
-        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+        let url = Scratch.run.root.appending(path: "\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: url) }
         try OpusFile.write(SimulatedPendant.speech, to: url)
         let player = try RecordingPlayer(contentsOf: url)

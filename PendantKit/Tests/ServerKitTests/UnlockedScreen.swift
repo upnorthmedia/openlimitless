@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 
 extension Trait where Self == ConditionTrait {
     /// For a test that reads back what this iPhone saved of the transcripts. ServerKit saves them with complete

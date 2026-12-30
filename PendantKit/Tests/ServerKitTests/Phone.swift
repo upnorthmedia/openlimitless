@@ -6,6 +6,7 @@ import PendantSimulator
 import Testing
 @testable import PendantKit
 @testable import ServerKit
+import TestSupport
 
 let recordedFrom = Date(timeIntervalSince1970: 1_798_000_000)
 let source = PageStore.Source(deviceID: 0x51, storageInstance: 7)

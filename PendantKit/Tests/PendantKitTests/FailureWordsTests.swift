@@ -1,13 +1,14 @@
 import Foundation
 import Testing
 @testable import PendantKit
+import TestSupport
 
 /// The intent is DESIGN.md's rule that no raw error is shown on its own, and that a save that
 /// failed says what to do.
 struct FailureWordsTests {
     @Test func aFailedSaveSaysWhatToDoInsteadOfTheDatabasesWords() throws {
         // A real error from the store: the database can't be opened where a folder is.
-        let error = #expect(throws: StorageError.self) { try PageStore(url: .temporaryDirectory) }
+        let error = #expect(throws: StorageError.self) { try PageStore(url: Scratch.run.root) }
         let words = FailureWords(try #require(error).localizedDescription)
         #expect(words.title == "Could not save recordings")
         #expect(words.advice?.contains("then sync again") == true)

@@ -27,13 +27,15 @@ let package = Package(
         ),
         .target(name: "ExtrasKit", dependencies: ["PendantKit", "ServerKit", "WidgetSupport"]),
         .target(name: "WidgetSupport"),
+        // What the test targets share. No product has it, so the app never builds it.
+        .target(name: "TestSupport", path: "Tests/TestSupport"),
         .testTarget(
             name: "PendantKitTests",
-            dependencies: ["PendantKit", "PendantSimulator"],
+            dependencies: ["PendantKit", "PendantSimulator", "TestSupport"],
             resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "ServerKitTests", dependencies: ["ServerKit", "PendantSimulator"]),
-        .testTarget(name: "SampleRecordingsTests", dependencies: ["SampleRecordings"]),
-        .testTarget(name: "ExtrasKitTests", dependencies: ["ExtrasKit"]),
+        .testTarget(name: "ServerKitTests", dependencies: ["ServerKit", "PendantSimulator", "TestSupport"]),
+        .testTarget(name: "SampleRecordingsTests", dependencies: ["SampleRecordings", "TestSupport"]),
+        .testTarget(name: "ExtrasKitTests", dependencies: ["ExtrasKit", "TestSupport"]),
     ]
 )

@@ -2,6 +2,7 @@ import Foundation
 import PendantKit
 import Testing
 @testable import ServerKit
+import TestSupport
 
 // The intent is the plan's "Titles, summaries and action items" and "Daily recap", on the iPhone, and what
 // DESIGN.md says a row and a day show. The first answers are examples from docs/api.

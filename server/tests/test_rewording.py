@@ -304,8 +304,15 @@ def test_a_correction_is_never_for_what_somebody_else_says_meanwhile(
     """The word was a line of its own, as the other person's is by now. When neither is what was heard,
     nothing says which of them it was for."""
     lines = [words(("the", 600, 1000), (then, 1000, 1400), ("car", 1400, 1800)), words(("yes", 1000, 1400))]
-    moment = find_among(streams(lines), 1000, 1400, "red", "blue", "", "")
+    moment = find_among(streams(lines, [0, 1]), 1000, 1400, "red", "blue", "", "")
     assert (moment and [word.text for word in moment]) == found
+
+
+def test_the_words_beside_a_correction_are_not_those_of_somebody_who_talks_during_it() -> None:
+    """The other line begins after the last word of this one does, and is said during it."""
+    lines = [words(("Ann", 1000, 1400)), words(("Call", 1020, 1120), ("Bob", 1120, 1400))]
+    [word] = find_among(streams(lines, [0, 1]), 1000, 1400, "Ann", "Anne", "Call", "")
+    assert word.text == "Ann"
 
 
 def test_a_short_wrong_word_is_not_taken_for_the_same_word_beside_it() -> None:

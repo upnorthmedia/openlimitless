@@ -287,21 +287,35 @@ def stream(lines: Iterable[Words]) -> list[Heard]:
     ]
 
 
-def streams(lines: Iterable[Words]) -> list[list[Heard]]:
+def streams(lines: Sequence[Words], voices: Sequence[int | None]) -> list[list[Heard]]:
     """The same in more than one stream when people talk at once.
 
     In each stream every word begins at the same time as the one before it or later. A line that begins
-    before the last word of another does is not in the stream of that one, so each has the words before and
-    after it that belong there. There is always a first stream.
+    before the last word of another does is not in the stream of that one, and neither is what a voice says
+    for the most part during that word. So each has the words before and after it that belong there. There
+    is always a first stream. An engine that tells no voices apart means one line after the other, also
+    where it gives them the same times.
     """
     found: list[list[Heard]] = [[]]
-    for _, words in groupby(stream(lines), key=lambda word: word.line):
+    for number, words in groupby(stream(lines), key=lambda word: word.line):
         line = list(words)
-        into = next((one for one in found if not one or one[-1].start_ms <= line[0].start_ms), None)
+        fits = _begins_later if voices[number] is None else _comes_after
+        into = next((one for one in found if not one or fits(line[0], one[-1])), None)
         if into is None:
             found.append(into := [])
         into += line
     return found
+
+
+def _begins_later(word: Heard, last: Heard) -> bool:
+    return word.start_ms >= last.start_ms
+
+
+def _comes_after(word: Heard, last: Heard) -> bool:
+    # One voice's word can begin a little before the last one is over.
+    both = min(word.end_ms, last.end_ms) - word.start_ms
+    shorter = min(word.end_ms - word.start_ms, last.end_ms - last.start_ms)
+    return _begins_later(word, last) and both * 2 <= shorter
 
 
 def stream_of(said: Sequence[Sequence[Heard]], line: int) -> Sequence[Heard]:

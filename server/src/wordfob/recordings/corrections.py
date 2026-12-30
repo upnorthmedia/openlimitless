@@ -77,6 +77,7 @@ class _Line:
     heard_words: Words
     is_timed: bool
     """Whether the engine gave times for its words. If not, words has guesses from the line's own time."""
+    voice: int | None
 
 
 class _Pages:
@@ -136,7 +137,7 @@ def correct_lines(
     ):
         raise Changed
     pages = _Pages(found[1])
-    said = streams(line.heard_words for line in lines)
+    said = streams([line.heard_words for line in lines], [line.voice for line in lines])
     known = _by_line(lines, pages, said, _corrected_words(conn, row, pages))
 
     wrong: dict[tuple[str, str], None] = {}
@@ -200,7 +201,7 @@ def put_back(conn: Connection, row: dict[str, Any], recording: Recording, transc
     pages = _Pages(recording)
     corrections = _corrected_words(conn, row, pages)
     lines = _lines(conn, str(row["owner_id"]), transcript_id)
-    said = streams(line.heard_words for line in lines)
+    said = streams([line.heard_words for line in lines], [line.voice for line in lines])
     made: defaultdict[int, list[Change]] = defaultdict(list)
     taken: set[tuple[int, int]] = set()
     placed: dict[UUID, set[tuple[int, int]]] = {}
@@ -418,7 +419,7 @@ def _lines(conn: Connection, owner_id: str, transcript_id: str) -> list[_Line]:
     rows = conn.execute(
         """
         SELECT id::text, start_ms, end_ms, text, words, coalesce(heard_text, text) AS heard_text,
-            coalesce(heard_words, words) AS heard_words
+            coalesce(heard_words, words) AS heard_words, voice
         FROM segment WHERE owner_id = %s AND transcript_id = %s ORDER BY idx
         """,
         [owner_id, transcript_id],

@@ -84,9 +84,20 @@ export interface Spoken {
   word: number | null;
 }
 
-/** What is being said at a time. A pause belongs to the line before it. */
+/**
+ * What is being said at a time. Of people who talk at once it is who began last, for as long as that one goes on.
+ * A pause belongs to the line that ended before it.
+ */
 export function spokenAt(segments: Segment[], milliseconds: number): Spoken | null {
-  const line = reached(segments.length, (index) => segments[index]?.start_ms ?? 0, milliseconds) - 1;
+  const begun = reached(segments.length, (index) => segments[index]?.start_ms ?? 0, milliseconds);
+  let line = -1;
+  let last = 0;
+  for (const [index, { start_ms, end_ms }] of segments.slice(0, begun).entries()) {
+    // A line without length still is at a moment.
+    if (milliseconds >= Math.max(end_ms, start_ms + 1) && end_ms < last) continue;
+    line = index;
+    last = end_ms;
+  }
   const words = segments[line]?.words;
   if (!words) return null;
   const index = reached(words.length, (index) => words[index]?.s ?? 0, milliseconds) - 1;
@@ -98,6 +109,33 @@ export function spokenAt(segments: Segment[], milliseconds: number): Spoken | nu
 export function isPartOf(match: Match, start: number, end: number): boolean {
   // Something without length overlaps nothing, and the next word can start at the same time.
   return (start === match.start_ms && end === match.end_ms) || (start < match.end_ms && match.start_ms < end);
+}
+
+/**
+ * For each line, the matches that are in it. A match says when something was said, so of lines at the same time it is
+ * in those that say it. Where the words are others by now, the time is all there is.
+ */
+export function matchesOf(segments: Segment[], matches: Match[]): Match[][] {
+  const found: Match[][] = segments.map(() => []);
+  for (const match of matches) {
+    const then: number[] = [];
+    const saying: number[] = [];
+    segments.forEach((segment, line) => {
+      // A word without length can be at either end.
+      if (segment.start_ms > match.end_ms || match.start_ms > segment.end_ms) return;
+      then.push(line);
+      if (says(segment, match)) saying.push(line);
+    });
+    for (const line of saying.length ? saying : then) found[line]?.push(match);
+  }
+  return found;
+}
+
+/** A match has one word, or all of the lines that somebody's words are in. */
+function says({ text, words }: Segment, match: Match): boolean {
+  return (
+    match.text.includes(text.trim()) || words.some(({ w, s, e }) => w === match.text && isPartOf(match, s, e))
+  );
 }
 
 const isSign = (character = "") => /[\p{P}\p{S}]/u.test(character);

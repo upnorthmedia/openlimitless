@@ -6,7 +6,7 @@ import type { Match, Speaker, Transcript } from "./server.ts";
 import { SpeakerName } from "./speaker.tsx";
 import { useStore } from "./store.ts";
 import { momentOf } from "./text.ts";
-import { isPartOf, type Place, pieces, placesOf, spokenAt } from "./words.ts";
+import { isPartOf, matchesOf, type Place, pieces, placesOf, spokenAt } from "./words.ts";
 
 /** For a list whose times and words each say in `data-from` where they are. */
 export function playPressed(event: MouseEvent, player: Player): void {
@@ -24,6 +24,7 @@ interface LineProperties {
   turn: Place[];
   lengthMs: number;
   language: string | undefined;
+  /** Those that are in this line. */
   matches: Match[];
   /** Which of its words is being spoken. */
   spoken: number | null;
@@ -33,15 +34,14 @@ function Line({ place, speaker, turn, lengthMs, language, matches, spoken }: Lin
   const isCorrecting = useIsCorrecting();
   const { segment } = place;
   const at = momentOf(segment, lengthMs);
-  const here = matches.filter((match) => isPartOf(match, segment.start_ms, segment.end_ms));
   // A search by meaning finds a whole line and not a word of it.
-  const isWhole = here.some(
+  const isWhole = matches.some(
     ({ start_ms, end_ms }) => start_ms === segment.start_ms && end_ms === segment.end_ms,
   );
   const words = pieces(segment).map(({ text, word: index }) => {
     const word = index === null ? undefined : segment.words[index];
     if (!word) return text;
-    const Tag = !isWhole && here.some((match) => isPartOf(match, word.s, word.e)) ? "mark" : "span";
+    const Tag = !isWhole && matches.some((match) => isPartOf(match, word.s, word.e)) ? "mark" : "span";
     return (
       <Tag
         class={index === spoken ? "word spoken" : "word"}
@@ -111,6 +111,7 @@ export function Lines({
       return number === null ? null : byNumber.get(number);
     };
     const places = placesOf(segments);
+    const found = matchesOf(segments, matches);
     let turn: Place[] = [];
     const turns = places.map((place, index) => {
       if (beginning(index) !== undefined) turn = [];
@@ -125,7 +126,7 @@ export function Lines({
         turn={turns[index] ?? []}
         lengthMs={lengthMs}
         language={language ?? undefined}
-        matches={matches}
+        matches={found[index] ?? []}
         spoken={null}
       />
     ));

@@ -235,16 +235,16 @@ struct TranscriptLines: View {
         let index: Int
         let turn: Transcript.Turn?
         let endsTurn: Bool
-        /// From the first word of its turn to the first of the next, in milliseconds.
-        let turnTime: Range<Int>
+        /// All lines of its turn.
+        let ofTurn: Range<Int>
     }
 
     var body: some View {
-        let ids = transcript.lineIDs
+        let ids = transcript.lineIDs, matches = transcript.byLine(matches)
         ForEach(lines) { line in
             TranscriptLine(
                 segment: transcript.segments[line.index], id: ids[line.index], turn: line.turn,
-                recording: recording, player: player, matches: matches
+                recording: recording, player: player, matches: matches[line.index]
             ) {
                 if let turn = line.turn { ask(AskedAbout(turn: turn, lines: transcript.lines(ofTurnAt: line.index))) }
             }
@@ -260,7 +260,7 @@ struct TranscriptLines: View {
             .padding(.top, line.turn == nil && transcript.namesTurns ? 4 : 13)
             .padding(.bottom, line.endsTurn ? 13 : 4)
             .padding(.horizontal, Grid.margin)
-            .overlay(alignment: .leading) { PlayingEdge(player: player, time: line.turnTime) }
+            .overlay(alignment: .leading) { PlayingEdge(player: player, transcript: transcript, lines: line.ofTurn) }
             .onDisappear { linesOnScreen?.depths[line.id] = nil }
         }
     }
@@ -270,11 +270,10 @@ struct TranscriptLines: View {
         // Without speakers every line stands for itself.
         let starts = segments.indices.filter { turns[$0] != nil || !transcript.namesTurns }
         return zip(starts, starts.dropFirst() + [segments.count]).flatMap { start, next in
-            let end = next < segments.count ? segments[next].startMs : Int.max
-            return (start..<next).map { line in
+            (start..<next).map { line in
                 Line(
                     id: ID(of: line, in: transcript), index: line, turn: turns[line], endsTurn: line == next - 1,
-                    turnTime: segments[start].startMs..<max(end, segments[start].startMs)
+                    ofTurn: start..<next
                 )
             }
         }
@@ -285,11 +284,13 @@ struct TranscriptLines: View {
 /// beside it are marked too, because amber on a light page can't be seen by everybody.
 struct PlayingEdge: View {
     let player: RecordingPlayer
-    /// In milliseconds.
-    let time: Range<Int>
+    let transcript: Transcript
+    let lines: Range<Int>
 
     var body: some View {
-        if player.isPlaying(in: time) { Color(.amber).frame(width: 6) }
+        if player.milliseconds > 0, let line = transcript.line(at: player.milliseconds), lines.contains(line) {
+            Color(.amber).frame(width: 6)
+        }
     }
 }
 

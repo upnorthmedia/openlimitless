@@ -400,6 +400,38 @@ struct TranscriptWordsTests {
         #expect(transcript.line(at: 11700) == 2)
     }
 
+    /// Two people at once, who say a word every 100 ms: she agrees while he goes on.
+    private func atOnce() throws -> Transcript {
+        let said = [(0, "I have to call the plumber"), (200, "yes yes"), (900, "Good")].map { start, text in
+            let words = text.split(separator: " ").enumerated().map { place, word in
+                #"{"w":"\#(word)","s":\#(start + place * 100),"e":\#(start + place * 100 + 100),"p":1}"#
+            }
+            let times = #""start_ms":\#(start),"end_ms":\#(start + words.count * 100)"#
+            return #"{\#(times),"text":"\#(text)","words":[\#(words.joined(separator: ","))]}"#
+        }
+        let json = #"{"status":"ready","language":"en","text":"","segments":[\#(said.joined(separator: ","))]}"#
+        return try JSONDecoder.server.decode(Transcript.self, from: Data(json.utf8))
+    }
+
+    @Test(arguments: [(100, 0), (200, 1), (399, 1), (400, 0), (899, 0), (900, 2), (5000, 2)])
+    func followsWhoGoesOnTalkingOnceTheOtherOneIsDone(milliseconds: Int, line: Int) throws {
+        #expect(try atOnce().line(at: milliseconds) == line)
+    }
+
+    /// DESIGN.md: a found word is marked. What somebody else says meanwhile wasn't found.
+    @Test(arguments: [
+        (200, 300, "yes", 1),
+        (300, 400, "call", 0),
+        // Found by its meaning.
+        (0, 600, "I have to call the plumber", 0),
+        // Corrected since.
+        (910, 990, "Bad", 2),
+    ])
+    func findsAMatchOnlyInTheLineThatSaysIt(start: Int, end: Int, text: String, line: Int) throws {
+        let found = try atOnce().byLine([SearchAnswer.Match(startMs: start, endMs: end, saidAt: nil, text: text)])
+        #expect(found.indices.filter { !found[$0].isEmpty } == [line])
+    }
+
     @Test func placesEveryWordInItsLine() throws {
         for segment in try segments() {
             let placed = segment.wordRanges.map { $0.map { String(segment.text[$0]) } }

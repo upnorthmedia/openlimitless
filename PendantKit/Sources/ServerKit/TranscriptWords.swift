@@ -19,9 +19,31 @@ extension Transcript {
         }
     }
 
-    /// The line that has started most recently at a time, which stays the same through a pause.
+    /// The line being said at a time. Of people who talk at once it is who began last, for as long as that line goes
+    /// on. A pause belongs to the line that ended before it.
     public func line(at milliseconds: Int) -> Int? {
-        segments.lastIndex { $0.startMs <= milliseconds }
+        var found: Int?, last = 0
+        for line in segments.indices {
+            let startMs = segments[line].startMs, endMs = segments[line].endMs
+            guard startMs <= milliseconds else { break }
+            // A line without length still is at a moment.
+            if milliseconds >= max(endMs, startMs + 1), endMs < last { continue }
+            (found, last) = (line, endMs)
+        }
+        return found
+    }
+
+    /// For each line, the matches that are in it. A match says when something was said, so of lines at the same time
+    /// it is in those that say it. Where the words are others by now, the time is all there is.
+    public func byLine(_ matches: [SearchAnswer.Match]) -> [[SearchAnswer.Match]] {
+        var found = segments.map { _ in [SearchAnswer.Match]() }
+        for match in matches {
+            // A word without length can be at either end.
+            let then = segments.indices.filter { segments[$0].startMs <= match.endMs && match.startMs <= segments[$0].endMs }
+            let saying = then.filter { segments[$0].says(match) }
+            for line in saying.isEmpty ? then : saying { found[line].append(match) }
+        }
+        return found
     }
 }
 
@@ -43,6 +65,12 @@ extension Transcript.Segment {
             cursor = range.upperBound
             return range
         }
+    }
+
+    /// A match has one word, or all of the lines that somebody's words are in.
+    fileprivate func says(_ match: SearchAnswer.Match) -> Bool {
+        match.text.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            || words.contains { $0.text == match.text && $0.isPart(of: match) }
     }
 
     /// A match is one word, or the whole segment when it was found by its meaning.

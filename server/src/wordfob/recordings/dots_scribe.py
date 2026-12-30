@@ -67,7 +67,12 @@ class DotsScribe:
                 Turn(turn.text, turn.start_ms + later, turn.end_ms + later, turn.speaker + others)
                 for turn in second
             ]
-        return heard.turns or [Turn(heard.text, 0, len(samples) * 1000 // RATE, 0)]
+        if not heard.is_whole:
+            # What it has would take the place of words the recording may already have.
+            raise RuntimeError(
+                "The model stops before the end of what is said, also when it hears less at once"
+            )
+        return [Turn(heard.text, 0, len(samples) * 1000 // RATE, 0)]
 
     def _timed(self, turn: Turn, words: list[str], speech: "_Speech") -> Iterator[Segment]:
         """The turn's words at their times in the recording. A silence that was taken out ends a line."""
@@ -137,9 +142,13 @@ def _said_once(lines: list[Segment]) -> list[Segment]:
 
 
 def _is_same(said: list[tuple[str, int]], other: list[tuple[str, int]]) -> bool:
-    """Whether nearly all of these words are in the other line, each at about its own time."""
-    same = sum(
-        any(word == another and abs(start - then) < _SAME_TIME_MS for another, then in other)
-        for word, start in said
-    )
+    """Whether nearly all of these words are in the other line in this order, each at about its own time."""
+    same, after = 0, 0
+    for word, start in said:
+        for at in range(after, len(other)):
+            another, then = other[at]
+            if word == another and abs(start - then) < _SAME_TIME_MS:
+                # A word that is said twice is not in a line that has it once.
+                same, after = same + 1, at + 1
+                break
     return same >= max(_SAME * len(said), _SAME_WORDS)

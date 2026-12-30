@@ -84,7 +84,9 @@ class WordTimes:
             answer = self._model.run(None, {"input_values": sound[np.newaxis]})[0][0]
             # The model's first and last steps need a little more sound than there is.
             wanted = min(piece, len(samples) - start) // _STEP
-            answer = answer[(start - begins) // _STEP :][:wanted]
+            # Of a last bit that short it can answer for the lap before it only, whose last step stands in.
+            first = min((start - begins) // _STEP, len(answer) - 1)
+            answer = answer[first:][:wanted]
             heard.append(np.pad(answer, ((0, wanted - len(answer)), (0, 0)), "edge"))
         answer = np.concatenate(heard)
         return answer - np.logaddexp.reduce(answer, axis=1, keepdims=True)

@@ -30,6 +30,7 @@ from wordfob.recordings.engine import EngineUnavailable, Transcription, load_eng
 from wordfob.recordings.loudness import Evened
 from wordfob.recordings.samples import RATE, stretch
 from wordfob.recordings.speech_cpp import Heard, Turn, check_processor
+from wordfob.recordings.word_times import WordTimes
 
 type Work = Callable[..., None]
 
@@ -90,6 +91,15 @@ def test_every_word_has_the_time_at_which_it_is_said(engine: DotsScribe) -> None
     for line in heard.segments:
         times = [time for word in line.words for time in (word.start_ms, word.end_ms)]
         assert times == sorted(times)
+
+
+@pytest.mark.parametrize("length_ms", [8_020, 16_020])
+def test_a_line_that_ends_just_after_a_piece_of_it_has_word_times(length_ms: int) -> None:
+    """A long line is heard in pieces of 8 seconds. The model has no answer for a last one that is so short,
+    and the transcript failed."""
+    line = turns("kitchen")[0].text.split()
+    times = WordTimes(4).find(line, stretch(conversation("kitchen")[0], 0)[: length_ms * RATE // 1000])
+    assert times[line.index("sleep")][0] == pytest.approx(1_440, abs=150)
 
 
 def test_silence_is_not_heard_and_ends_a_line(engine: DotsScribe, scribe: Scribe) -> None:
@@ -166,6 +176,17 @@ def test_what_one_person_says_is_not_a_line_of_two(engine: DotsScribe, scribe: S
     assert sorted(lines) == sorted(turn.text.strip() for turn in (*said, *more))
 
 
+def test_a_word_said_four_times_is_not_in_a_line_that_has_it_once(engine: DotsScribe, scribe: Scribe) -> None:
+    """Fewer than four words are never taken for what another voice says."""
+    said = [
+        Turn(" No, that is the old bed we had before.", 5_650, 8_000, 0),
+        Turn(" No, no, no, no.", 5_650, 6_250, 1),
+    ]
+    scribe.answer = lambda _: Heard("", said, True)
+    heard = engine.transcribe(stretch(conversation("kitchen")[0], 0))
+    assert sorted(line.text for line in heard.segments) == sorted(turn.text for turn in said)
+
+
 @pytest.mark.parametrize(
     "answer",
     [
@@ -184,6 +205,14 @@ def test_a_sound_the_model_does_not_get_through_is_heard_again_in_halves(
     assert starts(heard, "sleep", "plumber", "forget") == pytest.approx([1_440, 14_660, 25_570], abs=150)
     # It numbers the speakers from 0 in each half, so nothing says yet who of one is who of the other.
     assert [line.voice for line in heard.segments] == [0, 1, 0, 2, 3, 2]
+
+
+def test_the_beginning_of_a_sound_does_not_pass_for_all_of_it(engine: DotsScribe, scribe: Scribe) -> None:
+    """AGENTS.md, Jobs: a recording's words stay until the new ones replace them. A part of them may not."""
+    first = turns("kitchen")[0]
+    scribe.transcribe = lambda _: Heard(first.text, [first], False)
+    with pytest.raises(RuntimeError, match="The model stops before the end of what is said"):
+        engine.transcribe(stretch(conversation("kitchen")[0], 0))
 
 
 @pytest.fixture

@@ -21,7 +21,7 @@ from wordfob.recordings.samples import RATE
 
 # Of include/speech.h, whose major version goes up when any of what is used here changes.
 _API = 4
-_OK, _CANCELLED, _COMPLETE = 0, 1, 0
+_OK, _COMPLETE = 0, 0
 _TIMESTAMPS, _SPEAKERS = 8, 59
 # What speech-runner builds for, in the words of /proc/cpuinfo.
 _ASKS_FOR = {"x86_64": {"avx2", "bmi2", "f16c", "fma"}, "aarch64": {"asimddp", "asimdhp"}}
@@ -68,7 +68,7 @@ class Turn(NamedTuple):
 class Heard(NamedTuple):
     text: str
     turns: list[Turn]
-    """None where the model's answer made no sense as turns, and then there is only the text."""
+    """Empty where the model's answer made no sense as turns, and then there is only the text."""
     is_whole: bool
     """Whether the model came to the end of the sound."""
 

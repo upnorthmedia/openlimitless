@@ -41,6 +41,10 @@ class DotsScribe:
 
     def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
         speech = _Speech(samples)
+        if not self._word_times.hears_letters(speech.samples):
+            # Where nobody speaks it writes something all the same, such as a Chinese "mm", and of a tune the
+            # silence filter can leave some seconds.
+            return Transcription("en", [])
         found = [
             segment
             for turn in self._hear(speech.samples, _CUTS)
@@ -50,9 +54,6 @@ class DotsScribe:
         return Transcription("en", _said_once(sorted(found, key=lambda segment: segment.start_ms)))
 
     def _hear(self, samples: np.ndarray, cuts: int) -> list[Turn]:
-        if not len(samples):
-            # Where nobody speaks it writes something all the same, such as a Chinese "mm".
-            return []
         heard = self._scribe.transcribe(samples)
         if (heard.turns or not heard.text) and heard.is_whole:
             return heard.turns

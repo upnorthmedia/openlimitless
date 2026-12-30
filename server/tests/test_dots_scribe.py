@@ -16,6 +16,7 @@ import huggingface_hub
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from faster_whisper.vad import get_speech_timestamps
 from pendant import FIXTURES, audio_pages, conversation, party, store
 from test_corrections import correct, later
 from test_line_names import put, whose
@@ -106,6 +107,27 @@ def test_silence_is_not_heard_and_ends_a_line(engine: DotsScribe, scribe: Scribe
 
     assert engine.transcribe(quiet).segments == []
     assert len(scribe.given) == 1
+
+
+def hum() -> np.ndarray:
+    """A tune without words, 8 seconds long. The silence filter takes most of it for speech."""
+    note = int(0.35 * RATE)
+    pitches = np.repeat(98 * np.array([1, 9 / 8, 5 / 4, 9 / 8, 1, 15 / 16, 1, 3 / 4] * 3), note)
+    at = np.arange(len(pitches)) / RATE
+    turn = 2 * np.pi * np.cumsum(pitches * (1 + 0.01 * np.sin(2 * np.pi * 5.5 * at))) / RATE
+    tones = sum(np.sin(number * turn) / number for number in range(1, 9))
+    tones = tones * (1 - 0.9 * np.cos(2 * np.pi * at / 0.35) ** 2)
+    noise = np.random.default_rng(1).normal(0, 1e-3, len(at))
+    return (0.1 * tones / np.abs(tones).max() + noise).astype(np.float32)
+
+
+def test_a_tune_is_not_heard(engine: DotsScribe, scribe: Scribe) -> None:
+    """In three seconds of music the model wrote a sentence that nobody had said."""
+    wrote = "The world is full of love."
+    scribe.transcribe = lambda _: Heard(wrote, [Turn(wrote, 250, 2750, 0)], True)
+    tune = hum()
+    assert len(get_speech_timestamps(tune)) > 0
+    assert engine.transcribe(tune).segments == []
 
 
 @pytest.mark.parametrize(

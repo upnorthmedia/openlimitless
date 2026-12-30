@@ -64,6 +64,14 @@ class WordTimes:
             for (start, end), (after, _) in zip(times, [*times[1:], (length_ms, 0)], strict=True)
         ]
 
+    def hears_letters(self, samples: np.ndarray) -> bool:
+        """Whether a letter can be made out anywhere in this. In talk one can, but for a few faint words."""
+        piece = (_LONGEST_S - 2 * _LAP_S) * RATE
+        return any(
+            (self._hear(samples[start : start + piece]).argmax(axis=1) > _SPACE).any()
+            for start in range(0, len(samples), piece)
+        )
+
     def _hear(self, samples: np.ndarray) -> np.ndarray:
         """How likely each letter is at each step, as logarithms."""
         lap, piece = _LAP_S * RATE, (_LONGEST_S - 2 * _LAP_S) * RATE

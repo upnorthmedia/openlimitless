@@ -366,6 +366,44 @@ class AtOnce:
         return Transcription("en", lines)
 
 
+class Interrupted:
+    """Hears somebody interrupt a long sentence, and for less time once it is asked again."""
+
+    name, model = "interrupted", "none"
+    times = 3000, 4000
+
+    def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
+        sentence = "I have to call the plumber today because the kitchen sink is leaking again."
+        words = [Word(word, at * 600, at * 600 + 600, 1.0) for at, word in enumerate(sentence.split())]
+        lines = [Segment(f" {sentence}", 0, words[-1].end_ms, words, voice=0)]
+        start, end = self.times
+        lines.append(Segment(" Really?", start, end, [Word("Really?", start, end, 1.0)], voice=1))
+        self.times = 3200, 3800
+        return Transcription("en", lines)
+
+
+def test_the_name_of_who_interrupts_is_on_none_of_the_words_around_it(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The plan the owner approved: names set by hand stay, each on the line it was set on."""
+    engine = Interrupted()
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    store_kitchen(conn, owner)
+    work()
+    name(api, 100, 1, ADAM)
+    put(api, [1], "Ben")
+    ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
+    work("transcribe")
+    # Nobody has listened to the voices yet.
+    assert whose(api) == [ADAM, "Ben"]
+    work()
+    assert whose(api) == [ADAM, "Ben"]
+
+
 def test_each_of_two_lines_with_the_same_times_keeps_its_own_name(
     api: TestClient,
     conn: Connection,

@@ -189,17 +189,17 @@ def _who_in(
     """Who says each word of a line that one voice says, beside others that run at some moment of it.
 
     What the owner said is kept for one line at each moment, and a line can be shorter or longer than it was
-    then. So while others run, it is about the line whose own times have most of what they said it of, and
-    that they said nothing says nothing. Such a word goes with the nearest one that is known.
+    then. So it is about the line whose own times have most of all they said it of, also at a moment when only
+    this one runs by now. And while others run, that they said nothing says nothing. A word that this leaves
+    open goes with the nearest one that is known.
     """
 
     def known(span: Span) -> tuple[Hashable | None] | None:
         middle = sum(span) // 2
-        beside = [theirs for (start, end), theirs in others if start <= middle < end]
         if not (found := said.span_at(middle)):
-            return None if beside else (heard,)
+            return None if any(start <= middle < end for (start, end), _ in others) else (heard,)
         about, name = found
-        mine, most = _shared(about, own), max((_shared(about, theirs) for theirs in beside), default=0)
+        mine, most = _shared(about, own), max((_shared(about, theirs) for _, theirs in others), default=0)
         is_own = any(start <= middle < end for start, end in own)
         return (name,) if mine > most or (mine == most and is_own) else None
 

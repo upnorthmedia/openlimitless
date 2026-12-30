@@ -72,6 +72,8 @@ On search changes and before release, also [measure recording and playback match
 
 On changes to an engine or the sound it gets, and before release, [check how accurate the transcripts are](docs/accuracy.md) with `server/scripts/accuracy`. It takes 25 to 50 minutes and is not run on GitHub.
 
+On changes to what titles, summaries, action items or recaps are made from, [check how good the recaps are](docs/recaps.md) with `server/scripts/recaps`: on made-up recordings, and on a private copy of your own days before the new version goes on your server. It needs a model on your own computer and is not run on GitHub. Real words stay in its private folder.
+
 ## Change the API
 
 `docs/api/openapi.yaml` changes in the same pull request as the behavior it describes. The server's tests refuse a route it does not describe and an example that does not fit it. Then rebuild the reference and commit it:

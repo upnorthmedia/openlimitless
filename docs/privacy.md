@@ -62,6 +62,8 @@ A server you connect gets every recording, always over https. It turns them into
 
 It does not keep what you search for, your questions or the answers.
 
+If you [try a new version on your own days](recaps.md#your-own-days) before you update, that copies the words of all your recordings, not their audio, into a database in the computer's memory, which is gone when the check ends, or within 12 hours if something killed the check. For the days it tried, the transcripts and what was written about them stay in a folder on that computer until the next try or until you delete it. Only a model on your own computers gets those words.
+
 A browser you sign in with keeps three things until you sign out: its sign-in, which company you allowed to get your questions, and that its list shows recordings without words, if you turned that on.
 
 **The server does not encrypt what it keeps, except its backups once you make a [recovery key](backups.md#lock-backups-with-a-recovery-key).** Everything else, and a backup made before that, is as private as [the disk it is on](encryption.md).
@@ -94,7 +96,7 @@ The server downloads its speech and speaker models from Hugging Face the first t
   - **From the iPhone** with their transcripts, as soon as the pendant has shown that it no longer has them. If the pendant doesn't come back, the iPhone waits 30 more days for it. The app has to run for this, and does so whenever you open it or the pendant connects.
   - **From your server** with everything made from them. If it is away, the app says so and tells it later. [Its backups](backups.md#recordings-you-deleted) hold them until newer ones replace them.
   - **Not from backups of the iPhone**, such as in iCloud, which keep theirs until they expire. If you restore one, your server's list removes the recordings again. Without a server they are back.
-  - **Not from what you shared, exported or added to Reminders.** Delete that yourself.
+  - **Not from what you shared, exported or added to Reminders,** nor from the folder of [a version you tried](recaps.md#your-own-days). Delete that yourself.
 - **What a company or a tool already got** is no longer in your hands. Its own rules say what it does with it.
 
 ## Recording other people

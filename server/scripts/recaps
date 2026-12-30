@@ -1,0 +1,12 @@
+#!/bin/sh
+# Checks the titles, summaries, action items and recaps that the model in the settings writes with this
+# checkout's code. docs/recaps.md explains it.
+#
+# It is run by hand on your own computer, with every change to what those are made from. Never on GitHub.
+set -eu
+here="$(pwd)"
+cd "$(dirname "$0")/.."
+uv sync --locked --quiet
+export PYTHONPATH="$PWD"
+cd "$here"
+exec "$OLDPWD/.venv/bin/python" -m recaps "$@"

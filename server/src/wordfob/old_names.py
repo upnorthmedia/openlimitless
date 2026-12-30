@@ -9,6 +9,8 @@ log = logging.getLogger("wordfob.old_names")
 
 COOKIE = "__Host-openlimitless"
 BACKUP = "openlimitless"
+# What Compose calls a server whose folder still has the first name.
+PROJECT = "openlimitless"
 _IMAGE = "/openlimitless:"
 _SETTING, _NEW_SETTING = "OPENLIMITLESS_", "WORDFOB_"
 # Only compose.yaml sets this one, the new file under both names.

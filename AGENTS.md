@@ -26,6 +26,8 @@ If your computer makes heavy runs wait for memory, the line goes outside and the
 
 `server/scripts/accuracy` measures the transcripts on hours of public speech and fails when they got worse. Run it before a release and with every change to an engine, the silence filter, the word list or the sound an engine gets. It takes 25 to 50 minutes on our own computers and never runs in GitHub Actions. `docs/accuracy.md` says what it needs and when a new baseline may be saved.
 
+`server/scripts/recaps` checks titles, summaries, action items and recaps, with the model on your own computer. Run it with every change to what they are made from, and `server/scripts/recaps --live` on a private copy of the owner's days before the new version goes on their server. It never runs in GitHub Actions. `docs/recaps.md` says how to read it.
+
 The app's simulator tests also run on a Mac at Avrea. A finished version's whole suite runs there, not on your own Mac, where one simulator would be taken for well over an hour. While you work, run only the tests your change touches, by adding `-only-testing:PendantUITests/<class>` to the `xcodebuild test` line above.
 
 A change that is reviewed before it may be pushed asks for this run early, as soon as its version is finished: ask whoever decides whether that version may go on a temporary `tmp/` branch before the review ends, and delete the branch after the run.
@@ -92,6 +94,7 @@ CI runs the server and web app tests on Linux and the Swift package tests on mac
 | `server/src/wordfob/recordings/cohere.py`, `loudness.py` | The default engine, and the loudness step ahead of every engine | Better transcripts |
 | `server/src/wordfob/recordings/dots_scribe.py`, `dots_model.py`, `speech_cpp.py`, `word_times.py`, `server/scripts/speech-runner` | The engine that tells the speakers apart, its model and what runs it | Conversation model |
 | `docs/accuracy.md`, `server/accuracy/`, `server/scripts/accuracy` | How accurate the engines are, and the check that keeps them so | Accuracy check |
+| `docs/recaps.md`, `server/recaps/`, `server/scripts/recaps` | How good titles, summaries, action items and recaps are, on made-up recordings and a private copy of real days | Recap check |
 | `server/src/wordfob/commands/read_aloud.py`, `recordings/read_aloud.py`, `word_errors.py` | The engines on one page the owner reads aloud, and how wrong words are counted | Own voice check |
 | `server/src/wordfob/recordings/listed_names.py` | Names from the word list, after an engine that cannot read it | Names step |
 | `docs/mcp.md` | Letting Claude and other tools in | MCP server |
@@ -149,6 +152,8 @@ One more, for the app: whatever shows or says something outside its own screens 
 ## Real recordings
 
 Recordings are private. They are never fixtures, examples or attachments. Tests use the simulated pendant's speech, which is computer-generated, and the captured pages in `PendantKit/Tests/PendantKitTests/Fixtures`. The accuracy check downloads public speech instead, and none of it goes into git.
+
+`server/scripts/recaps --live` is the one place where a change is tried on real recordings, and only on the owner's own computers with their yes. Its private folder is outside every checkout. No word, name or sound from it goes into git, a pull request or a hosted check, and the command uses no hosted model. A coding assistant reads that folder only if the owner allowed it. A made-up recording is never a real one reworded.
 
 ## Sample recordings
 

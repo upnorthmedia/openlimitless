@@ -147,6 +147,7 @@ A backup of the iPhone from before still has the recording. After you restore on
 - [The server's API](docs/api/README.md), with its [reference](docs/api/reference.md).
 - [Engines and vocabulary](docs/transcription.md): what turns speech into text, and the names it should know.
 - [How accurate the transcripts are](docs/accuracy.md): the engines on hours of public speech, and the check that keeps them from getting worse.
+- [How good the recaps are](docs/recaps.md): trying a new version on made-up recordings and on a private copy of your own days.
 - [Speakers](docs/speakers.md): who said what, and the names you give them.
 - [Claude and other tools](docs/mcp.md): let them search your recordings and read them.
 - [Privacy](docs/privacy.md): what is recorded, where it is kept and who gets it.

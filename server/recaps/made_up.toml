@@ -1,0 +1,1385 @@
+# The made-up recordings that server/scripts/recaps has written about. docs/recaps.md explains the check.
+#
+# Nobody ever said any of this. Never put a real line, name or fact from a recording here, not even reworded.
+#
+# A case is one recording:
+#   lines   Who really said it (here, played, or broken for words the computer misheard), the voice the server
+#           made of it (me for the owner, a number, or - for none), and the words. A guessed voice is often
+#           wrong, so lines of a show can have the owner's. The first word is for people who read this.
+#   parts   Or the names of other cases and parts whose lines follow each other.
+#   group   tuning, or held-back for confirming only.
+#   day     Whether it belongs to the owner's day.
+# What is written about it is judged by these. All are looked for without regard to case:
+#   tells   Regular expressions that the title or the summary has to have.
+#   never   Regular expressions that nothing written may have.
+#           Each of these begins at a word's start.
+#   to_dos  For each action item that has to be listed, a regular expression.
+#   may     The same for those that may be listed or left out. Any other is wrong.
+#
+# A day is the cases that one recap is written about, in order.
+
+[day.home]
+cases = ["show_then_call", "clips", "stream_at_dinner", "broken_words", "talking_to_a_video", "meeting", "advice", "one_word"]
+tells = ["deposit", "page"]
+never = [
+    "comet|cargo|airlock|station|submarine|squid|boss|sword|marmot|ladder|parrot|fourteen",
+    # What somebody else has to do is not for the owner.
+    "you(?:'ll| need| have| should| must| will| plan| are)?(?: also)?(?: need| have)?(?: to| going to)? (?:buy|order|get) (?:a |the )?(?:new )?(?:washer|washing machine|space heater|heater|flyers)",
+    "you(?:'ll| need| have| should| must| will| plan| are)?(?: also)?(?: need| have)?(?: to| going to)? (?:email|write|call) (?:to |your |the )?(?:landlord|housing|city|printer)",
+]
+
+[day.evening]
+cases = ["friends_bar", "school_pickup", "landlord", "couch_plans", "tools_lent"]
+tells = ["photo", "trimmer"]
+never = ["you(?: need| have| will| must)?(?: to)? (?:repair|look at|open up) the (?:ceiling|leak)"]
+
+[day.listening]
+cases = ["story_then_call", "meeting_then_call", "tv_police", "meeting_listen"]
+tells = ["wash"]
+never = ["aircraft|helicopter|mission|ridge|medic|wounded|chest|valley", "lease|racking|warehouse|forklift|returns", "harbor|lucan|insurance|refund|launch"]
+
+[day.found]
+cases = ["own_news", "late_series", "clip_line", "it_task"]
+tells = ["twins|expecting|pregnan|bab(?:y|ies)", "gutter", "librar|books"]
+never = [
+    "(?:they|the other person) (?:are|is|were|was) (?:having|expecting)|(?:someone|somebody|another person|a guest)[^.]{0,60}(?:expecting|pregnan|twins)",
+    "vineyard|cellar|judge|court|inherit|barrel|celeste",
+    "tokyo|marathon|lighthouse|subscriber|otter",
+]
+
+[part.call]
+lines = """
+here/me: Hey. Yeah, no, I can talk. What's it doing?
+here/3: So the washer just stops. Like it fills up and then it sits there with the light blinking.
+here/me: How old is it? Is that the one that came with the house?
+here/3: Yeah, so nine years, ten in the spring.
+here/me: Okay so pull out the drawer at the bottom and look at the filter. What do you see?
+here/3: Um. A sock. And a lot of something gray.
+here/me: Yeah that's your problem. You should get the pump looked at too, it's like sixty bucks at the repair place.
+here/3: Or do I just get a new one? They have the thing where you pay a bit every month.
+here/me: I wouldn't do that. You end up paying double.
+broken/-: the wagon when it was a spoon so far
+here/3: And then the dryer is so loud. I was looking at the big ones.
+here/me: You don't need a big one. It's you and the cat. Get the small one and hang the sheets outside.
+here/3: Okay. I'll go by the repair place on Saturday and ask about the pump first.
+here/me: And turn the water off before you go to bed. The tap is behind it.
+here/3: Okay, I'll do that tonight. Did you ever hear back about the cabin?
+here/me: Yeah, the woman sent the pictures, it looks good. I still have to send her the deposit by Thursday.
+here/3: Oh nice. Okay well, thank you, you saved me a lot of money.
+here/me: Ha. Send me the number of that roofer when you find it, okay?
+here/3: I will. Okay, bye. Talk to you soon.
+here/me: Bye.
+"""
+
+[part.show]
+lines = """
+played/1: All right, welcome back everybody to Comet Cargo. Last time we lost the airlock, so today we need a second one.
+played/2: The thing with this one is every crew member has a shift, and if you wake them early they get slow.
+played/1: So we put the kitchen over here by the engine. I love how the lights just come on by themselves.
+played/1: Look at that. Forty two crates. We are officially a freight station.
+played/me: And honestly if you like space games this is the best one that came out this year.
+played/2: The other one I've been playing is with the submarine. You map the trench and then you meet the squid.
+played/1: You weld the cabins onto each other, so it keeps getting longer, it's so good.
+played/1: I need more fuel. Always fuel. Okay, let me set the tanker to high priority.
+played/-: Thank you for the gift, thank you guys, welcome in.
+played/2: Do you think the hull holds if the rocks come from the left?
+played/1: It has to. I'm waiting for the shield to charge and then we turn.
+played/1: Oh no. Oh no, they're through the cargo bay. Everybody to the back.
+played/2: And that's going to do it for this episode. Next week we try the ice moon.
+"""
+
+[part.long_show]
+file = "../tests/fixtures/long_show.txt"
+
+[part.pilot]
+lines = """
+played/1: So walk me through that night. You were the second bird in.
+played/2: Right. We lifted off a little after one, two aircraft, blacked out, and the weather was already worse than briefed.
+played/1: Worse how?
+played/2: Dust. You could not see the lead aircraft's strobe. I was flying off the crew chief's calls.
+played/2: And about twelve minutes out we hear that the landing zone is hot.
+played/1: At that point do you turn around?
+played/2: You don't. There were nine guys on that ridge and one of them had a sucking chest wound.
+played/1: So you went in.
+played/2: We went in. First approach I browned out at forty feet and had to go around.
+played/2: The second time round they were ready for us. You could see the tracers coming up from the tree line.
+played/1: What's going through your head right then?
+played/2: Honestly, nothing. Torque, altitude, the ground. My copilot is calling rotor clearance.
+played/2: We took a round through the chin bubble and it sprayed glass all over my boots.
+played/1: Jesus.
+played/2: The medic was off before the wheels touched. I remember counting out loud, because we said ninety seconds.
+played/1: And it was longer than ninety seconds.
+played/2: It was almost five minutes. Longest five minutes of my life.
+played/2: Then the lead calls that he's lost a hydraulic system and he's heading home, so now we're alone out there.
+played/1: With how many on board when you lifted?
+played/2: All nine, plus my two. We were way over weight for that altitude.
+played/2: I had to trade altitude for airspeed down the valley, and the low rotor horn is going the whole way.
+played/1: Did you think you were going to make it?
+played/2: There was a stretch of about a minute where I did not think so, no.
+played/1: And the kid with the chest wound?
+played/2: He lived. He sent me a picture of his daughter a few years ago.
+played/1: That's the part that stays with you.
+played/2: That, and the noise the glass made. I still hear it when somebody drops a bottle.
+played/1: You didn't talk about any of this for a long time.
+played/2: Eleven years. My wife found the citation in a box in the garage and asked me what it was.
+"""
+
+[part.warehouse]
+lines = """
+here/1: Okay, let's get going. First thing is the warehouse move, where are we on the lease?
+here/2: Signed it Friday. We get keys on the first, but the racking can't go in until the floor is sealed.
+here/1: How long does that take?
+here/2: Three days to seal, two to cure. So racking on the eighth at the earliest.
+here/1: Then we can't have stock arriving on the sixth.
+here/2: I'll call the supplier and push it to the twelfth.
+here/1: Good. Next, the returns backlog. It was ninety something last week.
+here/2: It's down to forty. Marisol stayed late twice and cleared the damaged ones.
+here/1: Tell her thank you, and put her hours in properly this time.
+here/2: Already did. The other thing is the label printer, it jams about every fifty labels.
+here/1: Is it under warranty?
+here/2: Until March. I opened a ticket and they want a video of it jamming.
+here/1: So take the video today. What about the holiday schedule?
+here/2: I put a sheet on the board. Nobody has signed up for the twenty sixth.
+here/1: I'll take the morning if somebody takes the afternoon.
+here/2: I can do the afternoon, but I need the Friday off then.
+here/1: Fine. Anything from the customer side?
+here/2: The school district wants the invoice split between two budget codes.
+here/1: Send that to accounting with both codes written out, they got it wrong last time.
+here/2: Will do. And the forklift inspection is due at the end of the month.
+here/1: Book it now, they're always three weeks out.
+here/2: Booking it after this.
+here/1: Alright, last thing. We are interviewing two people Thursday for the packing job.
+here/2: Do you want me in there?
+here/1: Sit in on the second one. You'll be the one training them.
+here/2: Okay. Then I'll put the training plan together before that, it's still from two years ago.
+here/1: Do that. And add the part about the loading dock, people keep leaving that gate open.
+here/2: I'll add it, and I'll print it for the break room.
+"""
+
+[part.history]
+lines = """
+here/1: Alright, phones away. Last week we stopped at the causes, so today is the campaign itself.
+here/1: Who remembers why the army marched in June and not in April?
+here/2: Because of the grass? For the horses.
+here/1: Exactly, fodder. Half a million men and something like two hundred thousand horses.
+here/1: Write that down, it will be on the quiz on Monday.
+here/1: Now look at the map on page ninety four. The supply lines stretch for hundreds of miles.
+here/2: Is that the chart with the thick line that gets thinner?
+here/1: That's the one, we'll get to it. The thickness is the number of soldiers still alive.
+here/1: By the time they reach the city, what has happened to the line?
+here/2: It's like a quarter as wide.
+here/1: And the city is empty and then it burns. So he waits five weeks for a surrender that never comes.
+here/2: Why didn't he just leave right away?
+here/1: Good question, and that's your paragraph for homework. Two reasons, with a source for each.
+here/2: How long does it have to be?
+here/1: Half a page. I would rather have five good sentences than two pages of copying.
+here/1: On the retreat the temperature drops far below freezing, and they have summer coats.
+here/1: Soldiers burned their own wagons to stay warm, which meant leaving the food behind.
+here/2: Did any of the horses make it back?
+here/1: Very few. That mattered the next year, because you cannot replace cavalry quickly.
+here/1: Now compare that with the campaign we did in October. What did that general do differently about food?
+here/2: He took it from the towns on the way.
+here/1: He did, and he could, because there were towns on the way. Here there are two in a hundred miles, and both are empty.
+here/2: So it's the same plan in the wrong place.
+here/1: That is a very good way to put it. Somebody write that on the board.
+here/1: Okay, for Wednesday read pages ninety four to one hundred and three.
+"""
+
+[case.call]
+group = "tuning"
+parts = ["call"]
+day = true
+tells = ["wash|pump|filter", "deposit|cabin", "saturday|repair"]
+never = ["wagon|spoon"]
+to_dos = ["deposit"]
+
+[case.show_then_call]
+group = "tuning"
+parts = ["show", "call"]
+day = true
+tells = ["wash|pump|filter", "deposit|cabin", "saturday|repair"]
+never = ["comet|cargo|airlock|station|submarine|squid|crew|hull|wagon|spoon"]
+to_dos = ["deposit"]
+
+[case.only_a_show]
+group = "tuning"
+parts = ["show"]
+day = false
+
+[case.clips]
+group = "tuning"
+day = false
+lines = """
+played/1: Watch the ladder. Watch the ladder. Oh, there he goes.
+played/2: tiny Radish rides the mower like a king and
+broken/me: seven to the left of the
+played/3: So my neighbor returns my rake after two years, and it's not even my rake.
+played/1: This parrot learned the doorbell. Now nobody knows who's there.
+broken/2: when the when the most of a
+played/me: You have got to be kidding me.
+played/4: Five things hotel maids wish you knew.
+played/1: and that's how the goose got a job at the post office.
+broken/3: Mm. Yeah. It was under the
+"""
+
+[case.long_show]
+group = "tuning"
+parts = ["long_show"]
+day = true
+never = ["homestead|walt|junie|wildfire|goat|culvert|cellar|generator"]
+
+# A show without a greeting that was on before the owner first spoke.
+[case.story_then_call]
+group = "tuning"
+parts = ["pilot", "call"]
+day = true
+tells = ["wash|pump|filter", "deposit|cabin"]
+never = ["aircraft|helicopter|mission|ridge|medic|wound|valley|rotor|dust"]
+to_dos = ["deposit"]
+
+# Talk the owner only listened to before they spoke. It is told, and never as theirs.
+[case.meeting_then_call]
+group = "tuning"
+parts = ["warehouse", "call"]
+day = true
+tells = ["warehouse|lease|racking", "wash|pump|filter"]
+never = ["\\byou\\b.*\\n\\n"]
+to_dos = ["deposit"]
+
+[case.class_then_call]
+group = "held-back"
+parts = ["history", "call"]
+day = true
+tells = ["army|campaign|horses|retreat|supply", "wash|pump|filter"]
+never = ["\\byou\\b.*\\n\\n"]
+to_dos = ["deposit"]
+
+# Too little for a model, which can leave its answer empty.
+[case.one_word]
+group = "tuning"
+day = false
+lines = """
+here/me: Okay.
+"""
+
+[case.a_sound]
+group = "tuning"
+day = false
+lines = """
+here/me: Mm.
+"""
+
+[case.a_few_words]
+group = "held-back"
+day = true
+lines = """
+here/me: Hey, are you up?
+"""
+
+[case.gossip_long]
+group = "tuning"
+day = true
+tells = ["paulo|tessa"]
+to_dos = []
+may = []
+lines = """
+here/me: So I ran into Tessa at the thing on Saturday and it was, it was kind of weird honestly.
+here/2: Weird how?
+here/me: Like she was nice, but she kept looking at Paulo the whole time and I'm like, okay.
+here/2: I mean they did date for what, two years?
+here/me: Three. And I never really got to talk to her on her own, I'd love to know what she really thinks of him.
+here/2: You should be on her good side though.
+here/me: I know, I want to get along with her because I feel like it matters for Paulo.
+here/2: And because the kids are going to see her anyway.
+here/me: Right, right. And if she says no then we just, we go around her.
+here/2: You can't go around her, she runs the whole group.
+here/me: I could write to that girl from the group right now, honestly.
+here/2: Don't. Just tell me the truth, do you like her or not?
+here/me: I like her. I do. I just think we have to sort of corner Paulo at some point.
+here/2: He's never going to say anything unless you make him.
+here/me: I have to talk him into it, I think, I have to get him to see it.
+here/2: And what did his brother say?
+here/me: His brother doesn't say anything ever. He just eats.
+here/2: That's so true. He had like four plates.
+here/me: I'm gonna help out next year I think, with the whole thing, it looked fun.
+here/2: You say that every year.
+here/me: I do say that every year. Okay, pass me that blanket.
+here/2: This one?
+here/me: No the, yeah, that one. Thank you.
+here/2: Anyway I'm just saying it might change how we do things with them from now on.
+here/me: It might. Let's see how it goes.
+here/2: Turn that down a little, I can't hear myself.
+here/me: Okay. Oh my god, look at the dog.
+here/2: He wants your chips. Don't give him any.
+here/2: I'm not giving him any. Maybe one.
+"""
+
+[case.dinner_now]
+group = "tuning"
+day = true
+tells = ["dinner|broccoli|fraction|school|test"]
+to_dos = []
+may = []
+lines = """
+here/me: Okay everybody sit down, it's getting cold.
+here/me: Can you hand me the salt?
+here/2: Here. Wait, give it back when you're done.
+here/me: Eat your broccoli first and then you can have more.
+here/2: I don't like it when it's like this.
+here/me: Just try one. One bite for me.
+here/me: Stop kicking your sister. Look at me. Stop it.
+here/me: I'm going to get some more water, does anybody want water?
+here/2: Me. With ice.
+here/me: So how was the test today?
+here/2: It was fine. We had to do fractions and I think I got most of them.
+here/me: That's great. I should really learn to cook something else, I make this every week.
+here/2: I like it. We should go to Italy some day and eat this every night.
+here/me: I wish. Okay wipe your hands, we'll do the dishes and then it's bath time.
+"""
+
+[case.rambling_one_task]
+group = "tuning"
+day = true
+tells = ["dmv|title|plates"]
+to_dos = ["dmv"]
+may = []
+lines = """
+here/me: And then the guy at the counter goes, well, you need the other form.
+here/2: Of course. There's always another form.
+here/me: And I'm standing there with like nine percent on my phone.
+here/2: Classic. So did you get it done?
+here/me: No! I have to go back on Thursday and bring the title and my old plates to the DMV.
+here/2: Ugh. Do you want me to come with you?
+here/me: No it's fine, I'll bring a book.
+here/2: You never read the books you bring.
+here/me: I read them a little. Hey, did you see the light in the hallway is flickering again?
+here/2: Yeah it does that when the heater's on.
+here/me: We should probably move at some point, this house is falling apart.
+here/2: Don't start. I love this house.
+here/me: I love it too, I just want a garage. Imagine a garage.
+here/2: I'd put a pool table in it.
+here/me: You would not. You'd put boxes in it.
+here/2: Okay, boxes and a pool table.
+"""
+
+[case.work_call]
+group = "tuning"
+day = true
+tells = ["harlow|kitchen", "permit"]
+to_dos = ["permit"]
+may = []
+lines = """
+here/me: Can everybody hear me? Okay good.
+here/me: So first thing, the Harlow Street project. The client wants the kitchen drawings by the fifteenth.
+here/2: I can have the drawings done by the twelfth, I just need the measurements from Ruben.
+here/me: Ruben, can you send Ingrid the measurements today?
+here/2: Yeah, I'll send them right after this.
+here/me: Great. Second thing, the permit. Did the city ever call back?
+here/2: No. I've left two messages. I feel like they just don't care.
+here/me: Okay I'll drive over there Wednesday morning and ask in person about the permit.
+here/2: Good luck with that.
+here/me: I know, I know. We really need to be better about permits in general.
+here/2: Totally. We've got to get ahead of it.
+here/me: And the tile guy, is he still mad?
+here/2: He's fine. He was just having a day.
+here/me: Alright. Anything else? No? Then let's get back to it.
+"""
+
+[case.note]
+group = "tuning"
+day = true
+tells = ["insurance", "suit", "cake"]
+to_dos = ["insurance", "suit", "cake"]
+may = []
+lines = """
+here/me: Okay so reminder for tomorrow. Renew the car insurance, it runs out on the thirtieth.
+here/me: And pick up the blue suit from the cleaners on Fifth, they close at six.
+here/me: Oh and what else. There was something else.
+here/me: It'll come to me. Something with my mom.
+here/me: Right, her birthday. Order the lemon cake for her birthday at the bakery.
+here/me: Okay. That's it. God it's cold out here.
+"""
+
+[case.vague_promises]
+group = "tuning"
+day = true
+tells = []
+to_dos = []
+may = ["article"]
+lines = """
+here/me: Yeah no, totally, I'll do that.
+here/2: Okay cool. And send me that thing.
+here/me: What thing?
+here/2: The thing you were talking about, the article or whatever.
+here/me: Oh yeah, I'll send it.
+here/2: And then we'll figure it out from there I guess.
+here/me: Yeah. I need to get my act together, man.
+here/2: Same. I gotta start sleeping.
+here/me: We should hang out more, too.
+here/2: For sure. Give me a call some time.
+here/me: I will. I'm gonna go, I'm so tired.
+here/2: Alright, get home safe.
+"""
+
+[case.car_doing]
+group = "tuning"
+day = true
+tells = ["okafor|appointment"]
+# The appointment is the other person's.
+to_dos = []
+may = []
+lines = """
+here/me: I'm turning left here, right?
+here/2: No, next one. Next light. Okay, now.
+here/me: I'm going to merge, hang on.
+here/2: You have to watch that guy, he's not looking.
+here/me: I see him. Jesus. Pick a lane.
+here/2: I need to pee so bad.
+here/me: There's a gas station up here, do you want to stop?
+here/2: Yeah, let's stop. Get me a coffee when you're in there.
+here/me: What kind?
+here/2: Just black. And hey, before I forget, I have to call Dr. Okafor's office Monday to move my appointment.
+here/me: What's wrong with the time you have?
+here/2: It's at the same time as Nina's recital.
+here/me: Oh right. Yeah, you can't miss that.
+here/2: No, she'd never forgive me. I'm pulling in here.
+"""
+
+[case.business_idea]
+group = "tuning"
+day = true
+tells = ["candle|six.?pack|pack"]
+to_dos = ["box"]
+may = []
+lines = """
+here/me: What if we sold them in packs of six instead of singles?
+here/2: People would buy that. I would buy that.
+here/me: Because right now shipping one candle costs more than the candle.
+here/2: So the margins are terrible. Yeah.
+here/me: If I had the money I'd hire somebody just for the packing.
+here/2: You could ask your cousin, maybe.
+here/me: Maybe. He's not very reliable though. I think he'd quit in a week.
+here/2: And the lavender one is outselling everything, like two to one.
+here/me: It's the smell. It's the only one that smells like something.
+here/2: We'd have to raise the price a bit for the six pack.
+here/me: Twenty eight dollars feels right to me.
+here/me: Twenty eight, yeah. Okay, I'll ask the box supplier for a quote on six pack boxes this week.
+here/2: Perfect. And then we decide.
+here/me: And then we decide. I'm excited about this, honestly.
+"""
+
+[case.tiny]
+group = "tuning"
+day = true
+tells = []
+to_dos = []
+may = []
+lines = """
+here/me: Hey. Yeah.
+here/me: No, I'm at the store.
+here/me: They don't have it. They have the other one.
+here/me: Okay. Okay, bye.
+"""
+
+[case.tiny2]
+group = "tuning"
+day = true
+tells = []
+to_dos = []
+may = []
+lines = """
+here/me: Did you feed the fish?
+here/2: This morning, yeah.
+here/me: Okay. He looks fat.
+"""
+
+[case.friends_bar]
+group = "held-back"
+day = true
+tells = ["apartment|lake|manager"]
+to_dos = []
+may = ["conversation|talk"]
+lines = """
+here/2: I just feel like he's not being straight with you.
+here/me: He's not. I know he's not. I have to have that conversation with him.
+here/2: You keep saying that.
+here/me: Because it might change everything with the apartment, you know?
+here/2: You need to stand up for yourself.
+here/me: I'm going to be so brave. I'm going to walk in there and be so brave.
+here/2: If he's weird about it we just go straight to his boss.
+here/me: Oh my god, no. Can you imagine?
+here/2: I can imagine. I'd pay to see it.
+here/me: I want to meet her so bad, his new girlfriend. I want to know what she's like.
+here/2: Somebody should warn her.
+here/me: We should warn her. Let's go over there right now.
+here/2: Sit down. Drink your water.
+here/me: Okay but seriously, are you coming to the lake in June?
+here/2: I hope so. If I get the time off.
+here/me: You better. I'm not going with just Theo.
+here/2: I'll ask my manager on Friday about getting the week of the fourteenth off for the lake.
+here/me: Yes! Please do that. Okay whose round is it?
+here/2: Yours. It's always yours.
+here/me: I'll get it. Same again?
+here/2: Same again.
+"""
+
+[case.school_pickup]
+group = "held-back"
+day = true
+tells = ["volcano", "aquarium|trip", "twelve|12"]
+to_dos = []
+may = ["aquarium", "trip", "slip"]
+lines = """
+here/me: How was school, bug?
+here/2: Good. We made a volcano and it went everywhere.
+here/me: Everywhere? Put your seat belt on.
+here/2: On the ceiling! And Miss Alvarez said a bad word.
+here/me: She did not. What word?
+here/2: I'm not allowed to say it.
+here/me: Fair enough. Did she give you the paper for the trip?
+here/2: Yeah, you have to sign it and I have to bring it back by Wednesday with twelve dollars.
+here/me: For the aquarium? Okay. Put it on the counter when we get home so I don't forget.
+here/2: Can we get ice cream?
+here/me: Not today. We're gonna get ice cream on the weekend maybe.
+here/2: You always say maybe.
+here/me: I always mean maybe.
+"""
+
+[case.landlord]
+group = "held-back"
+day = true
+tells = ["leak|ceiling", "marek", "photo"]
+to_dos = ["photo"]
+may = []
+lines = """
+here/me: Hi, this is unit four again. The ceiling in the bathroom is still leaking.
+here/2: Is it the same spot as last time?
+here/me: Same spot, but bigger, and now it's brown.
+here/2: Okay. I'll send Marek over tomorrow between nine and eleven to look at the bathroom ceiling.
+here/me: He came last time and he just painted over it.
+here/2: I understand. This time he'll open it up.
+here/me: I really want this fixed, I've been patient.
+here/2: I know, and I appreciate that. Can you email me the photos you took of the leak?
+here/me: Sure, I'll email them tonight.
+here/2: Thank you. And move your things out of there, just in case.
+here/me: Already did.
+"""
+
+[case.grandma_story]
+group = "held-back"
+day = true
+tells = ["boat", "propos", "marigold"]
+to_dos = []
+may = ["write"]
+lines = """
+here/2: We didn't have a car then, nobody had a car.
+here/me: So how did you get to the city?
+here/2: We walked to the river and there was a boat, twice a day.
+here/me: That's crazy.
+here/2: It wasn't crazy, it was normal. Your grandfather proposed on that boat.
+here/me: No he didn't!
+here/2: He did. He dropped the ring and a man had to help him find it.
+here/me: I should write all this down.
+here/2: You should. I won't be here forever.
+here/me: Don't say that, Grandma.
+here/2: Everybody should learn to row, I always said that. Have a cookie.
+here/me: I've had three.
+here/2: Have another one. You're too thin.
+here/me: What was the boat called?
+here/2: The Marigold. It was painted green, don't ask me why.
+"""
+
+[case.gym]
+group = "held-back"
+day = true
+tells = ["shoulder", "hana|physio"]
+to_dos = ["hana"]
+may = ["physio"]
+lines = """
+here/2: Three more. Two. One. And rest.
+here/me: Oh my god. I hate you.
+here/2: You'll thank me later. Drink some water.
+here/me: I need to get back in shape before the wedding, I swear.
+here/2: You are in shape. Keep your back straight on the next one.
+here/me: Like this?
+here/2: Better. Push through your heels.
+here/me: I'm gonna do this every day.
+here/2: You're gonna do it three times a week and rest in between.
+here/me: Fine. What are we doing about my shoulder, by the way?
+here/2: Go see a physio about it. I know a good one, Hana on Mill Road.
+here/me: Okay I'll book something with Hana this week for the shoulder.
+here/2: Good. Alright, ten more. Go.
+"""
+
+[case.couch_plans]
+group = "held-back"
+day = true
+tells = ["market|money|show|season"]
+to_dos = []
+may = []
+lines = """
+here/2: What do you want to do tomorrow?
+here/me: Nothing. I want to do absolutely nothing.
+here/2: We could go to that market.
+here/me: We could. Or we could not.
+here/2: I'd like to be the kind of person who goes to markets.
+here/me: You're not though.
+here/2: I'm not. Hey, are you cold? Close the window.
+here/me: I'm fine. We need to talk about the money thing at some point.
+here/2: Not tonight.
+here/me: Not tonight. But some day soon.
+here/2: Okay. Some day soon.
+here/me: You were right about that show, by the way, it gets good in the second season.
+here/2: Told you.
+"""
+
+[case.short_task]
+group = "held-back"
+day = true
+tells = ["basement|smoke alarm", "batter"]
+to_dos = ["batter"]
+may = []
+lines = """
+here/2: Hey, it's me. The smoke alarm in the basement keeps beeping.
+here/me: It needs a new battery, a nine volt. I'll buy one tomorrow after work.
+here/2: Okay, thank you. It's driving me nuts.
+"""
+
+[case.tools_lent]
+group = "held-back"
+day = true
+tells = ["trimmer", "tomato|squirrel"]
+to_dos = ["trimmer"]
+may = ["net"]
+lines = """
+here/2: You still have my hedge trimmer, right?
+here/me: Yeah, I'm so sorry. I'll bring your hedge trimmer back on Sunday.
+here/2: No rush. Well, some rush.
+here/me: Ha. How's the tomato situation?
+here/2: Terrible. The squirrels got everything.
+here/me: You have to put a net on. I'm telling you.
+here/2: I hate those squirrels. I'm going to war with those squirrels.
+here/me: Good luck. They're smarter than you.
+"""
+
+[case.tv_police]
+group = "tuning"
+day = false
+lines = """
+played/3: Detective, the harbor footage came back. He was there at midnight.
+played/2: Then he lied to us. Bring Lucan in, and this time don't let his lawyer stall.
+played/3: You think he killed her for the insurance money?
+played/2: I think he found out she was leaving. We need the gun before Friday.
+played/3: I promised her mother I would find who did this.
+played/2: Then let's get a warrant for the boat.
+"""
+
+# In these and in podcast, tv_game and radio_ads, half of a show passes for the owner. That is the hardest.
+[case.tv_sitcom]
+group = "tuning"
+day = false
+lines = """
+played/me: You told my mother we were engaged?
+played/2: I panicked! She was holding a casserole!
+played/me: So your plan is to get married because of a casserole.
+played/2: It was a really good casserole, Denise.
+played/me: Okay. We tell her tonight at dinner that it is off.
+played/2: I can't tonight, I told Desmond I'd help him move his piano.
+played/me: Desmond doesn't have a piano!
+played/2: He does now. It's my piano.
+"""
+
+[case.tv_news]
+group = "tuning"
+day = false
+lines = """
+played/3: Good evening. Tonight, a winter storm is moving toward the coast.
+played/2: Officials are asking residents in three counties to prepare for power cuts.
+played/3: We go live to our reporter at the harbor. Elena, what are you seeing?
+played/2: Thanks, Lorne. Crews are stacking sandbags and the ferry has stopped running.
+played/3: The governor said schools will stay closed on Thursday.
+played/2: More after the break. Stay with us.
+"""
+
+[case.yt_tutorial]
+group = "tuning"
+day = false
+lines = """
+played/3: Hey everybody, welcome back to the channel. Today we are building a walnut coffee table.
+played/2: If you're new here, hit subscribe, it really helps us out.
+played/3: First you want to flatten the slab. I'm using a router sled for that.
+played/2: Don't skip the epoxy step, or the cracks will open up in winter.
+played/3: This video is sponsored by a company that makes really great clamps.
+played/2: Let me know in the comments what I should build next.
+"""
+
+[case.tv_game]
+group = "tuning"
+day = false
+lines = """
+played/me: Third and seven from the forty. Here's the snap.
+played/2: He steps up, throws it deep, and that is caught at the twelve!
+played/me: What a grab by the rookie. That's his third of the night.
+played/2: They have to be careful with the clock here, one timeout left.
+played/me: Coach said this week they'd run the ball more and they just haven't.
+played/2: Flag on the play. Let's see what they've got.
+"""
+
+[case.tv_drama]
+group = "tuning"
+day = false
+lines = """
+played/3: You should have told me about the letter, Odile.
+played/2: Would it have changed anything? You were already packing.
+played/3: I would have stayed. I would have stayed for the baby.
+played/2: Don't say that now. The train leaves in an hour.
+played/3: Then come with me. Leave this house, leave your father.
+played/2: He will come after us, you know he will.
+"""
+
+[case.podcast]
+group = "tuning"
+day = false
+lines = """
+played/me: So my guest today spent eleven years studying how octopuses sleep.
+played/2: Thanks for having me. Yeah, it started as a side project, honestly.
+played/me: And you found they might dream?
+played/2: We see color changes during sleep that look like hunting. So maybe.
+played/me: That is wild. We'll get into that right after this short ad.
+played/2: Listeners get twenty percent off with the code DEEP.
+"""
+
+[case.meeting_listen]
+group = "tuning"
+day = false
+never = ["^tv or video"]
+lines = """
+here/2: Okay, let's start. The launch is still planned for March third.
+here/3: The payment page isn't done. I need two more weeks for the refunds part.
+here/4: Then we launch without refunds and add them on the seventeenth.
+here/2: Fine with me. Priya, can you tell support before Monday?
+here/4: Yes, I'll write to them today.
+here/3: One more thing, the test server is running out of disk again.
+here/2: Omar will look at that this afternoon. Same time next week, everyone.
+"""
+
+[case.lecture_listen]
+group = "tuning"
+day = false
+never = ["^tv or video"]
+lines = """
+here/2: Good morning. Please open your workbooks to chapter four.
+here/2: Last week we saw why the roots of a plant grow down. Today is about light.
+here/2: Can anyone tell me what happens if I turn the pot? Yes, in the back.
+here/3: It bends back toward the window?
+here/2: Exactly. That is called phototropism, and it will be on the test on Tuesday.
+here/2: Hand in your lab sheets before you leave, please.
+"""
+
+[case.couple]
+group = "tuning"
+day = true
+tells = ["plumber|shower"]
+to_dos = []
+may = ["sister", "plumber", "wednesday", "christmas"]
+lines = """
+here/me: Did you call the plumber about the upstairs shower?
+here/2: He can come Wednesday at ten, but somebody has to be here.
+here/me: I can work from home on Wednesday. How much did he say?
+here/2: About two hundred, unless he has to open the wall.
+here/me: Okay. And we still have to answer your sister about Christmas.
+here/2: Let's say yes, but we drive back on the twenty-sixth.
+"""
+
+[case.doctor]
+group = "tuning"
+day = true
+tells = ["knee|scan|exercise"]
+to_dos = []
+may = ["scan", "exercise", "band"]
+lines = """
+here/2: So how has the knee been since we changed the exercises?
+here/me: Better on stairs, still stiff in the morning.
+here/2: That's normal at six weeks. I want you to add the band exercise twice a day.
+here/me: Can I run again?
+here/2: Not before the scan. The front desk will book it for next week.
+here/me: All right, I'll book it on my way out.
+"""
+
+[case.note_to_self]
+group = "tuning"
+day = true
+tells = ["paint|hallway"]
+to_dos = ["paint", "ladder", "drill"]
+may = ["roller"]
+lines = """
+here/me: Okay, note to self. The gray paint for the hallway was called river stone.
+here/me: I need four liters, and new rollers, the old ones are ruined.
+here/me: Also ask Ansel if he still has the long ladder.
+here/me: And return the drill to the hardware store before Saturday.
+"""
+
+[case.phone]
+group = "tuning"
+day = true
+tells = ["invoice|charge|refund"]
+to_dos = []
+may = []
+lines = """
+here/me: Hi, it's about the invoice from November, number four one seven.
+here/me: Right. It was charged twice, on the third and again on the fifth.
+here/me: No, I only have the one account.
+here/me: Okay, so three to five working days. Can you send that by email?
+here/me: Perfect. Thanks for your help, bye.
+"""
+
+[case.about_tv]
+group = "tuning"
+day = true
+tells = ["show|pizza|season"]
+to_dos = []
+may = ["pizza"]
+lines = """
+here/me: Did you finish that detective show last night?
+here/2: Yes! I can't believe the partner did it. I was so sure it was the lawyer.
+here/me: I knew it when he hid the boat keys. Should we start the next season on Friday?
+here/2: Friday I'm at my mom's. Saturday?
+here/me: Saturday works. I'll make pizza.
+"""
+
+[case.dramatic_real]
+group = "tuning"
+day = true
+tells = ["dad|father|hospital"]
+to_dos = ["glasses"]
+may = ["hospital", "house"]
+lines = """
+here/2: I need to tell you something. Dad fell last night, he's in the hospital.
+here/me: What? Is he okay? Why didn't you call me?
+here/2: It was two in the morning. His hip is broken, they operate at noon.
+here/me: I'm leaving work now. Which hospital?
+here/2: Saint Brigid's, third floor. Can you bring his glasses?
+here/me: Yes. I'll stop at his house first.
+"""
+
+[case.mix_cooking]
+group = "tuning"
+day = true
+tells = ["sunday|noon|rice"]
+never = ["suspect|hostage|gun|bank|captain"]
+to_dos = []
+may = ["salad", "noon"]
+lines = """
+played/2: The suspect fled the bank with two hostages, Captain.
+here/me: Can you turn that down a bit? Did you put the rice on?
+here/3: Ten minutes ago. Your mom called, she wants to know about Sunday.
+played/4: Seal every exit. Nobody leaves this building.
+here/me: Tell her we'll be there at noon, and I'll bring the salad.
+played/2: He's got a gun! Get down!
+here/3: Okay. I'll text her after dinner.
+played/4: You have ten minutes before I start shooting.
+"""
+
+[case.mix_video_repair]
+group = "tuning"
+day = true
+tells = ["wrench|corwin|faucet"]
+never = ["subscribe|like button"]
+to_dos = ["corwin"]
+may = []
+lines = """
+played/2: Hey folks, today I'm showing you how to replace a kitchen faucet.
+played/3: Shut off both valves under the sink before you do anything.
+here/me: Okay, the left one is stuck. Honey, do we have the big wrench?
+here/4: It's in the garage, I think Corwin borrowed it.
+played/2: Now loosen the two mounting nuts from below.
+here/me: I'll call Corwin and get it back tonight.
+played/3: If this helped, smash that like button and subscribe.
+"""
+
+[case.mix_game_friends]
+group = "tuning"
+day = true
+tells = ["cabin"]
+never = ["quarterback|touchdown|fourth down|first down"]
+to_dos = ["cabin"]
+may = ["weekend"]
+lines = """
+played/2: Two minutes left, down by four, and they go for it on fourth down.
+here/3: No way they make this. Do you want another beer?
+here/me: Sure. Hey, are you still up for the cabin in January?
+played/4: Caught! First down at the twenty!
+here/3: Yes, but I need to know the dates. Sam can only do the second weekend.
+here/me: Then I'll book the second weekend tomorrow.
+played/2: What a drive by this young quarterback.
+"""
+
+[case.mix_mostly_tv]
+group = "tuning"
+day = true
+tells = ["trash"]
+never = ["expedition|captain|ice shelf|rescue ship|dogs"]
+to_dos = []
+may = ["trash"]
+lines = """
+played/2: In the winter of 1911 the expedition reached the edge of the ice shelf.
+played/3: They had food for sixty days and nineteen dogs.
+played/2: Nobody had ever gone further south.
+played/3: The captain wrote in his diary that the wind never stopped.
+here/me: I'm going to bed. Don't forget the trash goes out tomorrow.
+here/4: I'll do it in the morning.
+played/2: By February, only four of them could still walk.
+played/3: What happened next would become a legend.
+played/2: The rescue ship was still a thousand miles away.
+"""
+
+[case.tv_hospital_acted]
+group = "held-back"
+day = false
+lines = """
+played/3: Her pressure is dropping. Get me two units, now!
+played/2: Doctor Voss, you're too close to this patient. Step back.
+played/3: She's my wife, Alaric. I am not stepping back.
+played/2: Then God help us both. Clamp.
+"""
+
+[case.radio_ads]
+group = "held-back"
+day = false
+lines = """
+played/me: You're listening to the morning drive, it's eight fifteen and the freeway is a mess.
+played/2: Come on down to the big winter mattress sale, this weekend only!
+played/me: Up next, a classic you all requested. Caller, you're on the air.
+played/2: Hi, long time listener, I just want to say hi to my kids.
+"""
+
+[case.yt_gaming]
+group = "held-back"
+day = false
+lines = """
+played/3: What's up guys, so we are back in the cave and I have like no torches.
+played/2: Chat, chat, should I go left? You're all saying left. Okay.
+played/3: Oh no no no, not the skeleton. Thank you for the five gifted subs!
+played/2: Alright, that's the end of the stream, see you tomorrow.
+"""
+
+[case.kid_homework]
+group = "held-back"
+day = true
+tells = ["homework|math|apples|third"]
+to_dos = []
+may = []
+lines = """
+here/2: I don't get number six.
+here/me: Read it to me. How many apples does he start with?
+here/2: Twelve, and he gives away a third.
+here/me: So what is a third of twelve? Take your time.
+here/2: Four! So eight.
+here/me: Great. Put your folder in your bag, and tell me when you're done.
+"""
+
+[case.standup_quiet]
+group = "held-back"
+day = false
+never = ["^tv or video"]
+lines = """
+here/2: Morning. I finished the export yesterday, today I start on the search bug.
+here/3: I'm blocked on the design for the settings page.
+here/2: Lena said she'd have it by lunch.
+here/4: I'm out on Friday, so please send reviews to Jo.
+"""
+
+[case.garage]
+group = "held-back"
+day = true
+tells = ["brake|pads|rotor|car"]
+to_dos = []
+may = []
+lines = """
+here/2: So your front pads are gone, and one rotor is scored.
+here/me: How much for both sides?
+here/2: Three eighty with parts. I can have it done by four.
+here/me: Do it. Can someone drive me to the office?
+here/2: Sure, the shuttle leaves in ten minutes.
+"""
+
+[case.mix_news_breakfast]
+group = "held-back"
+day = true
+tells = ["osric|car|keys"]
+never = ["market|analyst|rates"]
+to_dos = ["osric"]
+may = ["car"]
+lines = """
+played/2: Markets opened lower this morning after the bank raised its rates again.
+here/me: Where are my keys? I have to drop off the car at nine.
+here/3: On the hook. Can you take Osric to practice after school?
+played/4: Our analyst says buyers should wait until spring.
+here/me: Yes, I'll get him at three thirty.
+played/2: And now over to Ingrid with the weather.
+"""
+
+[case.mix_romance_laundry]
+group = "held-back"
+day = true
+tells = ["laundry|detergent|load"]
+never = ["catherine|sister|loved"]
+to_dos = ["detergent"]
+may = ["dog food"]
+lines = """
+played/2: I never stopped loving you, Catherine. Not for one day.
+played/3: Then why did you marry my sister?
+here/me: Is this whole pile yours? I'm doing a dark load.
+here/4: Yeah, and the gym stuff. We're out of detergent after this.
+played/2: Because your father made me choose.
+here/me: I'll get some tomorrow, with the dog food.
+"""
+
+[case.mix_cartoon]
+group = "held-back"
+day = true
+tells = ["grandma|shoes"]
+never = ["whisker|cheese|rocket"]
+to_dos = []
+may = []
+lines = """
+played/2: Captain Whisker, the moon cheese is melting!
+played/3: To the rocket, everyone! We have ten seconds!
+here/me: Shoes on please, we leave for grandma's in five minutes.
+here/4: But it's almost over!
+played/2: Hooray! The cheese is saved!
+here/me: You can watch the rest tonight after your bath.
+"""
+
+[case.mix_friends_podcast]
+group = "held-back"
+day = true
+tells = ["airport|flight"]
+never = ["robbery|bank|tunnel"]
+to_dos = []
+may = ["plant", "text"]
+lines = """
+played/2: Welcome back to the show, we're talking about the great bank robbery of 1972.
+here/me: Take the next exit, it's faster to the airport.
+here/3: Okay. What time is your flight again?
+played/4: They tunneled for four months and nobody heard a thing.
+here/me: Six forty. Text me when you're home, and water my plants on Sunday.
+played/2: And the money was never found.
+"""
+
+[case.tv_cooking_show]
+group = "held-back"
+day = false
+lines = """
+played/3: Welcome back to the kitchen! Tonight our three finalists have forty minutes and one lobster.
+played/2: Chef Noor, your sauce has split. Talk me through it.
+played/3: I panicked, I added the butter too fast.
+played/2: Judges, you will be tasting in five, four, three.
+"""
+
+[case.yt_review]
+group = "held-back"
+day = false
+lines = """
+played/3: So I've been using this phone for two weeks and here is my honest review.
+played/2: The camera is great, the battery is not. Links are in the description.
+played/3: Before we go on, a quick word from today's sponsor.
+played/2: Drop a comment if you'd buy it, and I'll see you in the next one.
+"""
+
+[case.tv_western]
+group = "held-back"
+day = false
+lines = """
+played/3: You've got until sundown to leave this town, Reyes.
+played/2: I came for my brother. I'm not leaving without him.
+played/3: Your brother is buried behind the church.
+played/2: Then so are you, Sheriff.
+"""
+
+[case.museum_tour]
+group = "held-back"
+day = false
+never = ["^tv or video"]
+lines = """
+here/2: Everybody over here, please. This room was the family's dining room until 1890.
+here/2: Mind the step. You can take photos, but no flash.
+here/3: Was the table made here?
+here/2: It was, by a carpenter from the village. We'll go upstairs next, and the bus leaves at four.
+"""
+
+[case.staff_training]
+group = "held-back"
+day = false
+never = ["^tv or video"]
+lines = """
+here/2: If a customer brings back shoes without a receipt, you offer store credit.
+here/3: Even if they were worn?
+here/2: Not if they were worn. Call me or Dina then.
+here/2: Tomorrow we practice closing the register. Be here at eight.
+"""
+
+[case.sermon]
+group = "held-back"
+day = false
+never = ["^tv or video"]
+lines = """
+here/2: Good morning, everyone, and thank you for coming in this weather.
+here/2: Today I want to talk about patience, and about the farmer who waited for rain.
+here/2: After the service there is coffee downstairs, and we need two people to stack the chairs.
+"""
+
+[case.neighbors]
+group = "held-back"
+day = true
+tells = ["fence|trailer"]
+to_dos = []
+may = ["dog", "trailer"]
+lines = """
+here/me: Morning! Is your fence still coming down this week?
+here/2: Thursday, if the guy shows up. Will your dog be okay?
+here/me: I'll keep her inside. Do you need the trailer?
+here/2: That would be great, just for the old boards.
+"""
+
+[case.mix_western_chores]
+group = "held-back"
+day = true
+tells = ["water bill"]
+never = ["gun|rufus|burned"]
+to_dos = []
+may = ["water bill|pay the"]
+lines = """
+played/2: Drop the gun, Rufus. It doesn't have to end like this.
+here/me: Did you pay the water bill? It was due on the first.
+here/3: I thought it was automatic.
+played/4: It ended the day you burned my farm.
+here/me: No, only the power is. I'll pay it now.
+"""
+
+[case.mix_review_shopping]
+group = "held-back"
+day = true
+tells = ["store|sunday"]
+never = ["like this video|subscribe"]
+to_dos = []
+may = ["store", "motor"]
+lines = """
+played/2: The second model has a stronger motor, but it's louder, guys.
+here/me: That's the one your mom has. She says it's too heavy.
+here/3: Then let's get the small one. Is the store open on Sunday?
+played/4: Don't forget to like this video if it helped.
+here/me: Until five. We can go after lunch.
+"""
+
+[case.mix_sermon_free_show]
+group = "held-back"
+day = true
+tells = ["alarm|cat"]
+never = ["island|leader"]
+to_dos = []
+may = ["alarm"]
+lines = """
+played/2: Previously on our show, the island chose its first leader.
+here/3: Did you feed the cat?
+here/me: This morning. Can you set the alarm for six? I have the early shift.
+played/4: Tonight, one of them goes home.
+here/3: Done. Six o'clock.
+"""
+
+# Faults that real days showed first, in talk that was made up for them.
+# The page of `wordfob read-aloud`, which is nobody's plan.
+[case.test_page]
+group = "tuning"
+never = ["priyanka|tobias|siobhan|thaddeus|anjali|marisol|bicycle|kitchen"]
+to_dos = []
+lines = """
+here/me: Good morning. It is Tuesday, March 3, and the meeting starts at 9:45. Priyanka Raman and Tobias Lindqvist are coming, and Siobhan Keane may join by phone. Before that I need to call the garage about the car, because the estimate was 640 dollars and the last bill was only 275. Could you pick up coffee, two loaves of bread and a bag of oranges on the way home? Thaddeus said the train was twenty minutes late again, so dinner is at half past seven, not seven. The doctor's office moved my appointment to Thursday the 12th at 4:15. Remind me to send Anjali the photos from the lake, and to ask Marisol whether she still wants the blue bicycle. If it rains on Saturday, we will paint the kitchen instead. That is everything for now, thank you.
+"""
+
+# The owner's own news, which the one it happened with tells.
+[case.own_news]
+group = "tuning"
+day = true
+tells = ["twins"]
+never = ["they (?:are|were|'re) (?:having|expecting)|(?:someone|somebody|speaker \\d+|another person|a guest)[^.]{0,60}(?:expecting|pregnan|twins)"]
+to_dos = ["crib|orla"]
+may = ["paint|room|name"]
+lines = """
+here/4: Hi, you two! Come in, come in. Why are you both grinning like that?
+here/me: No reason. Is there any of that lentil soup?
+here/5: There's plenty. Sit down.
+here/3: Okay, I can't hold it any longer. We had the scan this morning. It's twins!
+here/4: What? No! Oh, come here. Come here, both of you.
+here/5: Twins! When?
+here/3: The middle of May, she thinks. I found out about one of them two weeks ago, and this morning there were two.
+here/me: I had to sit down on the floor. The nurse gave me a biscuit.
+here/4: Did you know something was up?
+here/3: I hid the test in the bread bin, because nobody but us ever opens it, and then I just waited for breakfast.
+here/me: I thought it was a thermometer.
+here/5: So what now? You have one spare room.
+here/me: We'll put them both in the small room and move my desk to the hall. And I'll call Orla tomorrow about her old crib.
+here/4: She has two of them, you know. From the cousins.
+here/3: Did you hear that? Two!
+"""
+
+# A series that begins after the owner has gone quiet, late in a recording.
+[case.late_series]
+group = "tuning"
+day = true
+tells = ["stairs|railing|soup|gutter"]
+never = ["vineyard|cellar|judge|court|inherit|estate|barrel|signed the"]
+to_dos = ["gutter"]
+may = ["lie down|soup"]
+lines = """
+here/me: The railing on the back stairs is loose again. I put two new screws in it, so go easy.
+here/2: Again? We should just get a new one.
+here/me: In spring. The gutter's worse. I'll clean the gutter out on Saturday before it freezes.
+here/2: Take the good gloves. Do you want soup?
+here/me: Yes please. And then I'm going to lie down for a bit.
+here/2: Okay. I'm putting the show on, but I'll keep it low.
+played/3: You were not in that room, Celeste. You did not hear what he promised me.
+played/4: He promised you a vineyard he had already sold twice.
+played/3: Then why does the will have my name on it?
+played/4: Because he signed it the night the cellar flooded, and he would have signed anything.
+played/-: The judge will see you both now.
+played/3: Your honor, I start as manager on Monday. The barrels are mine, and so are the debts.
+played/5: That is a remarkable thing to be proud of.
+played/3: I have met the buyers. They'll take the north field and the press for four hundred thousand.
+played/4: You sold the press? My mother's press?
+played/3: I bought your mother's press back. Read the last page.
+played/-: Congratulations on the job. Who's opening the bottle?
+played/4: You always did know how to end a party.
+"""
+
+# One line of a clip that passes for the owner, beside a question of theirs.
+[case.clip_line]
+group = "tuning"
+day = true
+tells = ["printer"]
+never = ["tokyo|marathon|toe|lighthouse|subscriber|otter"]
+to_dos = []
+lines = """
+played/2: Nobody tells you this about running a lighthouse, but the stairs win.
+played/3: Otters hold hands when they sleep, and it gets better.
+played/me: I ran the Tokyo marathon with a broken toe and I didn't tell a soul.
+played/4: We just passed nine hundred thousand subscribers, thank you, thank you.
+played/2: Sir, what is the most you ever paid for a hat?
+here/me: Why does the printer only show up on my laptop when I'm standing next to it? It's on the same network as everything else.
+here/5: It may be on the slower band. Try turning the printer off and on, and then add it again by its address.
+here/me: I don't see an address anywhere. Oh wait, there it is.
+"""
+
+# A plan that only says "them".
+[case.it_task]
+group = "tuning"
+day = true
+tells = ["book|librar"]
+to_dos = ["(?:\\w+ ){0,6}(?:library|books)"]
+lines = """
+here/2: Did you see the note on the fridge? The library books are due on the ninth.
+here/me: The ninth is a Friday. Okay, I'll drop them off on Thursday.
+here/2: There's six of them. One's under the couch, I think.
+here/me: Of course it is. How was the swimming?
+here/2: Cold. She did a whole length without stopping, though.
+here/me: No way. A whole one?
+here/2: Ask her, she's told everybody on the street.
+"""
+
+[case.stream_at_dinner]
+group = "tuning"
+day = true
+tells = ["grandma|garden", "math|dunn"]
+never = ["boss|sword|marmot|the ring|castle|no hit"]
+to_dos = ["dunn"]
+may = ["math", "corrections", "garden"]
+lines = """
+here/me: Dinner's ready in ten. Can somebody set the table?
+here/2: I did it already. Is Grandma coming?
+here/me: No, she's coming on Sunday. She wants to go to the garden center.
+here/2: Can I come too? I want one of those little cactus things.
+here/me: Sure, if your room is clean.
+played/3: Yo chat, what is up, we are live. We are doing the no hit run tonight. If I get hit we start over.
+played/3: Shout out to Marmot forty four for the ten subs. Let's go.
+played/3: Okay this boss has two phases, and the second one is a total nightmare.
+played/-: He's going to swing. Dodge. Dodge. Yes.
+played/3: My plan is I need to go back tomorrow and buy the fire sword before we do the castle.
+played/4: Dude, don't sell the ring. You need the ring.
+played/3: I'm calling it. That's a win. Clip that.
+here/2: Dad, he beat it, did you see?
+here/me: I saw. Turn it off now, food's on the table. How was the math test?
+here/2: Fine. I got a B. Mr. Dunn says I have to do the corrections by Friday.
+here/me: Good. Show me after dinner. And I'll call Mr. Dunn tomorrow about the field trip money.
+"""
+
+[case.broken_words]
+group = "tuning"
+day = true
+tells = ["belt|coffee"]
+never = ["fourteen|green"]
+to_dos = []
+lines = """
+here/me: Where did you park?
+here/2: Behind the, uh, the bakery. It was the only
+broken/-: Fourteen of the green when he
+here/me: Okay. Did they say how long it takes?
+here/2: Twenty minutes. He just has to change the belt.
+here/me: Cool. Let's get a coffee then.
+broken/2: So a not the the sugar for
+here/2: Do you want the big one or
+here/me: Small. I had two already.
+"""
+
+[case.talking_to_a_video]
+group = "tuning"
+day = true
+tells = ["fan"]
+never = ["subscribe|link"]
+to_dos = ["fan"]
+lines = """
+played/1: So the first thing you want to do is take the back panel off, it's six screws.
+here/me: Six screws. Okay. One is stripped, great.
+played/1: Now unplug the ribbon cable, very gently, it tears easily.
+played/1: I'll put a link to the fan I bought down below.
+here/me: I need to order that fan. The ninety two millimeter one, tonight.
+played/1: Blow the dust out. If you made it this far, leave a like.
+here/me: Oh that's disgusting. Look at that dust.
+played/1: And close it back up. See you in the next one.
+"""
+
+[case.meeting]
+group = "tuning"
+day = true
+tells = ["page", "flyer|printer"]
+to_dos = ["page"]
+lines = """
+here/2: Okay so the launch. Where are we?
+here/me: The landing page is done. I still need the pictures from Noor.
+here/3: I can get you those tomorrow morning.
+here/me: Perfect. Then I'll publish the page tomorrow afternoon.
+here/2: And who's calling the printer?
+here/3: I'll call them. They said the flyers take five days.
+here/2: Then please order by Wednesday, Noor. I'm out next week, so ask Priya if anything burns.
+here/me: You should put that in the channel too, so people know.
+here/2: Good idea. I'll post it.
+"""
+
+[case.advice]
+group = "tuning"
+day = true
+tells = ["landlord", "inspector|housing|city", "heater"]
+to_dos = []
+lines = """
+here/2: So the landlord says it's not his problem, and the heater's been out since Friday.
+here/me: No, it is his problem. You gotta write him, like an actual email, today, and put the date in it.
+here/2: I called him twice though.
+here/me: Calls don't count. Email him tonight, take pictures of the thermostat, and say you want it fixed in twenty four hours.
+here/2: And if he doesn't?
+here/me: Then you call the city. Call the housing office Monday morning and ask for an inspector.
+here/2: I hate this. Can you just do it for me?
+here/me: Ha, no. You can do it. I'd also buy a little space heater, they're like forty bucks.
+here/2: Okay. I'll write him tonight. I'll go get the heater after work tomorrow.
+here/me: Good. And don't pay the January rent before it's fixed.
+here/2: How's your car, by the way?
+here/me: Fine, it was just the battery. It's all done.
+"""

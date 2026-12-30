@@ -43,11 +43,11 @@ def find_quote(segments: list[dict[str, Any]], line: int, quote: str) -> Quote |
         for first, start in enumerate(starts):
             if said.startswith(wanted, start):
                 last = bisect_right(starts, start + len(wanted) - 1) - 1
-                number, start_ms, _ = times[first]
-                # When people talk at once, the next line can be over before the first one is.
-                end_ms = max(end for _, _, end in times[first : last + 1])
-                found = Quote(start_ms, end_ms, range(number, times[last][0] + 1))
-                places.append((abs(number - line), found))
+                numbers, begins, ends = zip(*times[first : last + 1], strict=True)
+                # When people talk at once, the next line can begin before the last word of this one, and be
+                # over before it.
+                found = Quote(min(begins), max(ends), range(numbers[0], numbers[-1] + 1))
+                places.append((abs(numbers[0] - line), found))
     if places:
         return min(places, key=lambda place: (place[0], place[1][:2]))[1]
     return None

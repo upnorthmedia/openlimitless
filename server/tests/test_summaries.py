@@ -160,8 +160,8 @@ def test_an_action_item_links_to_the_words_it_came_from(
     assert moments.find(transcript["segments"], line, quote) == time
 
 
-def test_words_quoted_from_two_who_talk_at_once_end_after_they_begin() -> None:
-    """The second one is done before the first says the last word."""
+def test_words_quoted_from_two_who_talk_at_once_are_all_in_the_time_of_the_quote() -> None:
+    """The second one begins and is done before the first says the last word."""
     said = [[("I", 1000, 1400), ("say", 1400, 1800), ("goodbye", 4000, 5000)], [("okay", 2000, 2500)]]
     lines = [
         {
@@ -172,7 +172,7 @@ def test_words_quoted_from_two_who_talk_at_once_end_after_they_begin() -> None:
         }
         for line in said
     ]
-    assert moments.find(lines, 1, "goodbye okay") == (4000, 5000)
+    assert moments.find(lines, 1, "goodbye okay") == (2000, 5000)
 
 
 def test_a_model_that_is_down_leaves_the_transcript_usable_and_is_tried_until_it_is_back(

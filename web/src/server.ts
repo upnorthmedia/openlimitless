@@ -238,6 +238,8 @@ async function reach(path: string, { method = "GET", body, signal, toBegin = TO_
   try {
     const answer = await fetch(path, {
       method,
+      // Offline, Firefox can reuse a 401 from before sign-in. Only a fresh refusal ends the session.
+      cache: "no-store",
       signal: signal ? AbortSignal.any([signal, late.signal]) : late.signal,
       ...(body !== undefined && {
         body: JSON.stringify(body),

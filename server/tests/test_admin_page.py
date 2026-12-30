@@ -251,6 +251,11 @@ def test_a_code_ends_on_time_without_the_server_and_its_use_is_told_later(
     assert tablet.post("/v1/session", data={"code": code, "device_name": "Kitchen iPad"}).ok
     assert tablet.delete("/v1/session").ok
     tablet.dispose()
+
+    # Come back to the tab while still offline. Firefox used to give the page the 401 from before sign-in.
+    with app.expect_request("**/v1/me") as check:
+        refresh(app)
+    assert check.value.response() is None
     app.clock.set_fixed_time((app.evaluate("Date.now()") + 10 * 60_000) / 1000)
     expect(devices.get_by_role("heading", name="This code has ended")).to_be_visible()
     expect(drawn).to_have_count(0)

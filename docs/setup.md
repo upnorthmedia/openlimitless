@@ -13,11 +13,17 @@ Then: [use it in a browser](#use-it-in-a-browser), [upgrade](#upgrade), [change 
 ## What you need
 
 - A Limitless Pendant. This has been tried on one, with firmware 1.1.20.
-- An iPhone with iOS 18 or later, and a Mac with Xcode to put the app on it. It has been tried with Xcode 27.1.
+- An iPhone with iOS 18 or later. Only if you build the app yourself, a Mac with Xcode too. It has been tried with Xcode 27.1.
 - For the server, a Mac or Linux computer that stays on, with `git` and [Docker](https://docs.docker.com/get-started/get-docker/). Windows has not been tried. Intel, AMD and ARM all work. On Linux, use Docker Engine 28 or newer.
 - About 3 GB of free disk for the server to start with. Recordings need more as they pile up.
 
 ## 1. Put the app on your iPhone
+
+Get [Wordfob from the App Store](https://apps.apple.com/app/wordfob/id6852447951). It is free, and not available in China mainland. Then go on with [the first start](#the-first-start).
+
+### Build it yourself
+
+With a Mac and Xcode you can run the newest code instead, which can be ahead of the App Store. Your build has a bundle identifier of its own, so iOS takes it for another app than the one from the App Store. Each has its own recordings, and both would clear the pendant, so connect it to only one of them.
 
 On the Mac:
 
@@ -34,6 +40,8 @@ cd wordfob
 The app is called **Wordfob** on the iPhone.
 
 With a free Apple Account the app stops opening after 7 days and has to be run from Xcode again.
+
+### The first start
 
 To look around first, tap **Try sample recordings**. It needs no pendant and no server: a simulated pendant brings three made-up conversations with summaries, and transcripts you can search and ask, and a recording without words. They stay apart from your own recordings and are deleted when you tap **Leave samples**.
 
@@ -225,7 +233,7 @@ WORDFOB_TRANSCRIBE_ENGINE=faster-whisper
 
 If you transcribe on a GPU, start the server with the same files as before: [gpu.md](gpu.md) has the command. With Whisper it also builds the image on your computer, so there it takes the place of the last two commands.
 
-For the app, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay as long as the bundle identifier does.
+The iPhone updates an app from the App Store by itself, or when you tap **Update** there. If you built it yourself, run `git pull` on the Mac, then run it from Xcode again. Recordings on the iPhone stay as long as the bundle identifier does.
 
 **If you once changed the bundle identifier in Xcode**, write it into `Local.xcconfig` as `APP_ID = <your identifier>` and undo the change in `Pendant.xcodeproj` before you pull.
 

@@ -427,7 +427,7 @@ The phone was revoked, or the server was restored to a backup made before it was
 
 ### No transcript appears
 
-The first one waits for the speech model to download. `docker compose logs worker` shows what the worker is doing. A recording that could not be transcribed after 5 tries says why on the web app's [Server page](#use-it-in-a-browser), where you can try it again. This tries all of those again, and the speaker labels that failed:
+The first one waits for the speech model to download. `docker compose logs worker` shows what the worker is doing. A recording that could not be transcribed, after 5 tries or after one that no other would change, says why on the web app's [Server page](#use-it-in-a-browser), where you can try it again. This tries all of those again, and the speaker labels that failed:
 
 ```sh
 docker compose exec worker wordfob retry-transcripts

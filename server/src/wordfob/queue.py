@@ -22,6 +22,10 @@ STILL_FAILED = """
 """
 
 
+class GivenUp(RuntimeError):
+    """Raised by a handler whose next try would take as long and end the same way. The job fails at once."""
+
+
 @dataclass(frozen=True)
 class Job:
     id: str

@@ -19,7 +19,7 @@ import wordfob.jobs
 from wordfob import queue
 from wordfob.db import Connection, Pool
 from wordfob.discovery import modules
-from wordfob.queue import Job
+from wordfob.queue import GivenUp, Job
 
 log = logging.getLogger("wordfob.worker")
 
@@ -107,11 +107,11 @@ class Worker:
             raise
         except Exception as error:
             log.exception("%s %s failed", job.kind, job.id)
-            self._failed(job, f"{type(error).__name__}: {error}")
+            self._failed(job, f"{type(error).__name__}: {error}", isinstance(error, GivenUp))
         return True
 
-    def _failed(self, job: Job, error: str) -> None:
-        if job.attempts >= job.max_attempts:
+    def _failed(self, job: Job, error: str, for_good: bool) -> None:
+        if for_good or job.attempts >= job.max_attempts:
             self._give_up(job, error)
         else:
             with self._pool.connection() as conn:

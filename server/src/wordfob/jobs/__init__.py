@@ -5,7 +5,8 @@
 The worker commits what run leaves uncommitted together with the job's completion, or drops
 both if the job has gone to another worker. A run may commit earlier work itself. Commit or
 roll back before slow work, so no transaction stays open through it. Any exception means
-another try, so a run has to be safe to repeat.
+another try, so a run has to be safe to repeat. Only queue.GivenUp means none, for work that would take as
+long and end the same way.
 
 Long work goes a part at a time: a run saves one part and returns True to be run again for the
 rest. Its tries then start over, and jobs of quicker kinds get their turn in between.

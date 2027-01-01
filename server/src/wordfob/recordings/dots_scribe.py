@@ -24,8 +24,8 @@ _CUTS = 3
 _SHORTEST_CUT_S = 2
 # Now and then an answer goes round in circles, and can go on for 22,000 tokens, which takes half an hour. So
 # one gets this many for each second of sound, and a few more, as a short sound can have more in a second.
-# The busiest talk took up to 19 a second, and answers that said one thing over and over 27 to 62.
-_TOKENS_A_SECOND, _TOKENS_MORE = 25, 250
+# The busiest public conversation took 24 a second. One that is cut short by mistake is heard in halves.
+_TOKENS_A_SECOND, _TOKENS_MORE = 30, 250
 # It gives up once it has heard this many times the length of a sound in vain.
 _LOST = 2
 # A line says what another voice's does if so much of it, and no fewer words, are the same at the same time.

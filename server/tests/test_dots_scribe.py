@@ -314,8 +314,8 @@ def test_how_long_an_answer_may_be_goes_by_the_sound(engine: DotsScribe, scribe:
     scribe.transcribe = goes_on
     with pytest.raises(GivenUp):
         engine.transcribe(samples)
-    # The busiest talk takes 19 a second, and a part of a recording is 5 minutes long.
-    assert all(19 * seconds < most <= 25 * seconds + 250 for seconds, most in given)
+    # The busiest public conversation took 24 tokens a second.
+    assert all(24 * seconds < most <= 30 * seconds + 250 for seconds, most in given)
     in_vain = sum(seconds for seconds, _ in given if seconds >= 5)
     assert 2 * given[0][0] <= in_vain < 2.5 * given[0][0]
 

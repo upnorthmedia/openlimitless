@@ -26,6 +26,8 @@ _FILES = {
     "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
     "merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
 }
+# What an answer may have at most, by the model's maker.
+MOST_TOKENS = 22_000
 _ENCODER_LAYERS, _DECODER_LAYERS = 24, 28
 # How many rows of a table of numbers are held at once. The largest table has 151,936.
 _ROWS = 8192
@@ -174,7 +176,7 @@ def _describe(writer: Any, source: Path) -> None:
         "encoder.d_model": 1024, "encoder.num_layers": _ENCODER_LAYERS,
         "encoder.num_heads": 16, "encoder.ffn_dim": 4096,
         "encoder.chunk_frames": 100, "encoder.window_frames": 800,
-        "generation.max_new_tokens": 22_000,
+        "generation.max_new_tokens": MOST_TOKENS,
         "output.repetition_threshold": 20, "output.repetition_max_period": 20,
         "decoder.hidden_size": 2048, "decoder.intermediate_size": 6144,
         "decoder.num_hidden_layers": _DECODER_LAYERS, "decoder.num_attention_heads": 16,

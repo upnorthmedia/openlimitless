@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from wordfob.queue import GivenUp
 from wordfob.recordings.dots_model import dots_model
 from wordfob.recordings.engine import Segment, Transcription, Word
 from wordfob.recordings.samples import RATE, quietest_middle
@@ -21,6 +22,12 @@ from wordfob.recordings.word_times import WordTimes
 # A sound the model does not get through is cut in two this many times over, and never when it is this short.
 _CUTS = 3
 _SHORTEST_CUT_S = 2
+# Now and then an answer goes round in circles, and can go on for 22,000 tokens, which takes half an hour. So
+# one gets this many for each second of sound, and a few more, as a short sound can have more in a second.
+# The busiest public conversation took 24 a second. One that is cut short by mistake is heard in halves.
+_TOKENS_A_SECOND, _TOKENS_MORE = 30, 250
+# It gives up once it has heard this many times the length of a sound in vain.
+_LOST = 2
 # A line says what another voice's does if so much of it, and no fewer words, are the same at the same time.
 # Three words are as often two people who do say the same.
 _SAME, _SAME_WORDS = 0.75, 4
@@ -47,19 +54,24 @@ class DotsScribe:
             return Transcription("en", [])
         found = [
             segment
-            for turn in self._hear(speech.samples, _CUTS)
+            for turn in self._hear(speech.samples, _CUTS, [_LOST * len(speech.samples)])
             if (words := _english_words(turn.text))
             for segment in self._timed(turn, words, speech)
         ]
         return Transcription("en", _said_once(sorted(found, key=lambda segment: segment.start_ms)))
 
-    def _hear(self, samples: np.ndarray, cuts: int) -> list[Turn]:
-        heard = self._scribe.transcribe(samples)
+    def _hear(self, samples: np.ndarray, cuts: int, left: list[int]) -> list[Turn]:
+        """What is said. In left is how many more samples may be heard in vain."""
+        heard = self._scribe.transcribe(samples, _TOKENS_MORE + _TOKENS_A_SECOND * len(samples) // RATE)
         if (heard.turns or not heard.text) and heard.is_whole:
             return heard.turns
-        if cuts and len(samples) > _SHORTEST_CUT_S * RATE:
+        if not heard.is_whole:
+            left[0] -= len(samples)
+        if cuts and left[0] > 0 and len(samples) > _SHORTEST_CUT_S * RATE:
             middle = quietest_middle(samples)
-            first, second = self._hear(samples[:middle], cuts - 1), self._hear(samples[middle:], cuts - 1)
+            first, second = (
+                self._hear(half, cuts - 1, left) for half in (samples[:middle], samples[middle:])
+            )
             # It numbers the speakers of each half from 0, and nothing says who is who.
             others = 1 + max((turn.speaker for turn in first), default=-1)
             later = middle * 1000 // RATE
@@ -69,8 +81,8 @@ class DotsScribe:
             ]
         if not heard.is_whole:
             # What it has would take the place of words the recording may already have.
-            raise RuntimeError(
-                "The model stops before the end of what is said, also when it hears less at once"
+            raise GivenUp(
+                "The model does not come to the end of what is said, also when it hears less at once"
             )
         return [Turn(heard.text, 0, len(samples) * 1000 // RATE, 0)]
 

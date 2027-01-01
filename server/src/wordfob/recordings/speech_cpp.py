@@ -9,19 +9,22 @@ import ctypes
 import platform
 import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from ctypes import POINTER, byref, c_char_p, c_double, c_float, c_int, c_size_t, c_void_p
 from pathlib import Path
+from threading import Event
 from typing import Any, NamedTuple
 
 import numpy as np
 
+from wordfob.recordings.dots_model import MOST_TOKENS
 from wordfob.recordings.engine import EngineUnavailable
 from wordfob.recordings.samples import RATE
 
 # Of include/speech.h, whose major version goes up when any of what is used here changes.
 _API = 4
-_OK, _COMPLETE = 0, 0
+_OK, _CANCELLED, _COMPLETE = 0, 1, 0
 _TIMESTAMPS, _SPEAKERS = 8, 59
 # What speech-runner builds for, in the words of /proc/cpuinfo.
 _ASKS_FOR = {"x86_64": {"avx2", "bmi2", "f16c", "fma"}, "aarch64": {"asimddp", "asimdhp"}}
@@ -104,19 +107,30 @@ class SpeechCpp:
             self._call("speech_load_params_set_threads", params, threads)
             self._call("speech_model_load", str(model).encode(), params, byref(self._model))
 
-    def transcribe(self, samples: np.ndarray) -> Heard:
-        """Who says what in up to 20 minutes of 16 kHz mono float samples."""
-        stopped: list[BaseException] = []
+    def transcribe(self, samples: np.ndarray, most_tokens: int) -> Heard:
+        """Who says what in up to 20 minutes of 16 kHz mono float samples.
 
-        # Python handles a signal only while it runs, so without this a worker told to stop would find out
-        # after the whole part. What a handler raises would be lost in here.
+        An answer that grows longer than this many tokens is stopped, and nothing of it is left.
+        """
+        stop = Event()
+        # Python handles a signal only in its main thread and only between two steps of its own, and what the
+        # handler raises inside a function that the library calls is lost. So the library has another thread,
+        # and a worker told to stop finds out here at once.
+        with ThreadPoolExecutor(1) as thread:
+            try:
+                return thread.submit(self._transcribe, samples, most_tokens, stop).result()
+            except BaseException:
+                stop.set()
+                raise
+
+    def _transcribe(self, samples: np.ndarray, most_tokens: int, stop: Event) -> Heard:
+        # The sound is the first two thirds of the work, and the most tokens the model may write the last.
+        most_done = (2 + most_tokens / MOST_TOKENS) / 3
+
         @_ON_PROGRESS
         def on_progress(done: float, _: Any) -> int:
-            try:
-                return len(stopped)
-            except BaseException as error:
-                stopped.append(error)
-                return 1
+            # It says 1 once it has finished.
+            return stop.is_set() or most_done < done < 1
 
         samples = np.ascontiguousarray(samples, np.float32)
         with self._made("speech_request_new", "speech_request_free", self._model) as request:
@@ -126,8 +140,8 @@ class SpeechCpp:
                 self._call("speech_request_set_bool", request, option, 1)
             self._call("speech_request_set_progress", request, on_progress, None)
             status = self._library.speech_transcribe(request)
-            if stopped:
-                raise stopped[0]
+            if status == _CANCELLED:
+                return Heard("", [], False)
             self._check(status)
             result = self._library.speech_request_result(request)
             return Heard(

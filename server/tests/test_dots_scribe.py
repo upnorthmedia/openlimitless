@@ -8,11 +8,16 @@ The model is 2.5 GB, so what it wrote for the conversations is kept in fixtures/
 else is real: the voices, the model that times the words, and the one that finds silence.
 """
 
+import ctypes
 import json
+import os
+import signal
+import time
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import deleting
 import huggingface_hub
@@ -36,13 +41,15 @@ from test_speakers import (
 
 from wordfob.db import Connection
 from wordfob.jobs import transcribe
+from wordfob.queue import GivenUp
 from wordfob.recordings import dots_model, dots_scribe
 from wordfob.recordings.dots_scribe import DotsScribe
 from wordfob.recordings.engine import EngineUnavailable, Segment, Transcription, Word, load_engine
 from wordfob.recordings.loudness import Evened
 from wordfob.recordings.samples import RATE, stretch
-from wordfob.recordings.speech_cpp import Heard, Turn, check_processor
+from wordfob.recordings.speech_cpp import Heard, SpeechCpp, Turn, check_processor
 from wordfob.recordings.word_times import WordTimes
+from wordfob.worker import Stopping
 
 type Work = Callable[..., None]
 type Command = Callable[..., str]
@@ -61,7 +68,7 @@ class Scribe:
     def __init__(self) -> None:
         self.given: list[np.ndarray] = []
 
-    def transcribe(self, samples: np.ndarray) -> Heard:
+    def transcribe(self, samples: np.ndarray, most_tokens: int) -> Heard:
         self.given.append(samples)
         [sound] = [
             name
@@ -147,7 +154,7 @@ def hum() -> np.ndarray:
 def test_a_tune_is_not_heard(engine: DotsScribe, scribe: Scribe) -> None:
     """In three seconds of music the model wrote a sentence that nobody had said."""
     wrote = "The world is full of love."
-    scribe.transcribe = lambda _: Heard(wrote, [Turn(wrote, 250, 2750, 0)], True)
+    scribe.transcribe = lambda *_: Heard(wrote, [Turn(wrote, 250, 2750, 0)], True)
     tune = hum()
     assert len(get_speech_timestamps(tune)) > 0
     assert engine.transcribe(tune).segments == []
@@ -223,9 +230,130 @@ def test_a_sound_the_model_does_not_get_through_is_heard_again_in_halves(
 def test_the_beginning_of_a_sound_does_not_pass_for_all_of_it(engine: DotsScribe, scribe: Scribe) -> None:
     """AGENTS.md, Jobs: a recording's words stay until the new ones replace them. A part of them may not."""
     first = turns("kitchen")[0]
-    scribe.transcribe = lambda _: Heard(first.text, [first], False)
-    with pytest.raises(RuntimeError, match="The model stops before the end of what is said"):
+    scribe.transcribe = lambda *_: Heard(first.text, [first], False)
+    with pytest.raises(GivenUp, match="The model does not come to the end of what is said"):
         engine.transcribe(stretch(conversation("kitchen")[0], 0))
+
+
+class Library:
+    """Stands in for speech.cpp while it writes an answer of so many tokens, each in a hundredth of a second.
+
+    As there, what Python raises while the library runs is printed and lost.
+    """
+
+    def __init__(self, tokens: int, writes: Callable[[], None] = lambda: None) -> None:
+        self.tokens, self.writes, self.written, self.status = tokens, writes, 0, 0
+        self.speech_transcribe = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)(self._transcribe)
+
+    def _transcribe(self, _: int) -> int:
+        while self.written < self.tokens:
+            self.written += 1
+            self.writes()
+            time.sleep(0.01)
+            if self.on_progress((2 + self.written / 22_000) / 3, None):
+                self.status = 1
+                return 1
+        self.on_progress(1, None)
+        return 0
+
+    def speech_request_set_progress(self, _: Any, on_progress: Any, __: None) -> int:
+        self.on_progress = on_progress
+        return 0
+
+    def speech_result_text(self, _: int) -> bytes:
+        return b"Good morning."
+
+    def speech_result_segment_count(self, _: int) -> int:
+        return 0
+
+    def __getattr__(self, name: str) -> Callable[..., int]:
+        return lambda *_: 0
+
+
+def speech_cpp(library: Library) -> SpeechCpp:
+    runner = SpeechCpp.__new__(SpeechCpp)
+    runner._library, runner._model = library, None
+    return runner
+
+
+@pytest.mark.parametrize(("tokens", "written", "whole"), [(20, 20, True), (21, 21, False), (500, 21, False)])
+def test_an_answer_that_goes_on_and_on_is_stopped(tokens: int, written: int, whole: bool) -> None:
+    """The model wrote for half an hour at a recording of 4 minutes, and new ones waited."""
+    library = Library(tokens)
+    heard = speech_cpp(library).transcribe(np.zeros(RATE, np.float32), 20)
+    assert (library.written, heard.is_whole) == (written, whole)
+    assert heard.text == ("Good morning." if whole else "")
+
+
+def test_a_worker_told_to_stop_does_not_wait_for_the_answer() -> None:
+    """It went on to the next job instead, until Docker ended it."""
+    library = Library(3000, lambda: library.written == 5 and os.kill(os.getpid(), signal.SIGTERM))
+
+    def stop(*_: object) -> None:
+        raise Stopping
+
+    before = signal.signal(signal.SIGTERM, stop)
+    try:
+        with pytest.raises(Stopping):
+            speech_cpp(library).transcribe(np.zeros(RATE, np.float32), 3000)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert library.status == 1
+    assert library.written < 100
+
+
+def test_how_long_an_answer_may_be_goes_by_the_sound(engine: DotsScribe, scribe: Scribe) -> None:
+    """And once it was heard twice over in vain, the model gives up, also if it could hear shorter pieces."""
+    samples = stretch(conversation("kitchen")[0], 0)
+    given: list[tuple[float, int]] = []
+
+    def goes_on(samples: np.ndarray, most_tokens: int) -> Heard:
+        given.append((len(samples) / RATE, most_tokens))
+        return Heard("", [], len(samples) < 5 * RATE)
+
+    scribe.transcribe = goes_on
+    with pytest.raises(GivenUp):
+        engine.transcribe(samples)
+    # The busiest public conversation took 24 tokens a second.
+    assert all(24 * seconds < most <= 30 * seconds + 250 for seconds, most in given)
+    in_vain = sum(seconds for seconds, _ in given if seconds >= 5)
+    assert 2 * given[0][0] <= in_vain < 2.5 * given[0][0]
+
+
+@pytest.mark.parametrize("before", ["has words", "is new"])
+def test_a_recording_the_model_does_not_get_through_does_not_hold_up_the_next(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    engine: DotsScribe,
+    scribe: Scribe,
+    monkeypatch: pytest.MonkeyPatch,
+    before: str,
+) -> None:
+    """It is tried once, because it would end the same way each time, and keeps the words it has."""
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Evened(engine))
+    store_kitchen(conn, owner)
+    if before == "has words":
+        work()
+        ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
+    words = [turn.text.strip() for turn in turns("kitchen")] if before == "has words" else []
+    hear = scribe.transcribe
+    scribe.transcribe = lambda samples, most: (
+        hear(samples, most) if len(samples) < 20 * RATE else Heard("", [], False)
+    )
+    monkeypatch.setattr(dots_scribe, "_CUTS", 0)
+    store_garage(conn, owner)
+    work()
+    failed = transcript_at(api, 100)
+    assert [line["text"] for line in failed["segments"]] == words
+    # A transcript with words is ready, and says what became of the one that was to replace it.
+    status = ("ready", "failed") if before == "has words" else ("failed", None)
+    assert (failed["status"], failed["again"]) == status
+    assert "does not come to the end of what is said" in failed["error"]
+    jobs = conn.execute("SELECT status, attempts FROM job WHERE kind = 'transcribe' AND status = 'failed'")
+    assert jobs.fetchall() == [{"status": "failed", "attempts": 1}]
+    assert transcript_at(api, 200)["status"] == "ready"
 
 
 @pytest.fixture

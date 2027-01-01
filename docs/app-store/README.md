@@ -17,6 +17,7 @@ App Store Connect has no other source: change a text here first, then there.
 4. **Attach the video** under App Review Information. It shows a real iPhone pairing with the real pendant, filmed by a camera, which Apple [requires of an app that needs hardware](https://developer.apple.com/help/app-review/before-submitting-for-review/complete-review/). It isn't in this repository. Look at every second of a new one: nothing on the phone may show a real recording's title, words or names.
 5. **Ask the owner** to read the page as people will see it, and to give the answers that are theirs.
 6. **The owner submits it.** Nobody else does.
+7. **The owner releases it.** With "Manually release this version" chosen, an approved version waits as Pending Developer Release until someone presses **Release This Version**. That takes a person signed in as Account Holder, Admin or App Manager, because the key for uploads can't do it. The [public page](https://apps.apple.com/app/wordfob/id6852447951) can take up to 24 hours to appear. For 1.0 it took about 2.
 
 If Apple refuses something, its words are under App Review in App Store Connect. Fix what they name, and answer there.
 

@@ -8,7 +8,7 @@ Wordfob is an iPhone app. It moves the recordings off your pendant over Bluetoot
 
 Add a server that you run yourself, and it backs the recordings up and turns the speech into text. You can then read, search and ask about them, on the iPhone or in a browser. The server is optional.
 
-**You can't download Wordfob yet.** It is not in the App Store, and there is no public TestFlight. For now you put it on your iPhone from a Mac with Xcode.
+**[Wordfob is in the App Store](https://apps.apple.com/app/wordfob/id6852447951)**, free, for iPhones with iOS 18 or later. It is not available in China mainland.
 
 This is an independent project. It is not affiliated with or endorsed by Limitless or Meta. It has been tried on one pendant, with firmware 1.1.20.
 
@@ -52,20 +52,16 @@ The pendant records everyone near it, not only you. The app says so before you c
 
 ## What comes next
 
-Next is a version of Wordfob that anyone can install:
+These are planned:
 
-1. Sample recordings, so that you can try the app without a pendant or a server.
-2. TestFlight for more people, then the App Store.
-
-These are planned too:
-
+- TestFlight for anyone who wants to try a version before it is in the App Store.
 - Keeping audio only as long as you choose, and deleting in the web app.
 
 The [roadmap](ROADMAP.md) has the whole list.
 
 ## Quick start
 
-First put the app on your iPhone, with iOS 18 or later. That takes a Mac with Xcode: [the steps](docs/setup.md#1-put-the-app-on-your-iphone).
+First get the app [from the App Store](https://apps.apple.com/app/wordfob/id6852447951), on an iPhone with iOS 18 or later. You can also [build it yourself](docs/setup.md#1-put-the-app-on-your-iphone) on a Mac with Xcode.
 
 Then start the server on a Mac or Linux computer with [Docker](https://docs.docker.com/get-started/get-docker/) that stays on:
 

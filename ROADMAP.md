@@ -102,7 +102,7 @@ These start after End-to-end proof, except Stuck page plan, which starts after B
 
 ### To the App Store
 
-Nobody outside the project can install the app yet, except from Xcode. Its TestFlight is not public.
+[Wordfob 1.0](https://apps.apple.com/app/wordfob/id6852447951) came out on December 31, 2026. Its TestFlight is not public: Apple has approved it for people outside the project, and nobody has been invited.
 
 - [x] Original name for the iPhone app: Wordfob. *Launch plan*
 - [x] Apple Developer account. *Launch plan*
@@ -111,7 +111,8 @@ Nobody outside the project can install the app yet, except from Xcode. Its TestF
 - [x] Say in the app what is recorded and where the words go, and ask before the first question goes to a hosted model. *Launch plan*
 - [x] The name Wordfob for the server, its commands and the project, without a running server losing anything. *Launch plan*
 - [x] Privacy policy and recording-consent guidance. *Launch plan*
-- [ ] TestFlight for people outside the project, then the App Store. *Launch plan*
+- [x] The App Store. *Launch plan*
+- [ ] TestFlight for people outside the project. *Launch plan*
 
 Two more parts came from `todo.md` and are done: *Force-quit relaunch* keeps syncing after the app is swiped away, and *Short recording fix* removed the wrongly dated recording under a second long.
 

@@ -43,6 +43,9 @@ class Transcription:
     language: str | None
     """Such as "en". None from an engine that does not say."""
     segments: list[Segment]
+    is_final: bool = False
+    """Whether these words are kept also when more of the recording comes, because the engine did not get
+    through all of the sound and would take long to fail again."""
 
 
 class Engine(Protocol):
@@ -152,6 +155,9 @@ class EngineUnavailable(Exception):
 # Listens again for the names on the list, after an engine that cannot read it. How often it is right
 # was measured with this one: docs/transcription.md.
 _NAMES_MODEL = "small"
+# The Cohere model that hears what dots.scribe-mini does not get through. The large one and dots.scribe-mini
+# would need some 10 GB together.
+_SECOND_SIZE = "nano"
 
 
 def _setting(name: str) -> str:
@@ -211,6 +217,7 @@ def _cohere() -> Engine:
 
 
 def _dots_scribe() -> Engine:
+    from wordfob.recordings.cohere import Cohere, cohere_model
     from wordfob.recordings.dots_scribe import DotsScribe
 
     if (language := _setting("LANGUAGE")) not in ("", "en"):
@@ -224,7 +231,9 @@ def _dots_scribe() -> Engine:
             "It needs speech.cpp, which the server's image has. Without the image, scripts/speech-runner "
             "builds it, and WORDFOB_SPEECH_LIBRARY says where the file is"
         )
-    return DotsScribe(Path(library), "cpu", _threads())
+    # It is needed once in a long while, and then it has to be there.
+    cohere_model(_SECOND_SIZE)
+    return DotsScribe(Path(library), "cpu", _threads(), lambda: Cohere(_SECOND_SIZE, "en", False, _threads()))
 
 
 ENGINES: dict[str, Callable[[], Engine]] = {

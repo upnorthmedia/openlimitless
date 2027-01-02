@@ -41,8 +41,8 @@ from test_speakers import (
 
 from wordfob.db import Connection
 from wordfob.jobs import transcribe
-from wordfob.queue import GivenUp
 from wordfob.recordings import dots_model, dots_scribe
+from wordfob.recordings.cohere import Cohere
 from wordfob.recordings.dots_scribe import DotsScribe
 from wordfob.recordings.engine import EngineUnavailable, Segment, Transcription, Word, load_engine
 from wordfob.recordings.loudness import Evened
@@ -91,7 +91,7 @@ def scribe(monkeypatch: pytest.MonkeyPatch) -> Scribe:
 
 @pytest.fixture
 def engine(scribe: Scribe) -> DotsScribe:
-    return DotsScribe(Path("the library"), "cpu", 4)
+    return DotsScribe(Path("the library"), "cpu", 4, lambda: Cohere("nano", "en", False, 4))
 
 
 def starts(heard: Transcription, *wanted: str) -> list[int]:
@@ -227,12 +227,42 @@ def test_a_sound_the_model_does_not_get_through_is_heard_again_in_halves(
     assert [line.voice for line in heard.segments] == [0, 1, 0, 2, 3, 2]
 
 
-def test_the_beginning_of_a_sound_does_not_pass_for_all_of_it(engine: DotsScribe, scribe: Scribe) -> None:
-    """AGENTS.md, Jobs: a recording's words stay until the new ones replace them. A part of them may not."""
-    first = turns("kitchen")[0]
-    scribe.transcribe = lambda *_: Heard(first.text, [first], False)
-    with pytest.raises(GivenUp, match="The model does not come to the end of what is said"):
-        engine.transcribe(stretch(conversation("kitchen")[0], 0))
+def gets_through(scribe: Scribe, seconds: float) -> list[float]:
+    """Has the model come to no end of any longer sound. Returns the lengths it is given, as it goes."""
+    hear, given = scribe.transcribe, []
+
+    def transcribe(samples: np.ndarray, most_tokens: int) -> Heard:
+        given.append(len(samples) / RATE)
+        return hear(samples, most_tokens) if given[-1] < seconds else Heard("Good morning.", [], False)
+
+    scribe.transcribe = transcribe
+    return given
+
+
+def test_what_the_model_does_not_get_through_is_heard_by_cohere(
+    engine: DotsScribe, scribe: Scribe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One such stretch of 5 minutes left a recording of 7 hours without its new words."""
+    monkeypatch.setattr(dots_scribe, "_CUTS", 1)
+    # Of its halves, of 12.7 and 13.8 seconds, the second.
+    gets_through(scribe, 13)
+    quiet = np.random.default_rng(1).normal(0, 1e-4, 60 * RATE).astype(np.float32)
+    # Without the quiet at its beginning, as the silence filter leaves some of the minute ahead of it.
+    samples = stretch(conversation("kitchen")[0], 0)[15 * RATE // 100 :]
+    heard = engine.transcribe(np.concatenate([quiet, samples]))
+    assert heard.is_final
+    lines = [line.text.strip() for line in heard.segments]
+    assert lines[:3] == [turn.text.strip() for turn in turns("kitchen")[:3]]
+    said = " ".join(lines[3:]).lower()
+    assert all(word in said for word in ("coffee", "plumber", "leaking", "garden", "dripping", "forget"))
+    # Also after a silence that neither of them hears.
+    assert starts(heard, "sleep", "plumber", "forget") == pytest.approx([61_290, 74_510, 85_420], abs=200)
+    # Cohere does not say who speaks, so nothing says that two of its lines are one person's.
+    assert [line.voice for line in heard.segments] == [0, 1, 0, *range(2, len(lines) - 1)]
+
+
+def test_what_the_model_gets_through_is_heard_again_with_what_comes(engine: DotsScribe) -> None:
+    assert not engine.transcribe(stretch(conversation("kitchen")[0], 0)).is_final
 
 
 class Library:
@@ -303,7 +333,8 @@ def test_a_worker_told_to_stop_does_not_wait_for_the_answer() -> None:
 
 
 def test_how_long_an_answer_may_be_goes_by_the_sound(engine: DotsScribe, scribe: Scribe) -> None:
-    """And once it was heard twice over in vain, the model gives up, also if it could hear shorter pieces."""
+    """And once it was heard twice over in vain, no more of it is cut, also if the model could hear shorter
+    pieces. It was minutes of work for each."""
     samples = stretch(conversation("kitchen")[0], 0)
     given: list[tuple[float, int]] = []
 
@@ -312,16 +343,49 @@ def test_how_long_an_answer_may_be_goes_by_the_sound(engine: DotsScribe, scribe:
         return Heard("", [], len(samples) < 5 * RATE)
 
     scribe.transcribe = goes_on
-    with pytest.raises(GivenUp):
-        engine.transcribe(samples)
+    engine.transcribe(samples)
     # The busiest public conversation took 24 tokens a second.
     assert all(24 * seconds < most <= 30 * seconds + 250 for seconds, most in given)
     in_vain = sum(seconds for seconds, _ in given if seconds >= 5)
-    assert 2 * given[0][0] <= in_vain < 2.5 * given[0][0]
+    assert 2 * given[0][0] <= in_vain < 3 * given[0][0]
+
+
+@pytest.fixture
+def heard_by_dots(engine: DotsScribe, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transcribe, "load_engine", lambda: Evened(engine))
+    short_parts(monkeypatch)
+
+
+def test_a_recording_has_the_words_of_all_its_parts_when_the_model_does_not_get_through_one(
+    api: TestClient,
+    conn: Connection,
+    owner: str,
+    work: Work,
+    heard_by_dots: None,
+    scribe: Scribe,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It had none of them, or kept those from before."""
+    monkeypatch.setattr(dots_scribe, "_CUTS", 0)
+    # Of its parts, of 8.5, 11.5 and 11 seconds, the second.
+    given = gets_through(scribe, 11.2)
+    store(conn, owner, audio_pages(party()))
+    work()
+    assert given == pytest.approx([8.52, 11.52, 10.96], abs=0.1)
+    found = transcript_at(api, 100)
+    assert (found["status"], found["error"], found["engine"]) == ("ready", None, "dots-scribe")
+    lines = [line["text"].strip() for line in found["segments"]]
+    assert (lines[:2], lines[-3:]) == ([text for text, _ in PARTY[:2]], [text for text, _ in PARTY[-3:]])
+    said = " ".join(lines[2:-3]).lower()
+    assert all(word in said for word in ("coffee", "bread", "plumber", "leaking"))
+    # Emma, Adam and Bella, and nobody else. Who says what in the part between goes by the sound.
+    who = whose(api)
+    assert (who[:2], who[-3:]) == (["Speaker 1", "Speaker 2"], ["Speaker 1", "Speaker 3", "Speaker 2"])
+    assert {one for one in who if one} == {"Speaker 1", "Speaker 2", "Speaker 3"}
 
 
 @pytest.mark.parametrize("before", ["has words", "is new"])
-def test_a_recording_the_model_does_not_get_through_does_not_hold_up_the_next(
+def test_a_recording_that_neither_engine_gets_through_does_not_hold_up_the_next(
     api: TestClient,
     conn: Connection,
     owner: str,
@@ -331,18 +395,20 @@ def test_a_recording_the_model_does_not_get_through_does_not_hold_up_the_next(
     monkeypatch: pytest.MonkeyPatch,
     before: str,
 ) -> None:
-    """It is tried once, because it would end the same way each time, and keeps the words it has."""
+    """It is tried once, because each try would take minutes, and keeps the words it has."""
     monkeypatch.setattr(transcribe, "load_engine", lambda: Evened(engine))
     store_kitchen(conn, owner)
     if before == "has words":
         work()
         ask(api, "POST", f"recordings/{recording_at(api, 100)}/transcript", 202)
     words = [turn.text.strip() for turn in turns("kitchen")] if before == "has words" else []
-    hear = scribe.transcribe
-    scribe.transcribe = lambda samples, most: (
-        hear(samples, most) if len(samples) < 20 * RATE else Heard("", [], False)
-    )
+
+    def too_little_memory() -> None:
+        raise MemoryError("no room for the model")
+
+    gets_through(scribe, 20)
     monkeypatch.setattr(dots_scribe, "_CUTS", 0)
+    monkeypatch.setattr(engine, "_load_second", too_little_memory)
     store_garage(conn, owner)
     work()
     failed = transcript_at(api, 100)
@@ -350,16 +416,10 @@ def test_a_recording_the_model_does_not_get_through_does_not_hold_up_the_next(
     # A transcript with words is ready, and says what became of the one that was to replace it.
     status = ("ready", "failed") if before == "has words" else ("failed", None)
     assert (failed["status"], failed["again"]) == status
-    assert "does not come to the end of what is said" in failed["error"]
+    assert "the engine that hears it instead failed. MemoryError: no room" in failed["error"]
     jobs = conn.execute("SELECT status, attempts FROM job WHERE kind = 'transcribe' AND status = 'failed'")
     assert jobs.fetchall() == [{"status": "failed", "attempts": 1}]
     assert transcript_at(api, 200)["status"] == "ready"
-
-
-@pytest.fixture
-def heard_by_dots(engine: DotsScribe, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(transcribe, "load_engine", lambda: Evened(engine))
-    short_parts(monkeypatch)
 
 
 PARTY = [
@@ -503,8 +563,8 @@ class Hears:
 
     name, model = "hears", "none"
 
-    def __init__(self, *answers: list[Said]) -> None:
-        self.answers = iter(answers)
+    def __init__(self, *answers: list[Said], is_final: bool = False) -> None:
+        self.answers, self.is_final = iter(answers), is_final
 
     def transcribe(self, samples: np.ndarray, vocabulary: list[str]) -> Transcription:
         lines = []
@@ -513,7 +573,27 @@ class Hears:
             times = pairwise(start + (end - start) * number // len(said) for number in range(len(said) + 1))
             words = [Word(word, *time, 1.0) for word, time in zip(said, times, strict=True)]
             lines.append(Segment(f" {text}", start, end, words, voice=voice))
-        return Transcription("en", lines)
+        return Transcription("en", lines, self.is_final)
+
+
+def test_a_part_that_is_kept_and_what_comes_after_it_do_not_make_one_speaker_of_two(
+    api: TestClient, conn: Connection, owner: str, work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first voice of each part has the number 0, and the labels were made for both parts at once."""
+    emma, adam = turns("kitchen")[:2]
+    after = 3 * 1440
+    engine = Hears(
+        [(emma.start_ms, emma.end_ms, emma.text)],
+        [(adam.start_ms - after, adam.end_ms - after, adam.text)],
+        is_final=True,
+    )
+    monkeypatch.setattr(transcribe, "load_engine", lambda: engine)
+    pages = audio_pages(conversation("kitchen")[0])
+    store(conn, owner, {number: page for number, page in pages.items() if number < 103})
+    work()
+    store(conn, owner, {number: page for number, page in pages.items() if number < 106})
+    work()
+    assert whose(api) == ["Speaker 1", "Speaker 2"]
 
 
 BEGINS, ENDS = "I have to call the plumber today", "because the kitchen sink is leaking again."

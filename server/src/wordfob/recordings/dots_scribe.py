@@ -4,20 +4,23 @@ It hears several people at once, so its lines can overlap. docs/transcription.md
 the other engines.
 """
 
+import logging
 import re
 import unicodedata
-from collections.abc import Iterator, Sequence
-from itertools import accumulate, groupby
+from collections.abc import Callable, Iterator, Sequence
+from itertools import accumulate, count, groupby
 from pathlib import Path
 
 import numpy as np
 
 from wordfob.queue import GivenUp
 from wordfob.recordings.dots_model import dots_model
-from wordfob.recordings.engine import Segment, Transcription, Word
+from wordfob.recordings.engine import Engine, Segment, Transcription, Word
 from wordfob.recordings.samples import RATE, quietest_middle
 from wordfob.recordings.speech_cpp import SpeechCpp, Turn
 from wordfob.recordings.word_times import WordTimes
+
+log = logging.getLogger("wordfob.engine")
 
 # A sound the model does not get through is cut in two this many times over, and never when it is this short.
 _CUTS = 3
@@ -26,7 +29,7 @@ _SHORTEST_CUT_S = 2
 # one gets this many for each second of sound, and a few more, as a short sound can have more in a second.
 # The busiest public conversation took 24 a second. One that is cut short by mistake is heard in halves.
 _TOKENS_A_SECOND, _TOKENS_MORE = 30, 250
-# It gives up once it has heard this many times the length of a sound in vain.
+# Once it has heard this many times the length of a sound in vain, it cuts no more. It hears the rest once.
 _LOST = 2
 # A line says what another voice's does if so much of it, and no fewer words, are the same at the same time.
 # Three words are as often two people who do say the same.
@@ -36,15 +39,19 @@ _SAME_TIME_MS = 500
 _WORD = re.compile(r"\S*\w\S*(?:\s+[^\w\s]+(?!\S))*")
 _NOT_A_LETTER = re.compile(r"[^\w']+")
 
+type Stretch = tuple[int, int]
+"""From which sample to which."""
+
 
 class DotsScribe:
     name = "dots-scribe"
     model = "dots.scribe-mini"
     reads_vocabulary = False
 
-    def __init__(self, library: Path, device: str, threads: int) -> None:
+    def __init__(self, library: Path, device: str, threads: int, load_second: Callable[[], Engine]) -> None:
         self._scribe = SpeechCpp(library, dots_model(), device, threads)
         self._word_times = WordTimes(threads)
+        self._load_second = load_second
 
     def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:
         speech = _Speech(samples)
@@ -52,55 +59,79 @@ class DotsScribe:
             # Where nobody speaks it writes something all the same, such as a Chinese "mm", and of a tune the
             # silence filter can leave some seconds.
             return Transcription("en", [])
+        turns, lost = self._hear(speech.samples, _CUTS, [_LOST * len(speech.samples)])
         found = [
             segment
-            for turn in self._hear(speech.samples, _CUTS, [_LOST * len(speech.samples)])
+            for turn in turns
             if (words := _english_words(turn.text))
             for segment in self._timed(turn, words, speech)
         ]
-        return Transcription("en", _said_once(sorted(found, key=lambda segment: segment.start_ms)))
+        if lost:
+            found += self._heard_by_second(
+                lost, 1 + max((turn.speaker for turn in turns), default=-1), speech
+            )
+        lines = _said_once(sorted(found, key=lambda segment: segment.start_ms))
+        return Transcription("en", lines, is_final=bool(lost))
 
-    def _hear(self, samples: np.ndarray, cuts: int, left: list[int]) -> list[Turn]:
-        """What is said. In left is how many more samples may be heard in vain."""
+    def _hear(self, samples: np.ndarray, cuts: int, left: list[int]) -> tuple[list[Turn], list[Stretch]]:
+        """What is said, and the stretches the model did not get through. In left is how many more samples may
+        be heard in vain."""
         heard = self._scribe.transcribe(samples, _TOKENS_MORE + _TOKENS_A_SECOND * len(samples) // RATE)
         if (heard.turns or not heard.text) and heard.is_whole:
-            return heard.turns
+            return heard.turns, []
         if not heard.is_whole:
             left[0] -= len(samples)
         if cuts and left[0] > 0 and len(samples) > _SHORTEST_CUT_S * RATE:
             middle = quietest_middle(samples)
-            first, second = (
-                self._hear(half, cuts - 1, left) for half in (samples[:middle], samples[middle:])
-            )
+            first, lost = self._hear(samples[:middle], cuts - 1, left)
+            second, more_lost = self._hear(samples[middle:], cuts - 1, left)
             # It numbers the speakers of each half from 0, and nothing says who is who.
             others = 1 + max((turn.speaker for turn in first), default=-1)
             later = middle * 1000 // RATE
-            return first + [
+            turns = first + [
                 Turn(turn.text, turn.start_ms + later, turn.end_ms + later, turn.speaker + others)
                 for turn in second
             ]
+            return turns, lost + [(middle + start, middle + stop) for start, stop in more_lost]
         if not heard.is_whole:
-            # What it has would take the place of words the recording may already have.
+            # The beginning of an answer would pass for all that is said.
+            return [], [(0, len(samples))]
+        return [Turn(heard.text, 0, len(samples) * 1000 // RATE, 0)], []
+
+    def _heard_by_second(self, lost: list[Stretch], voice: int, speech: "_Speech") -> list[Segment]:
+        """What another engine hears where the model did not get through, in voices from this number on.
+
+        That engine tells no voices apart. So each of its lines has a voice of its own, and the speaker labels
+        find out whose it is by its sound.
+        """
+        log.warning(
+            "The model did not get through %d seconds of sound, and another engine hears them",
+            sum(stop - start for start, stop in lost) // RATE,
+        )
+        voices, found = count(voice), []
+        try:
+            second = self._load_second()
+            for start, stop in lost:
+                later = start * 1000 // RATE
+                for line in second.transcribe(speech.samples[start:stop]).segments:
+                    words = [word.text for word in line.words]
+                    times = [(later + word.start_ms, later + word.end_ms) for word in line.words]
+                    found += _lines(words, times, next(voices), speech)
+        except Exception as error:
+            # Another try would first hear all of it in vain again.
             raise GivenUp(
-                "The model does not come to the end of what is said, also when it hears less at once"
-            )
-        return [Turn(heard.text, 0, len(samples) * 1000 // RATE, 0)]
+                "The model does not come to the end of what is said, and the engine that hears it instead "
+                f"failed. {type(error).__name__}: {error}"
+            ) from error
+        return found
 
     def _timed(self, turn: Turn, words: list[str], speech: "_Speech") -> Iterator[Segment]:
-        """The turn's words at their times in the recording. A silence that was taken out ends a line."""
+        """The turn's words at their times in the recording."""
         sound = speech.samples[turn.start_ms * RATE // 1000 : turn.end_ms * RATE // 1000]
         times = [
             (turn.start_ms + start, turn.start_ms + end) for start, end in self._word_times.find(words, sound)
         ]
-        timed = zip(words, times, strict=True)
-        for piece, said in groupby(timed, lambda word: speech.piece_at(sum(word[1]) // 2)):
-            # It gives no measure of how sure it is.
-            line = [
-                Word(word, speech.original(piece, start), speech.original(piece, end), 1.0)
-                for word, (start, end) in said
-            ]
-            text = "".join(f" {word.text}" for word in line)
-            yield Segment(text, line[0].start_ms, line[-1].end_ms, line, voice=turn.speaker)
+        return _lines(words, times, turn.speaker, speech)
 
 
 class _Speech:
@@ -124,6 +155,19 @@ class _Speech:
     def original(self, piece: int, ms: int) -> int:
         """When that was in the whole sound."""
         return self._starts[piece] + min(max(ms - self._begins[piece], 0), self._lengths[piece])
+
+
+def _lines(words: list[str], times: list[tuple[int, int]], voice: int, speech: _Speech) -> Iterator[Segment]:
+    """What one voice says, at its times in the whole sound. A silence that was taken out ends a line."""
+    timed = zip(words, times, strict=True)
+    for piece, said in groupby(timed, lambda word: speech.piece_at(sum(word[1]) // 2)):
+        # Neither engine gives a measure of how sure it is.
+        line = [
+            Word(word, speech.original(piece, start), speech.original(piece, end), 1.0)
+            for word, (start, end) in said
+        ]
+        text = "".join(f" {word.text}" for word in line)
+        yield Segment(text, line[0].start_ms, line[-1].end_ms, line, voice=voice)
 
 
 def _english_words(text: str) -> list[str]:

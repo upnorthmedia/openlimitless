@@ -99,7 +99,9 @@ def transcribe(conn: Connection, row: dict[str, Any], mine: dict[str, Any]) -> b
     if part.packets:
         samples, stop = part.sound()
         heard = engine.transcribe(samples, words)
-        if not part.is_last:
+        # Of a recording that still grows, the last part is heard again with what comes. One that took long
+        # and would again is kept, and what comes is the next part.
+        if not part.is_last or heard.is_final:
             _keep(conn, row, recording, start, stop, engine, heard)
             return True
     else:
@@ -305,10 +307,18 @@ def _together(
     """The language most of it is in, the whole text, and the segments with times that fit the recording."""
     languages: Counter[str | None] = Counter()
     found: list[tuple[int, Segment]] = []
+    voices = 0
     for start_ms, heard in parts:
         segments = [segment for segment in heard.segments if segment.text.strip()]
         languages[heard.language] += sum(len(segment.text) for segment in segments)
-        found += [(start_ms, segment) for segment in segments]
+        # An engine numbers its voices anew in each part. The labels are made in parts too, and one of those
+        # can have the end of one part and the beginning of the next.
+        first = voices
+        for segment in segments:
+            if segment.voice is not None:
+                segment = replace(segment, voice=first + segment.voice)
+                voices = max(voices, segment.voice + 1)
+            found.append((start_ms, segment))
     language = languages.most_common(1)[0][0] if found else None
     text = "".join(segment.text for _, segment in found).strip()
     return language, text, list(_in_order(found, duration_ms))

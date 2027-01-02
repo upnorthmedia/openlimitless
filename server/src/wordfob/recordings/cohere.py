@@ -52,6 +52,12 @@ _COPIES = 8
 _ENDS = (".", "?", "!", "\u3002", "\uff1f", "\uff01")
 
 
+def cohere_model(size: str) -> str:
+    """Where the model is on disk. It is downloaded the first time."""
+    name, repository, revision = SIZES[size]
+    return model_file(repository, f"{name}-Q8_0.gguf", revision)
+
+
 class Cohere:
     name = "cohere"
     reads_vocabulary = False
@@ -62,13 +68,12 @@ class Cohere:
 
         self._cut_off = transcribe_cpp.OutputTruncated
         self._language = language
-        self.model, repository, revision = SIZES[size]
+        self.model = SIZES[size].name
         # Loading writes hundreds of lines about the computer.
         transcribe_cpp.set_log_callback(lambda level, line: log.debug("%s", line))
         if graphics_card and not transcribe_cpp.backend_available("vulkan"):
             raise EngineUnavailable("Vulkan finds no graphics card here. docs/gpu.md says how to share one")
-        file = model_file(repository, f"{self.model}-Q8_0.gguf", revision)
-        model = transcribe_cpp.Model(file, backend="vulkan" if graphics_card else "cpu")
+        model = transcribe_cpp.Model(cohere_model(size), backend="vulkan" if graphics_card else "cpu")
         self._session = model.session(n_threads=threads)
 
     def transcribe(self, samples: np.ndarray, vocabulary: Sequence[str] = ()) -> Transcription:

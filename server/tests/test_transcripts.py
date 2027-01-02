@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -709,6 +710,24 @@ def test_a_recording_that_grows_is_transcribed_from_its_last_finished_part_on(
     # All of it once, without the parts that were finished before.
     assert sum(listening.given) == pytest.approx(6 * 11.74 - before[-1] / 1000)
     assert len(listening.given) == len(after) - len(before) + 1
+
+
+def test_a_last_part_that_is_final_is_not_heard_again_when_the_recording_grows(
+    api: TestClient, conn: Connection, owner: str, work: Work, listening: Listening
+) -> None:
+    """What the engine did not get through took it minutes, once more with every sync."""
+    pages = audio_pages(speech() * 6)
+    hear = listening.transcribe
+    listening.transcribe = lambda *given: replace(hear(*given), is_final=True)
+    for stop in (105, 107, 108, 100 + len(pages)):
+        store(conn, owner, {index: body for index, body in pages.items() if index < stop})
+        work()
+        # Each second of sound once, however often more of it came.
+        heard_ms = min((stop - 100) * 1440, 6 * 11_740)
+        assert 1000 * sum(listening.given) == pytest.approx(heard_ms, abs=20)
+        assert starts(api) == pytest.approx(
+            [1000 * sum(listening.given[:number]) for number in range(len(listening.given))], abs=20
+        )
 
 
 def test_a_page_that_changes_has_its_part_and_those_after_it_transcribed_again(
